@@ -4,6 +4,7 @@ import {AgentAvatar, ControlTooltip, TooltipProvider} from "./ui";
 import "@fontsource-variable/inter/standard.css";
 import {createRoot} from "react-dom/client";
 import {api, ApiError, setAuthorizationHandler, setCsrf} from "./api";
+import {AppNotice} from "./AppNotice";
 import {dayLabel, loadTimeline, localDay} from "./timeline";
 import {MentionComposer} from "./MentionComposer";
 import {ThreadPane} from "./ThreadPane";
@@ -849,6 +850,9 @@ function App() {
         } catch (e) { setError(String(e)); }
       }}><LogOut className="ui-icon" aria-hidden="true"/>Sign out</button>
     </header>
+    {/* Shell-level, not pane-level: a failure raised by a surface the reader is not
+        looking at still has to reach them. */}
+    <AppNotice message={error} onDismiss={() => setError("")}/>
     {mobile && rosterOpen && <div className="mobile-roster-backdrop" onClick={closeRoster}/>}
     <aside ref={roster} id="agent-roster" className={`agent-roster ${mobile && rosterOpen ? "mobile-open" : ""}`}
       role={mobile && rosterOpen ? "dialog" : "complementary"}
@@ -1052,7 +1056,6 @@ function App() {
           }}>{boards.map(item => <option key={item.id} value={item.id}>{item.title}
             {item.unread_count ? ` (${item.unread_count}${item.unread_truncated ? "+" : ""} unread)` : ""}</option>)}</select></label>}
           <span className="count">{timelineItems.length} items</span></div></div>
-      {error && <div className="error" role="alert">{error}</div>}
       <form className="timeline-search" onSubmit={event => {
         event.preventDefault(); setPageDepth(1); setPageCount(1); oldest.current = {key: ""}; setSearchText(searchDraft.trim());
         setTimelineReload(value => value + 1);

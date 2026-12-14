@@ -383,3 +383,22 @@ aside { padding: 24px 16px; border-right: 1px solid var(--border); overflow: aut
 .app-viewer-empty h2 { margin: 0; font-size: 18px; }
 .app-viewer-empty p { max-width: 520px; margin: 0; }
 .app-viewer-presets { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 4px; }
+
+/*
+ * The shell's error notice. Above the workspace and inside the header's flow, so a
+ * failure raised by any surface lands where the reader's eye already is -- the pane-level
+ * version was only visible if you happened to be looking at that pane.
+ */
+.app-notice {
+  display: flex; align-items: center; gap: 12px;
+  margin: 0; padding: 10px 16px;
+  border-bottom: 1px solid var(--danger-border);
+  background: var(--danger-surface); color: var(--danger);
+  font-size: 13px;
+}
+.app-notice-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.app-notice-dismiss {
+  flex: none; padding: 2px 10px; font-size: 12px;
+  border: 1px solid var(--danger-border); border-radius: var(--radius-control);
+  background: transparent; color: inherit; cursor: pointer;
+}
