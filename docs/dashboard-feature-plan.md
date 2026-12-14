@@ -213,26 +213,30 @@ initializes a repository and never reports a dirty count -- the first writes to 
 second is only knowable per-workspace and there is no bounded workspace list. Disabled,
 uninitialized and refused are three different states on screen.
 
-### 1.14 Calendar days in the timeline
+### 1.14 Calendar days in the timeline (support landed, wiring parked)
 
-The timeline was grouped by sequence alone, which made a conversation spanning three days
-read as one uninterrupted wall of messages. `VirtualTimeline` now takes an optional
+The timeline is grouped by sequence alone, so a conversation spanning three days reads as
+one uninterrupted wall of messages. `VirtualTimeline` now takes an optional
 `getDay`/`formatDay` pair and draws a day above the first item of each day, with the
-arithmetic in `timeline.ts` (`localDay`, `shiftDay`, `dayLabel`, `daySeparators`).
+arithmetic in `timeline.ts` (`localDay`, `shiftDay`, `dayLabel`, `daySeparators`), covered by
+ten tests in `dashboard/tests/day-separators.spec.ts`.
 
-Three decisions worth keeping:
+**It is not wired into the app timeline yet.** Turning it on in `main.tsx` makes
+`pagination.spec.ts` fail: after "load earlier activity" and a scroll to the very top, the
+row for "Conversation archive 000" is not in the DOM — the extra height per day changes what
+the window lands on. That spec passes with the wiring off and at `4048e81`, so the cause is
+this feature, not the fixture. Wiring lands when that interaction is understood; loosening
+the spec to make it pass would hide a real scroll bug.
+
+Three decisions worth keeping for when it is wired:
 
 - **The day is the reader's local day**, not the UTC date. Each row's clock is rendered in
-  local time, so a UTC-derived header would label this morning "Yesterday" for anyone west
-  of Greenwich.
+  local time, so a UTC-derived header would label this morning "Yesterday" west of Greenwich.
 - **The header sits inside the measured row.** As a sibling row it would add height the
   offsets never see, and the window would drift by one row per day.
-- **An undated record neither opens a day nor ends one.** The comparison is against the
-  most recent *known* day, so a row with no timestamp stays inside the group above it
-  instead of forcing a second identical header -- and nothing is asserted about its date.
-
-The label is sticky inside the scrollport, so a long day stays labelled while it scrolls.
-Ten tests in `dashboard/tests/day-separators.spec.ts` (harness on port 5222).
+- **An undated record neither opens a day nor ends one.** The comparison is against the most
+  recent *known* day, so a row with no timestamp stays inside the group above it instead of
+  forcing a second identical header -- and nothing is asserted about its date.
 
 ---
 
