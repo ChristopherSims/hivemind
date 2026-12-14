@@ -316,3 +316,101 @@ export function revisePayload(contract: ContractView, title: string, drafts: Out
   if (trimmed !== (contract.title ?? "").trim()) value.title = trimmed;
   return {ok: true, value};
 }
+
+// ---- submitting exact evidence ---------------------------------------------
+
+/** One artifact as `GET /v1/runs/{id}/artifacts` reports it. */
+export interface ProducedArtifact {
+  id: string;
+  revision: number | null;
+  title: string | null;
+  media_type: string | null;
+  sha256: string;
+}
+
+export interface ExecutionBinding {
+  id: string | null;
+  run_id: string | null;
+}
+
+/**
+ * The exact `SubmissionCreate` body, or the first reason it cannot be built.
+ *
+ * A submission is exact evidence: per declared output, one artifact at one revision with
+ * the checksum of its canonical content. The digest comes from the server's own
+ * `content_checksum`; nothing here recomputes it, because a client-side canonical
+ * encoding that differs by a byte would produce a checksum the verifier refuses.
+ */
+export function submissionPayload(contract: ContractView, execution: ExecutionBinding | null,
+  picks: Record<string, ProducedArtifact>):
+  {ok: true; value: Record<string, unknown>} | {ok: false; message: string} {
+  if (!execution?.id || !execution.run_id) {
+    return {ok: false, message:
+      "This task has no current execution. A submission binds the execution that produced the work, so there is nothing to submit against."};
+  }
+  const outputs = Array.isArray(contract.outputs) ? contract.outputs : [];
+  if (!outputs.length) return {ok: false, message: "This contract declares no outputs."};
+  const artifacts: Record<string, unknown>[] = [];
+  for (const output of outputs) {
+    const artifact = picks[output.name];
+    if (!artifact) return {ok: false, message: `Choose an artifact for "${output.name}".`};
+    if (artifact.revision == null) {
+      return {ok: false, message: `"${artifact.title ?? artifact.id}" has no revision to pin.`};
+    }
+    artifacts.push({name: output.name, artifact_id: artifact.id,
+      revision: artifact.revision, sha256: artifact.sha256});
+  }
+  return {ok: true, value: {
+    contract_revision: contract.revision,
+    task_id: contract.task_id,
+    run_id: execution.run_id,
+    execution_id: execution.id,
+    artifacts,
+  }};
+}
+
+/** Artifacts whose media type is what the output declared -- a hint, not a filter. */
+export function likelyArtifacts(artifacts: ProducedArtifact[], output: ContractOutputView): ProducedArtifact[] {
+  if (!output.media_type) return artifacts;
+  return artifacts.filter(artifact => artifact.media_type === output.media_type);
+}
+
+export function artifactChoiceLabel(artifact: ProducedArtifact): string {
+  const title = artifact.title?.trim() || artifact.id;
+  const media = artifact.media_type ? ` (${artifact.media_type})` : "";
+  return `${title}${media} rev ${artifact.revision ?? "?"}`;
+}
+
+/**
+ * A submission is a computed verdict, not a claim: `satisfied`, or `rejected` with bounded
+ * diagnostics. Never render the verdict as the agent's own word for it.
+ */
+export function submissionOutcome(result: Record<string, unknown> | null | undefined): {
+  ok: boolean;
+  label: string;
+  detail: string;
+} {
+  const verdict = typeof result?.verdict === "string" ? result.verdict : "";
+  const raw = Array.isArray(result?.diagnostics) ? result.diagnostics : [];
+  const diagnostics = raw.filter((item): item is string => typeof item === "string");
+  if (verdict === "satisfied") {
+    return {ok: true, label: "Satisfied", detail: "Every output was checked and matched."};
+  }
+  if (verdict === "rejected") {
+    return {ok: false, label: "Rejected",
+      detail: diagnostics.slice(0, 4).join("; ") + (diagnostics.length > 4
+        ? ` (+${diagnostics.length - 4} more)` : "")};
+  }
+  return {ok: false, label: "Recorded without a verdict",
+    detail: "The response carried no verdict, so treat this as unproven."};
+}
+
+/** "3 submitted, 1 satisfied." -- counts, never an inferred percentage. */
+export function submissionCounts(submissions: Record<string, unknown>[]): string {
+  const satisfied = submissions.filter(item => item.verdict === "satisfied").length;
+  const rejected = submissions.filter(item => item.verdict === "rejected").length;
+  if (!submissions.length) return "No submissions recorded.";
+  const parts = [`${submissions.length} submitted`, `${satisfied} satisfied`];
+  if (rejected) parts.push(`${rejected} rejected`);
+  return `${parts.join(", ")}.`;
+}

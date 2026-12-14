@@ -117,6 +117,10 @@ async function installMocks(page: Page, options: {
   /** `undefined` models the disabled contract capability: the route is not published. */
   contracts?: Record<string, unknown>[] | undefined;
   gate?: Record<string, unknown>;
+  /** What `GET /runs/{id}/artifacts` reports: the artifacts a submission can pin. */
+  runArtifacts?: Record<string, unknown>[];
+  /** The verdict the submit route answers with. */
+  submitResult?: Record<string, unknown>;
   controls?: Partial<MockControls>;
 } = {}): Promise<MockHandles> {
   const tasks = options.tasks ?? fixtureTasks();
@@ -192,6 +196,16 @@ async function installMocks(page: Page, options: {
     const id = url.split("/v1/tasks/")[1];
     const task = tasks.find(item => item.id === id) ?? tasks[0];
     await route.fulfill({json: {data: {...task, description: "Detail body"}}});
+  });
+  await page.route("**/v1/runs/*/artifacts", async route => {
+    await route.fulfill({json: {data: options.runArtifacts ?? []}});
+  });
+  await page.route("**/v1/artifact-contracts/*:submit", async route => {
+    const request = route.request();
+    mutations.push({path: request.url(), body: request.postDataJSON(),
+      key: request.headers()["idempotency-key"] ?? null});
+    await route.fulfill({json: {data: options.submitResult ?? {verdict: "satisfied",
+      diagnostics: []}}});
   });
   await page.route("**/v1/artifact-contracts/*:revise", async route => {
     const request = route.request();
@@ -675,6 +689,70 @@ test.describe("task run workspace (isolated harness)", () => {
       {name: "design.json", type: "json", schema: {type: "object"}},
       {name: "notes.md", type: "text", media_type: "text/markdown", max_length: 8000},
     ]});
+  });
+
+  test("submitting evidence pins the artifact, its revision and the server's checksum", async ({page}) => {
+    const digest = "c".repeat(64);
+    const mocks = await installMocks(page, {
+      contracts: [{id: "contract-a", revision: 2, title: "Release evidence", status: "active",
+        task_id: "task-run-1", outputs: [{name: "report", type: "json",
+          schema: {type: "object"}}]}],
+      runArtifacts: [{id: "art-1", revision: 4, title: "report.json",
+        media_type: "text/plain", sha256: digest}],
+    });
+    await page.goto(HARNESS);
+    await page.getByTestId("trw-task-task-run-1").click();
+    await page.getByTestId("trw-contract-submit-open-contract-a").click();
+    const form = page.getByTestId("trw-submit-form-contract-a");
+    await form.getByLabel("Artifact for report").selectOption("art-1");
+    await form.getByTestId("trw-submit-confirm-contract-a").click();
+    await expect(page.getByTestId("trw-submit-verdict-contract-a"))
+      .toHaveAttribute("data-ok", "true");
+    const sent = mocks.mutations()[0];
+    expect(sent.path).toContain("/v1/artifact-contracts/contract-a:submit");
+    // The checksum is the one the server reported; the client never computes one.
+    expect(sent.body).toEqual({
+      contract_revision: 2, task_id: "task-run-1",
+      run_id: "run-1", execution_id: "exec-1",
+      artifacts: [{name: "report", artifact_id: "art-1", revision: 4, sha256: digest}],
+    });
+  });
+
+  test("a rejected verdict keeps its diagnostics on screen", async ({page}) => {
+    await installMocks(page, {
+      contracts: [{id: "contract-a", revision: 2, title: "Release evidence", status: "active",
+        task_id: "task-run-1", outputs: [{name: "report", type: "json",
+          schema: {type: "object"}}]}],
+      runArtifacts: [{id: "art-1", revision: 4, title: "report.json",
+        media_type: "text/plain", sha256: "d".repeat(64)}],
+      submitResult: {verdict: "rejected",
+        diagnostics: ["output 'report': media_type 'text/plain' does not match contract 'x'"]},
+    });
+    await page.goto(HARNESS);
+    await page.getByTestId("trw-task-task-run-1").click();
+    await page.getByTestId("trw-contract-submit-open-contract-a").click();
+    await page.getByLabel("Artifact for report").selectOption("art-1");
+    await page.getByTestId("trw-submit-confirm-contract-a").click();
+    const verdict = page.getByTestId("trw-submit-verdict-contract-a");
+    await expect(verdict).toHaveAttribute("data-ok", "false");
+    await expect(verdict).toContainText("Rejected");
+    await expect(verdict).toContainText("does not match contract");
+    // A rejected verdict is recorded, not satisfied: no success notice appears.
+    await expect(page.getByTestId("trw-contract-created")).toHaveCount(0);
+  });
+
+  test("with no current execution the form says what is missing", async ({page}) => {
+    await installMocks(page, {
+      contracts: [{id: "contract-a", revision: 2, title: "Release evidence", status: "active",
+        task_id: "task-blocked-1", outputs: [{name: "report", type: "json",
+          schema: {type: "object"}}]}],
+    });
+    await page.goto(HARNESS);
+    await page.getByTestId("trw-task-task-blocked-1").click();
+    await page.getByTestId("trw-contract-submit-open-contract-a").click();
+    await expect(page.getByTestId("trw-submit-nobinding"))
+      .toContainText("no current execution");
+    await expect(page.getByTestId("trw-submit-confirm-contract-a")).toHaveCount(0);
   });
 
   test("a malformed schema is refused locally, before any request", async ({page}) => {

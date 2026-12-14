@@ -4,10 +4,13 @@ import {ApiError, api} from "./api";
 import {
   CONTRACT_OUTPUT_LIMIT,
   ContractView,
+  ExecutionBinding,
   GateVerdict,
   OutputDraft,
   OutputType,
+  ProducedArtifact,
   TEXT_MEDIA,
+  artifactChoiceLabel,
   blankOutput,
   contractCounts,
   contractListNote,
@@ -18,9 +21,13 @@ import {
   draftsFromContract,
   gateDiagnosticNote,
   gateSummary,
+  likelyArtifacts,
   outputBound,
   outputLabel,
   revisePayload,
+  submissionCounts,
+  submissionOutcome,
+  submissionPayload,
 } from "./contracts";
 import {classifyCreateFailure, failureCopy, mintKey, nextSubmission,
   type CreateFailure, type FrozenSubmission} from "./quick-create";
@@ -52,11 +59,14 @@ type GateState = {kind: "checking"} | {kind: "verdict"; verdict: GateVerdict}
  * idle -- and the constraint is that a panel over an existing list earns its
  * requests, not that it takes them eagerly.
  */
-export function ContractsPanel({project, taskId, dependencies, canOperate = false, onError}: {
+export function ContractsPanel({project, taskId, dependencies, canOperate = false,
+  execution = null, onError}: {
   project: string;
   taskId: string | null;
   dependencies: {id: string; title: string}[];
   canOperate?: boolean;
+  /** The task's CURRENT execution: what a submission binds. Null when it has none. */
+  execution?: ExecutionBinding | null;
   onError?: (message: string) => void;
 }) {
   const [state, setState] = useState<PanelState>({kind: "loading"});
@@ -67,6 +77,10 @@ export function ContractsPanel({project, taskId, dependencies, canOperate = fals
   const [notice, setNotice] = useState("");
   /** The contract being revised; null means the editor is declaring a new one. */
   const [revising, setRevising] = useState<ContractView | null>(null);
+  /** The contract whose evidence is being submitted. */
+  const [submitting, setSubmitting] = useState<ContractView | null>(null);
+  /** Which task the currently held list belongs to. */
+  const loadedFor = useRef<string | null>(null);
   const onErrorRef = useRef(onError);
   useEffect(() => { onErrorRef.current = onError; }, [onError]);
 
@@ -74,7 +88,12 @@ export function ContractsPanel({project, taskId, dependencies, canOperate = fals
     if (!taskId) return;
     let live = true;
     const controller = new AbortController();
-    setState({kind: "loading"});
+    // A refresh of the SAME task keeps what it had -- blanking would unmount an open
+    // submission form and take its verdict with it. A different task must not inherit
+    // the previous list, so that transition still blanks.
+    const sameTask = loadedFor.current === taskId;
+    loadedFor.current = taskId;
+    setState(current => sameTask && current.kind === "ready" ? current : {kind: "loading"});
     setGates({});
     const query = `projects/${encodeURIComponent(project)}/artifact-contracts`
       + `?task_id=${encodeURIComponent(taskId)}`;
@@ -155,9 +174,15 @@ export function ContractsPanel({project, taskId, dependencies, canOperate = fals
                 <div className="trw-contract-controls">
                   <button type="button" data-testid={`trw-contract-revise-${contract.id}`}
                     onClick={() => setRevising(contract)}>Revise…</button>
+                  <button type="button" data-testid={`trw-contract-submit-open-${contract.id}`}
+                    onClick={() => setSubmitting(contract)}>Submit evidence…</button>
                   <RevokeContract contract={contract}
                     onDone={message => { setNotice(message); setReload(value => value + 1); }}/>
                 </div>}
+              {submitting?.id === contract.id &&
+                <SubmitEvidence contract={contract} execution={execution}
+                  onClose={() => setSubmitting(null)}
+                  onSubmitted={() => setReload(value => value + 1)}/>}
               {Array.isArray(contract.outputs) && contract.outputs.length > 0
                 ? <ul className="trw-contract-outputs">
                     {contract.outputs.map(output => <li key={output.name}>
@@ -409,6 +434,129 @@ function ContractComposer({project, taskId, contract = null, onClose, onCreated}
       {local}</p>}
     {failure && <p className="trw-error" role="alert" data-testid="trw-contract-error"
       data-kind={failure.kind}>{failureCopy(failure)}</p>}
+  </form>;
+}
+
+/**
+ * Submit exact evidence for one contract.
+ *
+ * The picker lists only what this run produced, and each option carries the server's own
+ * checksum, so the operator chooses a deliverable rather than transcribing an id and a
+ * digest. A submission binds the task's CURRENT execution; when the task has none there
+ * is nothing to bind and the form says so instead of offering a button that must fail.
+ *
+ * The verdict that comes back is computed, not claimed, and is shown as a verdict --
+ * including its diagnostics, which are the entire point of submitting.
+ */
+function SubmitEvidence({contract, execution, onClose, onSubmitted}: {
+  contract: ContractView;
+  execution: ExecutionBinding | null;
+  onClose: () => void;
+  /** Reload the contract list, without unmounting this form: the verdict must stay. */
+  onSubmitted: () => void;
+}) {
+  const [artifacts, setArtifacts] = useState<ProducedArtifact[] | null>(null);
+  const [picks, setPicks] = useState<Record<string, ProducedArtifact>>({});
+  const [busy, setBusy] = useState(false);
+  const [local, setLocal] = useState("");
+  const [failure, setFailure] = useState<CreateFailure | null>(null);
+  const [outcome, setOutcome] = useState<{ok: boolean; label: string; detail: string} | null>(null);
+  const frozen = useRef<FrozenSubmission | null>(null);
+
+  useEffect(() => {
+    if (!execution?.run_id) { setArtifacts([]); return; }
+    let live = true;
+    const controller = new AbortController();
+    api<ProducedArtifact[]>(`runs/${encodeURIComponent(execution.run_id)}/artifacts`, "GET",
+      undefined, undefined, undefined, {signal: controller.signal})
+      .then(rows => { if (live) setArtifacts(Array.isArray(rows) ? rows : []); })
+      .catch((cause: unknown) => {
+        if (!live || (cause instanceof DOMException && cause.name === "AbortError")) return;
+        setArtifacts([]);
+        setLocal("The artifacts this run produced could not be read, so nothing can be pinned.");
+      });
+    return () => { live = false; controller.abort(); };
+  }, [execution?.run_id]);
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    setLocal(""); setFailure(null); setOutcome(null);
+    const built = submissionPayload(contract, execution, picks);
+    if (!built.ok) { setLocal(built.message); return; }
+    const submission = nextSubmission(frozen.current, built.value, mintKey);
+    frozen.current = submission;
+    setBusy(true);
+    try {
+      const result = await api<Record<string, unknown>>(
+        `artifact-contracts/${encodeURIComponent(contract.id)}:submit`, "POST",
+        submission.payload, undefined, submission.key);
+      frozen.current = null;
+      setOutcome(submissionOutcome(result));
+      onSubmitted();
+    } catch (cause) {
+      const next = classifyCreateFailure(cause);
+      if (next.kind === "refused") frozen.current = null;
+      setFailure(next);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const outputs = Array.isArray(contract.outputs) ? contract.outputs : [];
+  return <form className="trw-contract-form trw-submit" onSubmit={submit}
+    data-testid={`trw-submit-form-${contract.id}`}
+    aria-label={`Submit evidence for ${contract.title}`}>
+    <h5>Submit evidence</h5>
+    {!execution?.run_id
+      ? <p className="trw-note" data-testid="trw-submit-nobinding">
+          This task has no current execution. A submission binds the execution that
+          produced the work, so start the task, produce the artifacts, then submit.
+        </p>
+      : artifacts === null
+      ? <p className="trw-note">Reading the artifacts this run produced…</p>
+      : artifacts.length === 0
+      ? <p className="trw-note" data-testid="trw-submit-noartifacts">
+          This run has produced no artifacts, so there is nothing to pin to a promise.
+        </p>
+      : <>
+          {outputs.map(output => {
+            const options = likelyArtifacts(artifacts, output);
+            return <label key={output.name} htmlFor={`submit-${contract.id}-${output.name}`}>
+              <span>{output.name} · {output.type}</span>
+              <select id={`submit-${contract.id}-${output.name}`}
+                aria-label={`Artifact for ${output.name}`} disabled={busy}
+                value={picks[output.name]?.id ?? ""}
+                onChange={event => {
+                  const chosen = artifacts.find(item => item.id === event.target.value);
+                  setPicks(current => {
+                    const next = {...current};
+                    if (chosen) next[output.name] = chosen;
+                    else delete next[output.name];
+                    return next;
+                  });
+                }}>
+                <option value="">Choose an artifact…</option>
+                {options.map(artifact => <option key={artifact.id} value={artifact.id}>
+                  {artifactChoiceLabel(artifact)}</option>)}
+              </select>
+              {options.length === 0 &&
+                <span className="trw-note">Nothing this run produced has that media type.</span>}
+            </label>;
+          })}
+          <div className="trw-contract-actions">
+            <button type="button" disabled={busy} onClick={onClose}>Cancel</button>
+            <button className="primary" disabled={busy} data-testid={`trw-submit-confirm-${contract.id}`}>
+              {busy ? "Submitting…" : "Submit for checking"}</button>
+          </div>
+        </>}
+    {local && <p className="trw-error" role="alert" data-testid={`trw-submit-local-${contract.id}`}>
+      {local}</p>}
+    {failure && <p className="trw-error" role="alert" data-testid={`trw-submit-error-${contract.id}`}
+      data-kind={failure.kind}>{failureCopy(failure)}</p>}
+    {outcome && <p className={outcome.ok ? "trw-note" : "trw-error"} role="status"
+      data-testid={`trw-submit-verdict-${contract.id}`} data-ok={outcome.ok ? "true" : "false"}>
+      <strong>{outcome.label}.</strong> {outcome.detail}</p>}
   </form>;
 }
 

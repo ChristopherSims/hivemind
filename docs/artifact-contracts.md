@@ -193,10 +193,17 @@ The write side is deliberately narrow:
   against, so a stale editor is refused rather than overwriting a newer change. The title
   is only re-sent when it actually changed: a revision has to change something, and an
   identical title is not a change.
-- **Submitting** has no UI yet. A submission needs artifacts to point at (`artifact_id` +
-  `revision` + `sha256` per output) and there is no artifact picker to point with, so
-  building it now would mean inventing identifiers. It waits for the artifacts surface
-  rather than guessing.
+- **Submitting** is the picker, and it is the one place the dashboard could have invented
+  evidence. A submission pins, per declared output, `artifact_id` + `revision` + `sha256`
+  of the artifact's CANONICAL content, and a client-side reimplementation of `canonical`
+  that is off by a byte would produce a digest the verifier refuses -- while looking
+  perfectly correct on screen. So the dashboard never computes a digest: it reads
+  `GET /v1/runs/{run_id}/artifacts`, which returns each artifact with the checksum
+  computed by the same `content_checksum` the verifier uses. The form then binds the
+  task's CURRENT execution (`execution_id` + `run_id`) from the task it is open on, and
+  when the task has no current execution it says so instead of offering a button that
+  must fail. The verdict that comes back is rendered as a verdict, diagnostics included,
+  and stays on screen; a `rejected` submission is recorded, not hidden.
 
 Two more decisions are worth keeping:
 

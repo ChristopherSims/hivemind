@@ -195,11 +195,15 @@ definitive 4xx, replay exactly on an ambiguous outcome.
 `ContractsPanel` was added to the task detail aside: the contracts bound to the selected
 task with each output's declared bound, a declaration editor that builds the exact
 `ContractCreate` body per output type, a seeded revise editor that carries
-`expected_revision`, a two-step revoke, and a per-dependency `Check gate` that is
-evaluated on request rather than fanned out. The write paths follow the same
-freeze-the-payload-and-key discipline as the rest of that view. Submission is the one
-endpoint left without a consumer, because it needs an artifact picker that does not exist
-yet; see 2.1.
+`expected_revision`, a two-step revoke, a per-dependency `Check gate` evaluated on
+request rather than fanned out, and an evidence picker that submits a contract for
+checking. The write paths follow the same freeze-the-payload-and-key discipline as the
+rest of that view.
+
+The picker is the reason `GET /v1/runs/{run_id}/artifacts` exists: a submission pins a
+checksum of each artifact's canonical content, and the one thing the dashboard must not do
+is compute that checksum itself. The route hands over the digest the verifier will
+recompute, so a wrong-but-plausible hash is not a failure mode the UI can produce.
 
 ### 1.13 Repository tab
 
@@ -215,12 +219,12 @@ uninitialized and refused are three different states on screen.
 
 Ordered by value per unit of risk.
 
-### 2.1 Artifact contracts -- *shipped except submit*
+### 2.1 Artifact contracts -- *complete*
 
-`ContractsPanel` shows a task's contracts and output bounds, declares one with
-type-discriminated outputs, revises one from a seeded editor, revokes one in two steps,
-and evaluates a dependency gate on request (`dashboard/src/ContractsPanel.tsx`,
-`contracts.ts`; 25 tests in the workspace spec, six about contracts).
+The whole lifecycle has a consumer: list, declare, revise, revoke, evaluate a
+dependency gate on request, and submit exact evidence
+(`dashboard/src/ContractsPanel.tsx`, `contracts.ts`; 28 tests in the workspace spec,
+nine about contracts).
 
 | Endpoint | UI |
 | --- | --- |
@@ -229,12 +233,17 @@ and evaluates a dependency gate on request (`dashboard/src/ContractsPanel.tsx`,
 | `POST /v1/artifact-contracts/{id}:revise` | same editor, seeded, `expected_revision` |
 | `POST /v1/artifact-contracts/{id}:revoke` | two-step `RevokeContract` |
 | `GET /v1/artifact-contracts:gate` | per-dependency `Check gate` |
-| `POST /v1/artifact-contracts/{id}:submit`, `GET …/submissions` | **none** |
+| `POST /v1/artifact-contracts/{id}:submit` | `SubmitEvidence` |
+| `GET /v1/artifact-contracts/{id}/submissions` | **none** (a submission's verdict is rendered where it was made) |
 
-Submit is the only piece left, and it is blocked on something real: a submission pins
-`artifact_id` + `revision` + `sha256` per output, and the dashboard has no artifact picker
-to point with. Building it would mean inventing identifiers, which is worse than an
-obvious gap. It wants the artifacts surface first.
+Submit needed one new backend route and it was worth adding rather than faking: a
+submission pins `sha256` of each artifact's CANONICAL content, and reimplementing
+`canonical` in TypeScript to guess a digest is exactly the kind of near-miss that reads
+as correct on screen and fails on the server. `GET /v1/runs/{run_id}/artifacts` returns
+the run's produced artifacts with the digest computed by the same `content_checksum` the
+verifier uses, bounded by `limit` (max 200) and read through `store.get`, so a visible run
+never becomes a way to read an artifact the caller cannot see. Seven tests in
+`tests/test_run_artifacts.py`.
 
 Gates are deliberately lazy (one read per dependency on click). Rendering all of them on
 open would be N+1 under one lock, which is exactly what constraint 5 forbids.
