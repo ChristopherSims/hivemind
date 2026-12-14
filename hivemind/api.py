@@ -2,6 +2,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import os
 import secrets
 import time
 from collections import OrderedDict
@@ -1474,7 +1475,10 @@ def create_app(directory=".hivemind-data", encoder=None, workers=True, capabilit
         apply_openapi_descriptions(app)
         return app
 
-    assets = Path(__file__).resolve().parent.parent / "dashboard" / "dist"
+    # Explicit wins: a container (or any install where the package and the bundle are not
+    # siblings) sets HIVEMIND_DASHBOARD_DIST rather than depending on this layout.
+    assets = Path(os.environ.get("HIVEMIND_DASHBOARD_DIST")
+                  or Path(__file__).resolve().parent.parent / "dashboard" / "dist")
     if (assets / "assets").exists():
 
         class HashedAssets(StaticFiles):
