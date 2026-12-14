@@ -51,6 +51,30 @@ def hooks_world(world, monkeypatch):
     return world
 
 
+@pytest.fixture
+def hooks_blocked_world(tmp_path, monkeypatch):
+    """A world with the blocked-task capability enabled, the way an operator opts in.
+
+    The shared root registration installs that capability disabled -- no routes and
+    no blocked view -- so every surface that reads blocked status has to ask for it.
+    """
+    from fastapi.testclient import TestClient
+
+    from hivemind.api import create_app
+    from hivemind.blocked_tasks import BlockedTasksPolicy
+    from hivemind.cli import initialize
+    from conftest import World
+
+    global world_client
+    config = json.loads(initialize(tmp_path).read_text())
+    app = create_app(tmp_path, workers=False, capability_options={"blocked_tasks": {
+        "policy": BlockedTasksPolicy(explain_enabled=True)}})
+    with TestClient(app) as client:
+        world_client = client
+        monkeypatch.setattr(hooks, "Client", LocalClient)
+        yield World(app, client, config)
+
+
 def note(world, config, task_id=None):
     client = LocalClient(config.get("base_url", "http://testserver"), config.get("token", world.owner))
     return session_context_note(client, config, request={}, task_id=task_id, state={})
@@ -92,8 +116,8 @@ def test_session_note_reports_claim_expiry_and_teammates(hooks_world):
     assert "files touched: src/x.ts" in text
 
 
-def test_session_note_includes_blocked_status_for_bound_task(hooks_world):
-    world = hooks_world
+def test_session_note_includes_blocked_status_for_bound_task(hooks_blocked_world):
+    world = hooks_blocked_world
     b = world.agent()
     tb = world.credential(b)
     world.run(b, tb)
@@ -115,8 +139,8 @@ def test_session_note_includes_blocked_status_for_bound_task(hooks_world):
     assert "unfinished upstream" in text.lower() or "Unfinished upstream" in text
 
 
-def test_wait_unblocked_polls_until_ready(hooks_world):
-    world = hooks_world
+def test_wait_unblocked_polls_until_ready(hooks_blocked_world):
+    world = hooks_blocked_world
     a = world.agent()
     ta = world.credential(a)
     ra = world.run(a, ta)
