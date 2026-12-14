@@ -311,6 +311,13 @@ status once a bounded list of workspaces exists.
 
 **Four traps hit so far, worth avoiding.**
 
+- *A fixed harness port is not a reservation.* Two specs spawned Vite on hardcoded ports
+  (`5199`, `5222`). Another dev server on this machine -- a WorldForge project -- already
+  owned 5199, so `--strictPort` refused to start and the spec happily asserted against the
+  *other project's* page: nine green tests turned into nine failures whose errors named a
+  map tool. Both specs now probe for a free port at startup rather than assume one. Any new
+  harness spec must do the same, and must pin `--host 127.0.0.1` (an unpinned Vite binds
+  `::1`, so a 127.0.0.1 readiness probe sees nothing).
 - *A refresh that blanks a panel destroys whatever the user was doing in it.* Two panels
   reload after a write, and both times the naive `setState({kind: "loading"})` unmounted the
   form that had just succeeded -- taking its own "Contract recorded" notice with it
@@ -342,7 +349,19 @@ enumerate. §2.3 is the polish backlog (timeline date separators, a global `aria
 channel, the stale `recent_screenshots` field name). The artifact-contract lifecycle in
 §2.1 is complete end to end.
 
-**Known-broken-at-HEAD traps.** Nothing is broken at HEAD, but two things look broken
+**Three specs are red at HEAD, and predate this work.** `delivery.spec.ts` (both tests) and
+`milestone.spec.ts` ("default board, in-page agent tabs, recipients…") fail deterministically
+on a freshly built bundle against a fresh fixture server, and they fail identically with the
+source tree checked out at `4048e81` and at `4385c4c` — i.e. before the day separators and
+before the shell notice. The first assertion that trips is `expect "1 unread"` receiving
+`2 unread`, and the conversation the milestone test looks for is not in the list at all, so
+the fixture and the assertions disagree about what the seed contains. A green run of the
+whole suite was recorded earlier at `4048e81`, which means either that run used a bundle that
+did not match its commit or the discrepancy is seed-order dependent: **verify this pair
+before trusting a green total.** Do not "fix" it by relaxing the assertion until you know
+which side is wrong.
+
+**Known-broken-at-HEAD traps.** Nothing else is broken at HEAD, but two things look broken
 if you verify the wrong way. First, do **not** use `git stash push -u` to test the
 committed tree: it removes untracked runtime dependencies, which is exactly how a
 coherent tree was twice mistaken for a broken one. (`hivemind/run_stream.py` and

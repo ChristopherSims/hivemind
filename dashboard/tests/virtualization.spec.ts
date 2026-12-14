@@ -18,8 +18,13 @@ import {
  * main.tsx, because the fixture server serves the prebuilt bundle).
  */
 
-const HARNESS_PORT = 5199;
-const HARNESS_URL = `http://127.0.0.1:${HARNESS_PORT}/tests/harness/virtual-timeline-harness.html`;
+const HARNESS_PORT_BASE = 5199;
+/**
+ * Chosen at startup rather than fixed: 5199 is not ours, and another dev server on it
+ * (this machine also runs a WorldForge Vite) turns the harness into that project's page --
+ * `--strictPort` refuses to start, and the spec quietly asserts against a foreign app.
+ */
+let HARNESS_URL = `http://127.0.0.1:${HARNESS_PORT_BASE}/tests/harness/virtual-timeline-harness.html`;
 const CONTAINER = ".harness-timeline";
 const ITEM = ".virtual-timeline-item";
 const TALL_EVERY = 37;
@@ -33,6 +38,21 @@ type Controls = {
 };
 
 let harness: ChildProcess | undefined;
+
+/** First port at or above `start` that nothing is listening on. */
+async function freePort(start: number): Promise<number> {
+  const net = await import("node:net");
+  for (let port = start; port < start + 200; port++) {
+    const taken = await new Promise<boolean>(resolve => {
+      const server = net.createServer();
+      server.once("error", () => resolve(true));
+      server.once("listening", () => server.close(() => resolve(false)));
+      server.listen(port, "127.0.0.1");
+    });
+    if (!taken) return port;
+  }
+  throw new Error("no free port for the harness");
+}
 
 async function waitForServer(url: string, timeout: number) {
   const deadline = Date.now() + timeout;
@@ -103,9 +123,11 @@ test.describe("VirtualTimeline windowing", () => {
   test.slow();
 
   test.beforeAll(async () => {
+    const port = await freePort(HARNESS_PORT_BASE);
+    HARNESS_URL = `http://127.0.0.1:${port}/tests/harness/virtual-timeline-harness.html`;
     harness = spawn(process.execPath, [
       resolve("node_modules/vite/bin/vite.js"),
-      "--host", "127.0.0.1", "--port", String(HARNESS_PORT), "--strictPort", "--clearScreen", "false",
+      "--host", "127.0.0.1", "--port", String(port), "--strictPort", "--clearScreen", "false",
     ], {cwd: resolve("."), stdio: "ignore"});
     await waitForServer(HARNESS_URL, 90000);
   });

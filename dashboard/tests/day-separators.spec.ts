@@ -13,10 +13,26 @@ import {dayLabel, daySeparators, localDay, shiftDay} from "../src/timeline";
  * offsets do not know about makes the window drift by one row per day.
  */
 
-const HARNESS_PORT = 5222;
-const HARNESS_URL = `http://127.0.0.1:${HARNESS_PORT}/tests/harness/day-separators.html`;
+const HARNESS_PORT_BASE = 5222;
+/** Chosen at startup: a fixed port belongs to whoever got there first, not to this spec. */
+let HARNESS_URL = `http://127.0.0.1:${HARNESS_PORT_BASE}/tests/harness/day-separators.html`;
 
 let harness: ChildProcess | undefined;
+
+/** First port at or above `start` that nothing is listening on. */
+async function freePort(start: number): Promise<number> {
+  const net = await import("node:net");
+  for (let port = start; port < start + 200; port++) {
+    const taken = await new Promise<boolean>(resolve => {
+      const server = net.createServer();
+      server.once("error", () => resolve(true));
+      server.once("listening", () => server.close(() => resolve(false)));
+      server.listen(port, "127.0.0.1");
+    });
+    if (!taken) return port;
+  }
+  throw new Error("no free port for the harness");
+}
 
 async function waitForServer(url: string, timeout: number) {
   const deadline = Date.now() + timeout;
@@ -36,9 +52,11 @@ test.beforeAll(async () => {
   // Same launch as virtualization.spec.ts: node on Vite's own entry (`npx.cmd` needs a
   // shell on Windows and `spawn` refuses it with EINVAL), pinned to IPv4 because the
   // readiness probe and every goto use 127.0.0.1.
+  const port = await freePort(HARNESS_PORT_BASE);
+  HARNESS_URL = `http://127.0.0.1:${port}/tests/harness/day-separators.html`;
   harness = spawn(process.execPath, [
     resolve("node_modules/vite/bin/vite.js"),
-    "--host", "127.0.0.1", "--port", String(HARNESS_PORT), "--strictPort", "--clearScreen", "false",
+    "--host", "127.0.0.1", "--port", String(port), "--strictPort", "--clearScreen", "false",
   ], {cwd: resolve("."), stdio: "ignore"});
   await waitForServer(HARNESS_URL, 90_000);
 });
