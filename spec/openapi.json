@@ -5154,6 +5154,73 @@
         }
       }
     },
+    "/v1/projects/{project_id}/goal-board": {
+      "get": {
+        "summary": "Shared project board: query",
+        "description": "Authorized, bounded goals with derived state, ready/held counts.\n\nPost or retrieve authorized shared discussion; private messages stay separate.\n\nAuthority: Authenticated principal; current project, private-resource, source, role and execution checks remain enforced by the server. Operator-only actions require their existing grants.\n\nSide effects: No domain mutation intended.\n\nRetry safety: Recheck current authorization and freshness on every read.\n\nLimits: Request/schema and operation-specific bounds apply. Unsupported capabilities fail closed.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "operationId": "goal_board_v1_projects__project_id__goal_board_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "snapshot_cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Snapshot Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/structured-handoffs": {
       "post": {
         "summary": "Governed project operation: post",
