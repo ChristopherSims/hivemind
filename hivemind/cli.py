@@ -76,7 +76,8 @@ def main():
     serve.add_argument("--embeddings", action="store_true")
     serve.add_argument("--agent-integrations", help="Explicit private operator integration JSON")
     issue = sub.add_parser("issue-token")
-    issue.add_argument("--role", choices=["agent", "human", "observer"], required=True)
+    issue.add_argument("--role", choices=["agent", "human", "observer", "nexus"], required=True,
+                       help="agent | nexus (an agent holding the coordinator grant) | human | observer")
     issue.add_argument("--project", required=True)
     issue.add_argument("--agent")
     issue.add_argument("--coordinator", action="store_true")
@@ -522,22 +523,28 @@ def main():
         elif args.command == "issue-token":
             store = Store(directory)
             store.project(args.project)
-            if args.role == "agent":
+            # `nexus` is an agent that holds the coordinator grant -- the orchestrator. The stored
+            # role stays "agent" on purpose: a fourth role string would have to be audited against
+            # every authorization check, and the grant plus the lease it must still acquire is what
+            # actually distinguishes an orchestrator from a worker.
+            role = "agent" if args.role == "nexus" else args.role
+            coordinator = bool(args.coordinator or args.role == "nexus")
+            if role == "agent":
                 if not args.agent:
                     raise ValueError("Agent credential requires --agent")
                 agent = store.raw(args.agent, "agent")
                 if agent["project"] != args.project:
                     raise ValueError("Agent and project do not match")
             elif args.agent or args.coordinator or args.capture_authority:
-                raise ValueError("Agent grants require role agent")
+                raise ValueError("Agent grants require role agent or nexus")
             if Path(args.out).exists():
                 raise ValueError("Credential destination already exists")
             token = secrets.token_urlsafe(32)
             with store.transaction():
                 store.db.execute(
                     "INSERT INTO principals VALUES(?,?,?,?,?,?,?)",
-                    (uid("principal"), hash_token(token), args.role, args.project, args.agent,
-                     int(args.coordinator), int(args.capture_authority)))
+                    (uid("principal"), hash_token(token), role, args.project, args.agent,
+                     int(coordinator), int(args.capture_authority)))
             private_write(args.out, {"token": token, "project_id": args.project, "agent_id": args.agent,
                                       "base_url": "http://127.0.0.1:8765"})
             store.close()

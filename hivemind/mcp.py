@@ -509,7 +509,8 @@ def hivemind_query_graph(project_id: str, seed_ids: list[str], max_hops: int = 2
 
 @server.tool(annotations=LOCAL_WRITE)
 def nexus_acquire_role(project_id: str, agent_id: str, run_id: str, requested_ttl_seconds: int = 60) -> dict:
-    """Acquire a leased Nexus role only with an administrator-issued coordinator grant."""
+    """Take the Nexus lease. Requires a coordinator grant (`issue-token --role nexus`), and the
+    lease is what actually authorizes control: it bumps the project epoch and expires."""
     return call("POST", f"projects/{project_id}/nexus:acquire",
                 {"agent_id": agent_id, "run_id": run_id, "requested_ttl_seconds": requested_ttl_seconds})
 

@@ -103,6 +103,99 @@ HIVEMIND_TOKEN=<token> docker compose --profile mcp-http up -d
 The compose file maps `HIVEMIND_EMBEDDING_URL` from your environment, so set
 `HIVEMIND_EMBEDDING_URL=http://embeddings:8767` when the embeddings profile is up.
 
+## Agents connecting to a running Hivemind
+
+An agent needs a credential. **It should not get `owner.json`** -- that is the admin principal, and
+it can mint more principals and act across the project. Issue a scoped credential instead, from
+inside the running container:
+
+```bash
+# a worker: works inside its own project, cannot mint peers
+docker exec hivemind python -m hivemind --data-dir /data issue-token \
+  --role agent --project <project_id> --agent <agent_id> \
+  --out /data/agents/worker.json
+
+# the orchestrator: same, plus the coordinator grant that lets it take the Nexus lease
+docker exec hivemind python -m hivemind --data-dir /data issue-token \
+  --role nexus --project <project_id> --agent <agent_id> \
+  --out /data/agents/nexus.json
+```
+
+```
+Credential saved to /data/agents/nexus.json. No token was printed.
+```
+
+The file is `0600` and holds `{token, project_id, agent_id, base_url}`. The CLI never echoes the
+token, and refuses to overwrite an existing file.
+
+**Two traps, both of which cost a debugging session:**
+
+1. **`base_url` is written as `http://127.0.0.1:8765`.** From any other container that is the agent's
+   own loopback, not your server. Rewrite it to the service name before mounting:
+   ```bash
+   docker exec hivemind python -c "
+   import json; p='/data/agents/worker.json'; d=json.load(open(p))
+   d['base_url']='http://hivemind:8765'; open(p,'w').write(json.dumps(d))"
+   ```
+2. **Every POST needs an `Idempotency-Key` header.** Without it the API answers
+   `{"error":{"code":"idempotency_key_required"}}` -- not a 400, and easy to misread as a bad body.
+
+Then run the agent's MCP server against that credential:
+
+```bash
+docker run -i --rm --network hivemind \
+  -v hivemind-data:/data:ro \
+  -e HIVEMIND_CONFIG=/data/agents/worker.json \
+  ghcr.io/christophersims/hivemind:latest mcp
+```
+
+`HIVEMIND_CONFIG` is the whole contract: the MCP server reads `base_url` and `token` from that file
+and adds no authority of its own. Or skip the file and pass `-e HIVEMIND_BASE_URL=... -e
+HIVEMIND_TOKEN=...`; the entrypoint writes a `0600` config for you.
+
+Verified end to end from a second container: `initialize` and `tools/list` succeed, a read of its own
+project returns `200`, and the same credential trying to create another agent gets
+`{"code":"administrator_required"}`.
+
+### Roles and what they reach
+
+| `issue-token --role` | Stored as | Authority |
+|---|---|---|
+| `agent` | agent | read/write inside its own project, as its own agent |
+| `nexus` | agent + `coordinator` | the above, **plus** the right to acquire the Nexus lease |
+| `human` | human | a person's principal, not an agent identity |
+| `observer` | observer | read-only |
+
+`--capture-authority` is a separate widening and is independent of all four.
+
+### The Nexus role
+
+Being `nexus` is a **grant, not a title**. The credential can *acquire* orchestration; it does not
+hold it. Authority comes from the lease:
+
+```bash
+# 1. the agent starts a run (POST /v1/runs with its own credential)
+# 2. it takes the lease
+curl -X POST http://127.0.0.1:8765/v1/projects/<project_id>/nexus:acquire \
+  -H "authorization: Bearer $NEXUS_TOKEN" -H 'content-type: application/json' \
+  -H "idempotency-key: lease-$(date +%s)" \
+  -d '{"agent_id":"<agent_id>","run_id":"<run_id>","requested_ttl_seconds":60}'
+```
+
+That returns a `coordinator_epoch`. Every control (`POST /v1/controls`) must carry it, and:
+
+- **one orchestrator at a time** -- acquiring bumps the project epoch, so a second acquire gets
+  `coordinator_already_active`, and a stale epoch gets `stale_coordinator_epoch`;
+- **it expires** -- `requested_ttl_seconds`, renewable via `nexus:renew`;
+- **delegation is bounded** -- a `nexus-grant` names which agents and which actions
+  (`pause`, `cancel`, ...) the orchestrator may touch; anything outside it is `403`;
+- **it is not admin** -- the lease holder still gets `administrator_required` for principals,
+  projects and credentials.
+
+A plain `agent` credential attempting `nexus:acquire` gets `403 coordinator_grant_required`. MCP
+exposes this as `nexus_acquire_role` (take the lease) and `nexus_control_agent` (typed,
+revision-checked control).
+
 ## Configuration
 
 | Variable | Default | Meaning |

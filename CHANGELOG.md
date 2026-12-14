@@ -22,6 +22,13 @@ describes the request/response contract, not this release.
   raises instead of storing a zero vector that would look like a successful write. The
   `-embeddings` image bakes the pinned model (Apache-2.0, 744M parameters, revision
   `914f7f89`) into `/opt/hf` at build time, so a container never downloads at start.
+- **`--role nexus`**, a first-class orchestrator credential. Being an orchestrator already existed as
+  a grant plus a lease (`issue-token --coordinator` then `nexus:acquire`), and `agent_studio` already
+  reported `effective_role: "nexus"` for the lease holder, but reaching it required knowing the
+  incantation. `issue-token --role nexus --agent <id>` now mints it in one command. The stored role
+  stays `agent` with the coordinator bit set, so every existing authorization check keeps its meaning:
+  the grant lets the credential *acquire* orchestration, and the lease -- one per project, epoch
+  fenced, expiring, bounded by `nexus-grant` delegation -- is what actually authorizes it.
 - **`hivemind serve --host`** (default stays loopback), **`hivemind embed-serve`**, and
   **`HIVEMIND_DASHBOARD_DIST`** so the dashboard directory is explicit rather than inferred from
   where the package happens to be installed.
