@@ -302,6 +302,32 @@ cannot pass or fail it. Reproduced live: loaded the app, changed one string so t
 Administration chunk got a new hash, clicked Operations -- the page reloaded itself once and
 rendered the view.
 
+### 1.17 Ctrl+C returns even with the dashboard open
+
+`INFO: Shutting down` and then nothing, indefinitely. Uvicorn drains open connections *before*
+it runs the lifespan shutdown, and a browser's `EventSource` never closes on its own; the live
+stream loops forever on a heartbeat, so the dashboard being open was enough to hold the
+process. The interrupt had worked -- there was just nothing to interrupt.
+
+Two parts, and the first is the fix:
+
+- **The signal releases the streams.** `hivemind/serving.py` subclasses `uvicorn.Server` and
+  overrides `handle_exit` to call `live_state.stop_streams()` before handing over. `feed()`
+  waits on that event instead of a bare `asyncio.sleep(interval)`, so it wakes immediately
+  rather than after the next heartbeat. Measured: **0.17s** to a full "Application shutdown
+  complete" with an SSE client attached.
+- **A graceful timeout is the backstop, not the mechanism.** `timeout_graceful_shutdown=3`
+  covers a connection that is not one of ours. Both entry points (`hivemind serve` and
+  `scripts/serve_ui.py`) go through `serving.serve` for this reason; reverting either to
+  `uvicorn.run` reintroduces the hang exactly.
+
+`reset_streams()` runs at lifespan startup, because an event left set by a previous app in the
+same process would end every new stream instantly -- the kind of bug that only shows up in
+tests. The counterfactual was measured, not assumed: the same probe against plain
+`uvicorn.run` was still running after 12s, the same probe against `serving.serve` finished in
+0.17s. `tests/test_serving_shutdown.py` pins all four pieces (stream ends on the signal, a
+reset stream serves again, `handle_exit` releases first, the timeout stays bounded).
+
 ---
 
 ## 2. Still queued

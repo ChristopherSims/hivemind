@@ -545,7 +545,6 @@ def main():
         elif args.command == "serve":
             if args.open and not args.enable_ui:
                 raise ValueError("--open requires --enable-ui")
-            import uvicorn
             os.environ.setdefault("HF_HOME", str(directory / "models"))
             if not (directory / "owner.json").exists():
                 raise ValueError("Initialize the data directory first")
@@ -555,7 +554,8 @@ def main():
             app = create_app(directory, encoder, capability_options=options, enable_ui=args.enable_ui)
             if args.open:
                 webbrowser.open(f"http://127.0.0.1:{args.port}/")
-            uvicorn.run(app, host="127.0.0.1", port=args.port)
+            from .serving import serve
+            serve(app, host="127.0.0.1", port=args.port)
         elif args.command == "backup":
             import sqlite3
             store = Store(directory)

@@ -149,11 +149,16 @@ async def feed(request, snapshot, *, cursor=None, interval=HEARTBEAT_SECONDS, sl
     project access every time, raising ``Problem`` when access was revoked. Only
     terminal authorization failures end the stream with a terminal frame;
     anything else propagates so a transient failure stays a transient failure.
+
+    The loop also watches ``stopping_event``: uvicorn waits for open connections before it runs
+    the lifespan shutdown, and a browser's ``EventSource`` never closes on its own, so without
+    this an open dashboard tab makes Ctrl+C look like a hang.
     """
     sleep = asyncio.sleep if sleep is None else sleep
+    stopping = stopping_event()
     current = bound_cursor(request, cursor)
     last_lease = None
-    while not await request.is_disconnected():
+    while not stopping.is_set() and not await request.is_disconnected():
         try:
             fresh, lease = snapshot()
         except Exception as failure:  # noqa: BLE001 - re-raised unless terminal
@@ -171,4 +176,35 @@ async def feed(request, snapshot, *, cursor=None, interval=HEARTBEAT_SECONDS, sl
             current = fresh
         else:
             yield KEEPALIVE
-        await sleep(interval)
+        if stopping.is_set():
+            return
+        if sleep is asyncio.sleep:
+            # Wake on shutdown rather than sitting out the whole heartbeat interval.
+            try:
+                await asyncio.wait_for(stopping.wait(), timeout=interval)
+            except asyncio.TimeoutError:
+                pass
+        else:
+            await sleep(interval)
+
+
+_stopping = None
+
+
+def stopping_event():
+    """The shutdown signal shared by every open stream, created on first use."""
+    global _stopping
+    if _stopping is None:
+        _stopping = asyncio.Event()
+    return _stopping
+
+
+def stop_streams():
+    """Ask every SSE loop to return. Safe to call from a signal handler."""
+    stopping_event().set()
+
+
+def reset_streams():
+    """Fresh signal for a new server: a stopped event would end every stream immediately."""
+    global _stopping
+    _stopping = None

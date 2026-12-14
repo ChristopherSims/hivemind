@@ -261,7 +261,6 @@ def main(argv: list[str] | None = None) -> int:
         sys.path.insert(0, str(ROOT))
     os.environ.setdefault("HF_HOME", str(directory / "models"))
 
-    import uvicorn
     from hivemind.api import create_app
     from hivemind.indexes import Gemma
     from hivemind.model_wiring import integration_options
@@ -274,7 +273,8 @@ def main(argv: list[str] | None = None) -> int:
     if not args.no_open:
         webbrowser.open(f"http://127.0.0.1:{args.port}/")
     print(f"Serving http://127.0.0.1:{args.port}/ (Ctrl+C to stop)", flush=True)
-    uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="info")
+    from hivemind.serving import serve
+    serve(app, host="127.0.0.1", port=args.port, log_level="info")
     return 0
 
 

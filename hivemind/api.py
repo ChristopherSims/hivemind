@@ -144,6 +144,9 @@ def create_app(directory=".hivemind-data", encoder=None, workers=True, capabilit
 
     @asynccontextmanager
     async def lifespan(app):
+        # A fresh shutdown signal: a previous app in this process (a test, a reload) may have
+        # stopped the streams it owned, and an already-set event would end every new one.
+        live_state.reset_streams()
         task = asyncio.create_task(worker()) if workers else None
         yield
         pipeline = getattr(app.state, "memory_pipeline", None)

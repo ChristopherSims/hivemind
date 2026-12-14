@@ -177,6 +177,10 @@ is in `dashboard/dist`, so a source edit with no `npm run build` serves the prev
 it looks correct and is not the code you just wrote. `serve_ui.py` exists so that mistake
 does not need remembering.
 
+Ctrl+C stops the server even with the dashboard open. The browser's live stream never closes on
+its own and the server drains connections before shutting down, so the interrupt releases the
+streams first; anything else holding a connection is cut off after three seconds.
+
 ## Connect agents
 
 See [runtime setup](docs/adapters.md) for Droid and Oh my Pi, and
