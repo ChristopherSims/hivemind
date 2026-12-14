@@ -3,7 +3,7 @@
 ![Hivemind: connected white agent nodes around a gold Nexus, on a green code-rain background](docs/assets/hivemind-banner.png)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-gold?style=flat-square)](LICENSE)
-[![Version](https://img.shields.io/badge/version-0.1.0-orange?style=flat-square)](VERSION)
+[![Version](https://img.shields.io/badge/version-0.1.1-orange?style=flat-square)](VERSION)
 [![Python: 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776AB?style=flat-square&logo=python&logoColor=white)](pyproject.toml)
 [![Agent integrations](https://img.shields.io/badge/Agents-Factory%20%7C%20Oh%20my%20Pi-22c55e?style=flat-square)](docs/adapters.md)
 
@@ -233,6 +233,13 @@ Controlled adapters deny new mutations when the service or claim cannot be valid
 Protect the data directory and credential files with your OS account permissions.
 On Windows, use a private directory with an appropriate inherited ACL.
 Do not expose this server to a LAN or deploy it as a shared/team service.
+
+## Releases
+
+The current release is **0.1.1**; see [CHANGELOG.md](CHANGELOG.md) for what changed. `VERSION` at
+the repository root is the single source of the release version -- `hivemind.__version__`, the
+hatch build and the health endpoints all read it. The wire protocol version in `/v1` envelopes
+stays `0.1.0`: it describes the request/response contract, not the release.
 
 ## License
 
