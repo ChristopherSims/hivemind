@@ -140,27 +140,44 @@ isolated harness on its own port (5214–5218) and, where a real server matters,
 fixture-backed case. `operations-dashboard.spec.ts` (336 lines) **pre-existed**; only
 the metrics cases in it are mine.
 
+### 1.9 Task and goal creation
+
+`POST /v1/tasks` and `POST /v1/goals` had no dashboard caller; both views were
+read-only. They now create through the canonical endpoints only -- no new route, no
+client-side re-derivation of who may write. `dashboard/src/QuickCreate.tsx` mounts a
+`NewTaskForm` in `TaskRunWorkspace`'s header and a `NewGoalForm` in `GoalBoardView`'s;
+`quick-create.ts` holds the contracts.
+
+The form is small; the failure surface is the feature. Three outcomes stay distinct
+because they permit different next actions:
+
+- **validation** -- refused in the browser, nothing sent, key untouched;
+- **refused** (definitive 4xx) -- the server created nothing, so the frozen key is
+  released and a corrected form submits under a fresh one;
+- **ambiguous** (network drop, timeout, 5xx) -- the server may have committed, so the
+  frozen payload *and* its `Idempotency-Key` are kept and a retry replays exactly that
+  request. The canonical receipt deduplicates it, so a retry cannot create a duplicate
+  and the copy says so instead of guessing.
+
+A changed form is a new intent and therefore a new key; reusing a key across payloads
+is a canonical conflict. The created id is not trusted from the POST body: the host
+reloads the bounded page and opens the row through the existing selection path, which
+re-runs authorization. Goal creation clears any active filter first, so a new goal
+cannot be created and then appear to be missing.
+
 ---
 
 ## 2. Still queued
 
 Ordered by value per unit of risk.
 
-### 2.1 Task and goal creation — *not started*
-
-Both views are read-only. `POST /v1/tasks` and `POST /v1/goals` exist; nothing in
-`dashboard/src` calls them. Needs a create affordance in `TaskRunWorkspace` and
-`GoalBoardView`, idempotency keys, and the same role gating the server enforces. The
-interesting design question is not the form but the failure surface: a rejected create
-must not look like a silent no-op.
-
-### 2.2 Capture health inside the studio detail — *partially done*
+### 2.1 Capture health inside the studio detail -- *partially done*
 
 `CaptureTag` renders on strips and agent cards with gap detail. Not yet in the run
 cockpit (`RunView`) where an operator would actually investigate a gap; the missing
 pieces are the missing-source-sequence list and a link to the affected run.
 
-### 2.3 Artifact contracts — *not started*
+### 2.2 Artifact contracts -- *not started*
 
 `POST /v1/artifact-contracts`, `:revise`, `:revoke`, `:submit`, `GET …/submissions`,
 `GET …:gate` all exist with zero dashboard consumers. This is the largest untouched
@@ -168,18 +185,18 @@ surface: contract definition, submission review, and gate state per task depende
 Submissions carry `media_type`, so this is also the only path for structured file
 outputs.
 
-### 2.4 Git surface — *not started*
+### 2.3 Git surface -- *not started*
 
 `GET /v1/projects/{id}/git`, `/git:audit`, `POST /git:initialize`. Useful as a review
 panel beside the delivery inspector: branch, dirty count, recent revisions. No UI.
 
-### 2.5 Assisted unblocking — *not started*
+### 2.4 Assisted unblocking -- *not started*
 
 `POST /v1/projects/{id}/blocked-tasks:request` exists; `TaskRunWorkspace` can
 acknowledge and resolve requests but cannot file one. Small, and it closes the loop
 from "blocked" to "someone asked for help".
 
-### 2.6 Polish, deliberately deferred
+### 2.5 Polish, deliberately deferred
 
 - Timeline date separators (`VirtualTimeline` groups by sequence, not calendar day).
 - A global notice channel — `MentionFeedback` is the only `aria-live` region, so
@@ -220,8 +237,10 @@ from "blocked" to "someone asked for help".
   docs were grandfathered. It is now `/*.md`. Any new `docs/<feature>.md` must be
   verified with `git check-ignore -v` before assuming it was committed.
 
-**Where to start next.** Task/goal creation (§2.1): smallest surface, highest
-frequency of use, and it exercises the failure-path discipline above.
+**Where to start next.** Artifact contracts (§2.2): the largest untouched surface, and
+submissions carry `media_type`, so it is also the only path for structured file outputs.
+Before that, capture health in the run cockpit (§2.1) is a small closing of a loop the
+studio already half-keeps.
 
 **Known-broken-at-HEAD traps.** Nothing is broken at HEAD, but two things look broken
 if you verify the wrong way. First, do **not** use `git stash push -u` to test the

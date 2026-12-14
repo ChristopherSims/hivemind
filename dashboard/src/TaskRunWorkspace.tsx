@@ -17,6 +17,7 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {api, ApiError} from "./api";
 import {GraphView} from "./GraphView";
+import {NewTaskForm} from "./QuickCreate";
 import {TaskBudgetPanel} from "./TaskBudgetPanel";
 import {
   BlockedRequestView,
@@ -127,6 +128,8 @@ export function TaskRunWorkspace(props: TaskRunWorkspaceProps) {
     onErrorRef.current?.(message);
     return message;
   }, []);
+
+  const reportMessage = useCallback((message: string) => { onErrorRef.current?.(message); }, []);
 
   const clearProtectedDetail = useCallback(() => {
     setDetail(null);
@@ -407,6 +410,14 @@ export function TaskRunWorkspace(props: TaskRunWorkspaceProps) {
   const statuses = useMemo(() => Object.keys(page?.counts.by_status ?? {}).sort(), [page]);
   const canOperate = role === "admin" || role === "human";
 
+  /** Created task: reload the bounded page, then open it through the canonical
+   *  selection path so its detail comes from an authorized read, not the POST. */
+  const openCreatedTask = useCallback(async (taskId: string) => {
+    await load();
+    if (!mounted.current) return;
+    await select(taskId);
+  }, [load, select]);
+
   if (loading && !page) {
     return <section className="trw" data-testid="task-run-workspace">
       <p className="trw-status">Loading task workspace…</p>
@@ -430,6 +441,8 @@ export function TaskRunWorkspace(props: TaskRunWorkspaceProps) {
       </dl>
       {page.counts.truncated && <p className="trw-note">
         This project exceeds the bounded read; counts are partial. Filters apply only to loaded tasks.</p>}
+      <NewTaskForm project={project} onCreated={id => void openCreatedTask(id)}
+        onError={reportMessage} label="New task"/>
     </header>
 
     <div className="trw-filters">

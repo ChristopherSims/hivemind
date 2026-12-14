@@ -13,6 +13,7 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {ArrowUpRight, Flag, RefreshCw, TriangleAlert} from "lucide-react";
 import {api, ApiError} from "./api";
+import {NewGoalForm} from "./QuickCreate";
 import {
   filterGoals, holdLabel, readinessLabel, sortGoals, stateCounts, taskSummary,
   STATE_LABEL, type GoalBoard, type GoalFilter,
@@ -99,18 +100,29 @@ export function GoalBoardView({project, role, refreshVersion = 0, permissionKey 
   const current = visible.find(goal => goal.id === selected) ?? null;
   const agentName = useCallback((id: string | null) => id ?? "Unknown agent", []);
 
+  /** A created goal: reload, clear any filter that would hide it, then select. */
+  const openCreatedGoal = useCallback(async (goalId: string) => {
+    setFilter("all");
+    await load();
+    if (mounted.current) setSelected(goalId);
+  }, [load]);
+
   return <section className="goal-board" data-testid="goal-board" data-project={project}
     data-role={role} aria-busy={loading} aria-label="Goal board">
     <header className="goal-head">
       <div>
         <h2><Flag className="ui-icon" aria-hidden="true"/>Goals</h2>
         <p className="goal-note">
-          Objectives and their derived plan state. Read-only here — create, revise,
+          Objectives and their derived plan state. Creation happens here; revise, tick,
           and dispatch stay on the canonical goal endpoints.
         </p>
       </div>
-      <button type="button" className="outline-button" disabled={loading}
-        onClick={() => void load()}><RefreshCw className="ui-icon" aria-hidden="true"/>Refresh</button>
+      <div className="goal-head-actions">
+        <NewGoalForm project={project} onCreated={id => void openCreatedGoal(id)}
+          onError={onError} disabled={loading} label="New goal"/>
+        <button type="button" className="outline-button" disabled={loading}
+          onClick={() => void load()}><RefreshCw className="ui-icon" aria-hidden="true"/>Refresh</button>
+      </div>
     </header>
 
     {error && <p className="goal-error" role="alert" data-testid="goal-error">{error}</p>}

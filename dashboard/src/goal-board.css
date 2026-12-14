@@ -2,6 +2,8 @@
 .goal-board { display: flex; flex-direction: column; gap: 12px; padding: 4px 0 18px; }
 .goal-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
 .goal-head h2 { display: flex; align-items: center; gap: 7px; margin: 0; font-size: 18px; }
+.goal-head-actions { display: flex; align-items: flex-start; gap: 8px; flex-wrap: wrap;
+  justify-content: flex-end; }
 .goal-head h2 .ui-icon { width: 16px; height: 16px; color: var(--accent); }
 .goal-note { margin: 4px 0 0; font-size: 11px; line-height: 1.5; color: var(--muted);
   max-width: 62ch; }
