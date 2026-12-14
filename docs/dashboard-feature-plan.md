@@ -263,10 +263,23 @@ still wrong.) Second, `*.md` in `.gitignore` was repo-wide until `3401c94` narro
 to `/*.md`; if a new `docs/<feature>.md` seems absent from a commit, check
 `git check-ignore -v` before concluding it was dropped.
 
-**Verification baseline.** `pytest tests/test_chat_images.py tests/test_chat_media.py
-tests/test_agent_studio.py tests/test_goal_board.py tests/test_operations_metrics.py
-tests/test_delivery_requeue.py tests/test_budget_surface_disabled.py
-tests/test_workspace_navigation.py` → 63 passed. `npx tsc --noEmit` clean,
-`npx vite build` green. Playwright specs each boot their own vite on 5214–5218;
-`reuseExistingServer` stays false, and a stray `scripts/browser_fixture.py` on 8766
-must be killed before a fixture-backed run.
+**Verification baseline.** The whole suite is the real gate: `pytest -q` → **1895
+passed, 30 skipped, 0 failed** (18m07s on this host, including the new blocked-task and
+capture-health modules). The nine-file subset
+(`tests/test_chat_images.py tests/test_chat_media.py tests/test_agent_studio.py
+tests/test_goal_board.py tests/test_operations_metrics.py tests/test_delivery_requeue.py
+tests/test_budget_surface_disabled.py tests/test_workspace_navigation.py
+tests/test_run_stream_capture.py`) → 70 passed, which is the fast check while iterating.
+`npx tsc --noEmit` clean, `npx vite build` green. Playwright specs each boot their own
+vite on 5214–5219; `reuseExistingServer` stays false, and a stray
+`scripts/browser_fixture.py` on 8766 must be killed before a fixture-backed run.
+
+**Two traps in that run, both now fixed, worth not re-learning.** A failing
+`test_blocked_task_sdk_integration` / `test_task_run_workspace` pair meant the root
+registration was seeding `BlockedTasksPolicy()` (whose `explain_enabled` defaults to
+True), so blocked-task explanations were published everywhere without an operator
+opt-in; the default is now explicitly disabled (`d515b2a`). And `Path.as_uri()` emits
+`file:///C:/...`, which Git for Windows 2.56 reads as the POSIX path `/C:/...` and
+rejects, so `tests/test_worker_repository.py` now builds `file://C:/...` instead
+(`c356544`). A plain local path is not a substitute: Git ignores `--depth` for local
+clones.
