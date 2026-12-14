@@ -47,7 +47,10 @@ def install(app, service, principal, command, envelope, options=None):
         module = import_module(f"hivemind.{name}")
         module_options = dict((options or {}).get(name, {}))
         if name == "blocked_tasks":
-            module_options.setdefault("policy", module.BlockedTasksPolicy())
+            # Root registration installs the capability DISABLED: no routes, no
+            # blocked view. Enabling is an explicit operator opt-in
+            # (blocked_tasks.explain_enabled / requests_enabled in the config).
+            module_options.setdefault("policy", module.BlockedTasksPolicy(explain_enabled=False))
         if name == "memory_event_bridge":
             module.install(app, service, app.state.memory_lifecycle, principal, command,
                            envelope, **module_options)
