@@ -42,11 +42,25 @@ RUN if [ "$WITH_EMBEDDINGS" = "1" ]; then \
         uv pip install --python /opt/venv/bin/python --torch-backend=cpu \
             "torch==2.14.1" "torchvision==0.29.1"; \
     fi
+# The lock's linux resolution of torch carries the CUDA stack as hard requirements (nvidia-*,
+# triton: several gigabytes that cannot run on a CPU host), and `-r` installs every listed line --
+# including replacing the CPU torch installed above. So export without hashes, strip those lines,
+# and let the pinned sentence-transformers/transformers requirements be satisfied by what is
+# already installed.
+#
+# The pattern must NOT anchor `==` after `nvidia-`: those lines read `nvidia-cublas==13.1.1.3 ;
+# sys_platform == 'linux'`, so `^(...|nvidia-)==` matches nothing. The guard below is what proves
+# the filter worked -- a count of zero against the same broken pattern proves the opposite.
 RUN set -eu; extras="--extra mcp"; \
     if [ "$WITH_EMBEDDINGS" = "1" ]; then extras="$extras --extra embedding"; fi; \
     # shellcheck disable=SC2086
-    uv export --locked --no-dev --no-emit-project $extras -o /tmp/requirements.txt; \
-    uv pip install --python /opt/venv/bin/python -r /tmp/requirements.txt
+    uv export --locked --no-dev --no-emit-project --no-hashes $extras -o /tmp/requirements.txt; \
+    grep -vE '^(torch|torchvision|torchaudio|nvidia-|triton)' /tmp/requirements.txt \
+        > /tmp/requirements-no-cuda.txt; \
+    if grep -qE '^(torch|torchvision|torchaudio|nvidia-|triton)' /tmp/requirements-no-cuda.txt; then \
+        echo "CUDA stack survived the filter; refusing to build a CPU image" >&2; exit 1; \
+    fi; \
+    uv pip install --python /opt/venv/bin/python -r /tmp/requirements-no-cuda.txt
 
 # --- runtime ----------------------------------------------------------------
 FROM python:${PYTHON_VERSION}-slim-bookworm AS runtime
@@ -75,7 +89,8 @@ RUN chmod 0755 /usr/local/bin/hivemind-entrypoint \
  && mkdir -p /data /opt/hf \
  && chown -R hivemind:hivemind /data /app /opt/hf \
  && if [ "$WITH_EMBEDDINGS" = "1" ]; then \
-        python -m hivemind download-model; \
+        python -c "import torch, sys; sys.exit(0 if torch.version.cuda is None else 1)" \
+        && python -m hivemind download-model; \
     fi \
  && chown -R hivemind:hivemind /opt/hf
 USER hivemind

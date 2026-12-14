@@ -36,6 +36,13 @@ describes the request/response contract, not this release.
 
 ### Fixed
 
+- **The `-embeddings` image installed the CUDA stack.** `uv pip install -r <export>` installs every
+  listed line, and the lock's linux resolution of `torch==2.14.1` carries `nvidia-*` and `triton` as
+  hard requirements -- so the export step *replaced* the CPU torch wheel installed a layer earlier
+  and pulled several gigabytes that cannot run without a GPU. The export is now filtered (and the
+  filter is asserted, so it fails the build instead of shipping) and the runtime asserts
+  `torch.version.cuda is None` before downloading weights. Verified inside the image:
+  `torch 2.14.1+cpu`, `cuda None`, zero nvidia/triton packages.
 - **The cgroup drain test patched the process clock.** `linux.time` *is* the `time` module, so
   stubbing `monotonic` on it applied process-wide and any other thread's timer call drained the
   test's two-value iterator -- one failure in 1921 during a full-suite run, passing in isolation.

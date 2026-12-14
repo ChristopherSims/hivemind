@@ -4,10 +4,11 @@ Two images from one Dockerfile:
 
 | Image | What is inside | Rough size |
 |---|---|---|
-| `hivemind:<version>` | API, dashboard bundle, MCP (stdio + HTTP), `git` | ~350 MB |
-| `hivemind:<version>-embeddings` | the same, plus `google/embeddinggemma-2` baked in and torch (CPU) | ~3 GB |
+| `hivemind:<version>` | API, dashboard bundle, MCP (stdio + HTTP), `git` | 420 MB on disk |
+| `hivemind:<version>-embeddings` | the same, plus `google/embeddinggemma-2` baked in and torch (CPU) | 4.6 GB on disk, 1.3 GB to pull |
 
-The slim image carries no torch on purpose. The embedding model is 744M parameters; it belongs in
+The slim image carries no torch on purpose. The embedding model is 744M parameters (1.49 GB of
+weights); it belongs in
 its own process, and the API reaches it over HTTP. The embeddings image exists for hosts that want
 retrieval without a separate service.
 
@@ -121,8 +122,8 @@ The compose file maps `HIVEMIND_EMBEDDING_URL` from your environment, so set
 ## Build from source
 
 ```bash
-docker build -t hivemind:dev .                                  # slim
-docker build --build-arg WITH_EMBEDDINGS=1 -t hivemind:emb .    # with the model (slow: ~1.5GB)
+docker build -t hivemind:dev .                                  # slim, ~1 min warm
+docker build --build-arg WITH_EMBEDDINGS=1 -t hivemind:emb .    # + 1.49 GB of weights, ~10 min cold
 docker run --rm -p 127.0.0.1:8765:8765 -v hivemind-dev:/data hivemind:dev
 ```
 
