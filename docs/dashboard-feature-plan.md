@@ -271,6 +271,37 @@ Five browser tests in `dashboard/tests/composer-layout.spec.ts` (one control, th
 Escape focus, image drop, text-file drop, and the height bounds) plus the three upload specs.
 The thread pane uses the same control.
 
+### 1.16 A stale shell is a cache bug, not a network bug
+
+Clicking Administration after a rebuild failed with "Failed to fetch dynamically imported
+module: /assets/Administration-BWqSafjo.js" -- a network-shaped message for what was really a
+cached page asking for a build that no longer exists. Vite writes content-hashed names and
+empties `dist/assets` on every build, so the moment a chunk changes, every shell still holding
+the old name points at deleted files. Nothing about the request was wrong; the page was.
+
+Three parts, and each one is load-bearing:
+
+- **The shell is never cached.** `ui()` serves `index.html` with `Cache-Control: no-store`.
+  Starlette sends no cache header by default, so browsers cache HTML heuristically -- and a
+  cached shell is by definition a page that names the previous build's chunks.
+- **Hashed chunks are cached forever.** `/assets` is served by a `StaticFiles` subclass that
+  stamps `public, max-age=31536000, immutable`, because the name *is* the content hash. This is
+  only safe *because* the shell is uncached.
+- **A failed dynamic import costs one reload.** Vite fires `vite:preloadError` when an
+  `import()` rejects; the handler reloads once, which lands on the shell that names the chunks
+  actually on disk. Guarded to one reload per 30s in `sessionStorage`, so a genuinely broken
+  build shows its error instead of flickering.
+
+The distinction matters for reading the symptom: the ErrorBoundary's "Retry view" re-requests
+the *same* dead URL, so retrying cannot work, and the message blames the network for a
+deployment. Both new backend tests (`tests/test_ui_shell_cache.py`) check the headers and that a
+missing chunk is a 404 rather than index.html -- answering a `.js` request with HTML would be
+reported by the browser as a syntax error. `dashboard/tests/chunk-reload.spec.ts` pins the
+one-reload behaviour and the guard, asserted by document identity so a navigation-event race
+cannot pass or fail it. Reproduced live: loaded the app, changed one string so the
+Administration chunk got a new hash, clicked Operations -- the page reloaded itself once and
+rendered the view.
+
 ---
 
 ## 2. Still queued

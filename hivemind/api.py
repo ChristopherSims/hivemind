@@ -1473,13 +1473,28 @@ def create_app(directory=".hivemind-data", encoder=None, workers=True, capabilit
 
     assets = Path(__file__).resolve().parent.parent / "dashboard" / "dist"
     if (assets / "assets").exists():
-        app.mount("/assets", StaticFiles(directory=assets / "assets"), name="assets")
+
+        class HashedAssets(StaticFiles):
+            """Every name under `assets/` carries the content hash, so a file that exists is
+            immutable. Without this header a browser heuristically caches the shell and the
+            chunks it names, and a rebuild deletes those chunks -- the next view click then
+            fails with "Failed to fetch dynamically imported module"."""
+
+            async def get_response(self, path, scope):
+                response = await super().get_response(path, scope)
+                if response.status_code == 200:
+                    response.headers["cache-control"] = "public, max-age=31536000, immutable"
+                return response
+
+        app.mount("/assets", HashedAssets(directory=assets / "assets"), name="assets")
 
     async def ui():
         if not (assets / "index.html").exists():
             return JSONResponse({"message": "Build the dashboard: cd dashboard; npm install; npm run build"},
                                 status_code=503)
-        return FileResponse(assets / "index.html")
+        # The shell names the current chunk hashes, so it must never be reused: a cached
+        # index.html is a page that asks for the previous build's files.
+        return FileResponse(assets / "index.html", headers={"Cache-Control": "no-store"})
 
     app.add_api_route("/", ui, methods=["GET"], include_in_schema=False)
     app.add_api_route("/projects/{project_id}/board", ui, methods=["GET"], include_in_schema=False)

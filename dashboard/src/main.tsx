@@ -50,6 +50,28 @@ const RunView = lazy(() => import("./RunView").then(m => ({default: m.RunView}))
 const AppViewer = lazy(() => import("./AppViewer").then(m => ({default: m.AppViewer})));
 const AgentStudio = lazy(() => import("./AgentStudio").then(m => ({default: m.AgentStudio})));
 
+/**
+ * A rebuild replaces every hashed chunk name, so a page opened before the rebuild asks for
+ * files that no longer exist and the view dies with "Failed to fetch dynamically imported
+ * module" -- a message about the network for what is really a stale shell. Vite fires
+ * `vite:preloadError` when a dynamic import fails; the shell that is now on disk names the
+ * current chunks, so one reload repairs it.
+ *
+ * Guarded to one reload per 30s: if a genuinely broken build is deployed, reloading forever
+ * would trade a readable error for a flickering page.
+ */
+const PRELOAD_RELOAD_KEY = "hivemind.preload.reload.v1";
+const PRELOAD_RELOAD_WINDOW_MS = 30_000;
+window.addEventListener("vite:preloadError", () => {
+  let last = 0;
+  try { last = Number(window.sessionStorage.getItem(PRELOAD_RELOAD_KEY) ?? 0) || 0; }
+  catch { /* storage denied: fall through and reload, the guard is a courtesy */ }
+  if (Date.now() - last < PRELOAD_RELOAD_WINDOW_MS) return;
+  try { window.sessionStorage.setItem(PRELOAD_RELOAD_KEY, String(Date.now())); }
+  catch { /* ignore storage errors */ }
+  window.location.reload();
+});
+
 const VIEWER_PREF_PREFIX = "hivemind.viewer.enabled.v1.";
 function readViewerEnabled(projectId: string): boolean {
   if (!projectId) return false;
