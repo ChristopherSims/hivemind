@@ -15,10 +15,12 @@ import {
   contractStatusLabel,
   contractStatusNote,
   contractsUnavailable,
+  draftsFromContract,
   gateDiagnosticNote,
   gateSummary,
   outputBound,
   outputLabel,
+  revisePayload,
 } from "./contracts";
 import {classifyCreateFailure, failureCopy, mintKey, nextSubmission,
   type CreateFailure, type FrozenSubmission} from "./quick-create";
@@ -63,6 +65,8 @@ export function ContractsPanel({project, taskId, dependencies, canOperate = fals
   // The confirmation lives here, not in the form: a successful declaration reloads the
   // panel, which unmounts the form and would take its own notice with it.
   const [notice, setNotice] = useState("");
+  /** The contract being revised; null means the editor is declaring a new one. */
+  const [revising, setRevising] = useState<ContractView | null>(null);
   const onErrorRef = useRef(onError);
   useEffect(() => { onErrorRef.current = onError; }, [onError]);
 
@@ -148,8 +152,12 @@ export function ContractsPanel({project, taskId, dependencies, canOperate = fals
               </p>
               {revoked && <p className="trw-note trw-contract-note">{revoked}</p>}
               {canOperate && contract.status === "active" &&
-                <RevokeContract contract={contract}
-                  onDone={message => { setNotice(message); setReload(value => value + 1); }}/>}
+                <div className="trw-contract-controls">
+                  <button type="button" data-testid={`trw-contract-revise-${contract.id}`}
+                    onClick={() => setRevising(contract)}>Revise…</button>
+                  <RevokeContract contract={contract}
+                    onDone={message => { setNotice(message); setReload(value => value + 1); }}/>
+                </div>}
               {Array.isArray(contract.outputs) && contract.outputs.length > 0
                 ? <ul className="trw-contract-outputs">
                     {contract.outputs.map(output => <li key={output.name}>
@@ -168,7 +176,10 @@ export function ContractsPanel({project, taskId, dependencies, canOperate = fals
       {notice}</p>}
 
     {canOperate && taskId && <ContractComposer project={project} taskId={taskId}
-      onCreated={message => { setNotice(message); setReload(value => value + 1); }}/>}
+      contract={revising} onClose={() => setRevising(null)}
+      onCreated={message => {
+        setRevising(null); setNotice(message); setReload(value => value + 1);
+      }}/>}
 
     {dependencies.length > 0 && <div className="trw-gates" data-testid="trw-gates">
       <h5>Dependency gates</h5>
@@ -214,9 +225,12 @@ export function ContractsPanel({project, taskId, dependencies, canOperate = fals
  * submit, a definitive refusal releases the key, and an ambiguous outcome keeps both so
  * a retry replays the exact request instead of declaring the contract twice.
  */
-function ContractComposer({project, taskId, onCreated}: {
+function ContractComposer({project, taskId, contract = null, onClose, onCreated}: {
   project: string;
   taskId: string;
+  /** When set, the editor revises this contract instead of declaring a new one. */
+  contract?: ContractView | null;
+  onClose?: () => void;
   onCreated: (message: string) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -232,6 +246,17 @@ function ContractComposer({project, taskId, onCreated}: {
     return () => { mounted.current = false; };
   }, []);
 
+  // Opening the editor on a contract seeds it from what that contract actually declares.
+  // A different contract is a different intent, so the frozen submission is dropped.
+  useEffect(() => {
+    if (!contract) return;
+    frozen.current = null;
+    setFailure(null); setLocal("");
+    setTitle(contract.title ?? "");
+    setDrafts(draftsFromContract(contract));
+    setOpen(true);
+  }, [contract]);
+
   function edit(index: number, change: Partial<OutputDraft>) {
     setDrafts(current => current.map((draft, position) =>
       position === index ? {...draft, ...change} : draft));
@@ -241,22 +266,32 @@ function ContractComposer({project, taskId, onCreated}: {
     frozen.current = null;
     setTitle(""); setDrafts([blankOutput()]);
     setLocal(""); setFailure(null); setOpen(false);
+    // Clearing the parent's target is what lets the same contract be reopened later;
+    // without it the effect would not fire again for an identical reference.
+    onClose?.();
   }
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (busy) return;
     setLocal(""); setFailure(null);
-    const built = contractPayload(project, taskId, title, drafts);
+    const built = contract
+      ? revisePayload(contract, title, drafts)
+      : contractPayload(project, taskId, title, drafts);
     if (!built.ok) { setLocal(built.message); return; }
     const submission = nextSubmission(frozen.current, built.value, mintKey);
     frozen.current = submission;
     setBusy(true);
     try {
-      await api("artifact-contracts", "POST", submission.payload, undefined, submission.key);
+      const path = contract
+        ? `artifact-contracts/${encodeURIComponent(contract.id)}:revise`
+        : "artifact-contracts";
+      await api(path, "POST", submission.payload, undefined, submission.key);
       if (!mounted.current) return;
       reset();
-      onCreated("Contract recorded. It binds this task from now on.");
+      onCreated(contract
+        ? `Contract "${title.trim()}" revised.`
+        : "Contract recorded. It binds this task from now on.");
     } catch (cause) {
       if (!mounted.current) return;
       const next = classifyCreateFailure(cause);
@@ -274,7 +309,7 @@ function ContractComposer({project, taskId, onCreated}: {
 
   return <form className="trw-contract-form" aria-label="Declare an artifact contract"
     data-testid="trw-contract-form" onSubmit={submit}>
-    <h5>New contract</h5>
+    <h5>{contract ? `Revise "${contract.title}"` : "New contract"}</h5>
     <label htmlFor={`contract-title-${taskId}`}>
       <span>Title</span>
       <input id={`contract-title-${taskId}`} value={title} disabled={busy} maxLength={512}
@@ -368,7 +403,7 @@ function ContractComposer({project, taskId, onCreated}: {
         onClick={() => setDrafts(current => [...current, blankOutput()])}>Add output</button>
       <button type="button" disabled={busy} onClick={reset}>Cancel</button>
       <button className="primary" disabled={busy} data-testid="trw-contract-submit">
-        {busy ? "Recording…" : "Record contract"}</button>
+        {busy ? "Recording…" : contract ? "Save revision" : "Record contract"}</button>
     </div>
     {local && <p className="trw-error" role="alert" data-testid="trw-contract-local">
       {local}</p>}

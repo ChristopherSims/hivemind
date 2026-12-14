@@ -242,12 +242,8 @@ export function outputPayload(draft: OutputDraft): {ok: true; value: Record<stri
   return {ok: true, value};
 }
 
-/** The exact `ContractCreate` body, or the first reason it cannot be built. */
-export function contractPayload(project: string, taskId: string, title: string,
-  drafts: OutputDraft[]): {ok: true; value: Record<string, unknown>} | {ok: false; message: string} {
-  const trimmed = title.trim();
-  if (!trimmed) return {ok: false, message: "A contract needs a title."};
-  if (trimmed.length > TITLE_MAX) return {ok: false, message: `Titles are at most ${TITLE_MAX} characters.`};
+function buildOutputs(drafts: OutputDraft[]):
+  {ok: true; value: Record<string, unknown>[]} | {ok: false; message: string} {
   if (drafts.length === 0) return {ok: false, message: "A contract needs at least one output."};
   if (drafts.length > CONTRACT_OUTPUT_LIMIT) {
     return {ok: false, message: `A contract declares at most ${CONTRACT_OUTPUT_LIMIT} outputs.`};
@@ -262,5 +258,61 @@ export function contractPayload(project: string, taskId: string, title: string,
   if (new Set(names).size !== names.length) {
     return {ok: false, message: "Output names must be unique within a contract."};
   }
-  return {ok: true, value: {project_id: project, task_id: taskId, title: trimmed, outputs}};
+  return {ok: true, value: outputs};
+}
+
+/** The exact `ContractCreate` body, or the first reason it cannot be built. */
+export function contractPayload(project: string, taskId: string, title: string,
+  drafts: OutputDraft[]): {ok: true; value: Record<string, unknown>} | {ok: false; message: string} {
+  const trimmed = title.trim();
+  if (!trimmed) return {ok: false, message: "A contract needs a title."};
+  if (trimmed.length > TITLE_MAX) return {ok: false, message: `Titles are at most ${TITLE_MAX} characters.`};
+  const built = buildOutputs(drafts);
+  if (!built.ok) return built;
+  return {ok: true, value: {project_id: project, task_id: taskId, title: trimmed,
+    outputs: built.value}};
+}
+
+/** Seed the editor from a contract the operator is about to revise. */
+export function draftsFromContract(contract: ContractView): OutputDraft[] {
+  const outputs = Array.isArray(contract.outputs) ? contract.outputs : [];
+  if (!outputs.length) return [blankOutput()];
+  return outputs.map(output => {
+    const draft = blankOutput(output.type ?? "json");
+    draft.name = output.name ?? "";
+    draft.media_type = output.media_type ?? (output.type === "text" ? "text/markdown" : "");
+    if (output.type === "json" && output.schema != null) {
+      draft.schemaText = JSON.stringify(output.schema, null, 2);
+    }
+    const min = typeof output.min_length === "number" ? String(output.min_length) : "";
+    const max = typeof output.max_length === "number" ? String(output.max_length) : "";
+    const bytes = typeof output.max_bytes === "number" ? String(output.max_bytes) : "";
+    const checks = Array.isArray(output.checks) ? output.checks.join(", ") : "";
+    draft.min_length = min; draft.max_length = max;
+    draft.max_bytes = bytes; draft.checks = checks;
+    return draft;
+  });
+}
+
+/**
+ * The exact `ContractRevise` body.
+ *
+ * The revision carries the revision it was written against, so a stale editor is refused
+ * rather than silently overwriting somebody else's change. The title is only sent when it
+ * actually changed: the model requires a revision to change something, and re-sending an
+ * identical title would look like an edit that is not one.
+ */
+export function revisePayload(contract: ContractView, title: string, drafts: OutputDraft[]):
+  {ok: true; value: Record<string, unknown>} | {ok: false; message: string} {
+  const trimmed = title.trim();
+  if (!trimmed) return {ok: false, message: "A contract needs a title."};
+  if (trimmed.length > TITLE_MAX) return {ok: false, message: `Titles are at most ${TITLE_MAX} characters.`};
+  const built = buildOutputs(drafts);
+  if (!built.ok) return built;
+  const value: Record<string, unknown> = {
+    expected_revision: contract.revision,
+    outputs: built.value,
+  };
+  if (trimmed !== (contract.title ?? "").trim()) value.title = trimmed;
+  return {ok: true, value};
 }

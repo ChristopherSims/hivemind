@@ -196,25 +196,26 @@ definitive 4xx, replay exactly on an ambiguous outcome.
 
 Ordered by value per unit of risk.
 
-### 2.1 Artifact contracts -- *read + declare + revoke shipped*
+### 2.1 Artifact contracts -- *shipped except submit*
 
-`ContractsPanel` shows a task's contracts and output bounds, declares a new contract with
-type-discriminated outputs, revokes one in two steps, and evaluates a dependency gate on
-request (`dashboard/src/ContractsPanel.tsx`, `contracts.ts`; 24 tests in the workspace
-spec, five of them about contracts).
+`ContractsPanel` shows a task's contracts and output bounds, declares one with
+type-discriminated outputs, revises one from a seeded editor, revokes one in two steps,
+and evaluates a dependency gate on request (`dashboard/src/ContractsPanel.tsx`,
+`contracts.ts`; 25 tests in the workspace spec, six about contracts).
 
 | Endpoint | UI |
 | --- | --- |
 | `GET /v1/projects/{id}/artifact-contracts?task_id=` | `ContractsPanel` list |
 | `POST /v1/artifact-contracts` | `ContractComposer` |
+| `POST /v1/artifact-contracts/{id}:revise` | same editor, seeded, `expected_revision` |
 | `POST /v1/artifact-contracts/{id}:revoke` | two-step `RevokeContract` |
 | `GET /v1/artifact-contracts:gate` | per-dependency `Check gate` |
-| `POST …:revise`, `:submit`, `GET …/submissions` | **none** |
+| `POST /v1/artifact-contracts/{id}:submit`, `GET …/submissions` | **none** |
 
-Revise is the composer plus an `expected_revision` -- small. Submit needs artifacts to
-point at (`artifact_id` + `revision` + `sha256` per output) and there is no artifact
-picker in the dashboard, so building it now would mean inventing identifiers. It waits
-for the artifacts surface.
+Submit is the only piece left, and it is blocked on something real: a submission pins
+`artifact_id` + `revision` + `sha256` per output, and the dashboard has no artifact picker
+to point with. Building it would mean inventing identifiers, which is worse than an
+obvious gap. It wants the artifacts surface first.
 
 Gates are deliberately lazy (one read per dependency on click). Rendering all of them on
 open would be N+1 under one lock, which is exactly what constraint 5 forbids.

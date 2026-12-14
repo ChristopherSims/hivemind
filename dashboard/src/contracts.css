@@ -67,6 +67,7 @@
 .trw-output-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; }
 .trw-contract-actions { display: flex; gap: 8px; justify-content: flex-end; }
 .trw-contract-revoke { margin-top: 6px; }
+.trw-contract-controls { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
 .trw-contract-confirm {
   margin-top: 6px; padding: 8px 10px; border: 1px solid var(--danger);
   border-radius: var(--radius-control); display: flex; flex-wrap: wrap;

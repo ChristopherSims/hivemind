@@ -193,6 +193,12 @@ async function installMocks(page: Page, options: {
     const task = tasks.find(item => item.id === id) ?? tasks[0];
     await route.fulfill({json: {data: {...task, description: "Detail body"}}});
   });
+  await page.route("**/v1/artifact-contracts/*:revise", async route => {
+    const request = route.request();
+    mutations.push({path: request.url(), body: request.postDataJSON(),
+      key: request.headers()["idempotency-key"] ?? null});
+    await route.fulfill({json: {data: {id: "contract-a", revision: 3, status: "active"}}});
+  });
   await page.route("**/v1/artifact-contracts/*:revoke", async route => {
     const request = route.request();
     mutations.push({path: request.url(), body: request.postDataJSON(),
@@ -640,6 +646,35 @@ test.describe("task run workspace (isolated harness)", () => {
     expect(sent.path).toContain("/v1/artifact-contracts/contract-a:revoke");
     expect(sent.body).toEqual({expected_revision: 2});
     expect(sent.key).toBeTruthy();
+  });
+
+  test("revising seeds the editor from the contract and sends the revision it saw", async ({page}) => {
+    const mocks = await installMocks(page, {contracts: [
+      {id: "contract-a", revision: 2, title: "Release evidence", status: "active",
+        task_id: "task-blocked-1", outputs: [
+          {name: "design.json", type: "json", schema: {type: "object"}},
+          {name: "notes.md", type: "text", media_type: "text/markdown", max_length: 4000},
+        ]},
+    ]});
+    await page.goto(HARNESS);
+    await page.getByTestId("trw-task-task-blocked-1").click();
+    await page.getByTestId("trw-contract-revise-contract-a").click();
+    const form = page.getByTestId("trw-contract-form");
+    // Seeded from the contract: the operator edits a promise, not a blank form.
+    await expect(form.getByLabel("Title")).toHaveValue("Release evidence");
+    await expect(form.getByLabel("Output 1 name")).toHaveValue("design.json");
+    await expect(form.getByLabel("Output 1 schema")).toContainText("\"object\"");
+    await expect(form.getByLabel("Output 2 maximum length")).toHaveValue("4000");
+    await form.getByLabel("Output 2 maximum length").fill("8000");
+    await form.getByTestId("trw-contract-submit").click();
+    await expect(page.getByTestId("trw-contract-created")).toContainText("revised");
+    const sent = mocks.mutations()[0];
+    expect(sent.path).toContain("/v1/artifact-contracts/contract-a:revise");
+    // The title is unchanged, so it is not re-sent: a revision must change something else.
+    expect(sent.body).toEqual({expected_revision: 2, outputs: [
+      {name: "design.json", type: "json", schema: {type: "object"}},
+      {name: "notes.md", type: "text", media_type: "text/markdown", max_length: 8000},
+    ]});
   });
 
   test("a malformed schema is refused locally, before any request", async ({page}) => {

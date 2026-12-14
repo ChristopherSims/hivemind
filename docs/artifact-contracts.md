@@ -189,11 +189,14 @@ The write side is deliberately narrow:
 - **Revoking** is two steps and sends the revision it was looking at, so a stale view is
   refused rather than applied. The confirmation says out loud that dependents stay held
   unless the operator enabled `revocation_releases`.
-- **Revising** and **submitting** have no UI yet. A revision shares the declaration editor
-  plus an `expected_revision`, so it is close; a submission needs artifacts to point at
-  (`artifact_id` + `revision` + `sha256` per output) and there is no artifact picker to
-  point with, so it would have to invent identifiers. That one waits for the artifacts
-  surface rather than guessing.
+- **Revising** seeds the editor from the contract and sends the revision it was written
+  against, so a stale editor is refused rather than overwriting a newer change. The title
+  is only re-sent when it actually changed: a revision has to change something, and an
+  identical title is not a change.
+- **Submitting** has no UI yet. A submission needs artifacts to point at (`artifact_id` +
+  `revision` + `sha256` per output) and there is no artifact picker to point with, so
+  building it now would mean inventing identifiers. It waits for the artifacts surface
+  rather than guessing.
 
 Two more decisions are worth keeping:
 
