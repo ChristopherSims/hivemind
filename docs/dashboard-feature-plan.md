@@ -1,0 +1,224 @@
+# Dashboard feature plan and handoff
+
+Status as of commit `3401c94` on `main` (nothing pushed). Scope: what was built this
+session, what remains queued, and the constraints a successor must honour.
+
+---
+
+## 1. What shipped
+
+### 1.1 Chat attachments (images, files, audio/video)
+
+| Surface | Route | Notes |
+| --- | --- | --- |
+| Images | `POST`/`GET`/`DELETE /v1/chat-images` | PNG/JPEG/WebP/GIF, magic-byte sniffed, served `inline` |
+| Files | `POST`/`GET`/`DELETE /v1/chat-files` | text/MD/CSV/JSON/PDF/ZIP only, always `attachment` |
+| Media | `POST`/`GET`/`HEAD`/`DELETE /v1/chat-media` | MP4/WebM/Ogg/WAV/MP3/M4A, raw-byte upload, HTTP Range |
+
+Shared rules, enforced server-side and re-checked in the UI:
+
+- **Audience is inherited.** An upload is readable only by its uploader (admins
+  excepted) until a parent claims it — a board post, a direct message, or a run.
+  `attached_to` is what grants the wider audience, and an attached row cannot be
+  re-homed onto a second parent (`422 *_unavailable`).
+- **Type is verified, not trusted.** Images are decoded and dimension-capped; media
+  is container-sniffed; a renderable type (HTML/SVG) is never on the file allow list.
+- **Media cannot ride JSON.** Base64 at 8 MiB breaks the 1 MiB envelope cap, so the
+  upload is a raw body. `sendRaw()` in `dashboard/src/api.ts` is the one non-JSON
+  call, with the same auth/CSRF/idempotency/error handling.
+- **Filenames are validated, not rewritten.** Path separators, colons, quotes and
+  newlines are refused (`422`); UTF-8 names go out as an ASCII fallback plus RFC 5987
+  `filename*=UTF-8''…`, because header values are latin-1.
+- **Segment variants.** `Segment` gained `image`, `file`, `media` arms, each with
+  optional authored `alt`. Published JSON schemas regenerated with a four-branch
+  `allOf`; conformance validates valid and invalid permutations.
+
+Dashboard: `ChatImageAttach`, `ChatFileAttach`, `ChatMediaAttach`,
+`ChatImage`, `ChatFileLink`, `ChatMedia`, `SegmentList`. The composer clears pending
+attachments on send, board switch, thread switch, project change and sign-out, so an
+upload can never ship to a parent its author did not intend.
+
+### 1.2 Live studio (`/projects/{id}/studio`)
+
+`GET /v1/projects/{id}/agent-studio` — one bounded aggregate (`hivemind/agent_studio.py`).
+
+Bounded at: agents 64, tasks 200, runs 200, events scanned 240 / shown 120, edits 40,
+6 edits and 4 tools per agent, screenshots scanned 120 / shown 40 / 6 per agent. Every
+cap is echoed in `limits` and reported in `truncated`.
+
+Honest distinctions the UI keeps separate:
+
+- **Presence** is heartbeat recency (15 s online, 30 s stale), stated in
+  `presence_basis`; online is not verified work.
+- **Summaries and tool detail** are agent self-reports, labelled as such.
+- **Capture health** rides alongside presence, never merged into it. `captureNote()`
+  returns `null` for an agent with no run; only `healthy` counts as trustworthy.
+- **Screenshots** are run-attached pixels the agent chose to publish — not evidence.
+  The tally counts only agents with a run and names the rest as `not running`.
+
+Shell integration: `AgentStatusBar` in the header (mobile: sticky tab strip, bottom
+sheet, sticky header with a `Studio` jump), `AgentLiveStrip` on roster cards and agent
+tabs, `useStudio` owning exactly one fetch per invalidation and no polling.
+
+### 1.3 Goals board (`/projects/{id}/goals`)
+
+`GET /v1/projects/{id}/goal-board` — `hivemind/goal_board.py`, because a goal's state
+and ready/held split are derived from its current plan and the canonical list does not
+compute them. Rows carry `revision` (the `expected_revision` a revise needs).
+
+`GoalBoardView` renders state chips, hold detail, task samples, and routes to the task
+workspace and agent tabs. Creation, revise and tick stay on their canonical endpoints —
+the board is read-only.
+
+### 1.4 Handoff inbox (inside Goals)
+
+`GET /v1/structured-handoffs` + `:accept`/`:reject`/`:revoke`. No new protocol surface;
+the inbox only lists and decides (`HandoffInbox.tsx`, `handoff-inbox.ts`).
+
+Rules mirrored from the server: recipient accepts/rejects, sender revokes a pending or
+unconsumed-accepted offer, admin may act for either. Accept requires a **live run**
+(`running` or `idle`), and when the offer pins `recipient_run_id` — every ownership
+transfer — that exact run is the only acceptable one.
+
+Honesty fixes made during review:
+
+- Scope defaults to `everyone` and the scope control is absent when the session has no
+  agent identity; a null viewer previously showed "Received by me" over other agents' rows.
+- The list is capped at 200 with no server total, so a capped view says the counts are
+  a floor, not a total.
+
+### 1.5 Budget burn-down (Tasks & runs, per selected task)
+
+`GET /budgets/{task_id}`, rendered by `TaskBudgetPanel` over `task-budget.ts`. Four
+states stay distinct: measured, `no budget` (`404 budget_not_configured`), `disabled`
+(the policy publishes no route, so the server answers a bare FastAPI 404 with no error
+code), and a failed read. A plain `not_found` is a failed read, never a governance claim.
+
+Accounted spend is the solid bar; unsettled `unknown_holds` are a hatched worst-case
+overlay and are never added to spend. A zero `cost_budget` means "not governed",
+rendered as such rather than 0 % or 100 %.
+
+`tests/test_budget_surface_disabled.py` pins both 404 shapes so they cannot be conflated.
+
+### 1.6 Delivery inspector (Operations)
+
+`GET /v1/projects/{id}/conversations` + `POST /v1/messages/{id}:requeue`, in
+`DeliveryInspector.tsx` / `delivery-inspector.ts`.
+
+- Follows the canonical `next_before` cursor up to 5 pages (500 rows) and states the
+  window. At the cap it says older messages exist and are **not** reachable by
+  filtering this list — state filtering is client-side over already-read rows.
+- Admin/observer only, matching the server; an agent is refused before any fetch.
+- Requeue is offered only for `dead_letter`, fenced on the row revision; a `409`
+  reports and reloads once, never retries.
+
+### 1.7 Node metrics (Operations, admin only)
+
+`operations-summary.metrics` reads `app.state.metrics` in-process — the dashboard never
+scrapes `/metrics`, which is unauthenticated and node-global. `scope: "node_all_projects"`
+is part of the contract. `error_ratio` and `mean_request_seconds` are `null` when nothing
+was measured (rendered "Unknown", never 0 %); `pending_index_jobs` values are `null` when
+the queue read failed, distinct from a measured 0. Project-scoped job counts are labelled
+"(project)" so the two readings cannot be confused.
+
+### 1.8 Supporting work
+
+- SDK parity, Python and TypeScript: `upload_chat_image`/`upload_chat_file`/
+  `chat_file_bytes`/`chat_media_bytes`/`send_message_with_images`/
+  `send_message_with_files`/`send_message_with_media`, and their TS twins.
+- Migration 7/8/9: `image_data`, `file_data`, `media_data` byte tables; purge on delete.
+- Published schemas: `ChatImageCreate`, `ChatFileCreate`, `ChatMediaCreate`, `Segment`.
+- Docs: `chat-images.md`, `dashboard-live-studio.md`, `structured-handoffs.md`,
+  `task-budgets.md`, `message-delivery.md`, `telemetry.md`.
+
+**Tests this session:** 63 backend tests across 8 files; 10 Playwright specs totalling
+~2,300 lines, each with a pure-contract block plus an isolated harness on its own port
+(5214–5218) and, where a real server matters, a fixture-backed case.
+
+---
+
+## 2. Still queued
+
+Ordered by value per unit of risk.
+
+### 2.1 Task and goal creation — *not started*
+
+Both views are read-only. `POST /v1/tasks` and `POST /v1/goals` exist; nothing in
+`dashboard/src` calls them. Needs a create affordance in `TaskRunWorkspace` and
+`GoalBoardView`, idempotency keys, and the same role gating the server enforces. The
+interesting design question is not the form but the failure surface: a rejected create
+must not look like a silent no-op.
+
+### 2.2 Capture health inside the studio detail — *partially done*
+
+`CaptureTag` renders on strips and agent cards with gap detail. Not yet in the run
+cockpit (`RunView`) where an operator would actually investigate a gap; the missing
+pieces are the missing-source-sequence list and a link to the affected run.
+
+### 2.3 Artifact contracts — *not started*
+
+`POST /v1/artifact-contracts`, `:revise`, `:revoke`, `:submit`, `GET …/submissions`,
+`GET …:gate` all exist with zero dashboard consumers. This is the largest untouched
+surface: contract definition, submission review, and gate state per task dependency.
+Submissions carry `media_type`, so this is also the only path for structured file
+outputs.
+
+### 2.4 Git surface — *not started*
+
+`GET /v1/projects/{id}/git`, `/git:audit`, `POST /git:initialize`. Useful as a review
+panel beside the delivery inspector: branch, dirty count, recent revisions. No UI.
+
+### 2.5 Assisted unblocking — *not started*
+
+`POST /v1/projects/{id}/blocked-tasks:request` exists; `TaskRunWorkspace` can
+acknowledge and resolve requests but cannot file one. Small, and it closes the loop
+from "blocked" to "someone asked for help".
+
+### 2.6 Polish, deliberately deferred
+
+- Timeline date separators (`VirtualTimeline` groups by sequence, not calendar day).
+- A global notice channel — `MentionFeedback` is the only `aria-live` region, so
+  cross-cutting errors currently land in per-view error text.
+- Studio naming debt: `recent_screenshots` now carries files and media too; the field
+  name is stale but renaming it is a wire change worth doing once, not twice.
+
+---
+
+## 3. Handoff notes
+
+**Constraints that are not negotiable.**
+
+1. *Unknown is never rendered as a measured zero.* Presence, capture, budget ratios,
+   metrics and handoff counts all have an explicit "unknown"/"floor" form. Adding a
+   feature means deciding what its unknown looks like before writing the happy path.
+2. *Bounded reads say they are bounded.* Every list echoes its cap and a truncated
+   flag; a client-side filter over a capped window must not claim to search the rest.
+3. *No second authorization path.* Aggregates reauthenticate under `store.lock`,
+   re-check `service.project_access`, and inherit visibility from canonical rows.
+   Nothing in the UI re-derives who may see what.
+4. *Agent-reported stays labelled.* Summaries, tool detail, progress and screenshots
+   are self-reports; only capture health and ledger spend are measured.
+5. *Read-only aggregates are justified only by N+1 avoidance.* `agent_studio` and
+   `goal_board` exist because per-row canonical reads would be N requests under one
+   lock. A new panel over an existing list does not need a new endpoint.
+
+**Two traps hit this session, worth avoiding.**
+
+- Hunk-level commit attribution cannot split this tree. Partial commits produced an
+  unparsable `main.tsx` (TS1005), then `ImportError: apply_migrations`, then
+  `ImportError: run_stream` — each revealing the next missing half. History is now two
+  clean commits plus a `.gitignore` fix; keep it that way by committing whole files.
+- `*.md` in `.gitignore` is repo-wide and silently excluded two new docs while tracked
+  docs were grandfathered. It is now `/*.md`. Any new `docs/<feature>.md` must be
+  verified with `git check-ignore -v` before assuming it was committed.
+
+**Where to start next.** Task/goal creation (§2.1): smallest surface, highest
+frequency of use, and it exercises the failure-path discipline above.
+
+**Verification baseline.** `pytest tests/test_chat_images.py tests/test_chat_media.py
+tests/test_agent_studio.py tests/test_goal_board.py tests/test_operations_metrics.py
+tests/test_delivery_requeue.py tests/test_budget_surface_disabled.py
+tests/test_workspace_navigation.py` → 63 passed. `npx tsc --noEmit` clean,
+`npx vite build` green. Playwright specs each boot their own vite on 5214–5218;
+`reuseExistingServer` stays false, and a stray `scripts/browser_fixture.py` on 8766
+must be killed before a fixture-backed run.
