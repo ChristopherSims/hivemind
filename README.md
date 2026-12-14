@@ -161,6 +161,17 @@ serves it on `http://127.0.0.1:8765` and opens a browser. `--port 8800`, `--no-o
 `--embeddings`, `--data-dir <dir>` and `--agent-integrations <json>` pass through;
 `--no-build` serves the existing bundle as-is and `--rebuild` forces a build.
 
+**Auto-login is on by default.** The script reads the owner credential from
+`<data-dir>/owner.json` and hands it to the page it serves, so the login screen never
+appears. Nothing is stored: same credential, same `Authorization` header, one delivery per
+page load. The tag is a `<meta>` element, not a script, because the app sends
+`script-src 'self'` -- an inline script would be in the DOM and never execute, leaving the
+gate up with no error anywhere. Pass `--no-auto-login` to be asked for the credential.
+
+This means anything that can load that page can read the owner token, which is acceptable
+only because the page is served on `127.0.0.1` by a development script. `hivemind serve`
+does not do this.
+
 Do not serve a bundle you did not just build. `hivemind serve --enable-ui` serves whatever
 is in `dashboard/dist`, so a source edit with no `npm run build` serves the previous bundle:
 it looks correct and is not the code you just wrote. `serve_ui.py` exists so that mistake

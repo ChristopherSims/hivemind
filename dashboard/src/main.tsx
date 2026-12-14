@@ -77,9 +77,26 @@ function isTimelineView(tab: string) {
   return tab === "board" || tab === "conversations" || !isProjectView(tab);
 }
 
+function bootstrapCredential(): string {
+  // Two sources, one meaning: a credential this page was handed at load time by
+  // scripts/serve_ui.py, so the login screen never appears.
+  //
+  // The meta tag is what the dev server uses: the app sends `script-src 'self'`, so an inline
+  // script would sit in the DOM and never run. The global is what tests set with
+  // addInitScript, so the browser suite can drive the same path without rewriting the page.
+  //
+  // Either way it lives in memory for the same lifetime as a typed token -- nothing is
+  // stored, so a reload performs the handshake again.
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="hivemind-bootstrap-credential"]');
+  const fromMeta = (meta?.content ?? "").trim();
+  if (fromMeta) return fromMeta;
+  const injected = (window as {__HIVEMIND_BOOTSTRAP_TOKEN__?: unknown}).__HIVEMIND_BOOTSTRAP_TOKEN__;
+  return typeof injected === "string" ? injected.trim() : "";
+}
+
 function App() {
   const [authenticated, setAuthenticated] = useState(false);
-  const [token, setToken] = useState("");
+  const [token, setToken] = useState(bootstrapCredential);
   const [loggingIn, setLoggingIn] = useState(false);
   const [projects, setProjects] = useState<Project[]>([]);
   const [project, setProject] = useState("");
@@ -329,14 +346,30 @@ function App() {
   async function login(event: React.FormEvent) {
     event.preventDefault();
     if (loggingIn || !token.trim()) return;
+    await signIn(token);
+  }
+
+  async function signIn(credential: string) {
+    if (loggingIn || !credential.trim()) return;
     setLoggingIn(true);
     try {
-      const result = await api<{csrf_token: string; role: string}>("session", "POST", {}, token);
+      const result = await api<{csrf_token: string; role: string}>("session", "POST", {}, credential);
       setCsrf(result.csrf_token); setRole(result.role);
       setToken(""); setError(""); setAccessRevoked(false); setAuthenticated(true);
     } catch (e) { setError(String(e)); }
     finally { setLoggingIn(false); }
   }
+
+  // Sign in with the injected credential exactly once. This runs after the first paint, so a
+  // stale or wrong token surfaces as the normal error on the login screen instead of a blank
+  // page; `bootstrapAttempted` keeps a failed attempt from retrying on every render.
+  const bootstrapAttempted = useRef(false);
+  useEffect(() => {
+    if (bootstrapAttempted.current) return;
+    bootstrapAttempted.current = true;
+    const injected = bootstrapCredential();
+    if (injected) void signIn(injected);
+  }, []);
 
   useEffect(() => {
     if (!authenticated) return;

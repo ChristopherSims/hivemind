@@ -4,6 +4,7 @@ The rule that matters: a bundle older than any source file is stale, because ser
 means serving code nobody just wrote. These tests pin the comparison rather than the
 implementation that performs it.
 """
+import asyncio
 import importlib.util
 import os
 from pathlib import Path
@@ -95,3 +96,72 @@ def test_windows_runs_npm_through_the_command_interpreter(module, monkeypatch):
 def test_missing_npm_is_reported_not_crashed(module, monkeypatch):
     monkeypatch.setattr(module.shutil, "which", lambda _: None)
     assert module.npm_command("run", "build") is None
+
+
+class Response:
+    """A minimal ASGI app that answers with one body, so the middleware can be driven
+    without a socket."""
+
+    def __init__(self, body: bytes, content_type: bytes = b"text/html; charset=utf-8"):
+        self.body = body
+        self.content_type = content_type
+
+    async def __call__(self, scope, receive, send):
+        await send({"type": "http.response.start", "status": 200, "headers": [
+            (b"content-type", self.content_type),
+            (b"content-length", str(len(self.body)).encode()),
+        ]})
+        await send({"type": "http.response.body", "body": self.body})
+
+
+def drive(app, path: str = "/") -> tuple[dict, bytes]:
+    sent: list[dict] = []
+
+    async def receive():
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(message):
+        sent.append(message)
+
+    asyncio.run(app({"type": "http", "path": path, "method": "GET", "headers": []},
+                    receive, send))
+    start = next(message for message in sent if message["type"] == "http.response.start")
+    body = b"".join(message.get("body", b"") for message in sent
+                    if message["type"] == "http.response.body")
+    return start, body
+
+
+def test_the_credential_is_injected_into_the_shell(module):
+    page = b"<!doctype html><html><head><title>Hivemind</title></head><body></body></html>"
+    start, body = drive(module.InjectCredential(Response(page), "owner-token-value"))
+    assert b'<meta name="hivemind-bootstrap-credential" content="owner-token-value">' in body
+    assert body.index(b"hivemind-bootstrap-credential") < body.index(b"</head>")
+    # No script: the app sends `script-src 'self'`, so an inline one would never execute and
+    # the gate would simply stay -- a silent failure.
+    assert b"<script" not in body
+    # The length the browser is told must be the length it receives, or the page truncates.
+    assert dict(start["headers"])[b"content-length"] == str(len(body)).encode()
+    assert dict(start["headers"])[b"content-type"].startswith(b"text/html")
+
+
+def test_json_and_other_paths_are_passed_through(module):
+    payload = b'{"csrf_token": "not-a-page"}'
+    app = module.InjectCredential(Response(payload, b"application/json"), "owner-token-value")
+    for path in ("/v1/session", "/"):
+        start, body = drive(app, path)
+        assert body == payload
+        assert dict(start["headers"])[b"content-length"] == str(len(payload)).encode()
+
+
+def test_the_credential_cannot_escape_its_attribute(module):
+    # The value comes from a local file, but a quote or a bracket in it must not be able to
+    # end the attribute and become markup.
+    page = b"<html><head></head></html>"
+    _, body = drive(module.InjectCredential(Response(page), 'a"b<c>d&e'))
+    assert b'content="a&quot;b&lt;c&gt;d&amp;e"' in body
+    assert b'a"b<c>' not in body
+
+
+def test_a_page_without_a_head_still_gets_the_credential(module):
+    _, body = drive(module.InjectCredential(Response(b"<html><body>x</body></html>"), "t"))
+    assert body.startswith(b"<meta name=")
