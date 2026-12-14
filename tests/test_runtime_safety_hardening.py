@@ -97,19 +97,64 @@ def fake_cgroup(tmp_path):
     return group
 
 
+def stub_drain_clock(monkeypatch, times):
+    """Install the drain clock without touching the process clock.
+
+    `linux.time` IS the `time` module, so `monkeypatch.setattr(linux.time, "monotonic", ...)` patches
+    `time.monotonic` for the whole process: any other thread that calls it (an event loop left by an
+    earlier test, a supervisor thread) drains this iterator, and the drain test then fails for a
+    reason that has nothing to do with draining. Replacing the module reference keeps it local.
+    """
+    monkeypatch.setattr(linux, "time", SimpleNamespace(monotonic=lambda: next(times),
+                                                      sleep=lambda _seconds: None))
+
+
 def test_cgroup_kill_requires_drain_and_refuses_replaced_identity(tmp_path, monkeypatch):
     group = fake_cgroup(tmp_path)
     group.kill()
     assert (group.path / "cgroup.kill").read_text() == "1"
     (group.path / "cgroup.events").write_text("populated 1\n")
     times = iter([0, 11])
-    monkeypatch.setattr(linux.time, "monotonic", lambda: next(times))
+    stub_drain_clock(monkeypatch, times)
     with pytest.raises(TimeoutError):
         group.kill()
     assert not group.closed
     group.inode += 1
     with pytest.raises(PermissionError):
         group._check()
+
+
+def test_the_drain_clock_stub_is_not_the_process_clock(tmp_path, monkeypatch):
+    """The drain test stubs the clock. If that stub is installed on the real `time` module, any
+    other thread in the process (an asyncio loop from an earlier test, a supervisor thread) drains
+    the iterator and the drain test fails for a reason that has nothing to do with draining --
+    which is exactly what happened once in a full-suite run.
+    """
+    import threading
+    import time as real_time
+
+    group = fake_cgroup(tmp_path)
+    group.kill()
+    (group.path / "cgroup.events").write_text("populated 1\n")
+    times = iter([0, 11])
+    stub_drain_clock(monkeypatch, times)
+
+    stop = threading.Event()
+
+    def hammer():
+        while not stop.is_set():
+            real_time.monotonic()
+
+    thread = threading.Thread(target=hammer, daemon=True)
+    thread.start()
+    try:
+        with pytest.raises(TimeoutError):
+            group.kill()
+    finally:
+        stop.set()
+        thread.join(timeout=5)
+    # The process clock must still be the real one, so nothing else in the suite is affected.
+    assert real_time.monotonic() > 0
 
 
 def test_cgroup_missing_or_malformed_drain_evidence_fails_closed(tmp_path):
