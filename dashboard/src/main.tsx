@@ -4,7 +4,7 @@ import {AgentAvatar, ControlTooltip, TooltipProvider} from "./ui";
 import "@fontsource-variable/inter/standard.css";
 import {createRoot} from "react-dom/client";
 import {api, ApiError, setAuthorizationHandler, setCsrf} from "./api";
-import {loadTimeline} from "./timeline";
+import {dayLabel, loadTimeline, localDay} from "./timeline";
 import {MentionComposer} from "./MentionComposer";
 import {ThreadPane} from "./ThreadPane";
 import {VirtualTimeline} from "./VirtualTimeline";
@@ -1090,6 +1090,8 @@ function App() {
       </div>}
       <VirtualTimeline className="timeline" ref={timeline} items={timelineItems}
         getKey={optimistic.keyOf} loading={loadingTimeline} loadingSlot={null}
+        getDay={item => localDay((item as {created_at?: string}).created_at)}
+        formatDay={day => dayLabel(day, localDay(new Date().toISOString()) ?? "")}
         ariaLabel={tab === "board" ? "Board posts" : "Conversations"} onScroll={() => {
         const el = timeline.current; if (el) userScrolled.current = el.scrollHeight - el.scrollTop - el.clientHeight > 80;
       }} header={<>

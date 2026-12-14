@@ -81,3 +81,75 @@ function pageUrl(path: string, before: number | null, cursor: string | null): st
   if (cursor) params.set("snapshot_cursor", cursor);
   return `${route}?${params}`;
 }
+
+// ---- calendar days ---------------------------------------------------------
+
+/**
+ * The LOCAL calendar day of a timestamp, as `YYYY-MM-DD`, or null when there is none.
+ *
+ * Local, not UTC: the clock beside each item is rendered in the reader's timezone, and a
+ * separator that said "Yesterday" over a message the reader watched arrive this morning
+ * would be the only part of the row lying to them.
+ */
+export function localDay(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return null;
+  const month = String(at.getMonth() + 1).padStart(2, "0");
+  const day = String(at.getDate()).padStart(2, "0");
+  return `${at.getFullYear()}-${month}-${day}`;
+}
+
+/** Shift a `YYYY-MM-DD` day by whole days, in local time. */
+export function shiftDay(day: string, days: number): string {
+  const [year, month, date] = day.split("-").map(Number);
+  if (!year || !month || !date) return day;
+  const at = new Date(year, month - 1, date);
+  at.setDate(at.getDate() + days);
+  const paddedMonth = String(at.getMonth() + 1).padStart(2, "0");
+  const paddedDate = String(at.getDate()).padStart(2, "0");
+  return `${at.getFullYear()}-${paddedMonth}-${paddedDate}`;
+}
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July",
+  "August", "September", "October", "November", "December"];
+
+/**
+ * "Today", "Yesterday", or "3 March 2026".
+ *
+ * `today` is passed in rather than read here so the label is a function of its inputs --
+ * a helper that silently consults the clock is the kind of thing that passes in the
+ * afternoon and fails at midnight.
+ */
+export function dayLabel(day: string, today: string): string {
+  if (day === today) return "Today";
+  if (day === shiftDay(today, -1)) return "Yesterday";
+  const [year, month, date] = day.split("-").map(Number);
+  const name = MONTHS[(month ?? 0) - 1];
+  if (!year || !name || !date) return day;
+  return `${date} ${name} ${year}`;
+}
+
+/**
+ * Which items open a new day. `true` means "draw the day above this item".
+ *
+ * The first LOADED item opens one when it has a day: the window can begin
+ * mid-conversation, so the top of the list has to say when it starts.
+ *
+ * An item with no usable timestamp neither opens a day nor ends the one above it -- the
+ * comparison is against the most recent KNOWN day, not the previous row. Treating an
+ * undated row as a boundary would redraw the same header twice, which reads as a bug; and
+ * skipping it as "the same day" would assert a date the record does not carry. Staying
+ * inside the group above claims nothing new.
+ */
+export function daySeparators<T>(items: readonly T[], getDay: (item: T) => string | null): boolean[] {
+  const separators: boolean[] = [];
+  let lastKnown: string | null = null;
+  for (const item of items) {
+    const day = getDay(item);
+    if (!day) { separators.push(false); continue; }
+    separators.push(lastKnown !== day);
+    lastKnown = day;
+  }
+  return separators;
+}

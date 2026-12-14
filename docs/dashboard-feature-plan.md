@@ -213,6 +213,27 @@ initializes a repository and never reports a dirty count -- the first writes to 
 second is only knowable per-workspace and there is no bounded workspace list. Disabled,
 uninitialized and refused are three different states on screen.
 
+### 1.14 Calendar days in the timeline
+
+The timeline was grouped by sequence alone, which made a conversation spanning three days
+read as one uninterrupted wall of messages. `VirtualTimeline` now takes an optional
+`getDay`/`formatDay` pair and draws a day above the first item of each day, with the
+arithmetic in `timeline.ts` (`localDay`, `shiftDay`, `dayLabel`, `daySeparators`).
+
+Three decisions worth keeping:
+
+- **The day is the reader's local day**, not the UTC date. Each row's clock is rendered in
+  local time, so a UTC-derived header would label this morning "Yesterday" for anyone west
+  of Greenwich.
+- **The header sits inside the measured row.** As a sibling row it would add height the
+  offsets never see, and the window would drift by one row per day.
+- **An undated record neither opens a day nor ends one.** The comparison is against the
+  most recent *known* day, so a row with no timestamp stays inside the group above it
+  instead of forcing a second identical header -- and nothing is asserted about its date.
+
+The label is sticky inside the scrollport, so a long day stays labelled while it scrolls.
+Ten tests in `dashboard/tests/day-separators.spec.ts` (harness on port 5222).
+
 ---
 
 ## 2. Still queued
@@ -262,7 +283,7 @@ status once a bounded list of workspaces exists.
 
 ### 2.3 Polish, deliberately deferred
 
-- Timeline date separators (`VirtualTimeline` groups by sequence, not calendar day).
+- ~~Timeline date separators~~ -- shipped; see 1.14.
 - A global notice channel — `MentionFeedback` is the only `aria-live` region, so
   cross-cutting errors currently land in per-view error text.
 - Studio naming debt: `recent_screenshots` now carries files and media too; the field

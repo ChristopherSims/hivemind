@@ -5,6 +5,7 @@ import {
   anchorOffset, buildLayout, indexAtOffset, restoredScrollTop, visibleRange,
   type VirtualLayout,
 } from "./virtual-timeline-math";
+import {daySeparators} from "./timeline";
 import "./virtual-timeline.css";
 
 /** Distance from the bottom (px) within which the reader is treated as following the latest item. */
@@ -44,6 +45,14 @@ export type VirtualTimelineProps<T> = {
   ariaLabel?: string;
   /** Called for every scroll of the container, after internal state is synced. */
   onScroll?: React.UIEventHandler<HTMLDivElement>;
+  /**
+   * Optional calendar day for an item. When it changes between items, a separator is drawn
+   * above the new day's first item -- inside that item's measured row, so heights and
+   * offsets stay correct. Return null for "no day known", which draws nothing.
+   */
+  getDay?: (item: T) => string | null;
+  /** Labels a day from `getDay`. Without it the raw day string is shown. */
+  formatDay?: (day: string) => string;
   /** Forwarded to the scroll container so callers can call `scrollTo`/`scrollHeight`. */
   ref?: React.Ref<HTMLDivElement>;
 };
@@ -78,7 +87,7 @@ export function VirtualTimeline<T>(props: VirtualTimelineProps<T>): React.ReactE
   const {
     items, renderItem, getKey, header, footer, empty, loading = false, loadingSlot,
     estimatedItemHeight = DEFAULT_ESTIMATED_ITEM_HEIGHT, overscan = DEFAULT_OVERSCAN,
-    className, role, ariaLabel, onScroll, ref,
+    className, role, ariaLabel, onScroll, getDay, formatDay, ref,
   } = props;
 
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -126,10 +135,18 @@ export function VirtualTimeline<T>(props: VirtualTimelineProps<T>): React.ReactE
     [layout, scrollTop, viewportHeight, overscan],
   );
 
+  // Day separators are computed over the WHOLE loaded list, not the window: whether an
+  // item opens a new day depends on the item above it, which the window may not hold.
+  const days = useMemo(
+    () => (getDay ? daySeparators(items as readonly T[], getDay) : null),
+    [items, getDay],
+  );
+
   const windowNodes: React.ReactNode[] = [];
   const renderedKeys: string[] = [];
   for (let index = range.start; index < range.end && index < keys.length; index++) {
     const key = keys[index];
+    const day = days?.[index] ? getDay?.(items[index]) : null;
     renderedKeys.push(key);
     windowNodes.push(
       <div
@@ -142,6 +159,10 @@ export function VirtualTimeline<T>(props: VirtualTimelineProps<T>): React.ReactE
         aria-setsize={items.length}
         style={{transform: `translateY(${layout.offsets[index]}px)`}}
       >
+        {/* Inside the measured row: a separator placed between rows would add height the
+            offsets never account for, and the window would drift by one per day. */}
+        {day && <div className="virtual-timeline-day" role="heading" aria-level={3}
+          data-vt-day={day}>{formatDay ? formatDay(day) : day}</div>}
         {renderItem(items[index], index)}
       </div>,
     );

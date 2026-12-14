@@ -48,3 +48,23 @@
   font-size: 12px;
   color: var(--muted, #7d8b96);
 }
+
+/*
+ * A calendar day above the first item of that day. It lives INSIDE the measured row,
+ * so its height is part of the item's cached height; as a sibling row it would shift
+ * every offset below it by its own height.
+ */
+.virtual-timeline-day {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0 0 8px;
+  padding: 4px 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: var(--muted, #7d8b96);
+  background: var(--surface, #0f1519);
+  border-bottom: 1px solid var(--border, #22303a);
+}
