@@ -1,0 +1,61 @@
+# `docker compose up` runs the API + dashboard. Everything else is an opt-in profile because a
+# stdio server has nothing to do until a client attaches to it, and the model image is large.
+name: hivemind
+
+services:
+  hivemind:
+    image: ${HIVEMIND_IMAGE:-ghcr.io/christophersims/hivemind:latest}
+    build:
+      context: .
+    ports:
+      - "127.0.0.1:8765:8765"
+    volumes:
+      - hivemind-data:/data
+    environment:
+      HIVEMIND_TITLE: ${HIVEMIND_TITLE:-Hivemind}
+      # Point the API at the embedding service when that profile is running; leave empty to keep
+      # embeddings off, which is the default because it is the honest default.
+      HIVEMIND_EMBEDDING_URL: ${HIVEMIND_EMBEDDING_URL:-}
+    restart: unless-stopped
+
+  embeddings:
+    profiles: ["embeddings"]
+    image: ${HIVEMIND_EMBEDDING_IMAGE:-hivemind-embeddings:latest}
+    build:
+      context: .
+      args:
+        WITH_EMBEDDINGS: "1"
+    # No published port: only the API needs it, and it has no authentication of its own.
+    expose:
+      - "8767"
+    volumes:
+      - embeddings-cache:/opt/hf
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys,urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8767/healthz', timeout=3).status == 200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 120s
+      retries: 3
+    restart: unless-stopped
+
+  mcp-http:
+    profiles: ["mcp-http"]
+    image: ${HIVEMIND_IMAGE:-ghcr.io/christophersims/hivemind:latest}
+    depends_on: [hivemind]
+    ports:
+      # Loopback on purpose: this transport has no authentication of its own and acts with the
+      # authority of HIVEMIND_TOKEN. Publishing it to a LAN is not a supported configuration.
+      - "127.0.0.1:8766:8766"
+    environment:
+      HIVEMIND_BASE_URL: http://hivemind:8765
+      # Not `${HIVEMIND_TOKEN:?}`: compose interpolates every service even when its profile is
+      # inactive, which would make a plain `docker compose up` fail over an unrelated token. The
+      # container's entrypoint refuses to start without it and says so.
+      HIVEMIND_TOKEN: ${HIVEMIND_TOKEN:-}
+      HIVEMIND_MCP_HOST: 0.0.0.0
+    command: ["mcp-http"]
+    restart: unless-stopped
+
+volumes:
+  hivemind-data:
+  embeddings-cache:
