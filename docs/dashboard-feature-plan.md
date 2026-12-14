@@ -260,8 +260,14 @@ status once a bounded list of workspaces exists.
    `goal_board` exist because per-row canonical reads would be N requests under one
    lock. A new panel over an existing list does not need a new endpoint.
 
-**Two traps hit this session, worth avoiding.**
+**Three traps hit so far, worth avoiding.**
 
+- *Playwright runs the built bundle, not the source.* The `webServer` is
+  `scripts/browser_fixture.py` on 8766 and the backend serves `dashboard/dist`, so a
+  source edit with no `npm run build` is invisible to every spec that logs in through the
+  real app. A panel change that "passes" before the build is testing the previous
+  bundle -- which is exactly how a duplicate `role="status"` survived one green run
+  (`a4defc7`). Build before believing an app-level spec.
 - Hunk-level commit attribution cannot split this tree. Partial commits produced an
   unparsable `main.tsx` (TS1005), then `ImportError: apply_migrations`, then
   `ImportError: run_stream` — each revealing the next missing half. That history was
