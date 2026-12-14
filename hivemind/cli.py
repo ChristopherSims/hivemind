@@ -7,6 +7,7 @@ import webbrowser
 from pathlib import Path
 
 from .api import create_app, hash_token
+from .embedding_client import HttpEncoder
 from .indexes import MODEL_ID, MODEL_REVISION, Gemma
 from .storage import Problem, Store, uid
 
@@ -63,6 +64,9 @@ def main():
     sub = parser.add_subparsers(dest="command", required=True)
     init = sub.add_parser("init")
     init.add_argument("--title", default="Local project")
+    embed = sub.add_parser("embed-serve", help="Serve the local embedding model over HTTP for the API")
+    embed.add_argument("--host", default="0.0.0.0")
+    embed.add_argument("--port", type=int, default=8767)
     serve = sub.add_parser("serve")
     serve.add_argument("--port", type=int, default=8765)
     serve.add_argument("--host", default="127.0.0.1",
@@ -544,13 +548,23 @@ def main():
             snapshot_download(MODEL_ID, revision=MODEL_REVISION,
                               ignore_patterns=["onnx/*", "*.onnx", "*.tflite", "*.gguf"])
             print("Pinned model downloaded.")
+        elif args.command == "embed-serve":
+            from .embedding_service import create_service
+            from .serving import serve as run
+            print(f"Embedding service on http://{args.host}:{args.port} (model loads on first request)")
+            run(create_service(), host=args.host, port=args.port)
         elif args.command == "serve":
             if args.open and not args.enable_ui:
                 raise ValueError("--open requires --enable-ui")
             os.environ.setdefault("HF_HOME", str(directory / "models"))
             if not (directory / "owner.json").exists():
                 raise ValueError("Initialize the data directory first")
-            encoder = Gemma() if args.embeddings else None
+            encoder = None
+            if args.embeddings:
+                # A URL means the model lives in another process (the container's `embed` mode);
+                # without it, load the model here as before.
+                url = os.environ.get("HIVEMIND_EMBEDDING_URL")
+                encoder = HttpEncoder(url) if url else Gemma()
             from .model_wiring import integration_options
             options = integration_options(args.agent_integrations) if args.agent_integrations else None
             app = create_app(directory, encoder, capability_options=options, enable_ui=args.enable_ui)
