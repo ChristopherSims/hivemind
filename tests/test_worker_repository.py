@@ -23,6 +23,19 @@ def git(root, *args, data=None):
     return result.stdout.decode().strip()
 
 
+def file_uri(path):
+    """A file URL this Git will actually accept.
+
+    ``Path.as_uri()`` emits ``file:///C:/...``, which Git for Windows (tested on
+    2.56) parses as the POSIX path ``/C:/...`` and rejects with
+    "does not appear to be a git repository". Two slashes before a drive letter
+    work, and a plain local path is not an option here because Git silently
+    ignores ``--depth`` for local clones -- the whole point of this fixture.
+    """
+    uri = path.resolve().as_uri()
+    return uri.replace("file:///", "file://", 1) if path.drive else uri
+
+
 def source_repository(enabled):
     roots, policy_file, _, handle = enabled
     source = roots["repository"]
@@ -509,7 +522,7 @@ def test_sha256_bare_source_format_is_preserved(world, enabled):
 def test_shallow_source_private_view_preserves_boundary(world, enabled):
     source, commit, profile = source_repository(enabled)
     shallow = source.parent / "shallow-source"
-    git(source, "clone", "--depth=1", "--no-hardlinks", source.as_uri(), str(shallow))
+    git(source, "clone", "--depth=1", "--no-hardlinks", file_uri(source), str(shallow))
     (shallow / "hivemind-worker-policy.json").write_bytes(enabled[1].read_bytes())
     enabled[3].profiles["local"] = replace(profile, repository_root=str(shallow))
     worker = create(world)
