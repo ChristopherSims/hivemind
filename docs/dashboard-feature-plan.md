@@ -131,9 +131,13 @@ the queue read failed, distinct from a measured 0. Project-scoped job counts are
 - Docs: `chat-images.md`, `dashboard-live-studio.md`, `structured-handoffs.md`,
   `task-budgets.md`, `message-delivery.md`, `telemetry.md`.
 
-**Tests this session:** 63 backend tests across 8 files; 10 Playwright specs totalling
-~2,300 lines, each with a pure-contract block plus an isolated harness on its own port
-(5214–5218) and, where a real server matters, a fixture-backed case.
+**Tests this session:** 63 backend tests across 8 files (all new). Nine Playwright specs
+were added whole — `agent-studio` 484, `agent-studio-live` 163, `chat-images` 106,
+`chat-files` 103, `chat-media` 111, `goal-board` 223, `handoff-inbox` 319,
+`task-budget` 257, `delivery-inspector` 295 — each with a pure-contract block plus an
+isolated harness on its own port (5214–5218) and, where a real server matters, a
+fixture-backed case. `operations-dashboard.spec.ts` (336 lines) **pre-existed**; only
+the metrics cases in it are mine.
 
 ---
 
@@ -214,6 +218,16 @@ from "blocked" to "someone asked for help".
 
 **Where to start next.** Task/goal creation (§2.1): smallest surface, highest
 frequency of use, and it exercises the failure-path discipline above.
+
+**Known-broken-at-HEAD traps.** Nothing is broken at HEAD, but two things look broken
+if you verify the wrong way. First, do **not** use `git stash push -u` to test the
+committed tree: it removes untracked runtime dependencies, which is exactly how a
+coherent tree was twice mistaken for a broken one. (`hivemind/run_stream.py` and
+`hivemind/protocols.py` are now tracked — `git ls-tree -r HEAD --name-only | grep -c
+hivemind/run_stream.py` returns 1 — so a stash no longer hides them, but the habit is
+still wrong.) Second, `*.md` in `.gitignore` was repo-wide until `3401c94` narrowed it
+to `/*.md`; if a new `docs/<feature>.md` seems absent from a commit, check
+`git check-ignore -v` before concluding it was dropped.
 
 **Verification baseline.** `pytest tests/test_chat_images.py tests/test_chat_media.py
 tests/test_agent_studio.py tests/test_goal_board.py tests/test_operations_metrics.py

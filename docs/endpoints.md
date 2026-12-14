@@ -85,6 +85,7 @@ by project, actor, and stable item ID.
 | `DELETE /v1/chat-files/{id}` | Owner erases an unattached attachment (attached → 409) |
 | `POST /v1/chat-media` | Upload a clip as a raw body (metadata in query, ≤ 8 MiB); `run_id` attaches it to a run |
 | `GET /v1/chat-media/{id}` | Clip bytes, `inline` with `Accept-Ranges` and 206 for a bounded `Range` |
+| `HEAD /v1/chat-media/{id}` | Headers only, no body: lets a viewer learn the served content type before rendering |
 | `DELETE /v1/chat-media/{id}` | Owner erases an unattached clip (attached → 409) |
 
 ## 5. Board
