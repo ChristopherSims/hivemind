@@ -18,8 +18,8 @@
 }
 .pa-badge.pa-ok { color: #3fb27f; border-color: #3fb27f; }
 .pa-badge.pa-off { color: #b0533f; border-color: #b0533f; }
-.pa-warning { color: #d9a13b; }
-.pa-status { color: #3fb27f; }
+.pa-warning { color: var(--warning); }
+.pa-status { color: var(--success); }
 .pa-disabled { opacity: 0.75; }
 .pa-grants { margin-top: 6px; font-size: 13px; }
 .pa-link {
@@ -45,3 +45,7 @@
 }
 .pa-panel button { cursor: pointer; }
 .pa-panel button:disabled { cursor: default; opacity: 0.5; }
+
+/* Soft surface pass: hairline edges, roomier radius, one shadow scale. */
+.pa-preview { border-color: var(--hairline); border-radius: var(--radius-tile); box-shadow: var(--shadow-card); }
+.pa-badge, .pa-tabs button { border-radius: var(--radius-pill); }

@@ -47,7 +47,7 @@
 .trw-requests li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 4px 0; }
 .trw-dialog { position: fixed; inset: 0; background: var(--overlay);
   display: flex; align-items: center; justify-content: center; z-index: 40; }
-.trw-dialog-card { background: var(--surface); color: var(--text); border-radius: var(--radius-panel);
+.trw-dialog-card { background: var(--surface); color: var(--text); border-radius: var(--radius-tile);
   padding: 24px; width: min(420px, 90vw); max-height: 90dvh; overflow: auto; display: flex; flex-direction: column; gap: 10px; box-shadow: var(--shadow-popover); }
 .trw-dialog-card h3 { margin: 0; }
 .trw-dialog-card label { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; }
@@ -72,3 +72,12 @@
   .trw-detail { flex-basis: auto; }
   .trw-filters input[type="search"] { min-width: 0; flex-basis: 100%; }
 }
+
+/* Soft surface pass: task rows read as lifted cards rather than outlined boxes. */
+.trw-task { border: 1px solid var(--hairline); border-radius: var(--radius-tile);
+  background: var(--surface); box-shadow: var(--shadow-card);
+  transition: border-color 150ms ease, transform 150ms var(--ease-soft); }
+.trw-task:hover { border-color: var(--border-strong); transform: translateY(-1px); }
+.trw-panel, .trw-detail { border-color: var(--hairline); border-radius: var(--radius-tile);
+  box-shadow: var(--shadow-card); }
+.trw-filters button, .trw-counts span { border-radius: var(--radius-pill); }

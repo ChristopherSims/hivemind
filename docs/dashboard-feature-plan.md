@@ -387,6 +387,51 @@ action must end inside the panel, the document must not overflow, the grid must 
 closed and two open, and the detail must start to the right of the list and at its top. A
 stylesheet regression that puts the panel back at the bottom fails a test, not a person.
 
+### 1.20 Soft surface language
+
+The look changed from "cold slate console" to "soft dark": the reference is Clay Labs' published
+design language (periwinkle and pastel on deep ink, chunky rounded shapes, hairline edges, lifted
+cards, a dot-grid texture in empty space, playful depth). Their X video is behind a login and
+x.com answers 403 to this machine, so the reference is the studio site plus the App Store
+screenshots of their habit app -- the same shapes, seen still.
+
+Shape, not just colour:
+
+- **Tokens** (`tokens.css`): `--radius-control: 12`, `--radius-panel: 20`, `--radius-tile: 26`,
+  `--radius-pill`, `--hairline`, `--grad-accent`, `--grad-panel`, `--glow-accent`, and a single
+  shadow scale (`--shadow-card`, `--shadow-panel`, `--shadow-popover`). Accent is periwinkle
+  `#8ea6ff`; semantics are pastel mint/peach/rose. Every component stylesheet already consumed
+  these names, so the shift is one file plus element overrides.
+- **Edges are hairlines** (`#ffffff0f`), not drawn lines; the shadow does the separating.
+- **Controls are pills**: header buttons, tabs, filter chips, badges and status pills are
+  `border-radius: 999px`. Tabs wrap onto a second row instead of scrolling -- the horizontal
+  scrollbar was the heaviest line on the page and a clipped tab is a feature nobody finds.
+- **Cards are tiles**: messages, roster cards, goal cards, handoff rows, operation sections and
+  admin panels get `--radius-tile`, `--shadow-card`, a top sheen (`--grad-panel`) and a 1px lift
+  on hover. A message keeps one tucked corner (10px) so it reads as speech, not a box.
+- **Inputs are filled**, not outlined: `color-mix(in srgb, var(--raised) 38%, var(--surface))`,
+  hairline border, focus ring from `--focus`.
+- **Empty states carry a dot grid** at 18px, dashed edge and an icon: the texture is what stops an
+  empty board reading like a failed load.
+- **The primary action is a gradient with a glow**, and `button:active` presses down 1px.
+- **The honeycomb stays.** It is warmer (a `#f2cc8f26` bloom at the right) with a `#8ea6ff1f` wash
+  under it, at opacity .34 instead of .32.
+
+Two defects surfaced while doing this and were fixed on the way:
+
+- **`Sparkline` drew a flat accent line for a constant series.** With every value zero that is a
+  bright rule under a stat tile -- it reads as decoration, or as a trend. A series with no variance
+  now renders as a `--border-strong` hairline at 1px: flat, and honest about being flat.
+- **The ≤800px header placed only four children in its grid**, so the agents dropdown, Viewer, ⌘K,
+  theme and Sign out auto-flowed into implicit rows and landed on the tab strip. It is a wrapping
+  flex row now (`grid-template-rows: auto minmax(0,1fr)`), 157px tall at 760, nothing overlapping.
+  Its icon-only buttons keep their icons; hiding the icon left an empty pill.
+
+`dashboard/tests/soft-surface.spec.ts` measures the language instead of trusting it: tile radius
+≥20, tab radius ≥100, composer radius ≥20 with a shadow, message card lifted with one tucked
+corner, empty state dashed at an 18px texture, primary button painting a gradient. A restyle that
+reverts any of those fails a test rather than quietly flattening the app.
+
 ---
 
 ## 2. Still queued

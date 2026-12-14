@@ -268,3 +268,10 @@
 .studio-capture[data-state="unknown"] { border-color: var(--border); color: var(--muted); }
 .studio-capture-detail { font-weight: 400; }
 .studio-counts [data-count]:not([data-count="0"]) { border-color: var(--warning); }
+
+/* Soft surface pass. */
+.studio-panel, .studio-agent { border-color: var(--hairline); border-radius: var(--radius-tile);
+  box-shadow: var(--shadow-card); background-image: var(--grad-panel); }
+.studio-agent { transition: border-color 150ms ease, transform 150ms var(--ease-soft); }
+.studio-agent:hover { border-color: var(--border-strong); transform: translateY(-1px); }
+.studio-counts span { border-radius: var(--radius-pill); }

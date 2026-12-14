@@ -3,12 +3,12 @@
 .operations-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
 .operations-header h1 { margin: 2px 0 4px; font-size: 20px; }
 .operations-sample { margin: 0; color: var(--muted); font-size: 12px; }
-.operations-section { border: 1px solid var(--border); border-radius: var(--radius-panel); padding: 20px;
-  background: var(--surface); }
+.operations-section { border: 1px solid var(--hairline); border-radius: var(--radius-tile); padding: 22px;
+  background: var(--surface); background-image: var(--grad-panel); box-shadow: var(--shadow-card); }
 .operations-section[data-available="false"] { opacity: 0.75; border-style: dashed; }
 .operations-section-header { display: flex; justify-content: space-between; align-items: baseline; }
-.operations-section h2, .operations-warnings h2 { margin: 0 0 10px; font-size: 14px;
-  letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.operations-section h2, .operations-warnings h2 { margin: 0 0 10px; font-size: 12px; font-weight: 600;
+  letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 .operations-unknown { color: var(--warning); font-size: 13px; }
 .operations-error { color: var(--danger); }
 .operations-note { margin: 8px 0 0; color: var(--muted); font-size: 12px; }

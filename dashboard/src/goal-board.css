@@ -28,12 +28,13 @@
   color: var(--danger); font-size: 12px; }
 
 .goal-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.goal-chips button { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px;
-  border: 1px solid var(--border); border-radius: 999px; background: var(--bg);
+.goal-chips button { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px;
+  border: 1px solid var(--hairline); border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--raised) 30%, var(--surface));
   font-size: 11px; color: var(--muted); }
 .goal-chips button:hover { border-color: var(--border-strong); color: var(--text); }
-.goal-chips button.selected { border-color: var(--accent); color: var(--text);
-  background: var(--raised); }
+.goal-chips button.selected { border-color: var(--accent-border); color: var(--accent-text);
+  background: var(--accent-surface); box-shadow: var(--shadow-card); }
 .goal-chip-count { padding: 0 5px; border-radius: 8px; background: var(--surface);
   font-variant-numeric: tabular-nums; }
 
@@ -45,9 +46,11 @@
 .goal-main { min-width: 0; }
 
 .goal-empty { display: flex; flex-direction: column; align-items: center;
-  gap: 6px; margin: 0; padding: 26px 18px; border: 1px dashed var(--border-strong);
-  border-radius: var(--radius-panel); background: var(--bg); text-align: center;
-  color: var(--muted); }
+  gap: 6px; margin: 0; padding: 30px 18px; border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-tile); background: var(--bg); text-align: center;
+  color: var(--muted); background-image:
+  radial-gradient(color-mix(in srgb, var(--border-strong) 45%, transparent) .8px, transparent .8px);
+  background-size: 18px 18px; }
 .goal-empty p { margin: 0; font-size: 12px; color: var(--text); }
 .goal-empty small { font-size: 11px; line-height: 1.5;
   color: var(--muted); max-width: 46ch; }
@@ -55,9 +58,10 @@
 
 .goal-list { list-style: none; margin: 0; padding: 0; display: flex;
   flex-direction: column; gap: 8px; }
-.goal-card { border: 1px solid var(--border); border-radius: var(--radius-panel);
-  background: var(--bg); overflow: hidden; transition: border-color 120ms ease; }
-.goal-card:hover { border-color: var(--border-strong); }
+.goal-card { border: 1px solid var(--hairline); border-radius: var(--radius-tile);
+  background: var(--surface); overflow: hidden; box-shadow: var(--shadow-card);
+  transition: border-color 150ms ease, transform 150ms var(--ease-soft); }
+.goal-card:hover { border-color: var(--border-strong); transform: translateY(-1px); }
 .goal-card[data-selected="true"] { border-color: var(--accent);
   box-shadow: inset 2px 0 0 var(--accent); }
 .goal-card-main { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px;
@@ -121,3 +125,9 @@
   .goal-head { flex-direction: column; gap: 10px; }
   .goal-head-actions { width: 100%; justify-content: flex-start; }
 }
+
+/* Soft surface pass: same radius and lift as the rest of the app. */
+.goals-view > .goal-board, .goals-view > .handoff-inbox { border-radius: var(--radius-tile);
+  border-color: var(--hairline); box-shadow: var(--shadow-card); background-image: var(--grad-panel); }
+.goal-detail { border-radius: var(--radius-tile); box-shadow: var(--shadow-card); }
+.goal-empty { border-radius: var(--radius-tile); }

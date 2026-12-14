@@ -80,8 +80,9 @@
   gap: 8px;
 }
 .context-explorer-list > li {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-panel);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-tile);
+  box-shadow: var(--shadow-card);
   padding: 16px;
   background: var(--surface);
 }
