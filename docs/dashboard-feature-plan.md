@@ -288,8 +288,15 @@ status once a bounded list of workspaces exists.
    `goal_board` exist because per-row canonical reads would be N requests under one
    lock. A new panel over an existing list does not need a new endpoint.
 
-**Three traps hit so far, worth avoiding.**
+**Four traps hit so far, worth avoiding.**
 
+- *A refresh that blanks a panel destroys whatever the user was doing in it.* Two panels
+  reload after a write, and both times the naive `setState({kind: "loading"})` unmounted the
+  form that had just succeeded -- taking its own "Contract recorded" notice with it
+  (`a959cee`) and then its submission verdict (`466ea0a`). Fixes: put the confirmation in
+  the parent so it outlives the form, and keep the previous list across a refresh of the
+  SAME task while still blanking on a task change (a new task must not inherit the old
+  task's rows). Watch for this in any panel that refetches after its own write.
 - *Playwright runs the built bundle, not the source.* The `webServer` is
   `scripts/browser_fixture.py` on 8766 and the backend serves `dashboard/dist`, so a
   source edit with no `npm run build` is invisible to every spec that logs in through the
@@ -307,8 +314,12 @@ status once a bounded list of workspaces exists.
   docs were grandfathered. It is now `/*.md`. Any new `docs/<feature>.md` must be
   verified with `git check-ignore -v` before assuming it was committed.
 
-**Where to start next.** Artifact contracts (§2.1): the largest untouched surface, and
-submissions carry `media_type`, so it is also the only path for structured file outputs.
+**Where to start next.** §2.2 leaves two things: merge-request review and merge actions
+(read-only today), and a workspace status list once a bounded list of workspaces exists --
+`GET /v1/git-workspaces/{identity}` is per-identity, so a dirty-count panel has nothing to
+enumerate. §2.3 is the polish backlog (timeline date separators, a global `aria-live`
+channel, the stale `recent_screenshots` field name). The artifact-contract lifecycle in
+§2.1 is complete end to end.
 
 **Known-broken-at-HEAD traps.** Nothing is broken at HEAD, but two things look broken
 if you verify the wrong way. First, do **not** use `git stash push -u` to test the
