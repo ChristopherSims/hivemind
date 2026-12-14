@@ -1,9 +1,11 @@
 import asyncio
 import hashlib
+import ipaddress
 import json
 import logging
 import os
 import secrets
+import sys
 import time
 from collections import OrderedDict
 from contextlib import asynccontextmanager
@@ -101,7 +103,30 @@ def envelope(data):
     return {"protocol": "hivemind", "protocol_version": "0.1.0", "request_id": uid("req"), "data": data}
 
 
-def create_app(directory=".hivemind-data", encoder=None, workers=True, capability_options=None, enable_ui=False):
+def default_gateway():
+    """The address a containerised process reaches its host through, or None.
+
+    `docker run -p 127.0.0.1:8765:8765` does not deliver the peer as 127.0.0.1: docker-proxy
+    forwards from the host, so the request arrives from the bridge gateway (172.17.0.1). Trusting
+    the whole bridge subnet would be wrong -- another container on it has its own address -- so this
+    returns the gateway as a single host.
+
+    /proc/net/route holds it as little-endian hex. Nothing is trusted because of this value; it only
+    decides whether a peer IS the host.
+    """
+    try:
+        lines = Path("/proc/net/route").read_text().splitlines()[1:]
+    except OSError:
+        return None
+    for line in lines:
+        fields = line.split()
+        if len(fields) >= 3 and fields[1] == "00000000" and fields[2] != "00000000":
+            return str(ipaddress.IPv4Address(bytes.fromhex(fields[2])[::-1]))
+    return None
+
+
+def create_app(directory=".hivemind-data", encoder=None, workers=True, capability_options=None, enable_ui=False,
+               trust_local=False):
     isolation_guard = (capability_options or {}).get("agent_automation", {}).get("isolation_guard")
     if isolation_guard is not None:
         isolation_guard.bind_resources(directory, Path(directory) / "git-collaboration")
@@ -262,6 +287,43 @@ def create_app(directory=".hivemind-data", encoder=None, workers=True, capabilit
             return _authenticate(request)
 
     app.state.authenticate_request = authenticate
+
+    # --- local trust --------------------------------------------------------
+    # Opening a session normally means finding owner.json and typing 43 characters. For a server
+    # whose only client is this machine, that is friction with no security value. With trust on, a
+    # peer the operator has declared their own can open the SAME session without presenting the
+    # token: same row, same principal, same CSRF check, same expiry. This is not a second
+    # authorization path, and /v1 stays bearer-only -- agents keep presenting credentials.
+    def _trusted_networks():
+        networks = [ipaddress.ip_network("127.0.0.0/8"), ipaddress.ip_network("::1/128")]
+        gateway = default_gateway()
+        if gateway:
+            networks.append(ipaddress.ip_network(f"{gateway}/32"))
+        for entry in (os.environ.get("HIVEMIND_TRUSTED_NETWORKS") or "").replace(",", " ").split():
+            networks.append(ipaddress.ip_network(entry, strict=False))
+        return networks
+
+    trusted_networks = _trusted_networks() if trust_local else []
+
+    def trusted_peer(request):
+        if not trusted_networks:
+            return False
+        try:
+            address = ipaddress.ip_address((request.client.host if request.client else "") or "")
+        except ValueError:
+            return False
+        return any(address in network for network in trusted_networks)
+
+    def owner_principal():
+        row = store.db.execute(
+            "SELECT * FROM principals WHERE role='admin' ORDER BY rowid LIMIT 1").fetchone()
+        if row is None:
+            raise Problem("authentication_required", 401)
+        return dict(row)
+
+    if trust_local:
+        print(f"hivemind: local trust is ON; a dashboard session may be opened without a token from "
+              f"{', '.join(str(network) for network in trusted_networks)}", file=sys.stderr)
 
     async def principal(request: Request):
         return authenticate(request)
@@ -546,11 +608,22 @@ def create_app(directory=".hivemind-data", encoder=None, workers=True, capabilit
                          "external_effects_proved": False})
 
     @app.post("/v1/session")
-    async def login(request: Request, p=Depends(principal)):
-        if not request.headers.get("authorization", "").startswith("Bearer "):
+    async def login(request: Request):
+        # Two ways in, one session. A bearer token is the portable one (a script, another machine);
+        # a trusted local peer is the human at this keyboard, who otherwise has to go and find a
+        # token to look at their own board.
+        if request.headers.get("authorization", "").startswith("Bearer "):
+            p = authenticate(request)
+            if p["role"] not in ("admin", "human", "observer"):
+                raise Problem("human_session_required", 403)
+        elif trusted_peer(request):
+            p = owner_principal()
+            # Audited where an operator will see it: `docker logs` shows who was handed an owner
+            # session without a credential.
+            print(f"hivemind: local-trust session opened for "
+                  f"{request.client.host if request.client else 'unknown'}", file=sys.stderr)
+        else:
             raise Problem("bearer_required", 401)
-        if p["role"] not in ("admin", "human", "observer"):
-            raise Problem("human_session_required", 403)
         session, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
         with store.transaction():
             store.db.execute("INSERT INTO sessions VALUES(?,?,?,?)",

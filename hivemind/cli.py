@@ -73,6 +73,9 @@ def main():
                        help="Bind address; 0.0.0.0 is required inside a container")
     serve.add_argument("--open", action="store_true", help="Open the dashboard (requires --enable-ui)")
     serve.add_argument("--enable-ui", action="store_true", help="Enable the parked dashboard UI")
+    serve.add_argument("--trust-local", action="store_true",
+                       help="Let a local peer (loopback, or this container's host) open a dashboard "
+                            "session without pasting the owner token. Also HIVEMIND_TRUST_LOCAL=1")
     serve.add_argument("--embeddings", action="store_true")
     serve.add_argument("--agent-integrations", help="Explicit private operator integration JSON")
     issue = sub.add_parser("issue-token")
@@ -574,7 +577,9 @@ def main():
                 encoder = HttpEncoder(url) if url else Gemma()
             from .model_wiring import integration_options
             options = integration_options(args.agent_integrations) if args.agent_integrations else None
-            app = create_app(directory, encoder, capability_options=options, enable_ui=args.enable_ui)
+            trust_local = args.trust_local or os.environ.get("HIVEMIND_TRUST_LOCAL") == "1"
+            app = create_app(directory, encoder, capability_options=options, enable_ui=args.enable_ui,
+                             trust_local=trust_local)
             if args.open:
                 webbrowser.open(f"http://127.0.0.1:{args.port}/")
             from .serving import serve

@@ -22,6 +22,16 @@ describes the request/response contract, not this release.
   raises instead of storing a zero vector that would look like a successful write. The
   `-embeddings` image bakes the pinned model (Apache-2.0, 744M parameters, revision
   `914f7f89`) into `/opt/hf` at build time, so a container never downloads at start.
+- **Local trust: no login screen for your own dashboard.** `serve --trust-local` (or
+  `HIVEMIND_TRUST_LOCAL=1`) lets a peer you have declared your own open a dashboard session without
+  pasting the owner token -- the friction of finding `owner.json` and typing 43 characters to look at
+  your own board. It is not a second authorization path: the session is the same row, for the same
+  owner principal, with the same CSRF check and expiry, and `/v1` stays bearer-only so agents are
+  unaffected. The trusted set is loopback plus, in a container, the docker bridge gateway as a
+  single address -- `docker-proxy` forwards from the host, so the peer is 172.17.0.1 and never
+  127.0.0.1, while another container on that bridge has its own address and is not trusted. Off by
+  default in the image and CLI; on in `docker-compose.yml`, whose port is pinned to loopback. The
+  server logs each session it opens this way.
 - **`--role nexus`**, a first-class orchestrator credential. Being an orchestrator already existed as
   a grant plus a lease (`issue-token --coordinator` then `nexus:acquire`), and `agent_studio` already
   reported `effective_role: "nexus"` for the lease holder, but reaching it required knowing the

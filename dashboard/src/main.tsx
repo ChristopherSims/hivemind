@@ -375,7 +375,15 @@ function App() {
   useEffect(() => {
     api<{csrf_token: string; role: string}>("session").then(session => {
       setCsrf(session.csrf_token); setRole(session.role); setAuthenticated(true);
-    }).catch(() => {});
+    }).catch(() => {
+      // No cookie yet. If the server trusts this peer it will open a session without a token, and
+      // the login screen never appears -- that is the whole point of `--trust-local`. A 401 here is
+      // the normal case for a server that does not, so falling through to the form is not an error.
+      if (bootstrapCredential()) return;
+      api<{csrf_token: string; role: string}>("session", "POST", {}).then(session => {
+        setCsrf(session.csrf_token); setRole(session.role); setAuthenticated(true);
+      }).catch(() => {});
+    });
   }, []);
 
   async function login(event: React.FormEvent) {

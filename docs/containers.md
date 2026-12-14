@@ -27,6 +27,42 @@ token from inside the container; never paste it into a shell history you keep:
 docker exec hivemind python -c "import json;print(json.load(open('/data/owner.json'))['token'])"
 ```
 
+### No login screen for a local dashboard
+
+Open http://127.0.0.1:8765 and the board appears. No token, no form.
+
+```bash
+docker run -d --name hivemind -p 127.0.0.1:8765:8765 -v hivemind-data:/data \
+  -e HIVEMIND_TRUST_LOCAL=1 \
+  ghcr.io/christophersims/hivemind:latest
+```
+
+`--trust-local` (or `HIVEMIND_TRUST_LOCAL=1`) lets a peer the operator has declared their own open a
+normal session without presenting the token. What it changes is only **how the credential is
+presented**: the session is the same row in the same table, for the same owner principal, with the
+same CSRF check and the same 8-hour expiry. `/v1` stays bearer-only, so agents keep presenting
+credentials -- the humans' convenience does not widen the agents' authority.
+
+**It trusts the publish boundary, so the boundary is the security control.** In a container the
+peer is the docker bridge gateway (172.17.0.1), not 127.0.0.1 -- `docker-proxy` forwards from the
+host. The gateway is trusted as a single address, never as a subnet, because another container on
+that bridge has its own address and is not the host. Loopback is trusted for a bare `serve`.
+
+That means:
+
+- publish to `127.0.0.1` and nobody but this machine can connect -- so "can reach the port" and "is
+  the owner" are the same thing;
+- publish to `0.0.0.0` or a LAN address and **everyone who can reach the port is the owner.** Turn
+  trust off (`HIVEMIND_TRUST_LOCAL=0`) in the same edit, or put an authenticating proxy in front;
+- set `HIVEMIND_TRUSTED_NETWORKS` (space or comma separated CIDRs) only when your topology needs an
+  address the defaults do not cover.
+
+The server prints a line at startup naming the trusted networks, and logs every session it opens
+this way, so `docker logs hivemind` shows who was handed owner access.
+
+Off by default in the image and the CLI. On in `docker-compose.yml`, whose port is already pinned to
+127.0.0.1.
+
 `/data` is owned by uid 10001, so use a named volume. A host bind mount on Linux arrives
 root-owned and the container will fail to write to it.
 
