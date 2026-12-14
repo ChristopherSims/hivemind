@@ -1,6 +1,6 @@
 # Dashboard feature plan and handoff
 
-Status as of commit `3401c94` on `main` (nothing pushed). Scope: what was built this
+Status as of commit `50ef605` on `main` (nothing pushed). Scope: what was built this
 session, what remains queued, and the constraints a successor must honour.
 
 ---
@@ -131,7 +131,8 @@ the queue read failed, distinct from a measured 0. Project-scoped job counts are
 - Docs: `chat-images.md`, `dashboard-live-studio.md`, `structured-handoffs.md`,
   `task-budgets.md`, `message-delivery.md`, `telemetry.md`.
 
-**Tests this session:** 63 backend tests across 8 files (all new). Nine Playwright specs
+**Tests this session:** 63 backend tests across 8 files — seven are new files; the
+eighth, `tests/test_workspace_navigation.py`, pre-existed and gained +7/−5 lines. Nine Playwright specs
 were added whole — `agent-studio` 484, `agent-studio-live` 163, `chat-images` 106,
 `chat-files` 103, `chat-media` 111, `goal-board` 223, `handoff-inbox` 319,
 `task-budget` 257, `delivery-inspector` 295 — each with a pure-contract block plus an
@@ -210,8 +211,11 @@ from "blocked" to "someone asked for help".
 
 - Hunk-level commit attribution cannot split this tree. Partial commits produced an
   unparsable `main.tsx` (TS1005), then `ImportError: apply_migrations`, then
-  `ImportError: run_stream` — each revealing the next missing half. History is now two
-  clean commits plus a `.gitignore` fix; keep it that way by committing whole files.
+  `ImportError: run_stream` — each revealing the next missing half. That history was
+  unwound; `main` now carries four commits on top of `7f3a766` (`8bc3680` whole-tree
+  snapshot, `78d2348` tracked docs, `3401c94` narrowed ignore rule, `50ef605` handoff
+  corrections) plus this document's own commit. Keep it that way by committing whole
+  files.
 - `*.md` in `.gitignore` is repo-wide and silently excluded two new docs while tracked
   docs were grandfathered. It is now `/*.md`. Any new `docs/<feature>.md` must be
   verified with `git check-ignore -v` before assuming it was committed.
