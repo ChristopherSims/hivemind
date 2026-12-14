@@ -65,6 +65,8 @@ def main():
     init.add_argument("--title", default="Local project")
     serve = sub.add_parser("serve")
     serve.add_argument("--port", type=int, default=8765)
+    serve.add_argument("--host", default="127.0.0.1",
+                       help="Bind address; 0.0.0.0 is required inside a container")
     serve.add_argument("--open", action="store_true", help="Open the dashboard (requires --enable-ui)")
     serve.add_argument("--enable-ui", action="store_true", help="Enable the parked dashboard UI")
     serve.add_argument("--embeddings", action="store_true")
@@ -555,7 +557,7 @@ def main():
             if args.open:
                 webbrowser.open(f"http://127.0.0.1:{args.port}/")
             from .serving import serve
-            serve(app, host="127.0.0.1", port=args.port)
+            serve(app, host=args.host, port=args.port)
         elif args.command == "backup":
             import sqlite3
             store = Store(directory)
