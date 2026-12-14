@@ -114,6 +114,15 @@ explicit Linux cgroup-v2 delegation. macOS and missing delegation still refuse.
 Ordinary POSIX process groups are not a whole-tree boundary because descendants
 can call `setsid`.
 
+Job assignment happens after the child is spawned, so it can lose a race with a
+child that exits immediately: assignment then fails and there is no live tree
+left to contain. That is not a containment breach, and treating it as one
+reports a run that already succeeded as a failure -- so the boundary releases
+the job and continues when the child has exited, and still raises when anything
+is running. The residual race is inherent to assign-after-spawn; a child that
+finishes in that window leaves nothing to kill by definition, but its own
+descendants (if any) were spawned before it exited and are unreachable.
+
 Operator configuration adds:
 
 ```json

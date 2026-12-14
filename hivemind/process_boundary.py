@@ -40,10 +40,20 @@ class ProcessGroup:
                 process.wait()
                 raise OSError("Cannot establish child-process containment")
             if not kernel.AssignProcessToJobObject(job, wintypes.HANDLE(int(process._handle))):
+                error = ctypes.get_last_error()
+                # A child that has already exited cannot be assigned to a job, and has no
+                # live tree left to contain. That is a race between spawn and assign -- the
+                # parent can be descheduled long enough for a short-lived child to finish --
+                # not a containment failure, and raising here turns a run that already
+                # succeeded into a spurious error. Anything still running still raises.
+                if process.poll() is not None:
+                    kernel.CloseHandle(job)
+                    return
                 kernel.CloseHandle(job)
                 process.kill()
                 process.wait()
-                raise OSError("Cannot assign child-process containment")
+                raise OSError(
+                    f"Cannot assign child-process containment (win32 error {error})")
             self.kernel, self.job = kernel, job
 
     def kill(self):

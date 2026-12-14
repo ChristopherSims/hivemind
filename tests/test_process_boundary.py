@@ -27,6 +27,24 @@ def test_strict_isolation_refuses_unsupported_host_before_launch(tmp_path, monke
                     tmp_path, {}, 1, require_os_isolation=True)
 
 
+@pytest.mark.skipif(os.name != "nt", reason="job objects are a Windows mechanism")
+def test_a_child_that_already_exited_is_not_a_containment_failure():
+    """The spawn/assign race: a finished child has no tree left to contain.
+
+    Assignment fails once the child has exited, and that is not an error -- raising there
+    would report a successful run as a containment breach.
+    """
+    import subprocess
+
+    from hivemind.process_boundary import ProcessGroup
+
+    process = subprocess.Popen([sys.executable, "-c", "pass"])
+    process.wait()
+    group = ProcessGroup(process)
+    assert group.job is None
+    group.close()  # nothing left to kill, and closing must not raise either
+
+
 def test_child_process_cannot_outlive_contained_parent(tmp_path):
     sentinel = tmp_path / "escaped"
     child = f"import time; from pathlib import Path; time.sleep(1); Path({str(sentinel)!r}).write_text('escaped')"
