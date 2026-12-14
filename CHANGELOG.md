@@ -94,6 +94,12 @@ unmounted but kept with its harness (requeue therefore has no UI entry point rig
   recommendation tests opt into the capability explicitly.
 - **The published schema was regenerated**; it was missing the goal-board route.
 - **The day-separator wiring the pagination spec exposed was parked**, with the reason recorded.
+- **The browser fixture left a store behind on every run.** Each Playwright start created
+  `.hivemind-test/browser_<id>` and nothing removed the previous one, so roughly thirty runs had
+  accumulated **199MB** of dead databases. The fixture prunes to the newest two before it starts.
+- **`.gitignore` names the test artifacts explicitly** -- `test-results/`, `playwright-report/`,
+  `blob-report/`, `.hivemind-test/`, `.pytest_cache/`, `.ruff_cache/`, coverage output, logs and OS
+  cruft -- instead of relying on two rules that only happened to cover Playwright's defaults.
 
 ### Tests
 

@@ -1,18 +1,42 @@
+# Python runtime
 .venv/
 __pycache__/
-*.pyc
+*.py[cod]
+*.egg-info/
 .pytest_cache/
 .ruff_cache/
-.hivemind-data/
-.hivemind-test/
-.hivemind-test-*
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+
+# Node and the dashboard build
 node_modules/
 dashboard/dist/
+*.tsbuildinfo
+
+# Test runtime: playwright output, browser stores, and the fixture's token
 test-results/
 playwright-report/
-*.egg-info/
+blob-report/
+playwright/.cache/
+.hivemind-test/
+.hivemind-test-*/
 
-# operator-local artifacts: benchmarks, planning/milestone docs, private notes
+# Live and scratch data (a real database and owner token live here)
+.hivemind-data/
+*.tmp
+
+# Logs and OS cruft
+*.log
+logs/
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+
+# Operator-local artifacts: benchmarks, planning/milestone docs, private notes
 benchmarks
 benchmarks/*
 .memory
@@ -21,8 +45,9 @@ hivemind-plan.md
 completed.md
 .hivemind-swarm/
 .hivemind-swarm-data/
+.plans
+
 # Root-level operator notes only; docs/ is tracked by convention.
 /*.md
 # ...except the release record, which belongs in the repository.
 !/CHANGELOG.md
-.plans

@@ -1,6 +1,7 @@
 """Synthetic, loopback-only browser test service. No user agent sessions or credentials."""
 import json
 import secrets
+import shutil
 import sys
 from pathlib import Path
 
@@ -34,8 +35,22 @@ def screenshot(width=96, height=64, color=(32, 148, 112)) -> str:
     return base64.b64encode(buffer.getvalue()).decode()
 
 
+def prune_test_stores(root: Path, keep: int = 2) -> None:
+    """Every run starts a fresh store and nothing ever removed the previous one, so a few dozen
+    Playwright runs left ~200MB of dead databases behind. Keep the newest couple (a second
+    concurrent run may still be using one) and drop the rest."""
+    base = root / ".hivemind-test"
+    if not base.is_dir():
+        return
+    stores = sorted((path for path in base.iterdir() if path.is_dir()),
+                    key=lambda path: path.stat().st_mtime, reverse=True)
+    for stale in stores[keep:]:
+        shutil.rmtree(stale, ignore_errors=True)
+
+
 def main():
     root = Path(__file__).resolve().parent.parent
+    prune_test_stores(root)
     directory = root / ".hivemind-test" / uid("browser")
     owner = json.loads(initialize(directory, "Hivemind test workspace").read_text())
     app = create_app(directory, workers=True, enable_ui=True)
