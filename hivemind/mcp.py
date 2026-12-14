@@ -9,10 +9,13 @@ from pathlib import Path
 from mcp.server.mcpserver import MCPServer
 from mcp_types import ToolAnnotations
 
+from . import __version__
 from .sdk import Client
 from .storage import canonical, now
 
-server = MCPServer("Hivemind")
+# The version goes on the wire in `initialize` -> serverInfo; an agent client shows what it
+# connected to, and a blank string there is a bug that only surfaces in someone else's UI.
+server = MCPServer("Hivemind", version=__version__)
 READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False)
 LOCAL_WRITE = ToolAnnotations(readOnlyHint=False, destructiveHint=False)
 IDEMPOTENT_WRITE = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True)

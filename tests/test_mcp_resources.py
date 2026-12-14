@@ -224,3 +224,11 @@ def test_resource_reads_respect_private_and_project_visibility(mcp_world):
         asyncio.run(reads())
     finally:
         os.environ.pop("HIVEMIND_CONFIG", None)
+
+
+def test_the_server_announces_the_package_version():
+    """`initialize` -> serverInfo.version is what a client displays; a blank one is invisible here."""
+    import hivemind
+
+    assert hivemind.__version__.count(".") == 2
+    assert mcp_server._lowlevel_server.version == hivemind.__version__
