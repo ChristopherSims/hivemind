@@ -3,7 +3,7 @@ export type ViewState = {board: string; query: string; pages: number};
 export const PROJECT_VIEWS = [
   "board", "conversations", "memories", "administration",
   "tasks", "coordination", "context", "operations", "privacy", "viewer", "studio",
-  "goals",
+  "goals", "repository",
 ] as const;
 
 export function isProjectView(tab: string): boolean {

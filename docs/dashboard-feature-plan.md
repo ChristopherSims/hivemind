@@ -328,6 +328,32 @@ tests. The counterfactual was measured, not assumed: the same probe against plai
 0.17s. `tests/test_serving_shutdown.py` pins all four pieces (stream ends on the signal, a
 reset stream serves again, `handle_exit` releases first, the timeout stays bounded).
 
+### 1.18 The Repository tab took the whole panel with it
+
+Clicking Repository showed `Error: 404: not found` where the panel should be, and the URL read
+`/projects/{id}/agents/repository`. `PROJECT_VIEWS` in `view-state.ts` was missing `repository`,
+so `isProjectView()` said no, `viewPath()` built the agent form of the URL, and `tabAgent`
+became `"repository"` -- the app opened an *agent* called "repository" and asked for its
+conversation. Two things were being asserted by the same list: what a view is called in a URL,
+and whether the app may treat a tab as an agent id.
+
+Three lists existed and two had been updated (`main.tsx` twice, `view-state.ts` not at all).
+There is now one (`PROJECT_VIEWS`), the popstate handler asks `isProjectView`, and the
+initial-route branch asks it too, minus `ROLE_GATED_VIEWS` -- the views whose own branch has a
+role check, which a catch-all must not swallow or a refused role would be granted the view
+here.
+
+The same gap existed on the server: no SPA route for `/projects/{id}/repository`, so a reload
+of the (now correct) URL got a JSON 404. Both halves are pinned by
+`test_every_project_view_in_the_dashboard_has_a_route_to_the_shell`, which reads `PROJECT_VIEWS`
+out of the TypeScript and asserts a route for every entry -- the cross-language check that would
+have caught this on the day the tab was added. `dashboard/tests/repository-view.spec.ts` covers
+the click and the reload, and asserts the panel's own state ("This project has no repository
+yet") rather than a shell-level error.
+
+The general lesson: a view is four things -- a tab, a URL, a route and a data loader -- and a
+list that only three of them consult is a bug waiting for the fourth.
+
 ---
 
 ## 2. Still queued

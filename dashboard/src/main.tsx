@@ -72,6 +72,13 @@ window.addEventListener("vite:preloadError", () => {
   window.location.reload();
 });
 
+/**
+ * Project views whose deep link is only honoured for some roles. Each is handled by its own
+ * branch above (with its gate); this list is what the catch-all branch must not swallow, or a
+ * role that was refused one of these by the branch would be granted it here.
+ */
+const ROLE_GATED_VIEWS = ["board", "conversations", "memories", "administration", "viewer"];
+
 const VIEWER_PREF_PREFIX = "hivemind.viewer.enabled.v1.";
 function readViewerEnabled(projectId: string): boolean {
   if (!projectId) return false;
@@ -342,7 +349,7 @@ function App() {
       } else if (nextView === "viewer") {
         setViewerEnabled(true);
         setTab("viewer");
-      } else if (nextView && ["board", "conversations", "memories", "administration", "context", "operations", "tasks", "coordination", "privacy", "studio", "goals", "repository"].includes(nextView)) {
+      } else if (nextView && isProjectView(nextView)) {
         setTab(nextView);
       } else {
         setTab("board");
@@ -461,7 +468,9 @@ function App() {
                 setViewerEnabled(true);
                 writeViewerEnabled(project, true);
                 initialTab = "viewer";
-              } else if (["context", "operations", "tasks", "coordination", "privacy", "studio", "goals", "repository"].includes(initialRoute[3])) {
+              } else if (isProjectView(initialRoute[3]) && !ROLE_GATED_VIEWS.includes(initialRoute[3])) {
+                // The gated views are the branches above; this is every other project view, so
+                // a view added to PROJECT_VIEWS is reachable without being listed twice.
                 initialTab = initialRoute[3];
               }
             }

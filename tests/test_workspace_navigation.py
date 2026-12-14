@@ -1,3 +1,6 @@
+import pytest
+
+
 def test_workspace_feature_routes_are_explicit_ui_routes(tmp_path):
     from hivemind.api import create_app
     from hivemind.cli import initialize
@@ -13,6 +16,31 @@ def test_workspace_feature_routes_are_explicit_ui_routes(tmp_path):
     disabled_routes = {route.path for route in disabled.routes
                        if "GET" in getattr(route, "methods", ())}
     assert not any(r == "/projects/{project_id}/tasks" for r in disabled_routes)
+
+
+def test_every_project_view_in_the_dashboard_has_a_route_to_the_shell(tmp_path):
+    """The view list lives in TypeScript; the routes live here. Repository was added to one and
+    not the other, so clicking the tab navigated to /agents/repository, the app read "repository"
+    as an agent id, and the 404 replaced the whole panel."""
+    import re
+    from pathlib import Path
+
+    from hivemind.api import create_app
+    from hivemind.cli import initialize
+
+    source = (Path(__file__).resolve().parent.parent / "dashboard" / "src" / "view-state.ts")
+    if not source.exists():
+        pytest.skip("dashboard sources are not in this checkout")
+    block = re.search(r"PROJECT_VIEWS\s*=\s*\[(.*?)\]", source.read_text(encoding="utf-8"), re.S)
+    assert block, "PROJECT_VIEWS not found in view-state.ts"
+    views = re.findall(r'"([a-z_]+)"', block.group(1))
+    assert "repository" in views
+
+    initialize(tmp_path)
+    app = create_app(tmp_path, workers=False, enable_ui=True)
+    routes = {route.path for route in app.routes if "GET" in getattr(route, "methods", ())}
+    missing = [view for view in views if f"/projects/{{project_id}}/{view}" not in routes]
+    assert not missing, f"project views with no route to the shell: {missing}"
 
 
 def test_unknown_routes_remain_json_errors_not_spa_successes(world):
