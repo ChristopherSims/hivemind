@@ -252,7 +252,7 @@ export function RunView({project, runId, agentName, onBack, onOpenCoordination, 
         data-state={capture?.state ?? "unreported"}>
         <h2>Capture</h2>
         <p className={`run-capture-line run-capture--${capture?.state ?? "unreported"}`}
-          data-testid="run-capture-summary" role="status">{captureSummary(capture)}</p>
+          data-testid="run-capture-summary">{captureSummary(capture)}</p>
         <p className="muted run-capture-basis">
           Capture is a measurement of this run's own event stream, separate from presence
           and from anything the agent reported about its work.
