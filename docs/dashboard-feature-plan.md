@@ -432,6 +432,24 @@ Two defects surfaced while doing this and were fixed on the way:
 corner, empty state dashed at an 18px texture, primary button painting a gradient. A restyle that
 reverts any of those fails a test rather than quietly flattening the app.
 
+### 1.21 The mark is a honeycomb cell, and the eyebrow moved under the title
+
+The logo was the letter H inside a `clip-path` hexagon -- one flat shape that said "hexagon", not
+"hive". `BrandMark.tsx` draws the cell instead: a honey gradient face, a darker inner wall (the
+comb's edge), a bold H cut from the cell, and two dimmer neighbour cells at the shoulder, drawn as
+outlines -- a translucent fill turned to grey smudge at 40px and stopped reading as comb. Gradient
+ids come from `useId` because the mark renders twice (header and login card); a literal id would
+have been duplicated in the document.
+
+Wordmark: 21px, weight 700, `-0.035em`, painted with a white-to-warm-cream vertical gradient so it
+sits in the honey palette without going gold.
+
+**The eyebrow moved under the wordmark** (`Memory & coordination`, 8.5px, `.16em`, honey-muted). It
+used to sit to the right of the title at 9px with 1.5px tracking, where it fought the wordmark for
+the eye and consumed 200px the header needed for controls. Stacked, the lockup is one 37px block
+and the header keeps its 80px row. Below 1100px the caption hides; the mark shrinks to 32px below
+800px.
+
 ---
 
 ## 2. Still queued

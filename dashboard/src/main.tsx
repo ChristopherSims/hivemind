@@ -30,6 +30,7 @@ import {SegmentList} from "./SegmentList";
 import {ChatMediaAttach} from "./ChatMediaAttach";
 import type {ChatMediaRecord} from "./ChatMediaAttach";
 import {ComposerAttach, type ComposerAttachmentApi} from "./ComposerAttach";
+import {BrandMark} from "./BrandMark";
 import type {ChatFile as ChatFileMeta, ChatImage as ChatImageMeta} from "./chat-images";
 import {CommandPalette, type PaletteAction} from "./CommandPalette";
 import type {AgentSummary as Agent, RunSummary as Run, Segment, TimelineItem as Item} from "./types/timeline";
@@ -862,7 +863,7 @@ function App() {
   </article>, [agents, board, boardReads, loadingTimeline, optimistic.cancel, optimistic.retry, role]);
 
   if (!authenticated) return <main className="login">
-    <div className="brand-mark" aria-hidden="true">H</div><p className="eyebrow">THE SHARED CONTEXT PLANE</p>
+    <BrandMark className="brand-mark"/><p className="eyebrow">THE SHARED CONTEXT PLANE</p>
     <h1>Hivemind</h1><p>One place for agents, evidence, and ownership.</p>
     <form onSubmit={login} aria-busy={loggingIn}><label htmlFor="credential">Local human credential</label>
       <input id="credential" type="password" required autoComplete="off" value={token} onChange={e => setToken(e.target.value)}/>
@@ -873,7 +874,13 @@ function App() {
 
   return <div className="shell" inert={selfSessionBusy} aria-busy={selfSessionBusy}>
     <a className="skip-link" href="#workspace" inert={mobile && rosterOpen}>Skip to workspace</a>
-    <header inert={mobile && rosterOpen}><div><strong className="brand">Hivemind</strong><span className="header-caption">MEMORY & COORDINATION</span></div>
+    <header inert={mobile && rosterOpen}><div className="brand-block">
+      <BrandMark/>
+      <span className="brand-text">
+        <strong className="brand">Hivemind</strong>
+        <span className="header-caption">Memory &amp; coordination</span>
+      </span>
+    </div>
       <svg className="header-honeycomb" aria-hidden="true" focusable="false" width="100%" height="100%">
         <defs>
           <pattern id="header-honeycomb-pattern" width="72" height="42" patternUnits="userSpaceOnUse">
