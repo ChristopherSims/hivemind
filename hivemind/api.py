@@ -1162,6 +1162,47 @@ def create_app(directory=".hivemind-data", encoder=None, workers=True, capabilit
     async def artifact_get(artifact_id: str, p=Depends(principal)):
         return envelope(store.get(artifact_id, p, "artifact"))
 
+    @app.get("/v1/runs/{run_id}/artifacts")
+    async def run_artifacts(run_id: str, limit: int = Query(200, ge=1, le=200),
+                            p=Depends(principal)):
+        """The artifacts this run produced, with the checksum exact evidence pins.
+
+        A contract submission has to name, per declared output, an artifact id, a pinned
+        revision and ``sha256`` of that artifact's canonical content. The id and revision
+        are in the record; the checksum is not stored, it is computed here from the same
+        ``artifact_digest`` the submission verifier uses, so a client never has to
+        reimplement the canonical encoding to guess a digest it would get wrong.
+
+        Visibility is the artifact's own: each row is read through ``store.get`` with the
+        caller's principal, so a run the caller can see never becomes a way to read
+        artifacts they cannot.
+        """
+        from .artifact_contracts import content_checksum
+
+        with store.lock:
+            run = service.run(p, run_id)
+            rows = store.db.execute(
+                "SELECT target FROM relations WHERE project=? AND source=? "
+                "AND kind='PRODUCED' ORDER BY target LIMIT ?",
+                (run["project_id"], run_id, limit)).fetchall()
+            items = []
+            for row in rows:
+                try:
+                    artifact = store.get(row["target"], p, "artifact")
+                except Problem:
+                    continue
+                content = artifact.get("content") or {}
+                items.append({
+                    "id": artifact["id"],
+                    "revision": artifact.get("revision"),
+                    "title": artifact.get("title"),
+                    "media_type": content.get("media_type"),
+                    "sha256": content_checksum(artifact),
+                })
+        # Ordered by id, not by recency: the id is the only stable order a relation has
+        # here, and a caller who needs "the newest" sorts the bounded page it got.
+        return envelope(items)
+
     @app.delete("/v1/chat-images/{image_id}")
     async def chat_image_delete(image_id: str, body: m.Revision, p=Depends(principal)):
         """Erase an upload. The owner may do this only while it is unattached;

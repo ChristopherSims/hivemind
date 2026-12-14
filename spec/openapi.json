@@ -12794,6 +12794,56 @@
         }
       }
     },
+    "/v1/runs/{run_id}/artifacts": {
+      "get": {
+        "summary": "Actual agent execution identity: query",
+        "description": "The artifacts this run produced, with the checksum exact evidence pins.\n\nA contract submission has to name, per declared output, an artifact id, a pinned\nrevision and ``sha256`` of that artifact's canonical content. The id and revision\nare in the record; the checksum is not stored, it is computed here from the same\n``artifact_digest`` the submission verifier uses, so a client never has to\nreimplement the canonical encoding to guess a digest it would get wrong.\n\nVisibility is the artifact's own: each row is read through ``store.get`` with the\ncaller's principal, so a run the caller can see never becomes a way to read\nartifacts they cannot.\n\nBind a real project/agent run. Heartbeats report presence, not proof that effects did or did not occur.\n\nAuthority: Authenticated principal; current project, private-resource, source, role and execution checks remain enforced by the server. Operator-only actions require their existing grants.\n\nSide effects: No domain mutation intended.\n\nRetry safety: Recheck current authorization and freshness on every read.\n\nLimits: Request/schema and operation-specific bounds apply. Unsupported capabilities fail closed.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "operationId": "run_artifacts_v1_runs__run_id__artifacts_get",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 200,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/chat-images/{image_id}": {
       "delete": {
         "summary": "Governed project operation: delete",
