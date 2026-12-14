@@ -46,6 +46,7 @@ import {
 } from "./task-run-workspace";
 import {classifyCreateFailure, failureCopy, mintKey, nextSubmission,
   type CreateFailure, type FrozenSubmission} from "./quick-create";
+import {ContractsPanel} from "./ContractsPanel";
 import "./task-run-workspace.css";
 
 export interface TaskRunWorkspaceProps {
@@ -701,6 +702,12 @@ export function TaskRunWorkspace(props: TaskRunWorkspaceProps) {
         {canOperate && canFileRequest(page) &&
           <RequestHelpForm project={project} task={selected} disabled={actionBusy}
             onFiled={() => { void load(); }} onError={reportMessage}/>}
+
+        <ContractsPanel project={project} taskId={selected.id}
+          dependencies={[...new Set([...selected.depends_on,
+            ...selected.external_dependency_ids])]
+            .map(id => ({id, title: tasksById.get(id)?.title ?? "A dependency outside this page"}))}
+          onError={reportMessage}/>
       </aside>}
     </div>
 

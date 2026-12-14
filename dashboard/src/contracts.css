@@ -1,0 +1,42 @@
+/* Artifact contracts: the promise a task made, and one gate verdict when asked. */
+.trw-contracts { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
+.trw-contracts h4 {
+  margin: 0 0 6px; font-size: 12px; text-transform: uppercase;
+  letter-spacing: 0.04em; color: var(--muted);
+}
+.trw-contract-list, .trw-contract-outputs, .trw-gates ul { list-style: none; margin: 8px 0 0; padding: 0; }
+.trw-contract-list > li {
+  padding: 8px 10px; border: 1px solid var(--border);
+  border-radius: var(--radius-control); background: var(--bg); margin-bottom: 8px;
+}
+.trw-contract-title { display: flex; align-items: center; gap: 8px; margin: 0; flex-wrap: wrap; }
+.trw-contract-status {
+  font-size: 11px; padding: 1px 6px; border-radius: 999px;
+  border: 1px solid var(--border); color: var(--muted);
+}
+.trw-contract-status--active { color: var(--success); border-color: var(--success); }
+.trw-contract-status--revoked { color: var(--danger); border-color: var(--danger); }
+.trw-contract-rev { font-size: 11px; color: var(--muted); }
+.trw-contract-note { color: var(--warning); }
+.trw-contract-outputs { margin-top: 6px; display: flex; flex-direction: column; gap: 2px; }
+.trw-contract-outputs > li { display: flex; gap: 8px; align-items: baseline; font-size: 12px; }
+.trw-contract-outputs code { color: var(--accent); }
+.trw-contract-bound { color: var(--muted); font-size: 11px; }
+.trw-gates { margin-top: 12px; }
+.trw-gates h5 {
+  margin: 0 0 4px; font-size: 11px; text-transform: uppercase;
+  letter-spacing: 0.04em; color: var(--muted);
+}
+.trw-gates ul > li {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 4px 0; font-size: 12px; border-bottom: 1px dashed var(--border);
+}
+.trw-gates ul > li:last-child { border-bottom: none; }
+.trw-gate-dep { min-width: 8em; color: var(--text); }
+.trw-gate-verdict { font-size: 12px; }
+.trw-gate-verdict--approved { color: var(--success); }
+.trw-gate-verdict--deferred { color: var(--warning); }
+.trw-gate-diagnostics {
+  font-size: 11px; color: var(--muted); overflow-wrap: anywhere;
+  max-width: 40ch;
+}

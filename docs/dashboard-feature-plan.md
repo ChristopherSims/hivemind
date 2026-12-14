@@ -196,13 +196,29 @@ definitive 4xx, replay exactly on an ambiguous outcome.
 
 Ordered by value per unit of risk.
 
-### 2.1 Artifact contracts -- *not started*
+### 2.1 Artifact contracts -- *read surface shipped, writes open*
 
-`POST /v1/artifact-contracts`, `:revise`, `:revoke`, `:submit`, `GET …/submissions`,
-`GET …:gate` all exist with zero dashboard consumers. This is the largest untouched
-surface: contract definition, submission review, and gate state per task dependency.
-Submissions carry `media_type`, so this is also the only path for structured file
-outputs.
+`ContractsPanel` now shows a task's contracts and its output bounds, and evaluates one
+dependency gate on request (`dashboard/src/ContractsPanel.tsx`, `contracts.ts`). That is
+the evidence half: what a task promised, and whether the promise is holding.
+
+| Endpoint | UI |
+| --- | --- |
+| `GET /v1/projects/{id}/artifact-contracts?task_id=` | `ContractsPanel` list |
+| `GET /v1/artifact-contracts:gate` | per-dependency `Check gate` |
+| `POST /v1/artifact-contracts`, `:revise`, `:revoke` | **none** |
+| `POST /v1/artifact-contracts/{id}:submit`, `GET …/submissions` | **none** |
+
+The write half is the next slice and it is genuinely harder: `ContractOutput`
+discriminates three shapes (json needs a validated schema, text needs text/* media and
+length bounds, file needs a media type; json and file forbid each other's fields), the
+contract freezes while its task executes, and submission pins `contract_revision` +
+`run_id` + `execution_id` + per-artifact `sha256` from artifacts that must already exist.
+A form that guesses any of that would teach the operator the wrong model, so it needs
+its own session with the shape of the failure surface designed first.
+
+Gates are deliberately lazy (one read per dependency on click). Rendering all of them on
+open would be N+1 under one lock, which is exactly what constraint 5 forbids.
 
 ### 2.2 Git surface -- *not started*
 

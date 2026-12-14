@@ -171,6 +171,31 @@ conventional `command`/`service.mutate` idempotency pipeline.
 `MAX_DEPENDENCY_EDGES=1024`, `MAX_DATA_NODES=4096`, `MAX_OUTPUT_CHECKS=4`,
 `MAX_LIST=200`.
 
+## Dashboard
+
+`ContractsPanel` (`dashboard/src/ContractsPanel.tsx`) renders one task's contracts in
+the task detail aside of Tasks & runs: title, revision, status, and each declared
+output with its bound in words. It is read-only on purpose -- contract lifecycle
+(create/revise/revoke) and submission are governed mutations with their own
+frozen-intent rules, and a half-built write path is worse than none.
+
+Two decisions are worth keeping:
+
+- **Absence is a bare 404.** The capability is installed disabled by default and
+  publishes no routes, so the server answers with no protocol envelope. The panel
+  renders nothing in that case. A *coded* 404 is a real answer about this task and a
+  403 is a decision, so neither is collapsed into "not available".
+- **Gates are asked for, one at a time.** Rendering every dependency's verdict on open
+  would be an N+1 read under one lock for a panel that mostly sits idle. Each
+  dependency row carries its own `Check gate` control, and the verdict that comes back
+  is the canonical one (`approved`/`reason`/`diagnostics`), never a client-side
+  re-derivation.
+
+Bounds are rendered as declared: an output with no `max_bytes` is unbounded, not zero
+bytes, and a `json` output shows "schema declared" because its schema *is* the contract.
+A revoked contract says out loud that it holds its dependents unless the operator
+enabled `revocation_releases` -- that consequence is too easy to read as "cleared".
+
 ## Parent integration checklist
 
 1. Add `"artifact_contracts"` to `capabilities.FEATURE_MODULES`; enable via

@@ -112,6 +112,9 @@ async function installMocks(page: Page, options: {
   tasks?: MockTask[];
   /** `null` models a disabled feature; an empty list models an enabled one. */
   blockedRequests?: Record<string, unknown>[] | null;
+  /** `undefined` models the disabled contract capability: the route is not published. */
+  contracts?: Record<string, unknown>[] | undefined;
+  gate?: Record<string, unknown>;
   controls?: Partial<MockControls>;
 } = {}): Promise<MockHandles> {
   const tasks = options.tasks ?? fixtureTasks();
@@ -187,6 +190,24 @@ async function installMocks(page: Page, options: {
     const id = url.split("/v1/tasks/")[1];
     const task = tasks.find(item => item.id === id) ?? tasks[0];
     await route.fulfill({json: {data: {...task, description: "Detail body"}}});
+  });
+  // Artifact contracts. With no `contracts` option the capability is installed
+  // disabled, so its routes are not published: a bare 404 with no protocol envelope.
+  await page.route("**/v1/artifact-contracts:gate**", async route => {
+    const url = new URL(route.request().url());
+    const dependency = url.searchParams.get("dependency_id") ?? "";
+    await route.fulfill({json: {data: options.gate ?? {
+      approved: false, reason: "contract_unsubmitted",
+      task_id: url.searchParams.get("task_id"), dependency_id: dependency,
+      diagnostics: [{output: "design.json", code: "missing_submission"}],
+    }}});
+  });
+  await page.route("**/v1/projects/*/artifact-contracts**", async route => {
+    if (options.contracts === undefined) {
+      await route.fulfill({status: 404, json: {detail: "Not Found"}});
+      return;
+    }
+    await route.fulfill({json: {data: options.contracts}});
   });
   await page.route("**/v1/blocked-task-requests/*", async route => {
     const url = route.request().url();
@@ -495,5 +516,62 @@ test.describe("task run workspace (isolated harness)", () => {
     await page.getByTestId("trw-request-form").getByRole("button", {name: "File request"}).click();
     await expect.poll(() => mocks.mutations().length).toBe(2);
     expect(mocks.mutations()[1].key).not.toBe(mocks.mutations()[0].key);
+  });
+
+  test("contracts bound to the task are listed with their declared bounds", async ({page}) => {
+    await installMocks(page, {contracts: [
+      {id: "contract-a", revision: 2, title: "Release evidence", status: "active",
+        task_id: "task-blocked-1", outputs: [
+          {name: "design.json", type: "json", schema: {type: "object"}},
+          {name: "notes.md", type: "text", media_type: "text/markdown", max_length: 4000},
+        ]},
+      {id: "contract-b", revision: 1, title: "Old shape", status: "revoked",
+        task_id: "task-blocked-1", outputs: [{name: "bundle.zip", type: "file",
+          media_type: "application/zip", max_bytes: 1048576, checks: ["sha256"]}]},
+    ]});
+    await page.goto(HARNESS);
+    await page.getByTestId("trw-task-task-blocked-1").click();
+    const panel = page.getByTestId("trw-contracts");
+    await expect(panel).toBeVisible();
+    await expect(page.getByTestId("trw-contracts-counts")).toHaveText(
+      "1 active, 1 revoked.");
+    const first = page.getByTestId("trw-contract-contract-a");
+    await expect(first).toContainText("Release evidence");
+    await expect(first).toContainText("design.json · json");
+    await expect(first).toContainText("schema declared");
+    await expect(first).toContainText("text/markdown");
+    await expect(first).toContainText("at most 4000 chars");
+    const revoked = page.getByTestId("trw-contract-contract-b");
+    await expect(revoked).toContainText("Revoked");
+    // A revoked contract holds its dependents; that consequence is stated, not implied.
+    await expect(revoked).toContainText("holds its dependents");
+    await expect(revoked).toContainText("at most 1048576 bytes, checks: sha256");
+  });
+
+  test("with contracts disabled the panel is absent, not empty", async ({page}) => {
+    // The capability publishes no routes when disabled: a bare 404, no protocol code.
+    await installMocks(page);
+    await page.goto(HARNESS);
+    await page.getByTestId("trw-task-task-blocked-1").click();
+    await expect(page.getByTestId("trw-detail")).toBeVisible();
+    await expect(page.getByTestId("trw-contracts")).toHaveCount(0);
+    await expect(page.getByTestId("trw-contracts-error")).toHaveCount(0);
+  });
+
+  test("a dependency gate is evaluated only when asked", async ({page}) => {
+    await installMocks(page, {contracts: []});
+    await page.goto(HARNESS);
+    await page.getByTestId("trw-task-task-blocked-1").click();
+    await expect(page.getByTestId("trw-contracts-empty")).toContainText(
+      "Nothing is promised");
+    const row = page.getByTestId("trw-gate-task-run-1");
+    await expect(row).toContainText("Execute the migration");
+    // No verdict exists until the operator asks for one: the panel does not fan out
+    // one gate read per dependency on open.
+    await expect(page.getByTestId("trw-gate-verdict-task-run-1")).toHaveCount(0);
+    await row.getByRole("button", {name: "Check gate"}).click();
+    const verdict = page.getByTestId("trw-gate-verdict-task-run-1");
+    await expect(verdict).toHaveText("Deferred: contract_unsubmitted (missing_submission)");
+    await expect(verdict).toHaveClass(/trw-gate-verdict--deferred/);
   });
 });
