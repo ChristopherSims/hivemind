@@ -114,7 +114,7 @@ aside { padding: 24px 16px; border-right: 1px solid var(--border); overflow: aut
 .delivery-detail { display: grid; gap: 6px; margin-top: 12px; font-size: 12px; overflow-wrap: anywhere; }
 .delivery-detail button { justify-self: start; border: 1px solid var(--border); }
 .unread-badge { margin-left: 3px; padding: 1px 6px; background: var(--success-surface); color: var(--success); border-radius: 8px; font-size: 10px; }
-.timeline { overflow: auto; flex: 1; padding: 0 32px 20px; scrollbar-color: var(--border-strong) transparent; }
+.timeline { overflow: auto; flex: 1; padding: 0 32px 20px; scrollbar-color: var(--border-strong) transparent; min-height: 200px; }
 .message { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-panel); padding: 18px 20px; margin: 0 0 10px; }
 .message-heading { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .message time { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -134,13 +134,19 @@ aside { padding: 24px 16px; border-right: 1px solid var(--border); overflow: aut
 .visibility.direct { color: var(--agent-violet); background: var(--direct-surface); border-color: var(--direct-border); }
 .body { white-space: pre-wrap; overflow-wrap: anywhere; margin: 10px 0 4px; font-size: 14px; color: var(--text); line-height: 1.7; }
 .reply-button { color: var(--muted); padding: 4px 0; font-size: 11px; }
-.composer { margin: 0 32px 24px; border: 1px solid var(--border-strong); border-radius: var(--radius-panel); background: var(--surface); flex-shrink: 0; padding: 16px 18px; box-shadow: var(--shadow-panel); }
+.composer { margin: 0 32px 16px; border: 1px solid var(--border-strong); border-radius: var(--radius-panel); background: var(--surface); flex-shrink: 0; padding: 10px 12px; box-shadow: var(--shadow-panel); }
 .composer:focus-within { border-color: var(--accent-border); }
-.composer-label { font-size: 12px; font-weight: 500; color: var(--text); }
-.composer-label span { font-size: 10px; font-weight: 400; color: var(--muted); margin-left: 12px; }
-.composer textarea { width: 100%; resize: vertical; min-height: 64px; max-height: 180px; background: transparent; border: 0; color: var(--text); padding: 12px 0; }
-.composer-footer { display: flex; justify-content: space-between; gap: 10px; align-items: center; padding-top: 10px; border-top: 1px solid var(--border); }
-.composer-footer small { font-size: 10px; color: var(--muted); }
+/* Dropping is a state of the whole composer, not of the `+`: the reader aims at the box. */
+.composer.dropping { border-color: var(--accent-border); background: var(--accent-surface); }
+.composer-row { display: flex; align-items: flex-end; gap: 8px; }
+.composer-row .mention-composer { flex: 1; min-width: 0; }
+.composer-send { display: inline-flex; align-items: center; gap: 7px; flex-shrink: 0; min-height: 36px; white-space: nowrap; }
+.composer-hint { margin: 6px 0 0; font-size: 10px; line-height: 1.45; color: var(--muted); }
+.composer textarea { width: 100%; resize: none; min-height: 36px; max-height: 112px; background: transparent; border: 0; color: var(--text); padding: 7px 0; }
+/* The field's own rules say resize:vertical / 64px. Three classes, so this row decides:
+   a one-line composer does not need a drag grip, and the grip was the only thing drawn at
+   the field's right edge. */
+.composer-row .mention-composer .mention-field { resize: none; min-height: 36px; max-height: 112px; padding: 7px 0; }
 .chips { display: flex; gap: 5px; flex-wrap: wrap; }
 .chips button { background: var(--accent-surface); color: var(--accent-text); font-size: 11px; padding: 3px 7px; margin-top: 10px; }
 .input-wrap { position: relative; }

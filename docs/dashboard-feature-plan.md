@@ -238,6 +238,39 @@ Three decisions worth keeping for when it is wired:
   recent *known* day, so a row with no timestamp stays inside the group above it instead of
   forcing a second identical header -- and nothing is asserted about its date.
 
+### 1.15 The composer is one row
+
+The composer had grown to roughly a third of the window: a board label, a three-line field,
+and three stacked attachment buttons ("Attach image", "Attach file", "Attach clip"), each
+with its own pending list. The timeline -- the thing being read -- was squeezed to a sliver
+underneath. Measured before the change: `.timeline` was **20px** tall.
+
+Now: `+`, the field, and `Post to board` on one row, 114px total, with a 10px line beneath
+carrying what the label used to say (which board, who can read it, and that retrieved content
+is evidence rather than instruction). Attachments live behind the `+` as a three-item menu,
+and the whole composer is a drop target: a dropped file is routed by its declared type --
+image to the image control, audio/video to the clip control, everything else to the file
+control -- then each control validates what it was handed and the server sniffs the bytes
+again. A mis-routed file is refused with a reason; it is never silently reclassified.
+
+What this cost, and why each part is deliberate:
+
+- **`.timeline` gained `min-height: 200px`.** `flex: 1 1 0%` cannot protect a pane from a
+  sibling that refuses to shrink; the composer now does shrink, and the floor stops the next
+  bulky child from repeating the collapse.
+- **The three pickers are hidden inside the row.** `getByRole` and `getByLabel` cannot reach a
+  `display:none` input, so the browser tests address the image picker by its `accept` list;
+  `setInputFiles` needs no visibility. Do not "fix" that by rendering the buttons again.
+- **`.composer textarea` loses to `.mention-composer .mention-field`** on specificity, so the
+  one-line height needs a three-class selector. The symptom of getting it wrong is a resize
+  grip drawn at the field's right edge.
+- **`+` is disabled until the board loads**, so a test that clicks it immediately is testing
+  a disabled button and will find no menu.
+
+Five browser tests in `dashboard/tests/composer-layout.spec.ts` (one control, the menu and
+Escape focus, image drop, text-file drop, and the height bounds) plus the three upload specs.
+The thread pane uses the same control.
+
 ---
 
 ## 2. Still queued

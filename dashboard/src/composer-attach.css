@@ -1,0 +1,34 @@
+/* One `+` and its menu, sized to sit inside a single composer row. */
+
+.composer-attach { position: relative; display: flex; align-items: flex-end; flex-shrink: 0; }
+
+.composer-add {
+  display: inline-grid; place-items: center;
+  width: 36px; height: 36px; padding: 0;
+  border: 1px solid var(--border); border-radius: 50%;
+  background: var(--surface); color: var(--muted);
+  transition: color 120ms ease, border-color 120ms ease, background 120ms ease;
+}
+.composer-add:hover:not(:disabled) { color: var(--accent-text); border-color: var(--accent-border); background: var(--accent-surface); }
+.composer-add[aria-expanded="true"] { color: var(--accent-text); border-color: var(--accent-border); background: var(--accent-surface); }
+.composer-add:disabled { opacity: .45; }
+
+.composer-attach-menu {
+  position: absolute; bottom: calc(100% + 8px); left: 0; z-index: 8;
+  display: grid; min-width: 172px; padding: 5px;
+  border: 1px solid var(--border); border-radius: var(--radius-control);
+  background: var(--surface); box-shadow: var(--shadow-popover);
+}
+.composer-attach-menu button {
+  display: flex; align-items: center; gap: 9px; width: 100%;
+  padding: 8px 10px; border: 0; border-radius: 6px;
+  background: transparent; color: var(--text); font-size: 12px; text-align: left;
+}
+.composer-attach-menu button:hover:not(:disabled) { background: var(--accent-surface); color: var(--accent-text); }
+
+/* Kept in the accessibility tree so the pickers stay reachable by name, but out of the
+   layout: display:none would remove them from the tree with it. */
+.composer-attach .visually-hidden {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0;
+}

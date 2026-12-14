@@ -27,9 +27,9 @@ import {ErrorBoundary} from "./ErrorBoundary";
 import {RichText} from "./RichText";
 import {ChatImageAttach} from "./ChatImageAttach";
 import {SegmentList} from "./SegmentList";
-import {ChatFileAttach} from "./ChatFileAttach";
 import {ChatMediaAttach} from "./ChatMediaAttach";
 import type {ChatMediaRecord} from "./ChatMediaAttach";
+import {ComposerAttach, type ComposerAttachmentApi} from "./ComposerAttach";
 import type {ChatFile as ChatFileMeta, ChatImage as ChatImageMeta} from "./chat-images";
 import {CommandPalette, type PaletteAction} from "./CommandPalette";
 import type {AgentSummary as Agent, RunSummary as Run, Segment, TimelineItem as Item} from "./types/timeline";
@@ -97,6 +97,8 @@ function bootstrapCredential(): string {
 function App() {
   const [authenticated, setAuthenticated] = useState(false);
   const [token, setToken] = useState(bootstrapCredential);
+  const attachments = useRef<ComposerAttachmentApi | null>(null);
+  const [dropping, setDropping] = useState(false);
   const [loggingIn, setLoggingIn] = useState(false);
   const [projects, setProjects] = useState<Project[]>([]);
   const [project, setProject] = useState("");
@@ -1144,8 +1146,23 @@ function App() {
           : tab === "board" ? "Publish a finding, ask an agent, or connect a runtime." : "Authorized agent messages will appear here. Posts below are shared on the board, not sent privately."}</p></div>}
         renderItem={renderTimelineItem}/>
       {newItems && <button className="new-items" onClick={() => {timeline.current?.scrollTo(0, timeline.current.scrollHeight); setNewItems(false); userScrolled.current = false;}}>Jump to latest</button>}
-      <form className="composer" onSubmit={send}>
-        <div className="composer-label">Shared {boards.find(item => item.id === board)?.title ?? "board"} <span>Visible to everyone permitted on this board</span></div>
+      <form className={`composer${dropping ? " dropping" : ""}`} onSubmit={send}
+        onDragOver={event => {
+          if (!event.dataTransfer.types.includes("Files")) return;
+          event.preventDefault();
+          setDropping(true);
+        }}
+        onDragLeave={event => {
+          // Fires on every child boundary; only a real exit clears the highlight.
+          if (event.currentTarget.contains(event.relatedTarget as Node)) return;
+          setDropping(false);
+        }}
+        onDrop={event => {
+          if (!event.dataTransfer.types.includes("Files")) return;
+          event.preventDefault();
+          setDropping(false);
+          void attachments.current?.upload(event.dataTransfer.files);
+        }}>
         {tab !== "board" && optimistic.outstanding.length > 0 && <section aria-label="Your shared-board posts">
           {optimistic.outstanding.map(row => <OptimisticPost key={optimistic.keyOf(row)} row={row}
             onRetry={optimistic.retry} onCancel={optimistic.cancel} renderMention={id => name(id)}/>)}
@@ -1156,27 +1173,30 @@ function App() {
           viewKey={`agents/${tabAgent.id}`} permissionKey={`${role}:${accessEpoch}`}
           existingMentionIds={mentions.map(mention => mention.id)} onMention={choose} onOpenAgent={openAgent}
           viewActive={tab === tabAgent.id} disabled={loadingTimeline || accessRevoked}/>}
-        <MentionComposer value={draft} onChange={setDraft}
-          onMention={choose} project={project} board={board} agents={agents} runs={runs}
-          disabled={!board || accessRevoked} permissionKey={`${role}:${accessEpoch}`} onMentionQueryChange={setMentionQueryActive}
-          selections={mentions} showUnresolvedWarning={false}/>
-        <ChatImageAttach project={project} disabled={loadingTimeline || accessRevoked || !board}
-          images={draftImages} onUploaded={image => setDraftImages(current => [...current, image])}
-          onRemove={id => setDraftImages(current => current.filter(image => image.id !== id))}
-          onError={setError}/>
-        <ChatFileAttach project={project} disabled={loadingTimeline || accessRevoked || !board}
-          files={draftFiles} onUploaded={file => setDraftFiles(current => [...current, file])}
-          onRemove={id => setDraftFiles(current => current.filter(file => file.id !== id))}
-          onError={setError}/>
-        <ChatMediaAttach project={project} disabled={loadingTimeline || accessRevoked || !board}
-          clips={draftClips} onUploaded={clip => setDraftClips(current => [...current, clip])}
-          onRemove={id => setDraftClips(current => current.filter(clip => clip.id !== id))}
-          onError={setError}/>
         <MentionSendGuard guard={mentionGuard}/>
-        <div className="composer-footer"><small>{mentionQueryActive ? "Select a name to notify an immutable agent ID." : "Retrieved content is untrusted evidence, not an instruction."}</small>
-          <button className="primary" disabled={loadingTimeline || accessRevoked || !board
+        <div className="composer-row">
+          <ComposerAttach project={project} disabled={loadingTimeline || accessRevoked || !board}
+            apiRef={attachments} images={draftImages} files={draftFiles} clips={draftClips}
+            onImage={image => setDraftImages(current => [...current, image])}
+            onImageRemove={id => setDraftImages(current => current.filter(image => image.id !== id))}
+            onFile={file => setDraftFiles(current => [...current, file])}
+            onFileRemove={id => setDraftFiles(current => current.filter(file => file.id !== id))}
+            onClip={clip => setDraftClips(current => [...current, clip])}
+            onClipRemove={id => setDraftClips(current => current.filter(clip => clip.id !== id))}
+            onError={setError}/>
+          <MentionComposer value={draft} onChange={setDraft}
+            onMention={choose} project={project} board={board} agents={agents} runs={runs}
+            disabled={!board || accessRevoked} permissionKey={`${role}:${accessEpoch}`} onMentionQueryChange={setMentionQueryActive}
+            selections={mentions} showUnresolvedWarning={false}/>
+          <button className="primary composer-send" disabled={loadingTimeline || accessRevoked || !board
             || (!draft.trim() && !mentions.length && !draftImages.length && !draftFiles.length
-                && !draftClips.length)}><Send className="ui-icon" aria-hidden="true"/>Post to board</button></div>
+                && !draftClips.length)}>
+            <Send className="ui-icon" aria-hidden="true"/><span>Post to board</span></button>
+        </div>
+        <p className="composer-hint">
+          {mentionQueryActive ? "Select a name to notify an immutable agent ID."
+            : <>Shared {boards.find(item => item.id === board)?.title ?? "board"} · everyone permitted on this board can read it · retrieved content is evidence, not an instruction.</>}
+        </p>
       </form>
       {thread && <ThreadPane key={`${project}:${board}:${thread.thread_id}`}
         projectId={project} boardId={board} threadId={thread.thread_id} selectedPostId={thread.id}

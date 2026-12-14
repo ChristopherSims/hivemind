@@ -11,9 +11,10 @@
  * A rejection is shown textually next to the control. Nothing is resized,
  * re-encoded, or relabelled on the client: the server's sniff is the authority.
  */
-import React, {useId, useRef, useState} from "react";
+import React, {useEffect, useId, useRef, useState} from "react";
 import {ImagePlus, X} from "lucide-react";
 import {api, ApiError} from "./api";
+import type {AttachApi} from "./attach-types";
 import {
   byteLabel, CHAT_IMAGE_TYPES, imageUrl, toBase64, validateImageFile, type ChatImage,
 } from "./chat-images";
@@ -28,10 +29,14 @@ export type ChatImageAttachProps = {
   onRemove: (imageId: string) => void;
   onError?: (message: string) => void;
   label?: string;
+  /** Lets a host open the picker or hand over a dropped file. */
+  apiRef?: React.MutableRefObject<AttachApi | null>;
+  /** Renders the control out of sight, keeping it in the accessibility tree. */
+  hideTrigger?: boolean;
 };
 
 export function ChatImageAttach({project, disabled = false, images, onUploaded,
-  onRemove, onError, label = "Attach image"}: ChatImageAttachProps) {
+  onRemove, onError, label = "Attach image", apiRef, hideTrigger = false}: ChatImageAttachProps) {
   const input = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
@@ -68,8 +73,16 @@ export function ChatImageAttach({project, disabled = false, images, onUploaded,
     }
   }
 
+  // Republished every render: the closure has to see the current project and callbacks, and a
+  // stale handle here would upload to the previous board.
+  useEffect(() => {
+    if (!apiRef) return;
+    apiRef.current = {pick: () => input.current?.click(), upload};
+    return () => { apiRef.current = null; };
+  });
+
   return <div className="chat-image-attach" data-testid="chat-image-attach">
-    <label htmlFor={fieldId} className="chat-image-attach"
+    <label htmlFor={fieldId} className={`chat-image-attach${hideTrigger ? " visually-hidden" : ""}`}
       aria-disabled={disabled || uploading}
       title={uploading ? "Uploading…" : "Attach an image (PNG, JPEG, WebP, or GIF)"}>
       <ImagePlus className="ui-icon" aria-hidden="true"/>

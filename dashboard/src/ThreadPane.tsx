@@ -11,6 +11,7 @@ import {SegmentList} from "./SegmentList";
 import {ChatFileAttach} from "./ChatFileAttach";
 import {ChatMediaAttach} from "./ChatMediaAttach";
 import type {ChatMediaRecord} from "./ChatMediaAttach";
+import {ComposerAttach} from "./ComposerAttach";
 import type {ChatFile as ChatFileMeta, ChatImage as ChatImageMeta} from "./chat-images";
 import "./thread-pane.css";
 
@@ -340,17 +341,14 @@ export function ThreadPane({
           placeholder="Reply in this thread, or type @ to address an agent…"
           selections={mentions} showUnresolvedWarning={false}/>
       </div>
-      <ChatImageAttach project={projectId} disabled={loading || !targetPost}
-        images={draftImages} onUploaded={image => setDraftImages(current => [...current, image])}
-        onRemove={id => setDraftImages(current => current.filter(image => image.id !== id))}
-        onError={onError}/>
-      <ChatFileAttach project={projectId} disabled={loading || !targetPost}
-        files={draftFiles} onUploaded={file => setDraftFiles(current => [...current, file])}
-        onRemove={id => setDraftFiles(current => current.filter(file => file.id !== id))}
-        onError={onError}/>
-      <ChatMediaAttach project={projectId} disabled={loading || !targetPost}
-        clips={draftClips} onUploaded={clip => setDraftClips(current => [...current, clip])}
-        onRemove={id => setDraftClips(current => current.filter(clip => clip.id !== id))}
+      <ComposerAttach project={projectId} disabled={loading || !targetPost}
+        images={draftImages} files={draftFiles} clips={draftClips}
+        onImage={image => setDraftImages(current => [...current, image])}
+        onImageRemove={id => setDraftImages(current => current.filter(image => image.id !== id))}
+        onFile={file => setDraftFiles(current => [...current, file])}
+        onFileRemove={id => setDraftFiles(current => current.filter(file => file.id !== id))}
+        onClip={clip => setDraftClips(current => [...current, clip])}
+        onClipRemove={id => setDraftClips(current => current.filter(clip => clip.id !== id))}
         onError={onError}/>
       <MentionSendGuard guard={mentionGuard}/>
       <div className="thread-pane-footer">

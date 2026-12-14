@@ -7,9 +7,10 @@
  * Nothing here renders the file. The control only shows its name, type, and
  * size, and the segment is a `file` reference, never an `image` one.
  */
-import React, {useId, useRef, useState} from "react";
+import React, {useEffect, useId, useRef, useState} from "react";
 import {Paperclip, X} from "lucide-react";
 import {api, ApiError} from "./api";
+import type {AttachApi} from "./attach-types";
 import {
   byteLabel, CHAT_FILE_TYPES, toBase64, validateFileAttachment, type ChatFile,
 } from "./chat-images";
@@ -23,10 +24,14 @@ export type ChatFileAttachProps = {
   onRemove: (fileId: string) => void;
   onError?: (message: string) => void;
   label?: string;
+  /** Lets a host open the picker or hand over a dropped file. */
+  apiRef?: React.MutableRefObject<AttachApi | null>;
+  /** Renders the control out of sight, keeping it in the accessibility tree. */
+  hideTrigger?: boolean;
 };
 
 export function ChatFileAttach({project, disabled = false, files, onUploaded, onRemove,
-  onError, label = "Attach file"}: ChatFileAttachProps) {
+  onError, label = "Attach file", apiRef, hideTrigger = false}: ChatFileAttachProps) {
   const input = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
@@ -62,8 +67,15 @@ export function ChatFileAttach({project, disabled = false, files, onUploaded, on
     }
   }
 
+  useEffect(() => {
+    if (!apiRef) return;
+    apiRef.current = {pick: () => input.current?.click(), upload};
+    return () => { apiRef.current = null; };
+  });
+
   return <div className="chat-file-attach" data-testid="chat-file-attach">
-    <label htmlFor={fieldId} aria-disabled={disabled || uploading}
+    <label htmlFor={fieldId} className={hideTrigger ? "visually-hidden" : undefined}
+      aria-disabled={disabled || uploading}
       title={uploading ? "Uploading…" : "Attach a file (text, Markdown, CSV, JSON, PDF, ZIP)"}>
       <Paperclip className="ui-icon" aria-hidden="true"/>
       <span>{uploading ? "Uploading…" : label}</span>

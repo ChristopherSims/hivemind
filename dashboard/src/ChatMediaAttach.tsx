@@ -6,9 +6,10 @@
  * inflation out of an 8 MiB budget. The declared type is a claim; the server
  * sniffs the container and refuses a mismatch or an oversize clip.
  */
-import React, {useId, useRef, useState} from "react";
+import React, {useEffect, useId, useRef, useState} from "react";
 import {Clapperboard, X} from "lucide-react";
 import {ApiError, sendRaw} from "./api";
+import type {AttachApi} from "./attach-types";
 import {byteLabel} from "./chat-images";
 import "./chat-images.css";
 
@@ -51,10 +52,14 @@ export type ChatMediaAttachProps = {
   onRemove: (mediaId: string) => void;
   onError?: (message: string) => void;
   label?: string;
+  /** Lets a host open the picker or hand over a dropped file. */
+  apiRef?: React.MutableRefObject<AttachApi | null>;
+  /** Renders the control out of sight, keeping it in the accessibility tree. */
+  hideTrigger?: boolean;
 };
 
 export function ChatMediaAttach({project, disabled = false, clips, onUploaded, onRemove,
-  onError, label = "Attach clip"}: ChatMediaAttachProps) {
+  onError, label = "Attach clip", apiRef, hideTrigger = false}: ChatMediaAttachProps) {
   const input = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
@@ -88,8 +93,15 @@ export function ChatMediaAttach({project, disabled = false, clips, onUploaded, o
     }
   }
 
+  useEffect(() => {
+    if (!apiRef) return;
+    apiRef.current = {pick: () => input.current?.click(), upload};
+    return () => { apiRef.current = null; };
+  });
+
   return <div className="chat-media-attach" data-testid="chat-media-attach">
-    <label htmlFor={fieldId} aria-disabled={disabled || uploading}
+    <label htmlFor={fieldId} className={hideTrigger ? "visually-hidden" : undefined}
+      aria-disabled={disabled || uploading}
       title={uploading ? "Uploading…" : "Attach an audio or video clip"}>
       <Clapperboard className="ui-icon" aria-hidden="true"/>
       <span>{uploading ? "Uploading…" : label}</span>
