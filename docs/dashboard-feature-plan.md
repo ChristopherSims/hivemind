@@ -220,10 +220,17 @@ its own session with the shape of the failure surface designed first.
 Gates are deliberately lazy (one read per dependency on click). Rendering all of them on
 open would be N+1 under one lock, which is exactly what constraint 5 forbids.
 
-### 2.2 Git surface -- *not started*
+### 2.2 Git surface -- *shipped (read-only)*
 
-`GET /v1/projects/{id}/git`, `/git:audit`, `POST /git:initialize`. Useful as a review
-panel beside the delivery inspector: branch, dirty count, recent revisions. No UI.
+Repository tab: protected branch, head oid, transport, newest 50 audit rows, merge
+requests (`dashboard/src/GitSurface.tsx`, `git-surface.ts`, 9 tests on harness port 5220).
+Two deliberate omissions, documented in `docs/git-collaboration.md`: no initialize
+button (it writes a repository to disk), and no dirty-file count (only a per-workspace
+endpoint knows one, and there is no bounded workspace list -- a zero here would be a
+measurement nobody took).
+
+Still open if it earns its keep: merge-request review/merge actions, and workspace
+status once a bounded list of workspaces exists.
 
 ### 2.3 Polish, deliberately deferred
 

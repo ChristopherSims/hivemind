@@ -82,6 +82,27 @@ New Nexus leases change the fencing ref. Source/base advancement, changed check
 policy, stale epochs, short leases, and mismatched hashes all refuse publication.
 Every new source/base pair needs a new request and fresh checks/approvals.
 
+## Dashboard
+
+The Repository tab (`dashboard/src/GitSurface.tsx`) is the review surface: protected
+branch, head oid (short form, full oid in the title), transport, the newest 50 recorded
+actions from `/git:audit`, and the project's merge requests.
+
+It stays read-only, and two omissions are deliberate:
+
+- **No initialize button.** `POST /git:initialize` writes a repository to disk. That is
+  an operator decision and should not sit one stray click away inside a review view; the
+  panel says the project has no repository instead of offering to make one.
+- **No dirty-file count.** The only endpoint that knows one is per-workspace
+  (`GET /git-workspaces/{identity}`), and there is no bounded list of workspaces to walk.
+  Reporting zero, or "clean", would be a measurement the dashboard never took. Unknown
+  stays unknown.
+
+Three states are kept apart, because collapsing them misinforms the operator: a bare 404
+means the capability publishes no routes (render nothing), a 409
+`git_repository_not_initialized` means the capability is installed and this project has no
+repository yet (say so, no error), and a coded 404/403 is a real refusal (report it).
+
 ## Conflicts and recovery
 
 Git's own `merge-tree` detects conflicts. A conflicted request returns filenames

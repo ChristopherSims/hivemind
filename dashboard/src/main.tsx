@@ -1,5 +1,5 @@
 import React, {Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState} from "react";
-import {LayoutDashboard, MessagesSquare, Brain, Settings2, Search, Send, LogOut, Users, ArrowUpRight, Hexagon, Layers, Activity, Command, Sun, Moon, Monitor, Radio, Flag} from "lucide-react";
+import {LayoutDashboard, MessagesSquare, Brain, Settings2, Search, Send, LogOut, Users, ArrowUpRight, Hexagon, Layers, Activity, Command, Sun, Moon, Monitor, Radio, Flag, GitBranch} from "lucide-react";
 import {AgentAvatar, ControlTooltip, TooltipProvider} from "./ui";
 import "@fontsource-variable/inter/standard.css";
 import {createRoot} from "react-dom/client";
@@ -42,6 +42,7 @@ const TaskRunWorkspace = lazy(() => import("./TaskRunWorkspace").then(m => ({def
 const GoalBoardView = lazy(() => import("./GoalBoardView").then(m => ({default: m.GoalBoardView})));
 const HandoffInbox = lazy(() => import("./HandoffInbox").then(m => ({default: m.HandoffInbox})));
 const DeliveryInspector = lazy(() => import("./DeliveryInspector").then(m => ({default: m.DeliveryInspector})));
+const GitSurface = lazy(() => import("./GitSurface").then(m => ({default: m.GitSurface})));
 const ConflictControlConsole = lazy(() => import("./ConflictControlConsole").then(m => ({default: m.ConflictControlConsole})));
 const PrivacyAuditScreens = lazy(() => import("./PrivacyAuditScreens").then(m => ({default: m.PrivacyAuditScreens})));
 const RunView = lazy(() => import("./RunView").then(m => ({default: m.RunView})));
@@ -299,7 +300,7 @@ function App() {
       } else if (nextView === "viewer") {
         setViewerEnabled(true);
         setTab("viewer");
-      } else if (nextView && ["board", "conversations", "memories", "administration", "context", "operations", "tasks", "coordination", "privacy", "studio", "goals"].includes(nextView)) {
+      } else if (nextView && ["board", "conversations", "memories", "administration", "context", "operations", "tasks", "coordination", "privacy", "studio", "goals", "repository"].includes(nextView)) {
         setTab(nextView);
       } else {
         setTab("board");
@@ -402,7 +403,7 @@ function App() {
                 setViewerEnabled(true);
                 writeViewerEnabled(project, true);
                 initialTab = "viewer";
-              } else if (["context", "operations", "tasks", "coordination", "privacy", "studio", "goals"].includes(initialRoute[3])) {
+              } else if (["context", "operations", "tasks", "coordination", "privacy", "studio", "goals", "repository"].includes(initialRoute[3])) {
                 initialTab = initialRoute[3];
               }
             }
@@ -698,6 +699,8 @@ function App() {
       {id: "view-goals", group: "Workspace", label: "Goals", hint: "Objectives and plan state",
         onSelect: () => selectTab("goals")},
       {id: "view-tasks", group: "Workspace", label: "Tasks & runs", onSelect: () => selectTab("tasks")},
+      {id: "view-repository", group: "Workspace", label: "Repository", hint: "Branch, audit trail, merge requests",
+        onSelect: () => selectTab("repository")},
       {id: "view-coordination", group: "Workspace", label: "Coordination", onSelect: () => selectTab("coordination")},
       {id: "view-privacy", group: "Workspace", label: "Privacy & audit", onSelect: () => selectTab("privacy")},
       {
@@ -928,6 +931,8 @@ function App() {
           onClick={() => selectTab("goals")}><Flag className="ui-icon" aria-hidden="true"/>Goals</button>
         <button className={tab === "tasks" ? "selected" : ""} aria-current={tab === "tasks" ? "page" : undefined}
           onClick={() => selectTab("tasks")}><Layers className="ui-icon" aria-hidden="true"/>Tasks & runs</button>
+        <button className={tab === "repository" ? "selected" : ""} aria-current={tab === "repository" ? "page" : undefined}
+          onClick={() => selectTab("repository")}><GitBranch className="ui-icon" aria-hidden="true"/>Repository</button>
         <button className={tab === "coordination" ? "selected" : ""} aria-current={tab === "coordination" ? "page" : undefined}
           onClick={() => selectTab("coordination")}><Activity className="ui-icon" aria-hidden="true"/>Coordination</button>
         <button className={tab === "privacy" ? "selected" : ""} aria-current={tab === "privacy" ? "page" : undefined}
@@ -1000,6 +1005,9 @@ function App() {
             refreshVersion={timelineReload}
             permissionKey={`${authenticated}:${role}:${accessEpoch}`} onError={setError}/>
         </Suspense></ErrorBoundary>
+        : tab === "repository" ? <ErrorBoundary name="Repository"><Suspense fallback={<p className="muted">Loading repository…</p>}>
+            <GitSurface project={project} onError={setError}/>
+          </Suspense></ErrorBoundary>
         : tab === "goals" ? <ErrorBoundary name="Goals"><Suspense fallback={<p className="muted">Loading goals…</p>}>
             <GoalBoardView project={project} role={role} refreshVersion={timelineReload}
               permissionKey={`${authenticated}:${role}:${accessEpoch}`}
