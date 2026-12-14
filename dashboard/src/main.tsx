@@ -42,7 +42,10 @@ const OperationsDashboard = lazy(() => import("./OperationsDashboard").then(m =>
 const TaskRunWorkspace = lazy(() => import("./TaskRunWorkspace").then(m => ({default: m.TaskRunWorkspace})));
 const GoalBoardView = lazy(() => import("./GoalBoardView").then(m => ({default: m.GoalBoardView})));
 const HandoffInbox = lazy(() => import("./HandoffInbox").then(m => ({default: m.HandoffInbox})));
-const DeliveryInspector = lazy(() => import("./DeliveryInspector").then(m => ({default: m.DeliveryInspector})));
+// DeliveryInspector is kept (with its harness and spec) but no longer mounted in the Operations
+// tab: that tab already summarises the queue by state, and two blocks titled "Delivery queue"
+// on one page is a question, not a feature. Parking it here rather than deleting it records
+// that the list view is unreferenced, not forgotten.
 const GitSurface = lazy(() => import("./GitSurface").then(m => ({default: m.GitSurface})));
 const ConflictControlConsole = lazy(() => import("./ConflictControlConsole").then(m => ({default: m.ConflictControlConsole})));
 const PrivacyAuditScreens = lazy(() => import("./PrivacyAuditScreens").then(m => ({default: m.PrivacyAuditScreens})));
@@ -1071,9 +1074,6 @@ function App() {
           <OperationsDashboard key={project} project={project} role={role} agents={agents}
             refreshVersion={timelineReload} permissionKey={`${authenticated}:${role}:${accessEpoch}:${sessionRestart}`}
             onError={setError} onOpenAgent={openAgent}/>
-          <DeliveryInspector project={project} role={role} viewerAgentId={null} agents={agents}
-            refreshVersion={timelineReload}
-            permissionKey={`${authenticated}:${role}:${accessEpoch}`} onError={setError}/>
         </Suspense></ErrorBoundary>
         : tab === "repository" ? <ErrorBoundary name="Repository"><Suspense fallback={<p className="muted">Loading repository…</p>}>
             <GitSurface project={project} onError={setError}/>

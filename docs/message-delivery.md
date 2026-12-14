@@ -97,11 +97,16 @@ No paid agent execution is required for these features or their automated tests.
 
 ## Delivery-queue inspector
 
-The Operations tab renders a delivery inspector (`dashboard/src/DeliveryInspector.tsx`,
-contracts in `delivery-inspector.ts`) over `GET /v1/projects/{id}/conversations`:
-each row carries the server's own derived `delivery_status`
-(`available`/`leased`/`retry_wait`/`dead_letter`/`expired`/`acked`), so the view
-groups and explains; it never recomputes a state.
+The inspector (`dashboard/src/DeliveryInspector.tsx`, contracts in `delivery-inspector.ts`)
+reads `GET /v1/projects/{id}/conversations`: each row carries the server's own derived
+`delivery_status` (`available`/`leased`/`retry_wait`/`dead_letter`/`expired`/`acked`), so the
+view groups and explains; it never recomputes a state.
+
+It is **not mounted in the Operations tab**. That tab already summarises the queue by state,
+and two blocks both titled "Delivery queue" on one page asked the reader to work out which was
+authoritative. The component, its harness and `dashboard/tests/delivery-inspector.spec.ts`
+remain so the behaviour is still pinned; nothing in the app renders it, so `POST
+/v1/messages/{id}:requeue` currently has no UI entry point.
 
 Honesty rules:
 

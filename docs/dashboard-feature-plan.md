@@ -100,10 +100,17 @@ rendered as such rather than 0 % or 100 %.
 
 `tests/test_budget_surface_disabled.py` pins both 404 shapes so they cannot be conflated.
 
-### 1.6 Delivery inspector (Operations)
+### 1.6 Delivery inspector (parked, not mounted)
 
 `GET /v1/projects/{id}/conversations` + `POST /v1/messages/{id}:requeue`, in
 `DeliveryInspector.tsx` / `delivery-inspector.ts`.
+
+**Not rendered by the app.** The Operations tab summarises the queue by state
+(`operations-delivery`) and this inspector put a second block titled "Delivery queue" directly
+under it, so the tab asked which of the two was authoritative. The component, its harness and
+its spec are kept -- the contracts below are still true and still tested -- but nothing mounts
+it, which also means requeue has no UI entry point right now. Re-homing it (its own view, or
+inside Administration) is a decision, not a cleanup.
 
 - Follows the canonical `next_before` cursor up to 5 pages (500 rows) and states the
   window. At the cap it says older messages exist and are **not** reachable by
