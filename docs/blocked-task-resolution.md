@@ -213,3 +213,25 @@ stale, it is withdrawn (`basis_redacted: true`) while the durable record itself 
 - With the default root registration the capability is installed disabled and
   publishes no routes; enabling is an explicit JSON opt-in
   (`blocked_tasks.explain_enabled` / `requests_enabled`).
+
+## Dashboard
+
+When `requests_enabled` is on, the Tasks & runs workspace files a request from the
+selected task (`RequestHelpForm` in `dashboard/src/TaskRunWorkspace.tsx`). The
+affordance is gated on the server's own signal rather than a guessed default: the
+workspace page reports `blocked_requests: null` while requests are disabled (no route
+is published), and an array when they are enabled -- so an empty list is a working
+feature and `null` renders no control at all, instead of a button that would 404.
+
+The body is the canonical `ResolutionRequestCreate`: `task_id`, the selected task's
+`expected_task_revision`, one allowlisted `action`, and an optional note. A frozen
+candidate binding is all-or-nothing -- `run_id` and `agent_id` travel together only
+when the task's current execution names both, because the model refuses an agent
+without its run and inventing the missing half would misattribute the request.
+
+Retry follows the same discipline as the other mutations in that view: the payload and
+its `Idempotency-Key` freeze at first submit, a definitive 4xx releases the key (nothing
+was recorded, so a corrected form is a new intent), and an ambiguous outcome keeps both
+so a retry replays the exact request. Filing stays with whoever can already triage in
+that view (administrator/human); an agent's own path to file one is the canonical
+endpoint, not the dashboard.

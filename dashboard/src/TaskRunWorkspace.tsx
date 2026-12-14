@@ -22,11 +22,15 @@ import {TaskBudgetPanel} from "./TaskBudgetPanel";
 import {
   BlockedRequestView,
   HistoryEntry,
+  REQUEST_ACTIONS,
+  REQUEST_NOTE_MAX,
   TaskHistoryPage,
   WorkspaceAgent,
   WorkspacePage,
   WorkspaceTask,
   agentName,
+  blockedRequestPayload,
+  canFileRequest,
   canHandoff,
   canReconcile,
   describeHistoryEntry,
@@ -36,9 +40,12 @@ import {
   isTerminal,
   planTitle,
   progressLabel,
+  requestActionLabel,
   sortTasks,
   unmetDependencies,
 } from "./task-run-workspace";
+import {classifyCreateFailure, failureCopy, mintKey, nextSubmission,
+  type CreateFailure, type FrozenSubmission} from "./quick-create";
 import "./task-run-workspace.css";
 
 export interface TaskRunWorkspaceProps {
@@ -75,6 +82,104 @@ interface PendingAction {
   key: string;
   /** Complete frozen first-submitted command; retries replay this exactly. */
   submitted: FrozenCommand | null;
+}
+
+/**
+ * File one durable resolution request for the selected task.
+ *
+ * The server refuses `POST …/blocked-tasks:request` entirely when the operator
+ * policy disables requests, so this renders only when the page says the feature
+ * exists (`blocked_requests` is a list, not `null`). A request never raises a
+ * budget, releases a hold, or reassigns anything: it records that somebody asked.
+ *
+ * Retry discipline matches the other mutations here: the payload and its key are
+ * frozen at first submit, a definitive 4xx releases the key (nothing was created),
+ * and an ambiguous outcome keeps both so a retry replays the exact request.
+ */
+function RequestHelpForm({project, task, disabled, onFiled, onError}: {
+  project: string;
+  task: WorkspaceTask;
+  disabled: boolean;
+  onFiled: () => void;
+  onError?: (message: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [action, setAction] = useState<string>(REQUEST_ACTIONS[0]);
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<CreateFailure | null>(null);
+  const [filed, setFiled] = useState("");
+  const frozen = useRef<FrozenSubmission | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  // A different task is a different request; never replay a key across tasks.
+  useEffect(() => {
+    frozen.current = null; setFailure(null); setFiled(""); setNote(""); setOpen(false);
+  }, [task.id]);
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    setFailure(null); setFiled("");
+    const submission = nextSubmission(frozen.current,
+      blockedRequestPayload(task, action, note), mintKey);
+    frozen.current = submission;
+    setBusy(true);
+    try {
+      await api(`projects/${encodeURIComponent(project)}/blocked-tasks:request`, "POST",
+        submission.payload, undefined, submission.key);
+      if (!mounted.current) return;
+      frozen.current = null;
+      setOpen(false); setNote("");
+      setFiled("Request recorded. An operator can now see that this task needs help.");
+      onFiled();
+    } catch (cause) {
+      if (!mounted.current) return;
+      const next = classifyCreateFailure(cause);
+      if (next.kind === "refused") frozen.current = null;
+      setFailure(next);
+      if (next.kind === "refused") onError?.(failureCopy(next));
+    } finally {
+      if (mounted.current) setBusy(false);
+    }
+  }
+
+  if (!open) return <div className="trw-request-help">
+    <button type="button" disabled={disabled} data-testid={`trw-request-help-${task.id}`}
+      onClick={() => { setFiled(""); setOpen(true); }}>Request help…</button>
+    {filed && <p className="trw-note" role="status" data-testid="trw-request-filed">{filed}</p>}
+  </div>;
+
+  return <form className="trw-request-form" aria-label="Request help with this task"
+    data-testid="trw-request-form" onSubmit={submit}>
+    <h4>Request help</h4>
+    <p className="trw-note">
+      Records a durable request for an operator. It does not raise budgets, release
+      holds, verify artifacts, or reassign the task.
+    </p>
+    <label htmlFor={`request-action-${task.id}`}>
+      <span>What is needed</span>
+      <select id={`request-action-${task.id}`} value={action} disabled={busy}
+        onChange={event => setAction(event.target.value)}>
+        {REQUEST_ACTIONS.map(code => <option key={code} value={code}>{requestActionLabel(code)}</option>)}
+      </select>
+    </label>
+    <label htmlFor={`request-note-${task.id}`}>
+      <span>Note <small>(optional, {REQUEST_NOTE_MAX} characters)</small></span>
+      <textarea id={`request-note-${task.id}`} rows={2} maxLength={REQUEST_NOTE_MAX}
+        value={note} disabled={busy} onChange={event => setNote(event.target.value)}/>
+    </label>
+    {failure && <p className={`trw-error`} role="alert" data-testid="trw-request-error"
+      data-kind={failure.kind}>{failureCopy(failure)}</p>}
+    <div className="trw-request-actions">
+      <button type="button" disabled={busy} onClick={() => { setOpen(false); setFailure(null); }}>
+        Cancel</button>
+      <button className="primary" disabled={busy}>{busy ? "Filing…" : "File request"}</button>
+    </div>
+  </form>;
 }
 
 export function TaskRunWorkspace(props: TaskRunWorkspaceProps) {
@@ -592,6 +697,10 @@ export function TaskRunWorkspace(props: TaskRunWorkspaceProps) {
               <button type="button" disabled={actionBusy}
                 onClick={() => openHandoff(selected)}>Hand off…</button>}
           </section>}
+
+        {canOperate && canFileRequest(page) &&
+          <RequestHelpForm project={project} task={selected} disabled={actionBusy}
+            onFiled={() => { void load(); }} onError={reportMessage}/>}
       </aside>}
     </div>
 

@@ -231,3 +231,59 @@ export function describeHistoryEntry(entry: HistoryEntry): string {
     : typeof entry.outcome === "string" ? entry.outcome : "Execution record";
   return `${summary}${progress}`;
 }
+
+// ---- blocked-task resolution requests (filing) -------------------------------
+
+/** Allowlisted corrective-action codes. The server refuses anything else. */
+export const REQUEST_ACTIONS = [
+  "artifact_needed", "budget_review", "dependency_review",
+  "permission_review", "recovery_review", "operator_attention",
+] as const;
+
+export const REQUEST_NOTE_MAX = 1024;
+
+export const REQUEST_ACTION_LABEL: Record<string, string> = {
+  artifact_needed: "Artifact needed",
+  budget_review: "Budget review",
+  dependency_review: "Dependency review",
+  permission_review: "Permission review",
+  recovery_review: "Recovery review",
+  operator_attention: "Operator attention",
+};
+
+/**
+ * The workspace page reports `blocked_requests: null` when the operator policy
+ * disables durable requests (the server then publishes no route at all). That is
+ * the only capability signal the view gets, so the affordance is gated on it
+ * rather than on a guessed default that would 404.
+ */
+export function canFileRequest(page: WorkspacePage | null): boolean {
+  return Boolean(page && Array.isArray(page.blocked_requests));
+}
+
+/**
+ * Exact body for `POST /projects/{id}/blocked-tasks:request`.
+ *
+ * The frozen candidate binding is all-or-nothing: the model refuses an agent
+ * without its run, so a half-known execution binds nothing rather than inventing
+ * the missing half. A binding is not authority; the server re-authorizes it.
+ */
+export function blockedRequestPayload(task: WorkspaceTask, action: string,
+  note: string): Record<string, unknown> {
+  const payload: Record<string, unknown> = {
+    task_id: task.id,
+    expected_task_revision: task.revision,
+    action,
+  };
+  const trimmed = note.trim().slice(0, REQUEST_NOTE_MAX);
+  if (trimmed) payload.note = trimmed;
+  const runId = task.execution?.run_id ?? null;
+  const agentId = task.execution?.agent_id ?? null;
+  if (runId && agentId) { payload.run_id = runId; payload.agent_id = agentId; }
+  return payload;
+}
+
+/** Human-readable action label; an unknown code is shown verbatim, not guessed. */
+export function requestActionLabel(action: string): string {
+  return REQUEST_ACTION_LABEL[action] ?? action;
+}

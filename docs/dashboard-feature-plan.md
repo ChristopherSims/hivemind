@@ -175,6 +175,21 @@ state as a sentence (not a colour), the missing-source-sequence list with its
 truncation notice, and any quarantined-event count. `unknown` reads *capture
 unmeasured*, never a green all-clear; a gap with no detail says exactly that.
 
+### 1.11 Filing a blocked-task request
+
+`POST /v1/projects/{id}/blocked-tasks:request` had no dashboard caller, so the loop
+stopped at "blocked" without anyone recording that help was needed. `RequestHelpForm`
+(in `TaskRunWorkspace`) files one from the selected task: allowlisted action, optional
+note, exact `expected_task_revision`, and a frozen run/agent binding only when the
+current execution names both.
+
+The affordance is gated on the server's own signal. The workspace page reports
+`blocked_requests: null` while the operator policy disables requests (no route is
+published at all) and an array when enabled, so an empty list means a working feature
+and `null` renders no control -- never a button that would 404. Retry discipline is the
+same as the rest of that view: freeze the payload and key, release the key on a
+definitive 4xx, replay exactly on an ambiguous outcome.
+
 ---
 
 ## 2. Still queued
@@ -194,13 +209,7 @@ outputs.
 `GET /v1/projects/{id}/git`, `/git:audit`, `POST /git:initialize`. Useful as a review
 panel beside the delivery inspector: branch, dirty count, recent revisions. No UI.
 
-### 2.3 Assisted unblocking -- *not started*
-
-`POST /v1/projects/{id}/blocked-tasks:request` exists; `TaskRunWorkspace` can
-acknowledge and resolve requests but cannot file one. Small, and it closes the loop
-from "blocked" to "someone asked for help".
-
-### 2.4 Polish, deliberately deferred
+### 2.3 Polish, deliberately deferred
 
 - Timeline date separators (`VirtualTimeline` groups by sequence, not calendar day).
 - A global notice channel — `MentionFeedback` is the only `aria-live` region, so

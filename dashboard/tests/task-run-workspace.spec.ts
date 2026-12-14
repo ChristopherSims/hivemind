@@ -96,6 +96,8 @@ type MockControls = {
   failFirstMutation: boolean;
   deferFirstMutation: boolean;
   failHistoryMore: boolean;
+  /** HTTP status for the blocked-task request route; 0 means succeed. */
+  failRequest: number;
 };
 
 type MockHandles = {
@@ -108,13 +110,14 @@ type MockHandles = {
 
 async function installMocks(page: Page, options: {
   tasks?: MockTask[];
-  blockedRequests?: Record<string, unknown>[];
+  /** `null` models a disabled feature; an empty list models an enabled one. */
+  blockedRequests?: Record<string, unknown>[] | null;
   controls?: Partial<MockControls>;
 } = {}): Promise<MockHandles> {
   const tasks = options.tasks ?? fixtureTasks();
   const controls: MockControls = {
     failWorkspace: 0, failFirstMutation: false, deferFirstMutation: false,
-    failHistoryMore: false, ...options.controls,
+    failHistoryMore: false, failRequest: 0, ...options.controls,
   };
   const workspaceCalls: string[] = [];
   const mutations: {path: string; body: Record<string, unknown>; key: string | null}[] = [];
@@ -192,6 +195,20 @@ async function installMocks(page: Page, options: {
         key: route.request().headers()["idempotency-key"] ?? null});
     }
     await route.fulfill({json: {data: {id: "req-1", state: "acknowledged"}}});
+  });
+  // Filing a request. Only reachable when the page reports the feature enabled.
+  await page.route("**/v1/projects/*/blocked-tasks:request", async route => {
+    const url = route.request().url();
+    if (controls.failRequest) {
+      mutations.push({path: url, body: route.request().postDataJSON(),
+        key: route.request().headers()["idempotency-key"] ?? null});
+      await route.fulfill({status: controls.failRequest,
+        json: {error: {message: "forbidden", code: "forbidden"}}});
+      return;
+    }
+    mutations.push({path: url, body: route.request().postDataJSON(),
+      key: route.request().headers()["idempotency-key"] ?? null});
+    await route.fulfill({json: {data: {id: "req-new", state: "open"}}});
   });
   return {
     workspaceCalls: () => workspaceCalls,
@@ -433,5 +450,50 @@ test.describe("task run workspace (isolated harness)", () => {
     await page.getByTestId("trw-ack-req-1").click();
     await expect.poll(() => mocks.mutations().length).toBe(1);
     expect(mocks.mutations()[0].path).toContain("/v1/blocked-task-requests/req-1:acknowledge");
+  });
+
+  test("a resolution request can be filed, with the exact revision and allowlisted action", async ({page}) => {
+    // `blocked_requests: []` is the server's signal that requests are enabled:
+    // an empty list is a working feature, `null` is a disabled one.
+    const mocks = await installMocks(page, {blockedRequests: []});
+    await page.goto(HARNESS);
+    await page.getByTestId("trw-task-task-blocked-1").click();
+    await page.getByTestId("trw-request-help-task-blocked-1").click();
+    const form = page.getByTestId("trw-request-form");
+    await expect(form).toBeVisible();
+    await form.getByLabel("What is needed").selectOption("dependency_review");
+    await form.getByLabel(/Note/).fill("Task-run-1 never finished");
+    await form.getByRole("button", {name: "File request"}).click();
+    await expect(page.getByTestId("trw-request-filed")).toContainText("Request recorded");
+    const sent = mocks.mutations()[0];
+    expect(sent.path).toContain("/v1/projects/proj-1/blocked-tasks:request");
+    expect(sent.body).toEqual({task_id: "task-blocked-1", expected_task_revision: 3,
+      action: "dependency_review", note: "Task-run-1 never finished"});
+    expect(sent.key).toBeTruthy();
+  });
+
+  test("with requests disabled the affordance is absent, never a dead button", async ({page}) => {
+    // `blocked_requests: null` means the server publishes no such route at all.
+    await installMocks(page, {blockedRequests: null});
+    await page.goto(HARNESS);
+    await page.getByTestId("trw-task-task-blocked-1").click();
+    await expect(page.getByTestId("trw-detail")).toBeVisible();
+    await expect(page.getByTestId("trw-request-help-task-blocked-1")).toHaveCount(0);
+    await expect(page.getByTestId("trw-request-form")).toHaveCount(0);
+  });
+
+  test("a refused request is reported and the key is released for the corrected attempt", async ({page}) => {
+    const mocks = await installMocks(page, {blockedRequests: [], controls: {failRequest: 403}});
+    await page.goto(HARNESS);
+    await page.getByTestId("trw-task-task-blocked-1").click();
+    await page.getByTestId("trw-request-help-task-blocked-1").click();
+    await page.getByRole("button", {name: "File request"}).click();
+    const error = page.getByTestId("trw-request-error");
+    await expect(error).toHaveAttribute("data-kind", "refused");
+    await expect(error).toContainText("not allowed to create");
+    // Nothing was created, so the next attempt is a new intent under a new key.
+    await page.getByTestId("trw-request-form").getByRole("button", {name: "File request"}).click();
+    await expect.poll(() => mocks.mutations().length).toBe(2);
+    expect(mocks.mutations()[1].key).not.toBe(mocks.mutations()[0].key);
   });
 });
