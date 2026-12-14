@@ -130,3 +130,41 @@ def test_the_baked_model_returns_a_normalised_vector():
     assert body["dim"] == 768 and len(body["vector"]) == 768
     norm = sum(value * value for value in body["vector"]) ** 0.5
     assert abs(norm - 1.0) < 1e-2
+
+
+def health_status(container: str) -> str:
+    result = subprocess.run(["docker", "inspect", container,
+                             "--format", "{{.State.Health.Status}}"],
+                            capture_output=True, text=True)
+    return result.stdout.strip()
+
+
+def await_health(container: str, seconds: int = 120) -> str:
+    deadline = time.time() + seconds
+    status = health_status(container)
+    while time.time() < deadline and status in ("starting", ""):
+        time.sleep(2)
+        status = health_status(container)
+    return status
+
+
+@pytest.mark.skipif(not ENABLED, reason="container tests are opt-in")
+@pytest.mark.parametrize("mode,port", [("serve", 8765), ("embed", 8767)])
+def test_each_mode_reports_healthy(mode, port):
+    """The image healthcheck must follow the mode, not assume one port.
+
+    A hard-coded `http://127.0.0.1:8765/healthz` reported every `embed` container as unhealthy while
+    it was answering on 8767 -- invisible unless something waits on health, which compose's
+    `depends_on: service_healthy` does.
+    """
+    target = IMAGE if mode == "serve" else EMBEDDING_IMAGE
+    if not have_image(target):
+        pytest.skip(f"{target} is not built")
+    probe = free_port()
+    name = f"hivemind-health-{mode}-{probe}"
+    docker("run", "-d", "--name", name, "-p", f"127.0.0.1:{probe}:{port}", target, mode)
+    try:
+        wait_for(f"http://127.0.0.1:{probe}/healthz")
+        assert await_health(name) == "healthy"
+    finally:
+        subprocess.run(["docker", "rm", "-f", name], capture_output=True)

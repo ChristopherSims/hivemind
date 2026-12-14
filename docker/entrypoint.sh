@@ -22,6 +22,12 @@ config_from_env() {
     export HIVEMIND_CONFIG=/tmp/hivemind-mcp.json
 }
 
+health_spec() {
+    # Record what this container is actually serving so the image healthcheck follows it instead of
+    # guessing one port. See docker/healthcheck.sh for why a single port is wrong.
+    printf '%s\n' "$1" > /tmp/hivemind-health-port
+}
+
 case "${1:-serve}" in
     serve)
         if [ ! -f "$DATA_DIR/owner.json" ]; then
@@ -34,6 +40,7 @@ case "${1:-serve}" in
         if [ -n "${HIVEMIND_EMBEDDING_URL:-}" ] || [ "${HIVEMIND_EMBEDDINGS:-0}" = "1" ]; then
             EMBED_FLAG="--embeddings"
         fi
+        health_spec "http:${HIVEMIND_PORT:-8765}"
         # shellcheck disable=SC2086
         exec python -m hivemind --data-dir "$DATA_DIR" serve \
             --host "${HIVEMIND_HOST:-0.0.0.0}" \
@@ -41,6 +48,7 @@ case "${1:-serve}" in
             --enable-ui $EMBED_FLAG
         ;;
     embed)
+        health_spec "http:${HIVEMIND_EMBED_PORT:-8767}"
         exec python -m hivemind embed-serve \
             --host "${HIVEMIND_EMBED_HOST:-0.0.0.0}" \
             --port "${HIVEMIND_EMBED_PORT:-8767}"
@@ -50,10 +58,12 @@ case "${1:-serve}" in
         ;;
     mcp)
         config_from_env
+        rm -f /tmp/hivemind-health-port
         exec python -m hivemind.mcp
         ;;
     mcp-http)
         config_from_env
+        health_spec "tcp:${HIVEMIND_MCP_PORT:-8766}"
         exec python -m hivemind.mcp_http
         ;;
     *)

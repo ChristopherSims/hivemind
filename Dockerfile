@@ -81,23 +81,28 @@ COPY --from=deps /opt/venv /opt/venv
 COPY VERSION pyproject.toml ./
 COPY hivemind/ ./hivemind/
 COPY --from=dashboard /build/dashboard/dist ./dashboard/dist
-COPY docker/entrypoint.sh /usr/local/bin/hivemind-entrypoint
-# The model is baked in when asked for, so the container never downloads at start: a first run that
-# fetches 1.5GB is a first run that looks broken.
 ENV HF_HOME=/opt/hf
-RUN chmod 0755 /usr/local/bin/hivemind-entrypoint \
- && mkdir -p /data /opt/hf \
+# The model is baked in when asked for, so the container never downloads at start: a first run that
+# fetches 1.5GB is a first run that looks broken. This deliberately sits ABOVE the docker/ COPY:
+# entrypoint and healthcheck edits are the most frequent change to this file and they must not
+# invalidate 1.49GB of weights.
+RUN mkdir -p /data /opt/hf \
  && chown -R hivemind:hivemind /data /app /opt/hf \
  && if [ "$WITH_EMBEDDINGS" = "1" ]; then \
         python -c "import torch, sys; sys.exit(0 if torch.version.cuda is None else 1)" \
         && python -m hivemind download-model; \
     fi \
  && chown -R hivemind:hivemind /opt/hf
+COPY --chmod=0755 docker/entrypoint.sh /usr/local/bin/hivemind-entrypoint
+COPY --chmod=0755 docker/healthcheck.sh /usr/local/bin/hivemind-healthcheck
 USER hivemind
 EXPOSE 8765
 EXPOSE 8766
 EXPOSE 8767
+# The port is per mode -- serve 8765, embed 8767, mcp-http 8766 -- so the check reads what the
+# entrypoint recorded instead of assuming one. A hard-coded 8765 reported every `embed` container as
+# unhealthy while it was answering requests correctly.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-    CMD python -c "import sys,urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8765/healthz', timeout=3).status == 200 else 1)"
+    CMD ["/usr/local/bin/hivemind-healthcheck"]
 ENTRYPOINT ["/usr/local/bin/hivemind-entrypoint"]
 CMD ["serve"]

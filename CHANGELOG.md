@@ -43,6 +43,15 @@ describes the request/response contract, not this release.
 
 ### Fixed
 
+- **The embeddings image was permanently `unhealthy`.** One `HEALTHCHECK` was hard-coded to
+  `http://127.0.0.1:8765/healthz`, but `embed` mode serves on 8767 and `mcp-http` on 8766 with no
+  health route at all -- so `docker inspect` showed `unhealthy` (streak 24 in the live test) while the
+  container answered requests perfectly. Harmless until something waits on health, at which point
+  `depends_on: condition: service_healthy` hangs forever. The entrypoint now records the mode's
+  endpoint in `/tmp/hivemind-health-port` and `docker/healthcheck.sh` follows it; both modes are
+  covered by a container test, and `mcp`/`init` carry no health contract instead of a false one.
+- **`docker/` now copies after the model download.** Entrypoint and healthcheck edits are the most
+  frequent change to the Dockerfile, and they used to invalidate 1.49GB of baked weights.
 - **The `-embeddings` image installed the CUDA stack.** `uv pip install -r <export>` installs every
   listed line, and the lock's linux resolution of `torch==2.14.1` carries `nvidia-*` and `triton` as
   hard requirements -- so the export step *replaced* the CPU torch wheel installed a layer earlier

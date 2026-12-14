@@ -30,6 +30,23 @@ docker exec hivemind python -c "import json;print(json.load(open('/data/owner.js
 `/data` is owned by uid 10001, so use a named volume. A host bind mount on Linux arrives
 root-owned and the container will fail to write to it.
 
+### Health follows the mode
+
+The image ships one `HEALTHCHECK`, and it is port-agnostic on purpose: the entrypoint records what
+this container is actually serving in `/tmp/hivemind-health-port`, and the check follows it.
+
+| Mode | Probes |
+|---|---|
+| `serve` | `http://127.0.0.1:${HIVEMIND_PORT:-8765}/healthz` |
+| `embed` | `http://127.0.0.1:${HIVEMIND_EMBED_PORT:-8767}/healthz` |
+| `mcp-http` | a TCP connect to `${HIVEMIND_MCP_PORT:-8766}` -- that transport has no health route |
+| `mcp`, `init` | nothing; they carry no health contract |
+
+Override the port env var and health follows. Before this existed the check was hard-coded to 8765,
+so every `embed` container reported `unhealthy` while answering requests correctly -- which is
+invisible until something waits on it, and `depends_on: condition: service_healthy` does exactly
+that.
+
 ## Embeddings
 
 Start the service, then point the API at it. Two containers, one model load:
