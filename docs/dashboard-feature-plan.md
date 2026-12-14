@@ -361,6 +361,32 @@ yet") rather than a shell-level error.
 The general lesson: a view is four things -- a tab, a URL, a route and a data loader -- and a
 list that only three of them consult is a bug waiting for the fourth.
 
+### 1.19 The Goals tab was a fragment, not a page
+
+It rendered `GoalBoardView` and `HandoffInbox` straight into the workspace with no horizontal
+gutter (every other tab has one: `.timeline` carries `padding: 0 32px`). Two consequences: the
+last header action sat against the scrollbar and was visibly clipped, and the two surfaces were
+flat text in a flat background -- nothing said where "Goals" ended and "Handoffs" began.
+
+- **`.goals-view` owns the page**: `padding: 24px 32px 40px`, `max-width: 1180px`, and a panel
+  around each surface (border, radius, surface fill) with an 18px gap between them. The chrome
+  lives on the page, not in the components, so the harnesses still mount them bare.
+- **The detail is a column beside the list.** It used to render after the list, so opening a
+  goal scrolled the reader past every other goal to read it. `.goal-body[data-open]` is one
+  column closed and `minmax(0,1fr) minmax(300px,380px)` open, collapsing below 1080px; the
+  detail is `position: sticky` so it stays put while the list scrolls. Same shape for the
+  handoff inbox.
+- **Headers carry a count.** `surface-count` next to each title, counting rows in the window
+  (not the project total, which the truncation note already speaks for).
+- **Empty states say what would fill them.** Dashed block, icon, the sentence, and a second
+  line: "A goal names an outcome; its plan state follows the tasks underneath it." The bare
+  one-liner was indistinguishable from a load failure.
+
+`goal-board.spec.ts` now measures the geometry rather than trusting the CSS: the widest header
+action must end inside the panel, the document must not overflow, the grid must have one track
+closed and two open, and the detail must start to the right of the list and at its top. A
+stylesheet regression that puts the panel back at the bottom fails a test, not a person.
+
 ---
 
 ## 2. Still queued

@@ -164,8 +164,10 @@ export function HandoffInbox({project, role, viewerAgentId = null, agents = [],
   return <section className="handoff-inbox" data-testid="handoff-inbox" data-project={project}
     aria-busy={loading} aria-label="Handoff inbox">
     <header className="handoff-head">
-      <div>
-        <h2><Inbox className="ui-icon" aria-hidden="true"/>Handoffs</h2>
+      <div className="handoff-head-text">
+        <h2><Inbox className="ui-icon" aria-hidden="true"/>Handoffs
+          {rows && <span className="surface-count" data-testid="handoff-total"
+            title="Handoffs in this window">{rows.length}</span>}</h2>
         <p className="handoff-note">
           Recipient-accepted transfers between agents. Offering and consuming context stay
           on the canonical endpoints; this inbox only lists and decides.
@@ -210,13 +212,20 @@ export function HandoffInbox({project, role, viewerAgentId = null, agents = [],
         above are a floor, not a total. Narrow by state or task to see more.
       </p>}
 
+    <div className="handoff-body" data-open={current ? "true" : "false"}>
+      <div className="handoff-main">
     {loading && !rows
       ? <p className="handoff-note" role="status">Loading handoffs…</p>
       : visible.length === 0
-        ? <p className="handoff-empty" data-testid="handoff-empty">
-            {rows && rows.length > 0
+        ? <div className="handoff-empty" data-testid="handoff-empty">
+            <Inbox className="empty-icon" aria-hidden="true"/>
+            <p>{rows && rows.length > 0
               ? "No handoffs match this view."
               : "No handoffs yet. An agent offers one from its task workspace."}</p>
+            <small>{rows && rows.length > 0
+              ? "Narrow by another state, or clear the scope."
+              : "A handoff carries context one agent accepted from another; it never grants permission."}</small>
+          </div>
         : <ul className="handoff-list" data-testid="handoff-list">
             {visible.map(row => {
               const context = contextState(row);
@@ -236,6 +245,7 @@ export function HandoffInbox({project, role, viewerAgentId = null, agents = [],
               </li>;
             })}
           </ul>}
+      </div>
 
     {current && (() => {
       const context = contextState(current);
@@ -307,6 +317,7 @@ export function HandoffInbox({project, role, viewerAgentId = null, agents = [],
           ({current.revision}); a stale view is refused rather than applied.</p>
       </aside>;
     })()}
+    </div>
     {selected && !current && <p className="handoff-note" data-testid="handoff-selection-lost">
       That handoff is no longer in the current view.</p>}
   </section>;

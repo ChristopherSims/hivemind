@@ -1079,15 +1079,17 @@ function App() {
             <GitSurface project={project} onError={setError}/>
           </Suspense></ErrorBoundary>
         : tab === "goals" ? <ErrorBoundary name="Goals"><Suspense fallback={<p className="muted">Loading goals…</p>}>
-            <GoalBoardView project={project} role={role} refreshVersion={timelineReload}
-              permissionKey={`${authenticated}:${role}:${accessEpoch}`}
-              onError={setError} onOpenAgent={openAgent} onOpenTask={openTask}/>
-            <HandoffInbox project={project} role={role}
-              viewerAgentId={null} agents={agents}
-              runs={runs.map(run => ({id: run.id, agent_id: run.agent_id, status: run.status}))}
-              refreshVersion={timelineReload}
-              permissionKey={`${authenticated}:${role}:${accessEpoch}`}
-              onError={setError} onOpenAgent={openAgent} onOpenTask={openTask}/>
+            <div className="goals-view">
+              <GoalBoardView project={project} role={role} refreshVersion={timelineReload}
+                permissionKey={`${authenticated}:${role}:${accessEpoch}`}
+                onError={setError} onOpenAgent={openAgent} onOpenTask={openTask}/>
+              <HandoffInbox project={project} role={role}
+                viewerAgentId={null} agents={agents}
+                runs={runs.map(run => ({id: run.id, agent_id: run.agent_id, status: run.status}))}
+                refreshVersion={timelineReload}
+                permissionKey={`${authenticated}:${role}:${accessEpoch}`}
+                onError={setError} onOpenAgent={openAgent} onOpenTask={openTask}/>
+            </div>
           </Suspense></ErrorBoundary>
         : tab === "tasks" ? <ErrorBoundary name="Tasks & Runs"><Suspense fallback={<p className="muted">Loading tasks…</p>}>
           <TaskRunWorkspace key={project} project={project} role={role} agents={agents}

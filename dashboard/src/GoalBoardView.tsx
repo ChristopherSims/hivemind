@@ -110,8 +110,10 @@ export function GoalBoardView({project, role, refreshVersion = 0, permissionKey 
   return <section className="goal-board" data-testid="goal-board" data-project={project}
     data-role={role} aria-busy={loading} aria-label="Goal board">
     <header className="goal-head">
-      <div>
-        <h2><Flag className="ui-icon" aria-hidden="true"/>Goals</h2>
+      <div className="goal-head-text">
+        <h2><Flag className="ui-icon" aria-hidden="true"/>Goals
+          {board && <span className="surface-count" data-testid="goal-total"
+            title="Goals in this window">{goals.length}</span>}</h2>
         <p className="goal-note">
           Objectives and their derived plan state. Creation happens here; revise, tick,
           and dispatch stay on the canonical goal endpoints.
@@ -139,13 +141,22 @@ export function GoalBoardView({project, role, refreshVersion = 0, permissionKey 
       <span className="goal-truncated" data-testid="goal-truncated">
         Showing the first {board.limits.goals} goals; the project has more.</span>}
 
-    {loading && goals.length === 0
-      ? <p className="goal-note" role="status">Loading goals…</p>
-      : visible.length === 0
-        ? <p className="goal-empty" data-testid="goal-empty">
-            {board && board.goal_count > 0
-              ? "No goals match this filter."
-              : "No goals have been defined for this project yet."}</p>
+    {/* The detail sits beside the list on a wide window: opening a goal should not push the
+        reader to the bottom of a long page. */}
+    <div className="goal-body" data-open={current ? "true" : "false"}>
+      <div className="goal-main">
+        {loading && goals.length === 0
+          ? <p className="goal-note" role="status">Loading goals…</p>
+          : visible.length === 0
+            ? <div className="goal-empty" data-testid="goal-empty">
+                <Flag className="empty-icon" aria-hidden="true"/>
+                <p>{board && board.goal_count > 0
+                  ? "No goals match this filter."
+                  : "No goals have been defined for this project yet."}</p>
+                <small>{board && board.goal_count > 0
+                  ? "Switch the filter to see the rest of the board."
+                  : "A goal names an outcome; its plan state follows the tasks underneath it."}</small>
+              </div>
             : <ul className="goal-list" data-testid="goal-list">
                 {visible.map(goal => {
                   const hold = holdLabel(goal);
@@ -169,40 +180,42 @@ export function GoalBoardView({project, role, refreshVersion = 0, permissionKey 
                   </li>;
                 })}
               </ul>}
+      </div>
 
-    {current && <aside className="goal-detail" data-testid="goal-detail" data-goal={current.id}>
-      <header>
-        <h3>{current.title ?? "Untitled goal"}</h3>
-        <button type="button" onClick={() => setSelected(null)} aria-label="Close goal detail">×</button>
-      </header>
-      <dl className="goal-facts">
-        <div><dt>State</dt><dd>{STATE_LABEL[current.state]}</dd></div>
-        <div><dt>Plan</dt><dd>{current.plan_id ?? "none yet"}</dd></div>
-        <div><dt>Revisions</dt><dd>{current.revision_count}</dd></div>
-        <div><dt>Decomposition</dt><dd>{current.decomposition ?? "unknown"}</dd></div>
-      </dl>
-      <p className="goal-statement">{current.statement ?? ""}</p>
-      <h4>Tasks ({current.tasks.length} shown of {current.task_count})</h4>
-      {current.tasks.length === 0
-        ? <p className="goal-note">No plan tasks yet.</p>
-        : <ul className="goal-tasks">
-            {current.tasks.map(task => <li key={task.id} data-status={task.status}>
-              <button type="button" className="goal-task-link"
-                onClick={() => onOpenTask?.(task.id)}>{task.title ?? task.id}</button>
-              <span>{task.status}</span>
-              {task.assigned_agent_id && <small>
-                <button type="button" className="goal-link"
-                  onClick={() => onOpenAgent?.(task.assigned_agent_id!)}>
-                  {agentName(task.assigned_agent_id)}</button></small>}
-            </li>)}
-          </ul>}
-      {current.task_count > current.tasks.length &&
-        <p className="goal-note">The board samples {current.tasks.length} tasks; open
-          Tasks &amp; runs for the full plan.</p>}
-      <p className="goal-note"><ArrowUpRight className="ui-icon" aria-hidden="true"/>
-        Ready and held are counts of tasks in that state now — not progress toward
-        completion, and never evidence that an agent is working.</p>
-    </aside>}
+      {current && <aside className="goal-detail" data-testid="goal-detail" data-goal={current.id}>
+        <header>
+          <h3>{current.title ?? "Untitled goal"}</h3>
+          <button type="button" onClick={() => setSelected(null)} aria-label="Close goal detail">×</button>
+        </header>
+        <dl className="goal-facts">
+          <div><dt>State</dt><dd>{STATE_LABEL[current.state]}</dd></div>
+          <div><dt>Plan</dt><dd>{current.plan_id ?? "none yet"}</dd></div>
+          <div><dt>Revisions</dt><dd>{current.revision_count}</dd></div>
+          <div><dt>Decomposition</dt><dd>{current.decomposition ?? "unknown"}</dd></div>
+        </dl>
+        <p className="goal-statement">{current.statement ?? ""}</p>
+        <h4>Tasks ({current.tasks.length} shown of {current.task_count})</h4>
+        {current.tasks.length === 0
+          ? <p className="goal-note">No plan tasks yet.</p>
+          : <ul className="goal-tasks">
+              {current.tasks.map(task => <li key={task.id} data-status={task.status}>
+                <button type="button" className="goal-task-link"
+                  onClick={() => onOpenTask?.(task.id)}>{task.title ?? task.id}</button>
+                <span>{task.status}</span>
+                {task.assigned_agent_id && <small>
+                  <button type="button" className="goal-link"
+                    onClick={() => onOpenAgent?.(task.assigned_agent_id!)}>
+                    {agentName(task.assigned_agent_id)}</button></small>}
+              </li>)}
+            </ul>}
+        {current.task_count > current.tasks.length &&
+          <p className="goal-note">The board samples {current.tasks.length} tasks; open
+            Tasks &amp; runs for the full plan.</p>}
+        <p className="goal-note"><ArrowUpRight className="ui-icon" aria-hidden="true"/>
+          Ready and held are counts of tasks in that state now — not progress toward
+          completion, and never evidence that an agent is working.</p>
+      </aside>}
+    </div>
     {selected && !current && <p className="goal-note" data-testid="goal-selection-lost">
       That goal is no longer in the current view.</p>}
   </section>;

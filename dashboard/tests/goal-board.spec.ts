@@ -121,6 +121,41 @@ test.describe("goal board (isolated harness)", () => {
     await expect(page.getByTestId("harness-opened-agent")).toHaveText("agent-1");
   });
 
+  test("the detail opens beside the list, and the actions stay inside the panel", async ({page}) => {
+    await page.setViewportSize({width: 1280, height: 900});
+    await stub(page, {status: 200, body: board()});
+    await page.goto(HARNESS);
+    await expect(page.getByTestId("goal-row")).toHaveCount(3);
+    await expect(page.getByTestId("goal-total")).toHaveText("3");
+
+    // A header action pushed past the panel edge is a button the reader cannot press.
+    const edges = await page.evaluate(() => {
+      const board = document.querySelector(".goal-board")!.getBoundingClientRect();
+      const buttons = [...document.querySelectorAll(".goal-head-actions button")];
+      const widest = Math.max(...buttons.map(b => b.getBoundingClientRect().right));
+      return {boardRight: board.right, actionRight: widest,
+        docOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth};
+    });
+    expect(edges.actionRight).toBeLessThanOrEqual(edges.boardRight);
+    expect(edges.docOverflow).toBeLessThanOrEqual(0);
+
+    // Closed: one column. Open: the detail is a second column that starts after the list,
+    // rather than a panel appended below it.
+    const grid = page.locator(".goal-body");
+    expect((await grid.evaluate(e => getComputedStyle(e).gridTemplateColumns)).split(" ")).toHaveLength(1);
+    await page.locator('[data-testid="goal-row"][data-goal="goal-active"] .goal-card-main').click();
+    await expect(page.getByTestId("goal-detail")).toBeVisible();
+    expect((await grid.evaluate(e => getComputedStyle(e).gridTemplateColumns)).split(" "))
+      .toHaveLength(2);
+    const boxes = await page.evaluate(() => {
+      const list = document.querySelector(".goal-list")!.getBoundingClientRect();
+      const detail = document.querySelector(".goal-detail")!.getBoundingClientRect();
+      return {listRight: list.right, listTop: list.top, detailLeft: detail.left, detailTop: detail.top};
+    });
+    expect(boxes.detailLeft).toBeGreaterThanOrEqual(boxes.listRight - 1);
+    expect(Math.abs(boxes.detailTop - boxes.listTop)).toBeLessThan(24);
+  });
+
   test("a failed read clears the board instead of showing stale goals", async ({page}) => {
     let fail = false;
     await stub(page, () => fail
