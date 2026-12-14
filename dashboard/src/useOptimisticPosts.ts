@@ -51,7 +51,12 @@ import {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {api, ApiError} from "./api";
 
 /** Structural mirror of `Segment` in dashboard/src/main.tsx. */
-export type PostSegment = {kind: "text"; text: string} | {kind: "agent_mention"; agent_id: string};
+export type PostSegment =
+  | {kind: "text"; text: string}
+  | {kind: "agent_mention"; agent_id: string}
+  | {kind: "image"; image_id: string; alt?: string}
+  | {kind: "file"; file_id: string; alt?: string}
+  | {kind: "media"; media_id: string; alt?: string};
 
 /** Structural mirror of `Item` in dashboard/src/main.tsx. */
 export type PostItem = {

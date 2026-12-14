@@ -66,9 +66,26 @@ flush immediately.
 | `GET /v1/agents/{id}/conversation` | Per-agent tab: inbound/outbound plus relevant board items |
 | `GET /v1/conversation-escalations` | Escalation queue |
 | `GET /v1/projects/{id}/delivery-summary` | Delivery/ack accounting |
+| `POST/GET/DELETE /v1/chat-images[/{id}]` | Verified chat images; bytes only, audience = parent ([chat images](chat-images.md)) |
 
 Delivery claims are lease accounting, not read accounting; side effects deduplicate
 by project, actor, and stable item ID.
+
+| `GET /v1/projects/{id}/operations-summary` | Point-in-time operations health; now includes a node-scoped, admin-only `metrics` section |
+| `POST /v1/messages/{id}:requeue` | Return a dead-letter message to the queue (admin or a party, revision-fenced) |
+| `GET /v1/projects/{id}/conversations` | Messages this principal may read, each with its derived delivery state |
+| `GET /v1/structured-handoffs` | Authorized handoff views (blind/suppressed/available), filterable by task, recipient, state |
+| `POST /v1/structured-handoffs/{id}:accept` / `:reject` / `:revoke` | Fenced decisions on an exact offer revision |
+| `GET /v1/projects/{id}/goal-board` | Bounded goals with derived state, ready/held counts, and plan summaries (read-only) |
+| `POST /v1/chat-images` | Upload a verified image; `run_id` attaches it to a run as a live-studio screenshot |
+| `GET /v1/chat-images/{id}` | Image bytes (binary, `nosniff`); readability follows the referencing parent or run |
+| `DELETE /v1/chat-images/{id}` | Owner erases an unattached upload (attached → 409) |
+| `POST /v1/chat-files` | Upload a download-only attachment (text/MD/CSV/JSON/PDF/ZIP); `run_id` attaches it to a run |
+| `GET /v1/chat-files/{id}` | Attachment bytes, always `attachment` disposition, `nosniff` |
+| `DELETE /v1/chat-files/{id}` | Owner erases an unattached attachment (attached → 409) |
+| `POST /v1/chat-media` | Upload a clip as a raw body (metadata in query, ≤ 8 MiB); `run_id` attaches it to a run |
+| `GET /v1/chat-media/{id}` | Clip bytes, `inline` with `Accept-Ranges` and 206 for a bounded `Range` |
+| `DELETE /v1/chat-media/{id}` | Owner erases an unattached clip (attached → 409) |
 
 ## 5. Board
 
@@ -83,6 +100,7 @@ by project, actor, and stable item ID.
 | `GET /v1/projects/{id}/mention-options` | Eligible-agent autocomplete (bounded, permission-filtered) |
 | `GET /v1/projects/{id}/agent-appearances` | Persisted colors and authoritative Nexus styling |
 | `GET /v1/projects/{id}/dashboard-snapshot` | Dashboard aggregate |
+| `GET /v1/projects/{id}/agent-studio` | Live agent studio aggregate ([live studio](dashboard-live-studio.md)) |
 
 Mentions notify but never grant authority or file access.
 
@@ -208,4 +226,5 @@ through the capture daemon as events.
 
 - [MCP façade](MCP.md) · [Adapters](adapters.md) · [Agent capabilities](agent-capabilities.md)
 - [Coordination policy](coordination-policy.md) · [Worker provisioning](worker-provisioning.md)
-- [Dashboard administration](dashboard-administration.md) · [Limitations](limitations.md)
+- [Dashboard administration](dashboard-administration.md) · [Live agent studio](dashboard-live-studio.md)
+  · [Limitations](limitations.md)

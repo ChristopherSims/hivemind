@@ -1,7 +1,9 @@
 """Stdio MCP façade, using the same authenticated API and no independent authority."""
+import atexit
+import hashlib
 import json
 import os
-import hashlib
+import threading
 from pathlib import Path
 
 from mcp.server.mcpserver import MCPServer
@@ -13,6 +15,26 @@ from .storage import canonical, now
 server = MCPServer("Hivemind")
 READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False)
 LOCAL_WRITE = ToolAnnotations(readOnlyHint=False, destructiveHint=False)
+IDEMPOTENT_WRITE = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True)
+
+_CLIENT_LOCK = threading.RLock()
+_POOLED_STATE: dict[str, object] = {"key": None, "client": None}
+
+
+def reset_client():
+    """Close and clear the pooled MCP HTTP client (useful in tests or config rotation)."""
+    with _CLIENT_LOCK:
+        pooled = _POOLED_STATE.get("client")
+        _POOLED_STATE["client"] = None
+        _POOLED_STATE["key"] = None
+        if pooled is not None:
+            try:
+                pooled.close()
+            except Exception:
+                pass
+
+
+atexit.register(reset_client)
 
 
 @server.tool(annotations=READ_ONLY)
@@ -65,7 +87,7 @@ def hivemind_query_operation(operation_id: str, expected_context_digest: str,
                           expected_context_digest, mutation=False)
 
 
-@server.tool(annotations=LOCAL_WRITE)
+@server.tool(annotations=IDEMPOTENT_WRITE)
 def hivemind_execute_operation(operation_id: str, expected_context_digest: str,
                                confirm_side_effects: bool, idempotency_key: str, request: dict | None = None,
                                path_parameters: dict | None = None,
@@ -197,12 +219,30 @@ def client():
     return Client(config["base_url"], config["token"])
 
 
+def _pooled_client():
+    config_path = os.environ["HIVEMIND_CONFIG"]
+    path = Path(config_path)
+    stat = path.stat()
+    config = json.loads(path.read_text())
+    key = (str(path.resolve()), stat.st_mtime_ns, config["base_url"],
+           hashlib.sha256(config["token"].encode()).hexdigest())
+    with _CLIENT_LOCK:
+        if _POOLED_STATE["key"] == key and _POOLED_STATE["client"] is not None:
+            return _POOLED_STATE["client"]
+        old = _POOLED_STATE.get("client")
+        if old is not None:
+            try:
+                old.close()
+            except Exception:
+                pass
+        conn = Client(config["base_url"], config["token"])
+        _POOLED_STATE["key"] = key
+        _POOLED_STATE["client"] = conn
+        return conn
+
+
 def call(method, path, body=None):
-    connection = client()
-    try:
-        return connection.request(method, path, body)
-    finally:
-        connection.close()
+    return _pooled_client().request(method, path, body)
 
 
 # --- MCP resource templates -------------------------------------------------

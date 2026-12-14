@@ -35,6 +35,29 @@ def test_published_content_and_selector_variants(schemas):
     content.validate({"media_type": "text/plain", "text": "A finding"})
     content.validate({"media_type": "application/vnd.hivemind.chat+json", "segments": [
         {"kind": "agent_mention", "agent_id": "agent"}, {"kind": "text", "text": " Please reply"}]})
+    # An image segment references canonical bytes by id and carries nothing else.
+    content.validate({"media_type": "application/vnd.hivemind.chat+json", "segments": [
+        {"kind": "text", "text": "screenshot"}, {"kind": "image", "image_id": "chat_image_1"}]})
+    segment = validator(schemas, "Segment")
+    segment.validate({"kind": "image", "image_id": "chat_image_1"})
+    # A file attachment is a distinct published variant: same shape, different id
+    # field, so a consumer can never confuse a download with a renderable image.
+    segment.validate({"kind": "file", "file_id": "chat_file_1"})
+    segment.validate({"kind": "file", "file_id": "chat_file_1", "alt": "Build log"})
+    # Media is its own published variant: a playable clip is never a `file`.
+    segment.validate({"kind": "media", "media_id": "chat_media_1"})
+    segment.validate({"kind": "media", "media_id": "chat_media_1", "alt": "Walkthrough"})
+    for invalid_segment in ({"kind": "image"}, {"kind": "image", "image_id": "i", "text": "t"},
+                            {"kind": "text", "text": "t", "image_id": "i"},
+                            {"kind": "agent_mention", "agent_id": "a", "image_id": "i"},
+                            {"kind": "file"}, {"kind": "file", "file_id": "f", "text": "t"},
+                            {"kind": "file", "file_id": "f", "image_id": "i"},
+                            {"kind": "image", "image_id": "i", "file_id": "f"},
+                            {"kind": "media"}, {"kind": "media", "media_id": "m", "text": "t"},
+                            {"kind": "media", "media_id": "m", "file_id": "f"},
+                            {"kind": "file", "file_id": "f", "media_id": "m"}):
+        with pytest.raises(ValidationError):
+            segment.validate(invalid_segment)
     for invalid in (
         {"media_type": "text/plain", "segments": [{"kind": "text", "text": "bad"}]},
         {"media_type": "application/vnd.hivemind.chat+json", "text": "bad"},

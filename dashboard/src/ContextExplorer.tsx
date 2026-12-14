@@ -17,6 +17,7 @@
  */
 import React, {useCallback, useEffect, useRef, useState} from "react";
 import {api} from "./api";
+import {GraphView} from "./GraphView";
 import {
   availableModes, buildRequest, classifyFailure, clampHops, clampLimit, degradationNotes,
   DEFAULT_HOPS, DEFAULT_LIMIT, graphSummary, indexStateLabel, explorePath, statusPath,
@@ -215,6 +216,26 @@ export function ContextExplorer(props: ContextExplorerProps) {
         <p className="context-explorer-meta" data-testid="context-explorer-graph-summary">
           {graphSummary(response.graph)}
         </p>
+        {response.graph.nodes.length > 0 && (
+          <GraphView
+            ariaLabel="Context relationship graph"
+            nodes={response.graph.nodes.map(node => ({
+              id: node.id,
+              label: node.title || node.id,
+              subtitle: node.kind ? `${node.kind}${node.revision !== null ? ` rev ${node.revision}` : ""}` : undefined,
+              status: node.kind === "agent" ? "active" : undefined,
+            }))}
+            edges={response.graph.edges.map(edge => ({
+              source: edge.source,
+              target: edge.target,
+              label: edge.kind,
+            }))}
+            onSelect={nodeId => {
+              const target = response.graph?.nodes.find(n => n.id === nodeId);
+              if (target?.kind === "agent" && onOpenAgent) onOpenAgent(nodeId);
+            }}
+          />
+        )}
         <ul className="context-explorer-nodes">
           {response.graph.nodes.map(node => <li key={node.id}
             data-testid="context-explorer-node" data-node-id={node.id}>

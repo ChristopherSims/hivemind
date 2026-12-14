@@ -169,6 +169,36 @@ def _telemetry_section(app, project, admin, global_admin=False):
             "content_capture": status["content_capture"]}
 
 
+def _metrics_section(app, admin):
+    """Process-global counters, clearly labelled; administrators only.
+
+    ``GET /metrics`` is an unauthenticated Prometheus endpoint over the whole node.
+    The dashboard must not fetch it raw for a project view, so the same registry is
+    read here through an authenticated, role-gated section instead. Every field is
+    node scope: it is never a project measurement and is never presented as one.
+    """
+    if not admin:
+        return _unavailable("administrator_required")
+    registry = getattr(app.state, "metrics", None)
+    if registry is None:
+        return _unavailable("metrics_not_installed")
+    telemetry = getattr(app.state, "telemetry", None)
+    indexes = getattr(app.state, "indexes", None)
+    data = registry.snapshot(app.state.store, indexes, telemetry)
+    requests_total = data["http_requests_total"]
+    errors_total = data["http_errors_total"]
+    return {
+        "available": True,
+        "scope": "node_all_projects",
+        "scope_note": "Process-global counters for this server process, not this project.",
+        **data,
+        # A rate needs a window; the raw sum cannot yield one without two samples.
+        "error_ratio": (errors_total / requests_total) if requests_total else None,
+        "mean_request_seconds": (data["http_duration_seconds_sum"] / requests_total)
+                                 if requests_total else None,
+    }
+
+
 def _warnings(sections):
     """Coarse degraded-service signals derived only from measured sections."""
     warnings = []
@@ -240,6 +270,7 @@ def operations_summary(app, service, principal, project):
         "delivery": guard(lambda: _delivery_section(service, principal, project, now)),
         "runs": guard(lambda: _runs_section(service.store, project, principal, now)),
         "telemetry": guard(lambda: _telemetry_section(app, project, admin, global_admin)),
+        "metrics": guard(lambda: _metrics_section(app, admin)),
     }
     return {"project_id": project, "scope": "project", "role": principal["role"],
             "generated_at": now, "generated_at_unix_seconds": now,

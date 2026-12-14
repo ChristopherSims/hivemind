@@ -72,6 +72,14 @@ function summary(overrides: Partial<OperationsSummary> = {}): OperationsSummary 
     },
     telemetry: {available: true, scope: "project", enabled: false, export_enabled: false,
                 queued: 0, dropped: 0, delivery: "at-least-once", content_capture: false},
+    metrics: {available: true, scope: "node_all_projects",
+              scope_note: "Process-global counters for this server process, not this project.",
+              http_requests_total: 40, http_errors_total: 2,
+              http_duration_seconds_sum: 2.0, stream_cursor_cache_hits: 3,
+              stream_cursor_cache_misses: 1, embed_cache_hits: 0, embed_cache_misses: 0,
+              pending_index_jobs: {embedding: 0, graph: 0}, telemetry_queued_spans: 0,
+              telemetry_dropped_spans_total: 0, commit_listener_failures_total: 0,
+              error_ratio: 0.05, mean_request_seconds: 0.05},
     warnings: [],
     ...overrides,
   };
@@ -188,6 +196,43 @@ test.describe("operations dashboard (isolated harness)", () => {
     const warning = page.getByTestId("operations-warning");
     await expect(warning).toHaveAttribute("data-code", "capture_gaps_reported");
     await expect(warning).toContainText("Measured capture gaps");
+  });
+
+  test("node metrics render labelled as process-global, with derived rates", async ({page}) => {
+    await installFake(page, {"proj-1": summary()});
+    await page.goto(`${HARNESS}?role=admin`);
+    const section = page.getByTestId("operations-metrics");
+    await expect(section).toBeVisible();
+    await expect(section).toContainText("not this project");
+    await expect(page.getByTestId("operations-metrics-error-ratio")).toContainText("5.00%");
+    await expect(page.getByTestId("operations-metrics-latency")).toContainText("50.0 ms");
+    await expect(page.getByTestId("operations-metrics-embed-cache")).toContainText("Unknown");
+    await expect(page.getByTestId("operations-metrics-cursor-cache")).toContainText("75.00%");
+    // Project and node readings of the same kinds must never be confusable.
+    await expect(page.getByTestId("operations-jobs-project")).toHaveAttribute("data-scope", "project");
+    await expect(page.getByTestId("operations-jobs-project")).toContainText("Pending (project)");
+    await expect(section).toContainText("lifetime average");
+  });
+
+  test("an unmeasured metric reads Unknown, never 0%", async ({page}) => {
+    const blank = summary({metrics: {...summary().metrics, http_requests_total: 0,
+      http_errors_total: 0, http_duration_seconds_sum: 0, error_ratio: null,
+      mean_request_seconds: null, pending_index_jobs: {embedding: null, graph: null}}});
+    await installFake(page, {"proj-1": blank});
+    await page.goto(`${HARNESS}?role=admin`);
+    await expect(page.getByTestId("operations-metrics-error-ratio")).toContainText("Unknown");
+    await expect(page.getByTestId("operations-metrics-latency")).toContainText("Unknown");
+    // An unreadable queue is named unknown rather than reported as zero.
+    await expect(page.getByTestId("operations-metrics-queues")).toContainText("embedding unknown");
+  });
+
+  test("node metrics are administrator-only", async ({page}) => {
+    const nonAdmin = summary({role: "agent",
+      metrics: {available: false, reason: "administrator_required"}});
+    await installFake(page, {"proj-1": nonAdmin});
+    await page.goto(`${HARNESS}?role=agent`);
+    await expect(page.getByTestId("operations-metrics")).toHaveCount(0);
+    await expect(page.getByTestId("operations-metrics-error-ratio")).toHaveCount(0);
   });
 
   test("telemetry counters are administrator-only in the view", async ({page}) => {

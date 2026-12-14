@@ -1,5 +1,6 @@
 import React, {useEffect, useState} from "react";
 import {api} from "./api";
+import {SimpleLineDiff} from "./RichText";
 
 type Evidence = {kind: string; id: string; revision?: number};
 type Memory = {
@@ -16,7 +17,7 @@ type Dispute = {id: string; status: string; revision: number; reason: string;
 type Queue = {memories: Memory[]; proposals: Proposal[]; disputes: Dispute[]};
 type BoardItem = {id: string; revision: number; content: {text?: string}};
 
-export function MemoryReview({project}: {project: string}) {
+export function MemoryReview({project, refreshVersion = 0}: {project: string; refreshVersion?: number}) {
   const [queue, setQueue] = useState<Queue>({memories: [], proposals: [], disputes: []});
   const [evidence, setEvidence] = useState<BoardItem[]>([]);
   const [boards, setBoards] = useState<{id: string; title: string}[]>([]);
@@ -69,9 +70,13 @@ export function MemoryReview({project}: {project: string}) {
       }
     }
     void load();
-    const timer = window.setInterval(() => void load(), 5000);
+    // Refresh is driven by parent SSE invalidation (refreshVersion); keep a slow
+    // visibility-gated fallback so hidden tabs never poll unnecessarily.
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void load();
+    }, 15000);
     return () => { disposed = true; window.clearInterval(timer); };
-  }, [project, historyId, evidenceBoard]);
+  }, [project, historyId, evidenceBoard, refreshVersion]);
 
   async function change(path: string, body: unknown, requiresReason = true) {
     if (requiresReason && !reason.trim()) { setError("Enter a review reason before deciding."); return; }
@@ -139,9 +144,19 @@ export function MemoryReview({project}: {project: string}) {
     </article>)}</div>
     {history && <section aria-label="Memory version history" className="memory-panel">
       <h2>Version history</h2><code>{historyId}</code><button onClick={() => {setHistory(null); setHistoryId("");}}>Close history</button>
-      {history.map(version => <article key={version.memory_version_id}>
+      {history.map((version, idx) => <article key={version.memory_version_id}>
         <h3>{version.title} · {version.effective_status}</h3><code>{version.memory_version_id}</code>
-        <div className="body">{version.content.text}</div>{evidenceList(version.evidence_refs)}</article>)}
+        <div className="body">{version.content.text}</div>
+        {idx > 0 && (
+          <details>
+            <summary>Diff against previous version</summary>
+            <SimpleLineDiff
+              before={history[idx - 1].content.text ?? ""}
+              after={version.content.text ?? ""}
+            />
+          </details>
+        )}
+        {evidenceList(version.evidence_refs)}</article>)}
     </section>}
     {editing && <form className="memory-panel" aria-label="New memory version" onSubmit={event => {
       event.preventDefault();

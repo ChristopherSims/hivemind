@@ -86,12 +86,43 @@ def constrain(schema):
                 "segments": {"type": "null"}, "text": {"type": "string", "minLength": 1}}},
         }]
     elif name == "Segment":
+        # Four exclusive variants. Attachment variants reference canonical bytes
+        # by id and never carry text, so the same fields can't be ambiguous.
         schema["allOf"] = [{
             "if": {"properties": {"kind": {"const": "text"}}},
             "then": {"required": ["text"], "properties": {
-                "text": {"type": "string"}, "agent_id": {"type": "null"}}},
-            "else": {"required": ["agent_id"], "properties": {
-                "agent_id": {"type": "string"}, "text": {"type": "null"}}},
+                "text": {"type": "string"}, "agent_id": {"type": "null"},
+                "image_id": {"type": "null"}, "file_id": {"type": "null"},
+                "media_id": {"type": "null"},
+                "alt": {"type": "null"}}},
+        }, {
+            "if": {"properties": {"kind": {"const": "agent_mention"}}},
+            "then": {"required": ["agent_id"], "properties": {
+                "agent_id": {"type": "string"}, "text": {"type": "null"},
+                "image_id": {"type": "null"}, "file_id": {"type": "null"},
+                "media_id": {"type": "null"},
+                "alt": {"type": "null"}}},
+        }, {
+            "if": {"properties": {"kind": {"const": "image"}}},
+            "then": {"required": ["image_id"], "properties": {
+                "image_id": {"type": "string"}, "text": {"type": "null"},
+                "agent_id": {"type": "null"}, "file_id": {"type": "null"},
+                "media_id": {"type": "null"},
+                "alt": {"anyOf": [{"type": "string", "maxLength": 512}, {"type": "null"}]}}},
+        }, {
+            "if": {"properties": {"kind": {"const": "file"}}},
+            "then": {"required": ["file_id"], "properties": {
+                "file_id": {"type": "string"}, "text": {"type": "null"},
+                "agent_id": {"type": "null"}, "image_id": {"type": "null"},
+                "media_id": {"type": "null"},
+                "alt": {"anyOf": [{"type": "string", "maxLength": 512}, {"type": "null"}]}}},
+        }, {
+            "if": {"properties": {"kind": {"const": "media"}}},
+            "then": {"required": ["media_id"], "properties": {
+                "media_id": {"type": "string"}, "text": {"type": "null"},
+                "agent_id": {"type": "null"}, "image_id": {"type": "null"},
+                "file_id": {"type": "null"},
+                "alt": {"anyOf": [{"type": "string", "maxLength": 512}, {"type": "null"}]}}},
         }]
     elif name == "Selector":
         schema["anyOf"] = [

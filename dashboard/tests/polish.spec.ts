@@ -72,8 +72,11 @@ test("mobile roster opens details, restores focus, and switches agent tabs", asy
   const roster = page.getByRole("dialog", {name: "Agent roster", exact: true});
   await expect(roster).toBeVisible();
   await expect(page.getByRole("button", {name: "Close agent roster"})).toBeFocused();
+  // The trap wraps both ways; the last focusable control now belongs to the
+  // card's live strip, not necessarily to the details button.
+  const controls = roster.locator("button:not(:disabled)");
   await page.keyboard.press("Shift+Tab");
-  await expect(roster.locator(".roster-details-button").last()).toBeFocused();
+  await expect(controls.last()).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.getByRole("button", {name: "Close agent roster"})).toBeFocused();
   const details = roster.getByRole("button", {name: `Details for ${data.agents[0].display_name}`, exact: true});

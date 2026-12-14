@@ -1,15 +1,18 @@
 import asyncio
 import hashlib
 import json
+import logging
 import secrets
 import time
+from collections import OrderedDict
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from pathlib import Path
+from urllib.parse import quote
 
 from fastapi import Depends, FastAPI, Header, Query, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 from starlette.routing import Match
@@ -19,6 +22,8 @@ from . import __version__
 from .indexes import Indexes
 from .service import Service
 from .storage import Problem, Store, canonical, uid
+
+logger = logging.getLogger("hivemind.api")
 
 
 def hash_token(token):
@@ -37,6 +42,58 @@ def discovery_server_id(app) -> str:
         raise Problem("store_not_available", 500)
     return "srv_" + hashlib.sha256(
         str(Path(directory).resolve()).encode()).hexdigest()[:24]
+
+
+# Media uploads bypass the JSON envelope cap; this is the raw request ceiling.
+MEDIA_REQUEST_LIMIT = 12 * 1024 * 1024
+
+
+def _is_media_upload(request):
+    return request.method == "POST" and request.url.path.rstrip("/").endswith("/v1/chat-media")
+
+
+def _range_header(value, total):
+    """Inclusive ``(start, end)`` for a single byte range, or ``None`` for whole.
+
+    Multi-range and suffix ranges are answered in full rather than guessed at: a
+    wrong ``Content-Range`` is worse for a player than no partial support.
+    """
+    if not value or not value.startswith("bytes=") or total <= 0:
+        return None
+    spec = value[len("bytes="):].strip()
+    # A multi-range request cannot be answered with one Content-Range without
+    # lying, so serve the whole entity instead of picking a range.
+    if "," in spec or "-" not in spec:
+        return None
+    first, last = spec.split("-", 1)
+    try:
+        if first == "":
+            return None
+        start = int(first)
+        end = int(last) if last else None
+    except ValueError:
+        return None
+    if start < 0 or start >= total:
+        return None
+    # Clamp an end past the length, but never invent one: an open-ended range
+    # serves to the last byte.
+    return start, total - 1 if end is None else min(max(end, start), total - 1)
+
+
+def disposition(kind, filename):
+    """A `Content-Disposition` value that survives non-ASCII names.
+
+    HTTP header values are latin-1 by the time Starlette writes them, so a raw
+    UTF-8 filename raises. The ASCII form is always present for old clients; the
+    RFC 5987 `filename*` carries the real name percent-encoded.
+    """
+    fallback = "".join(
+        char if 32 <= ord(char) < 127 and char not in '"\\' else "_" for char in filename
+    ) or "attachment"
+    if fallback == filename:
+        return f'{kind}; filename="{fallback}"'
+    return (f'{kind}; filename="{fallback}"; '
+            f"filename*=UTF-8''{quote(filename, safe='')}")
 
 
 def envelope(data):
@@ -79,6 +136,10 @@ def create_app(directory=".hivemind-data", encoder=None, workers=True, capabilit
                         await threaded(automation.scheduled_tick)
                     except Exception as error:
                         setattr(app.state, name + "_error", type(error).__name__)
+                        logger.warning(
+                            "Background automation tick failed",
+                            extra={"automation": name, "error_type": type(error).__name__},
+                        )
             await asyncio.sleep(1)
 
     @asynccontextmanager
@@ -146,6 +207,8 @@ def create_app(directory=".hivemind-data", encoder=None, workers=True, capabilit
     app.state.service = service
     app.state.indexes = indexes
     app.state.run_detached = threaded
+    from . import metrics as metrics_mod
+    metrics_registry = metrics_mod.install(app, store, indexes)
 
     def monitor_denial(request):
         provisioner = getattr(app.state, "worker_provisioner", None)
@@ -199,24 +262,69 @@ def create_app(directory=".hivemind-data", encoder=None, workers=True, capabilit
     async def principal(request: Request):
         return authenticate(request)
 
+    allowed_origins = set((capability_options or {}).get("allowed_origins") or ())
+    detached_cache = {"count": -1, "routes": ()}
+
+    def _detached_routes():
+        routes = app.router.routes
+        if len(routes) != detached_cache["count"]:
+            detached_cache["count"] = len(routes)
+            detached_cache["routes"] = tuple(
+                route for route in routes
+                if getattr(getattr(route, "endpoint", None), "hivemind_detached_work", False)
+            )
+        return detached_cache["routes"]
+
+    @app.get("/healthz", include_in_schema=False)
+    async def healthz():
+        return {"status": "ok", "version": __version__}
+    healthz.hivemind_detached_work = True
+
+    @app.get("/readyz", include_in_schema=False)
+    async def readyz():
+        if getattr(app.state, "shutdown_pending", False):
+            return JSONResponse({"status": "shutting_down"}, status_code=503)
+        try:
+            with store.read_tx() as conn:
+                conn.execute("SELECT 1").fetchone()
+        except Exception:
+            return JSONResponse({"status": "unavailable"}, status_code=503)
+        return {"status": "ready", "version": __version__}
+    readyz.hivemind_detached_work = True
+
+    @app.post("/v1/projects/{project_id}/storage:compact", include_in_schema=False)
+    async def storage_compact(project_id: str, p=Depends(principal)):
+        with store.lock:
+            service.project_access(p, project_id)
+            if p["role"] != "admin":
+                raise Problem("administrator_required", 403)
+        result = await asyncio.to_thread(store.compact)
+        return envelope(result)
+    storage_compact.hivemind_detached_work = True
+
     @app.middleware("http")
     async def boundaries(request, call_next):
+        started = time.perf_counter()
         # Enforce aggregate size on the actual bytes, not only Content-Length.
+        # Media upload is the one raw-body route: it has its own (larger) bound,
+        # checked against the real byte count after it is read.
         if request.method in ("POST", "PATCH", "PUT"):
+            limit = MEDIA_REQUEST_LIMIT if _is_media_upload(request) else 1048576
             total, chunks = 0, []
             async for chunk in request.stream():
                 total += len(chunk)
-                if total > 1048576:
+                if total > limit:
                     return await problem_handler(request, Problem("payload_too_large", 413))
                 chunks.append(chunk)
             request._body = b"".join(chunks)
         origin = request.headers.get("origin")
-        if request.method not in ("GET", "HEAD", "OPTIONS") and origin and origin != str(request.base_url).rstrip("/"):
-            return await problem_handler(request, Problem("origin_not_allowed", 403))
+        if request.method not in ("GET", "HEAD", "OPTIONS") and origin:
+            expected_origin = str(request.base_url).rstrip("/")
+            if origin != expected_origin and origin not in allowed_origins:
+                return await problem_handler(request, Problem("origin_not_allowed", 403))
         detached = any(
-            getattr(getattr(route, "endpoint", None), "hivemind_detached_work", False)
-            and route.matches(request.scope)[0] == Match.FULL
-            for route in app.router.routes)
+            route.matches(request.scope)[0] == Match.FULL
+            for route in _detached_routes())
         snapshot_token = snapshot_context.set({})
         try:
             if detached:
@@ -234,11 +342,18 @@ def create_app(directory=".hivemind-data", encoder=None, workers=True, capabilit
             monitor_denial(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
-        response.headers["Content-Security-Policy"] = (
-            "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
-            "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
-        if request.url.path.startswith("/v1"):
+        if "content-security-policy" not in response.headers:
+            # A route may narrow its own policy (image bytes are sandboxed); the
+            # default never gets widened.
+            response.headers["Content-Security-Policy"] = (
+                "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+                "connect-src 'self'; frame-src 'self' http://localhost:* http://127.0.0.1:* http://[::1]:* https:; "
+                "frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+        if request.url.path.startswith("/v1") and "cache-control" not in response.headers:
+            # A route may be stricter (image bytes are ``private, no-store``);
+            # the default never weakens it.
             response.headers["Cache-Control"] = "no-store"
+        metrics_registry.observe_request(response.status_code, time.perf_counter() - started)
         return response
 
     def command(p, operation, key, request, function):
@@ -289,6 +404,9 @@ def create_app(directory=".hivemind-data", encoder=None, workers=True, capabilit
                                  *(["dashboard.tasks"] if getattr(app.state, "task_run_workspace", None) else []),
                                  *(["dashboard.coordination"] if getattr(app.state, "conflict_control_console", None) else []),
                                  *(["dashboard.privacy_audit"] if getattr(app.state, "privacy_audit", None) else []),
+                                 *(["dashboard.agent_studio"] if getattr(app.state, "agent_studio", None) else []),
+                                 *(["dashboard.goals"] if getattr(app.state, "goal_board", None) else []),
+                                 *(["dashboard.handoffs"] if getattr(app.state, "structured_handoffs", None) else []),
                                  "resources.team_access",
                                  "agents.tool_context", "telemetry.otlp_traces",
                                  "coordination.policy", "coordination.declared_resource_conflicts",
@@ -310,6 +428,7 @@ def create_app(directory=".hivemind-data", encoder=None, workers=True, capabilit
                                  "context.compact_assembly", "memory.pipeline_opt_in",
                                  "runtime.reconciliation", "runtime.cooperative_controls",
                                  "coordination.nexus", "coordination.controls", "streams.sse",
+                                 "chat.images", "chat.files", "chat.media",
                                  *(["graph.ladybugdb"] if indexes.graph else ["graph.canonical_fallback"]),
                                  * (["board.hybrid_search"] if encoder else ["board.lexical_search"])],
                 "authentication": {"schemes": ["bearer", "same_origin_session"]},
@@ -695,6 +814,7 @@ def create_app(directory=".hivemind-data", encoder=None, workers=True, capabilit
 
     @app.get("/v1/boards/{board_id}/posts")
     async def posts(request: Request, board_id: str, before: int | None = Query(None, ge=1),
+                    since_seq: int | None = Query(None, ge=0),
                     limit: int = Query(100, ge=1, le=100), query: str = Query("", max_length=256),
                     agent_id: str | None = None,
                     snapshot_cursor: str | None = Query(None, pattern="^[0-9a-f]{64}$"),
@@ -707,7 +827,7 @@ def create_app(directory=".hivemind-data", encoder=None, workers=True, capabilit
             cursor = checked_snapshot(p, board["project_id"], snapshot_cursor)
             from .board_reads import decorate_posts
             page = service.timeline_page(p, board["project_id"], "board_post", before, limit, query,
-                                         board_id=board_id, agent_id=agent_id)
+                                         board_id=board_id, agent_id=agent_id, since_seq=since_seq)
             return envelope({**page, "items": decorate_posts(store, p, page["items"]), "snapshot_cursor": cursor})
 
     @app.patch("/v1/posts/{post_id}")
@@ -787,32 +907,34 @@ def create_app(directory=".hivemind-data", encoder=None, workers=True, capabilit
                 "board_unread": project_unread_summary(store, p, project_id),
             })
 
-    def conversation(p, project, agent=None, before=None, limit=100, query=""):
+    def conversation(p, project, agent=None, before=None, limit=100, query="", since_seq=None):
         if p["role"] not in ("admin", "observer") and (not agent or p["agent"] != agent):
             raise Problem("conversation_observer_grant_required", 403)
-        return service.timeline_page(p, project, "message", before, limit, query, agent_id=agent)
+        return service.timeline_page(p, project, "message", before, limit, query, agent_id=agent, since_seq=since_seq)
 
     @app.get("/v1/projects/{project_id}/conversations")
     async def conversations(request: Request, project_id: str, before: int | None = Query(None, ge=1),
+                            since_seq: int | None = Query(None, ge=0),
                             limit: int = Query(100, ge=1, le=100), query: str = Query("", max_length=256),
                             snapshot_cursor: str | None = Query(None, pattern="^[0-9a-f]{64}$"),
                             p=Depends(principal)):
         with store.lock:
             p = authenticate(request)
             service.project_access(p, project_id)
-            page = conversation(p, project_id, before=before, limit=limit, query=query)
+            page = conversation(p, project_id, before=before, limit=limit, query=query, since_seq=since_seq)
             cursor = checked_snapshot(p, project_id, snapshot_cursor)
             return envelope({**page, "snapshot_cursor": cursor})
 
     @app.get("/v1/agents/{agent_id}/conversation")
     async def agent_conversation(request: Request, agent_id: str, before: int | None = Query(None, ge=1),
+                                 since_seq: int | None = Query(None, ge=0),
                                  limit: int = Query(100, ge=1, le=100), query: str = Query("", max_length=256),
                                  snapshot_cursor: str | None = Query(None, pattern="^[0-9a-f]{64}$"),
                                  p=Depends(principal)):
         with store.lock:
             p = authenticate(request)
             agent = store.get(agent_id, p, "agent")
-            page = conversation(p, agent["project_id"], agent_id, before, limit, query)
+            page = conversation(p, agent["project_id"], agent_id, before, limit, query, since_seq=since_seq)
             cursor = checked_snapshot(p, agent["project_id"], snapshot_cursor)
             return envelope({**page, "snapshot_cursor": cursor})
 
@@ -1040,18 +1162,220 @@ def create_app(directory=".hivemind-data", encoder=None, workers=True, capabilit
     async def artifact_get(artifact_id: str, p=Depends(principal)):
         return envelope(store.get(artifact_id, p, "artifact"))
 
+    @app.delete("/v1/chat-images/{image_id}")
+    async def chat_image_delete(image_id: str, body: m.Revision, p=Depends(principal)):
+        """Erase an upload. The owner may do this only while it is unattached;
+        once attached, the parent is what grants an audience, so removal is the
+        parent's delete (which the canonical purge already covers)."""
+        with store.transaction():
+            image = store.get(image_id, p, "chat_image")
+            if image.get("attached_to"):
+                raise Problem("image_attached", 409)
+            store.delete(image_id, p, body.expected_revision)
+        return envelope({"deleted": True, "derived_cleanup": "pending"})
+
+    @app.delete("/v1/chat-files/{file_id}")
+    async def chat_file_delete(file_id: str, body: m.Revision, p=Depends(principal)):
+        """Erase an attachment the owner still holds unattached. Once attached the
+        parent grants the audience, so removal belongs to the parent's delete."""
+        with store.transaction():
+            record = store.get(file_id, p, "chat_file")
+            if record.get("attached_to"):
+                raise Problem("file_attached", 409)
+            store.delete(file_id, p, body.expected_revision)
+        return envelope({"deleted": True, "derived_cleanup": "pending"})
+
+    @app.delete("/v1/chat-media/{media_id}")
+    async def chat_media_delete(media_id: str, body: m.Revision, p=Depends(principal)):
+        """Erase a clip the owner still holds unattached. Once attached, the parent
+        (message, board post, or run) grants the audience and owns removal."""
+        with store.transaction():
+            record = store.get(media_id, p, "chat_media")
+            if record.get("attached_to"):
+                raise Problem("media_attached", 409)
+            store.delete(media_id, p, body.expected_revision)
+        return envelope({"deleted": True, "derived_cleanup": "pending"})
+
+    @app.post("/v1/chat-media")
+    async def chat_media_create(request: Request, p=Depends(principal),
+                                idempotency_key: str | None = Header(None)):
+        """Upload raw clip bytes. Metadata rides the query, the body is the file.
+
+        Media is the only attachment that does not fit the JSON envelope, so it is
+        the only POST that reads ``request.body()`` itself. The declared values are
+        re-validated as a model before use, so the query is not a bypass.
+        """
+        data = await request.body()
+        if len(data) > m.CHAT_MEDIA_MAX_BYTES:
+            raise Problem("media_too_large", 413)
+        query = request.query_params
+        declared = m.ChatMediaCreate(
+            project_id=query.get("project_id", ""),
+            media_type=query.get("media_type", ""),
+            filename=query.get("filename", ""),
+            alt_text=query.get("alt_text", ""),
+            run_id=query.get("run_id") or None,
+        )
+
+        def create():
+            record = service.chat_media(p, declared, data)
+            return {key: record[key] for key in
+                    ("id", "project_id", "media_type", "filename", "size_bytes",
+                     "sha256", "alt_text", "attached_to", "revision")}
+        # The bytes are the payload here, so they must be part of the idempotency
+        # digest: reusing a key with a different clip is a conflict, not a replay
+        # of the first one. (Images/files avoid this by hashing their base64 body.)
+        fingerprint = {**declared.model_dump(by_alias=True, exclude_none=True),
+                       "sha256": hashlib.sha256(data).hexdigest()}
+        return command(p, "chat-media", idempotency_key, fingerprint, create)
+
+    @app.head("/v1/chat-media/{media_id}")
+    async def chat_media_head(request: Request, media_id: str, p=Depends(principal)):
+        """Headers-only type probe; the dashboard uses it to pick audio vs video."""
+        with store.lock:
+            p = authenticate(request)
+            record, data = service.media_bytes(p, media_id)
+        return Response(content=b"", media_type=record["media_type"], headers={
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, no-store",
+            "Accept-Ranges": "bytes",
+            "Content-Length": str(len(data)),
+            "Content-Disposition": disposition("inline", record["filename"]),
+        })
+
+    @app.get("/v1/chat-media/{media_id}")
+    async def chat_media_get(request: Request, media_id: str, p=Depends(principal)):
+        """Inline clip bytes, with a single ``Range`` so a player can seek.
+
+        ``Accept-Ranges: bytes`` and a 206 for a bounded request are what make a
+        real ``<video>`` element usable. The range is clamped to the stored size,
+        never trusted as an offset into anything else.
+        """
+        with store.lock:
+            p = authenticate(request)
+            record, data = service.media_bytes(p, media_id)
+        total = len(data)
+        headers = {"X-Content-Type-Options": "nosniff",
+                   "Content-Security-Policy": "default-src 'none'; sandbox",
+                   "Cache-Control": "private, no-store",
+                   "Accept-Ranges": "bytes",
+                   "Content-Disposition": disposition("inline", record["filename"])}
+        span = _range_header(request.headers.get("range"), total)
+        if span is None:
+            return Response(content=data, media_type=record["media_type"], headers=headers)
+        start, end = span
+        headers["Content-Range"] = f"bytes {start}-{end}/{total}"
+        return Response(content=data[start:end + 1], media_type=record["media_type"],
+                        status_code=206, headers=headers)
+
+    @app.post("/v1/chat-files")
+    async def chat_file_create(body: m.ChatFileCreate, p=Depends(principal),
+                               idempotency_key: str | None = Header(None)):
+        def create():
+            record = service.chat_file(p, body)
+            return {key: record[key] for key in
+                    ("id", "project_id", "media_type", "filename", "size_bytes", "sha256",
+                     "alt_text", "attached_to", "revision")}
+        return command(p, "chat-file", idempotency_key, body, create)
+
+    @app.get("/v1/chat-files/{file_id}")
+    async def chat_file_get(request: Request, file_id: str, p=Depends(principal)):
+        """Download bytes. Always ``attachment``: a non-image is never rendered
+        inline, and the browser must not be allowed to sniff it into one."""
+        with store.lock:
+            p = authenticate(request)
+            record, data = service.file_bytes(p, file_id)
+        return Response(content=data, media_type=record["media_type"], headers={
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'; sandbox",
+            "Cache-Control": "private, no-store",
+            "Content-Disposition": disposition("attachment", record["filename"]),
+        })
+
+    @app.post("/v1/chat-images")
+    async def chat_image_create(body: m.ChatImageCreate, p=Depends(principal),
+                                idempotency_key: str | None = Header(None)):
+        def create():
+            image = service.chat_image(p, body)
+            return {key: image[key] for key in
+                    ("id", "project_id", "media_type", "width", "height", "size_bytes",
+                     "sha256", "alt_text", "attached_to", "revision")}
+        return command(p, "chat-image", idempotency_key, body, create)
+
+    @app.get("/v1/chat-images/{image_id}")
+    async def chat_image_get(request: Request, image_id: str, download: int = 0,
+                             p=Depends(principal)):
+        with store.lock:
+            p = authenticate(request)
+            image, data = service.image_bytes(p, image_id)
+        # A separate response class: the JSON envelope never carries bytes, and
+        # the browser must not be allowed to sniff them into something else.
+        return Response(content=data, media_type=image["media_type"], headers={
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'; sandbox",
+            "Cache-Control": "private, no-store",
+            "Content-Disposition":
+                f'{"attachment" if download else "inline"}; filename="{image["id"]}"',
+        })
+
+    _cursor_cache: OrderedDict[tuple, tuple[str, float | None]] = OrderedDict()
+    _cursor_cache_limit = 512
+
+    def _next_memory_transition(body, now_ts):
+        validity = body.get("validity") or {}
+        candidates = []
+        for value in (body.get("expires_at"), validity.get("valid_until"), validity.get("valid_from")):
+            if not value:
+                continue
+            try:
+                ts = m.utc_timestamp(value)
+                if ts > now_ts:
+                    candidates.append(ts)
+            except Exception:
+                pass
+        return min(candidates) if candidates else None
+
     def stream_cursor(p, project):
+        lease = service.lease(p, project)
+        lease_id = lease["id"] if lease else None
+        cache_key = None
+        now_ts = time.time()
+        pipeline = getattr(app.state, "memory_pipeline", None)
+        freshness_active = bool(
+            store.memory_freshness_filter is not None
+            and pipeline is not None
+            and pipeline.config.enabled
+            and pipeline.snapshot_available()
+        )
+        if not freshness_active:
+            cache_key = (
+                p["id"], p.get("role"), p.get("project"), p.get("agent"),
+                p.get("coordinator"), p.get("capture_authority"),
+                project, store.db.total_changes, lease_id,
+            )
+            cached = _cursor_cache.get(cache_key)
+            if cached is not None:
+                cached_cursor, next_transition = cached
+                if next_transition is None or now_ts < next_transition:
+                    _cursor_cache.move_to_end(cache_key)
+                    metrics_registry.record_cursor_cache(True)
+                    return cached_cursor
+        metrics_registry.record_cursor_cache(False)
         rows = store.db.execute("SELECT * FROM resources WHERE project=? AND deleted=0 ORDER BY id",
                                  (project,)).fetchall()
         revisions = []
+        next_transition = None
         for row in rows:
             if not store.visible(row, p):
                 continue
             body = json.loads(row["body"])
-            if row["kind"] == "memory" and not store.valid_memory(body, p):
-                continue
+            if row["kind"] == "memory":
+                transition = _next_memory_transition(body, now_ts)
+                if transition is not None and (next_transition is None or transition < next_transition):
+                    next_transition = transition
+                if not store.valid_memory(body, p):
+                    continue
             revisions.append((row["id"], row["revision"], body.get("last_seen_at")))
-        lease = service.lease(p, project)
         visible_ids = {entry[0] for entry in revisions}
         reads = sorted(row[0] for row in store.db.execute(
             "SELECT message FROM conversation_reads WHERE principal=? AND project=?", (p["id"], project))
@@ -1059,8 +1383,14 @@ def create_app(directory=".hivemind-data", encoder=None, workers=True, capabilit
         # Principal/project-bound snapshot hash. Hidden writes do not change an unauthorized reader's cursor.
         from .board_reads import markers_for_cursor
         board_reads = markers_for_cursor(store, p, project, visible_ids)
-        payload = canonical([p["id"], project, revisions, lease["id"] if lease else None, reads, board_reads])
-        return hashlib.sha256(payload.encode()).hexdigest()
+        payload = canonical([p["id"], project, revisions, lease_id, reads, board_reads])
+        digest_hex = hashlib.sha256(payload.encode()).hexdigest()
+        if cache_key is not None:
+            _cursor_cache[cache_key] = (digest_hex, next_transition)
+            _cursor_cache.move_to_end(cache_key)
+            while len(_cursor_cache) > _cursor_cache_limit:
+                _cursor_cache.popitem(last=False)
+        return digest_hex
 
     def checked_snapshot(p, project, expected):
         cursor = stream_cursor(p, project)
@@ -1092,6 +1422,9 @@ def create_app(directory=".hivemind-data", encoder=None, workers=True, capabilit
             media_type="text/event-stream",
             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
+    from . import run_stream
+    run_stream.install(app, service, principal)
+
     if not enable_ui:
         from .tool_context import apply_openapi_descriptions
         apply_openapi_descriptions(app)
@@ -1112,9 +1445,11 @@ def create_app(directory=".hivemind-data", encoder=None, workers=True, capabilit
     app.add_api_route("/projects/{project_id}/conversations", ui, methods=["GET"], include_in_schema=False)
     app.add_api_route("/projects/{project_id}/memories", ui, methods=["GET"], include_in_schema=False)
     app.add_api_route("/projects/{project_id}/administration", ui, methods=["GET"], include_in_schema=False)
-    for view in ("tasks", "coordination", "context", "operations", "privacy"):
+    for view in ("tasks", "coordination", "context", "operations", "privacy", "viewer",
+                 "studio", "goals"):
         app.add_api_route(f"/projects/{{project_id}}/{view}", ui, methods=["GET"], include_in_schema=False)
     app.add_api_route("/projects/{project_id}/agents/{agent_id}", ui, methods=["GET"], include_in_schema=False)
+    app.add_api_route("/projects/{project_id}/runs/{run_id}", ui, methods=["GET"], include_in_schema=False)
     from .tool_context import apply_openapi_descriptions
     apply_openapi_descriptions(app)
     return app

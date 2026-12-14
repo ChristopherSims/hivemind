@@ -1,0 +1,60 @@
+{
+  "additionalProperties": false,
+  "description": "A playable audio/video attachment.\n\nBytes travel as ``raw`` (not base64): the 1 MiB JSON envelope cap is far below\na useful clip, so media has its own content type. The declared type is still\nonly a claim \u2014 ``chat_media.sniff_media_type`` must agree with it.",
+  "properties": {
+    "project_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Project Id",
+      "type": "string"
+    },
+    "media_type": {
+      "enum": [
+        "audio/mpeg",
+        "audio/mp4",
+        "audio/ogg",
+        "audio/wav",
+        "audio/webm",
+        "video/mp4",
+        "video/webm",
+        "video/ogg"
+      ],
+      "title": "Media Type",
+      "type": "string"
+    },
+    "filename": {
+      "maxLength": 255,
+      "minLength": 1,
+      "title": "Filename",
+      "type": "string"
+    },
+    "alt_text": {
+      "default": "",
+      "maxLength": 512,
+      "title": "Alt Text",
+      "type": "string"
+    },
+    "run_id": {
+      "anyOf": [
+        {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Run Id"
+    }
+  },
+  "required": [
+    "project_id",
+    "media_type",
+    "filename"
+  ],
+  "title": "ChatMediaCreate",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

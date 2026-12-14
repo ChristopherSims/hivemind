@@ -180,6 +180,32 @@ configuration accepts only `background`, not arbitrary callable imports.
 Provider work uses tracked detached computation. Cached mutation responses and
 generic command receipts reapply current source visibility.
 
+## Dashboard goal board
+
+`GET /v1/projects/{id}/goal-board` (module `hivemind/goal_board.py`) is a bounded,
+read-only aggregate for the Goals view. It exists because a goal's state and its
+ready/held split are derived from the current plan, which the canonical
+`GET /goals` list does not compute — asking per goal would be N+1 reads of one
+project under a single lock.
+
+It is a view over canonical authority, never a second one:
+
+- reauthenticates under `store.lock`, re-checks `project_access`, and binds
+  `snapshot_cursor` through `checked_snapshot`;
+- lists through `store.list`/`store.visible` and re-authorizes each row with
+  `GoalOrchestration.view`, so revision records whose plan/task ids the caller
+  cannot read are redacted exactly as the detail read does;
+- omits a goal whose detail read raises, rather than rendering a state computed
+  from evidence the viewer cannot see;
+- carries the canonical `revision` (the `expected_revision` a revise needs) as
+  read metadata, so a later operator action does not have to re-read the goal;
+  the board itself performs no mutation — create, revise, tick, and propose stay
+  on the canonical goal endpoints.
+
+Registered as `dashboard.goals`; the Goals tab deep-links at
+`/projects/{id}/goals`, and a task opened from the board is handed to Tasks & runs
+through `focusTask` (consumed once, so a later refresh cannot re-open it).
+
 ## Limits
 
 - 64 tasks max per plan/revision; 32 goal scope refs; 20 embedded revision records.

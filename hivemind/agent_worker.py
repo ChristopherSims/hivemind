@@ -969,8 +969,13 @@ class AgentWorker:
         report["stopped"] = self.stopped
         return report
 
-    def run(self, iterations=None, poll_interval=None):
-        """Run bounded cycles (``iterations`` given) or until :meth:`stop` is called."""
+    def run(self, iterations=None, poll_interval=None, wake_source=None):
+        """Run bounded cycles (``iterations`` given) or until :meth:`stop` is called.
+
+        When ``wake_source`` is supplied (e.g. ``message_push.PushWakeSource`` or
+        a ``threading.Event``), the loop wakes immediately on push signals while
+        retaining ``poll_interval`` as a bounded reconcile fallback.
+        """
         interval = self.poll_interval if poll_interval is None else float(poll_interval)
         reports, count = [], 0
         while not self.stopped:
@@ -988,7 +993,12 @@ class AgentWorker:
                 reports.append({"enabled": self.enabled, "error": type(error).__name__, "retryable": False})
             reports = reports[-1000:]
             if iterations is None and interval > 0 and not self.stopped:
-                self.stop_event.wait(interval)
+                if wake_source is not None and hasattr(wake_source, "wait"):
+                    wake_source.wait(interval)
+                    if hasattr(wake_source, "clear"):
+                        wake_source.clear()
+                else:
+                    self.stop_event.wait(interval)
         return {
             "ticks": count,
             "stopped": self.stopped,

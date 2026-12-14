@@ -264,8 +264,10 @@ def source_text(source):
     """Bounded textual projection of a pinned source, identical to extractive extraction."""
     content = source.get("content") or {}
     if content.get("segments"):
-        return " ".join(segment.get("text", "") if segment.get("kind") == "text" else "@" + segment["agent_id"]
-                        for segment in content["segments"])
+        return " ".join(
+            segment.get("text") or "" if segment.get("kind") == "text"
+            else "@" + (segment.get("agent_id") or "")
+            for segment in content["segments"] if segment.get("kind") in ("text", "agent_mention"))
     return content.get("text") or ""
 
 

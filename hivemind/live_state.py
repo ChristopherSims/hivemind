@@ -152,6 +152,7 @@ async def feed(request, snapshot, *, cursor=None, interval=HEARTBEAT_SECONDS, sl
     """
     sleep = asyncio.sleep if sleep is None else sleep
     current = bound_cursor(request, cursor)
+    last_lease = None
     while not await request.is_disconnected():
         try:
             fresh, lease = snapshot()
@@ -162,20 +163,12 @@ async def feed(request, snapshot, *, cursor=None, interval=HEARTBEAT_SECONDS, sl
             yield terminal_frame(terminal)
             return
         fresh = normalize_cursor(fresh)
-        if fresh is not None and fresh != current:
+        # Role expiry changes styling even without a new canonical write.
+        lease_changed = last_lease is not None and lease != last_lease
+        last_lease = lease
+        if fresh is not None and (fresh != current or lease_changed):
             yield resync_frame(fresh)
             current = fresh
         else:
             yield KEEPALIVE
         await sleep(interval)
-        # Role expiry changes styling even without a new canonical write.
-        try:
-            _, active_lease = snapshot()
-        except Exception as failure:  # noqa: BLE001 - re-raised unless terminal
-            terminal = classify_failure(failure)
-            if terminal is None:
-                raise
-            yield terminal_frame(terminal)
-            return
-        if active_lease != lease:
-            current = None

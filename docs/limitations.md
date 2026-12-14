@@ -40,7 +40,13 @@ download, or invoke a generative model. Authorization enhancements remain deferr
 
 Implemented as a local single-administrative-domain reference, not the full MVP release.
 
-The dashboard's task/run, coordination, context, operations, and privacy/audit
+Chat images are bounded (512 KiB, sniffed format, dimension caps) and carry no
+metadata route: a caption travels on the message segment, so an image read is
+always bytes-or-404 and never discloses an image the caller may not see. There is
+no thumbnail generation, no re-encoding, no EXIF scrubbing, and no image
+transcoding; a client that needs any of those must do it before upload.
+
+The dashboard's live studio, task/run, coordination, context, operations, and privacy/audit
 workspaces are bounded views of the existing canonical APIs, not new guarantees
 of execution, completion, or recovery. Privacy exports contain metadata only.
 Physical erasure, external-provider deletion, cache purge, and background retention

@@ -10,10 +10,11 @@
  * owner at route /projects/{id}/operations.
  */
 import React, {useCallback, useEffect, useRef, useState} from "react";
+import {Sparkline} from "./Sparkline";
 import {
-  CAPTURE_LABELS, DELIVERY_LABELS, DELIVERY_STATES, fetchOperationsSummary, lagLabel,
-  PRESENCE_LABELS, sampleTimeLabel, summarizeWarnings, warningTitle, windowNote,
-  type OperationsSummary,
+  CAPTURE_LABELS, DELIVERY_LABELS, DELIVERY_STATES, fetchOperationsSummary, hitRatio,
+  lagLabel, PRESENCE_LABELS, ratioLabel, sampleTimeLabel, secondsLabel, summarizeWarnings,
+  warningTitle, windowNote, type OperationsSummary,
 } from "./operations-dashboard";
 import "./operations-dashboard.css";
 
@@ -118,6 +119,13 @@ export function OperationsDashboard({project, role, agents = [], refreshVersion 
   permissionKey = "", onError, onOpenAgent}: OperationsDashboardProps) {
   const {summary, loading, error, refresh} = useOperationsSummary({
     project, refreshVersion, permissionKey: JSON.stringify([role, permissionKey]), onError});
+  const [pendingTrend, setPendingTrend] = useState<number[]>([]);
+  useEffect(() => {
+    const count = summary?.jobs.project?.total.pending;
+    if (typeof count === "number") {
+      setPendingTrend(prev => [...prev.slice(-19), count]);
+    }
+  }, [summary]);
   const agentName = useCallback((id: string | null) =>
     (id && agents.find(agent => agent.id === id)?.display_name) || id || "Unknown agent",
   [agents]);
@@ -188,13 +196,17 @@ export function OperationsDashboard({project, role, agents = [], refreshVersion 
       <Section title="Indexing queue" testId="operations-jobs"
                available={summary.jobs.available} reason={summary.jobs.reason}>
         {summary.jobs.project && <>
-          <div className="operations-counts" data-testid="operations-jobs-project">
-            <CountRow label="Pending" value={summary.jobs.project.total.pending}/>
-            <CountRow label="Done" value={summary.jobs.project.total.done}/>
-            <CountRow label="Dead" value={summary.jobs.project.total.dead}
+          {/* Every count here is project-scoped. The node-wide figures live in the
+              metrics section, and the labels must never let the two be confused. */}
+          <div className="operations-counts" data-testid="operations-jobs-project"
+            data-scope="project">
+            <CountRow label="Pending (project)" value={summary.jobs.project.total.pending}/>
+            <CountRow label="Done (project)" value={summary.jobs.project.total.done}/>
+            <CountRow label="Dead (project)" value={summary.jobs.project.total.dead}
                       tone={summary.jobs.project.total.dead ? "bad" : ""}/>
+            <Sparkline values={pendingTrend} label="Pending indexing jobs trend"/>
           </div>
-          <p className="operations-note">Project scope.
+          <p className="operations-note">Project scope only.
             {Object.entries(summary.jobs.project.by_kind).map(([kind, counts]) =>
               <span key={kind} data-testid={`operations-jobs-kind-${kind}`}>
                 {" "}{kind}: {counts.pending} pending / {counts.dead} dead.</span>)}
@@ -267,6 +279,53 @@ export function OperationsDashboard({project, role, agents = [], refreshVersion 
               {summary.runs.scanned}.</p>}
         </>}
       </Section>
+
+      {role === "admin" &&
+        <Section title="Server process metrics" testId="operations-metrics"
+                 available={summary.metrics.available} reason={summary.metrics.reason}
+                 note={summary.metrics.scope_note}>
+          {summary.metrics.available && <>
+            <div className="operations-counts" data-testid="operations-metrics-http">
+              <CountRow label="Requests (node)" value={summary.metrics.http_requests_total}/>
+              <CountRow label="5xx responses" value={summary.metrics.http_errors_total}
+                        tone={summary.metrics.http_errors_total ? "bad" : ""}/>
+            </div>
+            <dl className="operations-watermarks" data-testid="operations-metrics-derived">
+              <div data-testid="operations-metrics-error-ratio">
+                <dt>Error ratio</dt>
+                <dd>{ratioLabel(summary.metrics.error_ratio)}</dd>
+              </div>
+              <div data-testid="operations-metrics-latency">
+                <dt>Mean request time</dt>
+                <dd>{secondsLabel(summary.metrics.mean_request_seconds)}</dd>
+              </div>
+              <div data-testid="operations-metrics-embed-cache">
+                <dt>Embedding cache</dt>
+                <dd>{ratioLabel(hitRatio(summary.metrics.embed_cache_hits,
+                  summary.metrics.embed_cache_misses))} hit</dd>
+              </div>
+              <div data-testid="operations-metrics-cursor-cache">
+                <dt>Stream cursor cache</dt>
+                <dd>{ratioLabel(hitRatio(summary.metrics.stream_cursor_cache_hits,
+                  summary.metrics.stream_cursor_cache_misses))} hit</dd>
+              </div>
+            </dl>
+            <p className="operations-note" data-testid="operations-metrics-queues">
+              Pending index jobs (node):{" "}
+              {Object.entries(summary.metrics.pending_index_jobs ?? {}).map(([kind, count]) =>
+                <span key={kind}>{kind} {count === null ? "unknown" : count}. </span>)}
+              Telemetry queued {summary.metrics.telemetry_queued_spans ?? "unknown"} ·
+              dropped {summary.metrics.telemetry_dropped_spans_total ?? "unknown"} ·
+              commit listener failures {summary.metrics.commit_listener_failures_total ?? 0}.
+            </p>
+            <p className="operations-note">These are process-global counters for this server,
+              not this project's work — the "Pending (project)" figures above are the
+              project reading. Counters accumulate since process start and reset on
+              restart, so the mean request time is a lifetime average, not a windowed
+              latency. A ratio of “Unknown” means nothing was measured yet; it is never
+              shown as 0%.</p>
+          </>}
+        </Section>}
 
       {role === "admin" &&
         <Section title="Diagnostics (telemetry)" testId="operations-telemetry"

@@ -1,8 +1,10 @@
 import json
 import os
+import random
 import re
 import sqlite3
 import threading
+import time
 from pathlib import Path
 
 import httpx
@@ -33,6 +35,43 @@ def redact_value(value):
     if isinstance(value, list):
         return [redact_value(item) for item in value]
     return value
+
+
+class ChatImageUnavailable(Exception):
+    """A chat image read was refused or the image does not exist.
+
+    Carries only the HTTP status: an unauthorized image and a missing one are
+    deliberately indistinguishable, and no image metadata is attached.
+    """
+
+    def __init__(self, status):
+        super().__init__(f"chat image unavailable ({status})")
+        self.status = status
+
+
+class ChatMediaRejected(Exception):
+    """A media upload was refused (wrong container, too large, not permitted).
+
+    Keeps the status and the server's error code so a caller can distinguish a
+    retryable transport failure from a content rejection.
+    """
+
+    def __init__(self, status, text=""):
+        super().__init__(f"media rejected ({status})")
+        self.status = status
+        self.text = text
+
+
+class ChatFileUnavailable(Exception):
+    """A chat attachment read was refused or the file does not exist.
+
+    Carries only the HTTP status: unauthorized and missing stay indistinguishable,
+    and no filename or media type is attached to the error.
+    """
+
+    def __init__(self, status):
+        super().__init__(f"chat file unavailable ({status})")
+        self.status = status
 
 
 class Client:
@@ -172,11 +211,19 @@ class Client:
         return ActivitySubscription(self.http, project_id=project_id, path_prefix="",
                                     cursor_path=cursor_path, read_timeout=read_timeout)
 
-    def __init__(self, base_url, token, *, transport=None, telemetry=None, trace_identity=None):
-        self.http = httpx.Client(base_url=base_url.rstrip("/") + "/v1/",
-                                 headers={"Authorization": f"Bearer {token}"}, timeout=15, transport=transport)
+    def __init__(self, base_url, token, *, transport=None, telemetry=None, trace_identity=None,
+                 max_retries=None, retry_base_delay=0.25):
+        limits = httpx.Limits(max_keepalive_connections=16, max_connections=32)
+        kwargs = dict(base_url=base_url.rstrip("/") + "/v1/",
+                      headers={"Authorization": f"Bearer {token}"}, timeout=15, transport=transport)
+        if transport is None:
+            kwargs["limits"] = limits
+        self.http = httpx.Client(**kwargs)
         self.telemetry = telemetry
         self.trace_identity = dict(trace_identity or {})
+        # Default to bounded idempotent retries on real network transports, 0 on mock transports.
+        self.max_retries = (2 if transport is None else 0) if max_retries is None else max(0, int(max_retries))
+        self.retry_base_delay = max(0.0, float(retry_base_delay))
 
     def memory_pipeline(self, action, request=None, key=None):
         if action not in ("enqueue", "process", "tick", "freshness", "retrieve"):
@@ -212,17 +259,183 @@ class Client:
 
     def _request(self, method, path, body=None, key=None):
         headers = {"Idempotency-Key": key or uid("cmd")} if method != "GET" else {}
+        from .telemetry import current_traceparent
+        traceparent = current_traceparent()
+        if traceparent:
+            headers["traceparent"] = traceparent
         # A colon in the first segment otherwise becomes a URL scheme:
         # httpx resolves "events:batch" as "batch", losing the command name.
-        response = self.http.request(method, "./" + path.lstrip("/"), json=body, headers=headers)
-        response.raise_for_status()
-        return response.json()["data"]
+        url = "./" + path.lstrip("/")
+        attempts = 1 + self.max_retries
+        for attempt in range(attempts):
+            try:
+                response = self.http.request(method, url, json=body, headers=headers)
+            except httpx.TransportError:
+                if attempt + 1 >= attempts:
+                    raise
+                delay = random.uniform(0.0, self.retry_base_delay * (2 ** attempt))
+                time.sleep(delay)
+                continue
+            if response.status_code in (429, 502, 503, 504) and attempt + 1 < attempts:
+                retry_after = response.headers.get("Retry-After")
+                if retry_after and retry_after.isdigit():
+                    delay = min(10.0, float(retry_after))
+                else:
+                    delay = random.uniform(0.0, self.retry_base_delay * (2 ** attempt))
+                time.sleep(delay)
+                continue
+            response.raise_for_status()
+            return response.json()["data"]
 
     def close(self):
         self.http.close()
 
     def message_inbox(self, agent_id, project_id):
         return self.request("GET", f"agents/{agent_id}/inbox?project_id={project_id}")
+
+    def upload_chat_image(self, project_id, data, media_type, alt_text="", key=None, run_id=None):
+        """Upload verified bytes once, then reference the id in an image segment.
+
+        With ``run_id`` the image is attached to that run at creation, which is
+        how an agent publishes a screenshot into the live studio: the run's
+        audience governs the bytes, and the upload never sits unattached where a
+        chat parent could claim it. An agent may only attach to its own runs.
+        """
+        import base64
+        body = {"project_id": project_id, "media_type": media_type,
+                "data_base64": base64.b64encode(data).decode(), "alt_text": alt_text}
+        if run_id:
+            body["run_id"] = run_id
+        return self.request("POST", "chat-images", body, key=key)
+
+    def chat_image_bytes(self, image_id):
+        """Raw bytes of a readable image, as received by an agent over HTTP.
+
+        Raises on a non-2xx response, so an unauthorized image is an error rather
+        than an empty payload. The response is binary; this helper never decodes
+        it as JSON.
+        """
+        # ``self.http`` already carries the bearer credential and the ``/v1/``
+        # base path, so the request needs neither repeated.
+        response = self.http.get(f"chat-images/{image_id}")
+        if response.status_code != 200:
+            # A typed error keeps "may not read" distinguishable from "empty
+            # bytes" without leaking the underlying HTTP library's classes.
+            raise ChatImageUnavailable(response.status_code)
+        return response.content, response.headers.get("content-type", "")
+
+
+
+    def upload_chat_file(self, project_id, data, media_type, filename,
+                         alt_text="", key=None, run_id=None):
+        """Upload an opaque, download-only attachment.
+
+        ``media_type`` must be on the server's allow list (text, Markdown, CSV,
+        JSON, PDF, ZIP). With ``run_id`` the file is attached to that run at
+        creation, which is how an agent puts a log or report in the live studio:
+        the run's audience governs the bytes and no chat parent can claim them.
+        """
+        import base64
+        body = {"project_id": project_id, "media_type": media_type,
+                "data_base64": base64.b64encode(data).decode(), "filename": filename,
+                "alt_text": alt_text}
+        if run_id:
+            body["run_id"] = run_id
+        return self.request("POST", "chat-files", body, key=key)
+
+    def upload_chat_media(self, project_id, data, media_type, filename,
+                          alt_text="", key=None, run_id=None):
+        """Upload a playable audio/video clip.
+
+        Media does not ride the JSON envelope: the clip *is* the request body and
+        the metadata travels in the query, which is what keeps an 8 MiB clip out
+        of base64. The server sniffs the container and refuses a mismatch.
+        """
+        if not isinstance(data, (bytes, bytearray)):
+            raise TypeError("upload_chat_media takes raw bytes")
+        query = {"project_id": project_id, "media_type": media_type,
+                 "filename": filename, "alt_text": alt_text}
+        if run_id:
+            query["run_id"] = run_id
+        response = self.http.request("POST", "chat-media", params=query,
+                                     content=bytes(data),
+                                     headers={"Idempotency-Key": key or uid("key")})
+        if response.status_code >= 400:
+            raise ChatMediaRejected(response.status_code, response.text)
+        payload = response.json()
+        return payload.get("data", payload)
+
+    def chat_media_bytes(self, media_id):
+        """Inline clip bytes plus the served content type, as a player would get."""
+        response = self.http.get(f"chat-media/{media_id}")
+        if response.status_code != 200:
+            raise ChatFileUnavailable(response.status_code)
+        return response.content, response.headers.get("content-type", "")
+
+    def send_message_with_media(self, project_id, message_id, sender, recipient,
+                                thread_id, text, media_ids, kind="inform",
+                                alt_by_id=None, key=None):
+        """One direct message carrying text plus playable media references."""
+        segments = [{"kind": "text", "text": text}] if text else []
+        for media_id in media_ids:
+            segment = {"kind": "media", "media_id": media_id}
+            alt = (alt_by_id or {}).get(media_id)
+            if alt:
+                segment["alt"] = alt
+            segments.append(segment)
+        return self.request("POST", "messages", {
+            "message_id": message_id, "project_id": project_id, "from": sender,
+            "to": recipient, "thread_id": thread_id, "type": kind,
+            "content": {"media_type": "application/vnd.hivemind.chat+json",
+                        "segments": segments}}, key=key)
+
+    def chat_file_bytes(self, file_id):
+        """Bytes of a readable attachment, plus its canonical metadata.
+
+        Raises ``ChatFileUnavailable`` on a non-2xx response so "may not read"
+        stays distinguishable from an empty attachment.
+        """
+        response = self.http.get(f"chat-files/{file_id}")
+        if response.status_code != 200:
+            raise ChatFileUnavailable(response.status_code)
+        return response.content, response.headers.get("content-type", "")
+
+    def send_message_with_files(self, project_id, message_id, sender, recipient, thread_id,
+                                text, file_ids, kind="inform", alt_by_id=None, key=None):
+        """One direct message carrying text plus download-only file references."""
+        segments = [{"kind": "text", "text": text}] if text else []
+        for file_id in file_ids:
+            segment = {"kind": "file", "file_id": file_id}
+            alt = (alt_by_id or {}).get(file_id)
+            if alt:
+                segment["alt"] = alt
+            segments.append(segment)
+        return self.request("POST", "messages", {
+            "message_id": message_id, "project_id": project_id, "from": sender,
+            "to": recipient, "thread_id": thread_id, "type": kind,
+            "content": {"media_type": "application/vnd.hivemind.chat+json",
+                        "segments": segments}}, key=key)
+
+    def send_message_with_images(self, project_id, message_id, sender, recipient, thread_id,
+                                 text, image_ids, kind="inform", alt_by_id=None, key=None):
+        """Compose one direct message whose content carries text and image refs.
+
+        ``image_ids`` must already be uploaded (and unattached) by the sender;
+        the server binds each one to the message in the same transaction, so a
+        recipient can read them exactly when it can read the message.
+        """
+        segments = [{"kind": "text", "text": text}] if text else []
+        for image_id in image_ids:
+            segment = {"kind": "image", "image_id": image_id}
+            alt = (alt_by_id or {}).get(image_id)
+            if alt:
+                segment["alt"] = alt
+            segments.append(segment)
+        return self.request("POST", "messages", {
+            "message_id": message_id, "project_id": project_id, "from": sender, "to": recipient,
+            "thread_id": thread_id, "type": kind,
+            "content": {"media_type": "application/vnd.hivemind.chat+json",
+                        "segments": segments}}, key=key)
 
     def board_posts(self, board_id, query="", before=None, limit=100, agent_id=None):
         from urllib.parse import urlencode

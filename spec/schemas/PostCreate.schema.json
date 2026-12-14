@@ -138,11 +138,15 @@
     },
     "Segment": {
       "additionalProperties": false,
+      "description": "One ordered piece of rich content.\n\nAn ``image`` or ``file`` segment references a canonical ``chat_image`` or\n``chat_file`` row; bytes never travel inside the message body, so every read\nis authorized on its own and listing chat never loads file data. The optional\n``alt`` travels with the segment because it is authored prose for *this*\nmessage: the canonical row is fetched as bytes, so nothing else would carry a\ncaption to a reader.\n\nAn image may be rendered by a browser; a file never is. That distinction is\nin the canonical kinds, not in this shape, so a segment cannot ask for inline\nrendering of something the server classified as a download.",
       "properties": {
         "kind": {
           "enum": [
             "text",
-            "agent_mention"
+            "agent_mention",
+            "image",
+            "file",
+            "media"
           ],
           "title": "Kind",
           "type": "string"
@@ -174,6 +178,61 @@
           ],
           "default": null,
           "title": "Agent Id"
+        },
+        "image_id": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Image Id"
+        },
+        "file_id": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "File Id"
+        },
+        "media_id": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Media Id"
+        },
+        "alt": {
+          "anyOf": [
+            {
+              "maxLength": 512,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Alt"
         }
       },
       "required": [
@@ -200,10 +259,31 @@
               },
               "agent_id": {
                 "type": "null"
+              },
+              "image_id": {
+                "type": "null"
+              },
+              "file_id": {
+                "type": "null"
+              },
+              "media_id": {
+                "type": "null"
+              },
+              "alt": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "agent_mention"
               }
             }
           },
-          "else": {
+          "then": {
             "required": [
               "agent_id"
             ],
@@ -213,6 +293,144 @@
               },
               "text": {
                 "type": "null"
+              },
+              "image_id": {
+                "type": "null"
+              },
+              "file_id": {
+                "type": "null"
+              },
+              "media_id": {
+                "type": "null"
+              },
+              "alt": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "image"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "image_id"
+            ],
+            "properties": {
+              "image_id": {
+                "type": "string"
+              },
+              "text": {
+                "type": "null"
+              },
+              "agent_id": {
+                "type": "null"
+              },
+              "file_id": {
+                "type": "null"
+              },
+              "media_id": {
+                "type": "null"
+              },
+              "alt": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 512
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "file"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "file_id"
+            ],
+            "properties": {
+              "file_id": {
+                "type": "string"
+              },
+              "text": {
+                "type": "null"
+              },
+              "agent_id": {
+                "type": "null"
+              },
+              "image_id": {
+                "type": "null"
+              },
+              "media_id": {
+                "type": "null"
+              },
+              "alt": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 512
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "media"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "media_id"
+            ],
+            "properties": {
+              "media_id": {
+                "type": "string"
+              },
+              "text": {
+                "type": "null"
+              },
+              "agent_id": {
+                "type": "null"
+              },
+              "image_id": {
+                "type": "null"
+              },
+              "file_id": {
+                "type": "null"
+              },
+              "alt": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 512
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             }
           }

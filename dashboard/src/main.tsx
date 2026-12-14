@@ -1,11 +1,9 @@
-import React, {useEffect, useMemo, useRef, useState} from "react";
-import {LayoutDashboard, MessagesSquare, Brain, Settings2, Search, Send, LogOut, Users, ArrowUpRight, Hexagon, Layers, Activity} from "lucide-react";
+import React, {Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState} from "react";
+import {LayoutDashboard, MessagesSquare, Brain, Settings2, Search, Send, LogOut, Users, ArrowUpRight, Hexagon, Layers, Activity, Command, Sun, Moon, Monitor, Radio, Flag} from "lucide-react";
 import {AgentAvatar, ControlTooltip, TooltipProvider} from "./ui";
 import "@fontsource-variable/inter/standard.css";
 import {createRoot} from "react-dom/client";
 import {api, ApiError, setAuthorizationHandler, setCsrf} from "./api";
-import {MemoryReview} from "./MemoryReview";
-import {Administration} from "./Administration";
 import {loadTimeline} from "./timeline";
 import {MentionComposer} from "./MentionComposer";
 import {ThreadPane} from "./ThreadPane";
@@ -13,12 +11,10 @@ import {VirtualTimeline} from "./VirtualTimeline";
 import {AgentDetailsDrawer} from "./AgentDetailsDrawer";
 import {LiveStateController} from "./live-state";
 import {AgentIdentity, agentAppearance, agentLabel} from "./AgentIdentity";
+import {AgentLiveStrip} from "./AgentLiveStrip";
+import {AgentStatusBar} from "./AgentStatusBar";
+import {useStudio} from "./useStudio";
 import {isProjectView, readViewState, viewPath, writeViewState} from "./view-state";
-import {ContextExplorer} from "./ContextExplorer";
-import {OperationsDashboard} from "./OperationsDashboard";
-import {TaskRunWorkspace} from "./TaskRunWorkspace";
-import {ConflictControlConsole} from "./ConflictControlConsole";
-import {PrivacyAuditScreens} from "./PrivacyAuditScreens";
 import {OptimisticPost} from "./OptimisticPost";
 import {isOptimisticPost, useOptimisticPosts} from "./useOptimisticPosts";
 import {AgentMentionPrefill} from "./AgentMentionPrefill";
@@ -26,34 +22,50 @@ import {MentionSendGuard} from "./MentionFeedback";
 import {useMentionSendGuard} from "./mention-feedback";
 import {BoardPostReadControl, BoardUnreadBadge, BoardUnreadToolbar, mergeSnapshotBoardUnread,
   useBoardUnread, type BoardUnreadState} from "./BoardUnread";
+import {ErrorBoundary} from "./ErrorBoundary";
+import {RichText} from "./RichText";
+import {ChatImageAttach} from "./ChatImageAttach";
+import {SegmentList} from "./SegmentList";
+import {ChatFileAttach} from "./ChatFileAttach";
+import {ChatMediaAttach} from "./ChatMediaAttach";
+import type {ChatMediaRecord} from "./ChatMediaAttach";
+import type {ChatFile as ChatFileMeta, ChatImage as ChatImageMeta} from "./chat-images";
+import {CommandPalette, type PaletteAction} from "./CommandPalette";
+import type {AgentSummary as Agent, RunSummary as Run, Segment, TimelineItem as Item} from "./types/timeline";
 import "./style.css";
 
-type Agent = {
-  id: string; display_name: string; base_color_token: string; effective_role: string;
-  description: string;
-  current_tasks?: {id: string; title: string; status: string}[];
-  owned_scopes?: {id: string; display_name: string}[];
-  blockers?: {code: string; label: string; task_id?: string; run_id?: string}[];
-};
-type Segment = {kind: "text"; text: string} | {kind: "agent_mention"; agent_id: string};
-type Item = {
-  id: string; revision: number; created_at: string; created_seq: number; content: {text?: string; segments?: Segment[]};
-  board_id?: string; client_post_id?: string;
-  board_unread?: boolean;
-  author?: {kind: string; agent_id?: string}; from?: string; to?: string;
-  thread_id: string; state?: string; visibility?: string;
-  delivery_status?: string; attempt_count?: number; total_attempts?: number;
-  next_attempt_at?: number | null; claim_until?: number; is_read?: boolean;
-  delivery_history?: {action: string; at: string; run_id?: string; reason?: string}[];
-};
+const MemoryReview = lazy(() => import("./MemoryReview").then(m => ({default: m.MemoryReview})));
+const Administration = lazy(() => import("./Administration").then(m => ({default: m.Administration})));
+const ContextExplorer = lazy(() => import("./ContextExplorer").then(m => ({default: m.ContextExplorer})));
+const OperationsDashboard = lazy(() => import("./OperationsDashboard").then(m => ({default: m.OperationsDashboard})));
+const TaskRunWorkspace = lazy(() => import("./TaskRunWorkspace").then(m => ({default: m.TaskRunWorkspace})));
+const GoalBoardView = lazy(() => import("./GoalBoardView").then(m => ({default: m.GoalBoardView})));
+const HandoffInbox = lazy(() => import("./HandoffInbox").then(m => ({default: m.HandoffInbox})));
+const DeliveryInspector = lazy(() => import("./DeliveryInspector").then(m => ({default: m.DeliveryInspector})));
+const ConflictControlConsole = lazy(() => import("./ConflictControlConsole").then(m => ({default: m.ConflictControlConsole})));
+const PrivacyAuditScreens = lazy(() => import("./PrivacyAuditScreens").then(m => ({default: m.PrivacyAuditScreens})));
+const RunView = lazy(() => import("./RunView").then(m => ({default: m.RunView})));
+const AppViewer = lazy(() => import("./AppViewer").then(m => ({default: m.AppViewer})));
+const AgentStudio = lazy(() => import("./AgentStudio").then(m => ({default: m.AgentStudio})));
+
+const VIEWER_PREF_PREFIX = "hivemind.viewer.enabled.v1.";
+function readViewerEnabled(projectId: string): boolean {
+  if (!projectId) return false;
+  try { return window.localStorage.getItem(`${VIEWER_PREF_PREFIX}${projectId}`) === "1"; }
+  catch { return false; }
+}
+function writeViewerEnabled(projectId: string, enabled: boolean) {
+  if (!projectId) return;
+  try {
+    if (enabled) window.localStorage.setItem(`${VIEWER_PREF_PREFIX}${projectId}`, "1");
+    else window.localStorage.removeItem(`${VIEWER_PREF_PREFIX}${projectId}`);
+  } catch { /* ignore storage errors */ }
+}
+
 type DeliverySummary = {unread: number; states: Record<string, number>;
   by_agent: Record<string, {pending: number; dead_letter: number; unread: number}>};
 type Project = {id: string; title: string};
 type Board = {id: string; title: string; unread_count?: number; unread_truncated?: boolean};
-type Run = {
-  id: string; agent_id: string; presence: string; status: string;
-  summary?: {text: string}; capture_health: {state: string};
-};
 type WorkspaceSnapshot = {
   agents: Agent[]; runs: Run[]; boards: Board[]; delivery: DeliverySummary | null; snapshot_cursor: string;
   board_unread?: BoardUnreadState;
@@ -105,6 +117,25 @@ function App() {
   const [mobile, setMobile] = useState(() => window.matchMedia("(max-width: 800px)").matches);
   const [rosterOpen, setRosterOpen] = useState(false);
   const [viewReady, setViewReady] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [activeRun, setActiveRun] = useState<string | null>(null);
+  const [studioFocus, setStudioFocus] = useState<string | null>(null);
+  // A task handed to Tasks & runs from the goal board; cleared once consumed so a
+  // later refresh cannot re-open it.
+  const [focusedTask, setFocusedTask] = useState<string | null>(null);
+  // Uploaded-but-unsent images. Cleared when the draft is sent or the project
+  // changes; never persisted, since an unattached upload is readable only by
+  // its uploader and only while this session lives.
+  const [draftImages, setDraftImages] = useState<ChatImageMeta[]>([]);
+  // Uploaded-but-unsent files, with the same lifecycle as images: cleared on
+  // send, board change, project change, and sign-out so an attachment can never
+  // be posted to a parent its author did not intend.
+  const [draftFiles, setDraftFiles] = useState<ChatFileMeta[]>([]);
+  const [draftClips, setDraftClips] = useState<ChatMediaRecord[]>([]);
+  const [viewerEnabled, setViewerEnabled] = useState(false);
+  const [theme, setTheme] = useState<"dark" | "light">(() =>
+    document.documentElement.dataset.theme === "light" ? "light" : "dark",
+  );
   const timeline = useRef<HTMLDivElement>(null);
   const generation = useRef(0);
   const navigationIntent = useRef(0);
@@ -131,10 +162,15 @@ function App() {
 
   function selectTab(next: string) {
     navigationIntent.current++;
+    setActiveRun(null);
+    setStudioFocus(null);
+    setFocusedTask(null);
     if (next === tab) return;
     setTab(next); setPageDepth(1); setPageCount(1); setSearchDraft(""); setSearchText("");
     oldest.current = {key: ""};
-    history.replaceState(null, "", viewPath(project, next) + writeViewState({board, query: "", pages: 1}));
+    if (project) {
+      history.pushState(null, "", viewPath(project, next) + writeViewState({board, query: "", pages: 1}));
+    }
   }
 
   function closeThread() {
@@ -161,7 +197,10 @@ function App() {
     generation.current++; timelineGeneration.current++;
     setPosts([]); setMessages([]); setDelivery(null); setAgents([]); setRuns([]);
     setBoards([]); setBoard(""); selectedBoard.current = ""; boardProject.current = "";
-    setTabs([]); setTab("board"); setDetailsAgent(null); setThread(null); setDraft("");
+    setTabs([]); setTab("board"); setActiveRun(null); setStudioFocus(null);
+    setFocusedTask(null); setDraftImages([]);
+    setDraftFiles([]); setDraftClips([]);
+    setDetailsAgent(null); setThread(null); setDraft("");
     setMentions([]); setMentionQueryActive(false); setBefore(null); setMessageBefore(null);
     setMarkingRead(false); setLoadingTimeline(false);
     setNewItems(false); oldest.current = {key: ""};
@@ -202,7 +241,76 @@ function App() {
   }, [mobile, rosterOpen]);
 
   useEffect(() => {
-    if (!authenticated || !viewReady || accessRevoked || !project) return;
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        if (!authenticated) return;
+        event.preventDefault();
+        setPaletteOpen(open => !open);
+      } else if (
+        event.key === "/" && !event.metaKey && !event.ctrlKey && !event.altKey
+        && authenticated && !paletteOpen
+        && !["INPUT", "TEXTAREA", "SELECT"].includes((event.target as HTMLElement | null)?.tagName ?? "")
+      ) {
+        const searchInput = document.getElementById("timeline-search");
+        if (searchInput) {
+          event.preventDefault();
+          searchInput.focus();
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [authenticated, paletteOpen]);
+
+  useEffect(() => {
+    setViewerEnabled(readViewerEnabled(project));
+  }, [project]);
+
+  function enableViewerTab(openNow = true) {
+    setViewerEnabled(true);
+    writeViewerEnabled(project, true);
+    if (openNow) selectTab("viewer");
+  }
+
+  function disableViewerTab() {
+    setViewerEnabled(false);
+    writeViewerEnabled(project, false);
+    if (tab === "viewer") selectTab("board");
+  }
+
+  useEffect(() => {
+    const onPopState = () => {
+      if (!authenticated) return;
+      const parts = location.pathname.split("/");
+      const nextProject = parts[2];
+      const nextView = parts[3];
+      if (nextProject && projects.some(p => p.id === nextProject) && nextProject !== project) {
+        setProject(nextProject);
+        return;
+      }
+      setActiveRun(null);
+      if (nextView === "agents" && parts[4] && agents.some(a => a.id === parts[4])) {
+        setTabs(t => t.includes(parts[4]) ? t : [...t, parts[4]]);
+        setTab(parts[4]);
+      } else if (nextView === "viewer") {
+        setViewerEnabled(true);
+        setTab("viewer");
+      } else if (nextView && ["board", "conversations", "memories", "administration", "context", "operations", "tasks", "coordination", "privacy", "studio", "goals"].includes(nextView)) {
+        setTab(nextView);
+      } else {
+        setTab("board");
+      }
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [authenticated, project, projects, agents]);
+
+  useEffect(() => {
+    if (!authenticated || !viewReady || accessRevoked || !project || activeRun) return;
     const timelineView = isTimelineView(tab);
     if (timelineView && (!board || boardProject.current !== project)) return;
     history.replaceState(null, "", viewPath(project, tab) + (timelineView ? writeViewState({
@@ -253,7 +361,8 @@ function App() {
     setPosts([]); setMessages([]); setDelivery(null); setAgents([]); setRuns([]); setTabs([]);
     userScrolled.current = false; setNewItems(false);
     setBoard(""); setBoards([]); selectedBoard.current = ""; boardProject.current = ""; setSearchText(""); setSearchDraft(""); setPageDepth(1); setPageCount(1);
-    setTab("board"); setMentions([]); setThread(null); setDetailsAgent(null); setDraft(""); setBefore(null);
+    setTab("board"); setMentions([]); setThread(null); setDetailsAgent(null); setDraft("");
+    setDraftImages([]); setDraftFiles([]); setDraftClips([]); setBefore(null);
     }
     let disposed = false;
     let firstRefresh = !resumingSession;
@@ -289,7 +398,11 @@ function App() {
                 initialTab = "memories";
               } else if (initialRoute[3] === "administration" && ["admin", "human"].includes(role)) {
                 initialTab = "administration";
-              } else if (["context", "operations", "tasks", "coordination", "privacy"].includes(initialRoute[3])) {
+              } else if (initialRoute[3] === "viewer") {
+                setViewerEnabled(true);
+                writeViewerEnabled(project, true);
+                initialTab = "viewer";
+              } else if (["context", "operations", "tasks", "coordination", "privacy", "studio", "goals"].includes(initialRoute[3])) {
                 initialTab = initialRoute[3];
               }
             }
@@ -310,13 +423,15 @@ function App() {
             ?? accessibleBoards.find(item => item.title === "Main board") ?? accessibleBoards[0])?.id;
           if (boardId) {
             if (selectedBoard.current && selectedBoard.current !== boardId) {
-              setThread(null); setDraft(""); setMentions([]);
+              // An unattached upload belongs to the board it was staged on; it
+              // must never ship with a post to whatever board replaced it.
+              setThread(null); setDraft(""); setMentions([]); setDraftImages([]); setDraftFiles([]); setDraftClips([]); setDraftFiles([]);
             }
             selectedBoard.current = boardId;
             boardProject.current = project; setBoard(boardId);
           } else {
             selectedBoard.current = ""; boardProject.current = ""; setBoard(""); setPosts([]); setMessages([]);
-            setThread(null); setDraft(""); setMentions([]);
+            setThread(null); setDraft(""); setMentions([]); setDraftImages([]); setDraftFiles([]); setDraftClips([]);
           }
           setTimelineReload(value => value + 1);
           if (!userScrolled.current) requestAnimationFrame(() => timeline.current?.scrollTo(0, timeline.current.scrollHeight));
@@ -490,8 +605,12 @@ function App() {
   const mentionGuard = useMentionSendGuard({
     value: draft, selections: mentions, contextKey: `${authenticated}:${project}:${board}:${role}:${accessEpoch}`,
   });
+  const trackReceiptsRef = useRef(mentionGuard.trackReceipts);
+  trackReceiptsRef.current = mentionGuard.trackReceipts;
+  const receiptPostIdRef = useRef(mentionGuard.receiptPostId);
+  receiptPostIdRef.current = mentionGuard.receiptPostId;
   useEffect(() => {
-    if (mentionGuard.receiptPostId) mentionGuard.trackReceipts(mentionGuard.receiptPostId);
+    if (receiptPostIdRef.current) trackReceiptsRef.current(receiptPostIdRef.current);
   }, [timelineSnapshot]);
 
   const optimistic = useOptimisticPosts<Item>({
@@ -507,12 +626,27 @@ function App() {
 
   function send(event: React.FormEvent) {
     event.preventDefault();
-    if (!board || accessRevoked || loadingTimeline || (!draft.trim() && !mentions.length)) return;
+    if (!board || accessRevoked || loadingTimeline
+        || (!draft.trim() && !mentions.length && !draftImages.length && !draftFiles.length
+            && !draftClips.length)) return;
     if (!mentionGuard.trySend()) return;
     const segments: Segment[] = mentions.map(a => ({kind: "agent_mention", agent_id: a.id}));
     if (draft.trim()) segments.push({kind: "text", text: draft});
+    for (const image of draftImages) {
+      segments.push({kind: "image", image_id: image.id,
+        ...(image.alt_text ? {alt: image.alt_text} : {})});
+    }
+    for (const file of draftFiles) {
+      segments.push({kind: "file", file_id: file.id,
+        ...(file.alt_text ? {alt: file.alt_text} : {})});
+    }
+    for (const clip of draftClips) {
+      segments.push({kind: "media", media_id: clip.id,
+        ...(clip.alt_text ? {alt: clip.alt_text} : {})});
+    }
     if (optimistic.send({kind: "message", content: {segments}})) {
-      setDraft(""); setMentions([]); setError(""); mentionGuard.reset();
+      setDraft(""); setMentions([]); setDraftImages([]); setDraftFiles([]);
+      setDraftClips([]); setError(""); mentionGuard.reset();
     }
   }
 
@@ -525,10 +659,134 @@ function App() {
     permissionKey: `${authenticated}:${role}:${accessEpoch}`,
     onError: message => { if (message.startsWith("409:")) void refreshSnapshot.current(); },
   });
-  const timelineItems = tab === "board" ? boardReads.decorate(optimistic.items)
-    : visible.map(item => item.from ? item : boardReads.decorate([item])[0]);
+  const timelineItems = useMemo(
+    () => tab === "board"
+      ? boardReads.decorate(optimistic.items)
+      : visible.map(item => item.from ? item : boardReads.decorate([item])[0]),
+    [tab, boardReads, optimistic.items, visible],
+  );
   const tabAgent = !isProjectView(tab)
     ? agents.find(agent => agent.id === tab) : undefined;
+  // Live indicators ride the parent's invalidation; the studio owns no stream.
+  const studio = useStudio({
+    project: authenticated && !accessRevoked ? project : "",
+    refreshVersion: timelineReload,
+    permissionKey: `${authenticated}:${role}:${accessEpoch}:${sessionRestart}`,
+  });
+  const studioAgent = (id: string | null | undefined) =>
+    (id && studio.snapshot?.agents.find(agent => agent.id === id)) || undefined;
+  /** Goal board → Tasks & runs, opening one plan task in the canonical workspace. */
+  function openTask(taskId: string) {
+    // selectTab clears the focus fence, so the explicit task wins only after it.
+    selectTab("tasks");
+    setFocusedTask(taskId);
+  }
+
+  function openStudio(agentId?: string) {
+    // selectTab clears the focus fence; the explicit agent wins after it.
+    selectTab("studio");
+    setStudioFocus(agentId ?? null);
+  }
+
+  const paletteActions = useMemo<PaletteAction[]>(() => {
+    const list: PaletteAction[] = [
+      {id: "view-board", group: "Workspace", label: "Main board", onSelect: () => selectTab("board")},
+      {id: "view-context", group: "Workspace", label: "Context explorer", onSelect: () => selectTab("context")},
+      {id: "view-studio", group: "Workspace", label: "Live studio", hint: "Agents, activity, preview",
+        onSelect: () => openStudio()},
+      {id: "view-operations", group: "Workspace", label: "Operations", onSelect: () => selectTab("operations")},
+      {id: "view-goals", group: "Workspace", label: "Goals", hint: "Objectives and plan state",
+        onSelect: () => selectTab("goals")},
+      {id: "view-tasks", group: "Workspace", label: "Tasks & runs", onSelect: () => selectTab("tasks")},
+      {id: "view-coordination", group: "Workspace", label: "Coordination", onSelect: () => selectTab("coordination")},
+      {id: "view-privacy", group: "Workspace", label: "Privacy & audit", onSelect: () => selectTab("privacy")},
+      {
+        id: "toggle-viewer",
+        group: "Workspace",
+        label: viewerEnabled ? "Open App Viewer tab" : "Enable App Viewer tab",
+        hint: "Live app preview",
+        onSelect: () => enableViewerTab(true),
+      },
+      ...(viewerEnabled ? [{
+        id: "hide-viewer",
+        group: "Workspace",
+        label: "Hide App Viewer tab",
+        onSelect: () => disableViewerTab(),
+      }] : []),
+      {
+        id: "toggle-theme",
+        group: "Appearance",
+        label: theme === "dark" ? "Switch to Light theme" : "Switch to Dark theme",
+        onSelect: () => setTheme(t => (t === "dark" ? "light" : "dark")),
+      },
+    ];
+    if (role === "admin" || role === "observer") {
+      list.push({id: "view-conversations", group: "Workspace", label: "Agent conversations", onSelect: () => selectTab("conversations")});
+    }
+    if (["admin", "observer", "human"].includes(role)) {
+      list.push({id: "view-memories", group: "Workspace", label: "Memory review", onSelect: () => selectTab("memories")});
+    }
+    if (["admin", "human"].includes(role)) {
+      list.push({id: "view-admin", group: "Workspace", label: "Administration", onSelect: () => selectTab("administration")});
+    }
+    for (const agent of agents) {
+      list.push({
+        id: `agent-${agent.id}`,
+        group: "Agent",
+        label: agent.display_name,
+        hint: agent.effective_role,
+        keywords: agent.id,
+        onSelect: () => openAgent(agent.id),
+      });
+    }
+    for (const run of runs) {
+      const owner = agents.find(a => a.id === run.agent_id)?.display_name ?? run.agent_id;
+      list.push({
+        id: `run-${run.id}`,
+        group: "Live Run",
+        label: `${owner} · ${run.status}`,
+        hint: run.id.slice(0, 12),
+        keywords: `${run.id} ${run.presence}`,
+        onSelect: () => setActiveRun(run.id),
+      });
+    }
+    return list;
+  }, [agents, runs, role, theme, project, board, tab, viewerEnabled]);
+
+  const renderTimelineItem = useCallback((item: Item) => isOptimisticPost(item)
+    ? <OptimisticPost row={item} onRetry={optimistic.retry} onCancel={optimistic.cancel} renderMention={id => name(id)}/>
+    : <article className="message" key={item.id}>
+    <div className="message-heading"><div>{item.from ? <>{name(item.from)} <span className="arrow">→</span> @{name(item.to!)}</>
+      : item.author?.agent_id ? name(item.author.agent_id) : <strong className="human">Human</strong>}</div>
+      <time dateTime={item.created_at}>{new Date(item.created_at).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"})}</time></div>
+    <span className={`visibility ${item.from ? "direct" : ""}`}>{item.from ? "Agent direct message" : "Shared board"}</span>
+    <div className="body">{item.content.text !== undefined
+      ? <RichText text={item.content.text}/>
+      : <SegmentList segments={item.content.segments} renderMention={(id: string) => `@${name(id)} `}/>}</div>
+    {item.from ? <div className="delivery-detail">
+      <small className="muted">Delivery: {item.delivery_status ?? item.state} · attempt {item.attempt_count ?? 0}
+        {" · "}{item.is_read ? "Read by you" : "Unread by you"}. Viewing does not acknowledge receipt.</small>
+      {item.next_attempt_at && <small>Next attempt after {new Date(item.next_attempt_at * 1000).toLocaleTimeString()}</small>}
+      {item.delivery_status === "expired" && <small>Delivery expired. Send a new message to try again.</small>}
+      {role === "admin" && item.delivery_status === "dead_letter" && <button onClick={async () => {
+        const version = generation.current;
+        try {
+          await api(`messages/${item.id}:requeue`, "POST", {expected_revision: item.revision});
+          if (version === generation.current) await refreshDelivery();
+        } catch (e) { if (version === generation.current && !live.current?.reportError(e)) setError(String(e)); }
+      }}>Retry dead-letter message</button>}
+      {Boolean(item.delivery_history?.length) && <details><summary>Delivery history</summary>
+        <ul>{item.delivery_history?.map((entry, index) =>
+          <li key={index}>{entry.action} · {entry.at}{entry.reason ? ` · ${entry.reason}` : ""}</li>)}</ul></details>}
+    </div>
+      : <button className="reply-button" data-thread-pane-trigger onClick={event => {
+        threadTrigger.current = event.currentTarget; setThread(item);
+      }}>Reply in thread</button>}
+    {!item.from && item.board_unread !== undefined && <BoardPostReadControl boardId={board}
+      postId={item.id} revision={item.revision} unread={item.board_unread} controller={boardReads}
+      disabled={boardReads.marking || boardReads.loading || loadingTimeline}
+      onMarked={() => { void refreshSnapshot.current(); }}/>}
+  </article>, [agents, board, boardReads, loadingTimeline, optimistic.cancel, optimistic.retry, role]);
 
   if (!authenticated) return <main className="login">
     <div className="brand-mark" aria-hidden="true">H</div><p className="eyebrow">THE SHARED CONTEXT PLANE</p>
@@ -556,12 +814,31 @@ function App() {
         <path d="M18 39H54L72 70L54 101H18L0 70Z"/>
       </svg>
       <label className="project-label">Workspace <select aria-label="Project" value={project} onChange={e => {
-        history.replaceState(null, "", viewPath(e.target.value, "board"));
+        history.pushState(null, "", viewPath(e.target.value, "board"));
         setProject(e.target.value);
       }}>
         {projects.map(p => <option key={p.id} value={p.id}>{p.title}</option>)}</select></label>
       <span role="status" className={`connection ${connection === "Live" ? "live" : ""}`}>{connection}</span>
       <span className="role-badge">{role}</span>
+      {!mobile && authenticated && !accessRevoked && project && <AgentStatusBar snapshot={studio.snapshot}
+        loading={studio.loading} error={studio.error} onOpenStudio={openStudio}/>}
+      <button type="button" className="header-icon-btn"
+        aria-label={viewerEnabled ? "Hide app viewer tab" : "Enable app viewer tab"}
+        aria-pressed={viewerEnabled}
+        title={viewerEnabled ? "Hide App Viewer tab" : "Add App Viewer tab for live app preview"}
+        onClick={() => (viewerEnabled ? disableViewerTab() : enableViewerTab(true))}>
+        <Monitor className="ui-icon" aria-hidden="true"/><span>{viewerEnabled ? "Viewer on" : "+ Viewer"}</span>
+      </button>
+      <button type="button" className="header-icon-btn" aria-label="Open command palette"
+        title="Command palette (Ctrl/Cmd+K)" onClick={() => setPaletteOpen(true)}>
+        <Command className="ui-icon" aria-hidden="true"/><span>⌘K</span>
+      </button>
+      <button type="button" className="header-icon-btn"
+        aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+        title={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+        onClick={() => setTheme(t => (t === "dark" ? "light" : "dark"))}>
+        {theme === "dark" ? <Sun className="ui-icon" aria-hidden="true"/> : <Moon className="ui-icon" aria-hidden="true"/>}
+      </button>
       <button onClick={async () => {
         try {
           await api("session", "DELETE");
@@ -579,8 +856,11 @@ function App() {
       {agents.length === 0 && <p className="muted">No agents registered yet.</p>}
       {agents.map(a => {
         const active = runs.filter(r => r.agent_id === a.id);
+        const live = studioAgent(a.id);
         return <section className="roster-card" key={a.id}>
           <div className="roster-identity"><AgentAvatar name={a.display_name} appearance={agentAppearance(a)}/>{name(a.id)}</div>
+          {live && <AgentLiveStrip agent={live} onOpenRun={runId => setActiveRun(runId)}
+            onOpenStudio={() => openStudio(a.id)} onOpenAgent={() => openAgent(a.id)}/>}
           <ControlTooltip text="Review tasks, run health, and evidence">
           <button className="roster-details-button" data-agent-id={a.id} aria-label={`Details for ${a.display_name}`}
             aria-expanded={detailsAgent === a.id} onClick={event => {
@@ -601,7 +881,13 @@ function App() {
               ? <ul className="warning">{a.blockers.map((blocker, index) => <li key={index}>{blocker.label}</li>)}</ul>
               : "No reported blockers"}</dd></div>
           </dl>
-          <div className="run-tags">{active.map(r => <span key={r.id}>{r.presence} · {r.status}</span>)}</div>
+          <div className="run-tags">{active.map(r => (
+            <button key={r.id} type="button" className="run-tag-btn"
+              title={`Open live run cockpit for ${r.id}`}
+              onClick={() => setActiveRun(r.id)}>
+              {r.presence} · {r.status}
+            </button>
+          ))}</div>
           {delivery && <small className="roster-unread" aria-label={`${a.display_name} unread count`}>
             {delivery.by_agent[a.id]?.unread ?? 0} unread conversations</small>}
           {delivery?.by_agent[a.id] && <small className="muted">{delivery.by_agent[a.id].pending} pending messages
@@ -616,6 +902,8 @@ function App() {
         <button ref={rosterToggle} className="mobile-agents-button" aria-label="Open agent roster"
           aria-expanded={rosterOpen} aria-controls="agent-roster" disabled={accessRevoked}
           onClick={() => setRosterOpen(true)}><Users className="ui-icon" aria-hidden="true"/>Agents <span>{agents.length}</span></button>
+        {mobile && authenticated && !accessRevoked && project && <AgentStatusBar snapshot={studio.snapshot}
+          loading={studio.loading} error={studio.error} onOpenStudio={openStudio} placement="tabs"/>}
         <button aria-label="Main board" aria-current={tab === "board" ? "page" : undefined} className={tab === "board" ? "selected" : ""} onClick={() => selectTab("board")}><LayoutDashboard className="ui-icon" aria-hidden="true"/>Main board
           <BoardUnreadBadge count={boards.find(item => item.id === board)?.unread_count ?? 0}
             truncated={boards.find(item => item.id === board)?.unread_truncated}
@@ -630,14 +918,25 @@ function App() {
           onClick={() => selectTab("administration")}><Settings2 className="ui-icon" aria-hidden="true"/>Administration</button>}
         <button className={tab === "context" ? "selected" : ""} aria-current={tab === "context" ? "page" : undefined}
           onClick={() => selectTab("context")}><Layers className="ui-icon" aria-hidden="true"/>Context explorer</button>
+        <button className={tab === "studio" ? "selected" : ""} aria-current={tab === "studio" ? "page" : undefined}
+          onClick={() => selectTab("studio")}><Radio className="ui-icon" aria-hidden="true"/>Live studio
+          {studio.snapshot && studio.snapshot.counts.online_agents > 0 &&
+            <span className="unread-badge">{studio.snapshot.counts.online_agents}</span>}</button>
         <button className={tab === "operations" ? "selected" : ""} aria-current={tab === "operations" ? "page" : undefined}
           onClick={() => selectTab("operations")}><Activity className="ui-icon" aria-hidden="true"/>Operations</button>
+        <button className={tab === "goals" ? "selected" : ""} aria-current={tab === "goals" ? "page" : undefined}
+          onClick={() => selectTab("goals")}><Flag className="ui-icon" aria-hidden="true"/>Goals</button>
         <button className={tab === "tasks" ? "selected" : ""} aria-current={tab === "tasks" ? "page" : undefined}
           onClick={() => selectTab("tasks")}><Layers className="ui-icon" aria-hidden="true"/>Tasks & runs</button>
         <button className={tab === "coordination" ? "selected" : ""} aria-current={tab === "coordination" ? "page" : undefined}
           onClick={() => selectTab("coordination")}><Activity className="ui-icon" aria-hidden="true"/>Coordination</button>
         <button className={tab === "privacy" ? "selected" : ""} aria-current={tab === "privacy" ? "page" : undefined}
           onClick={() => selectTab("privacy")}><Settings2 className="ui-icon" aria-hidden="true"/>Privacy & audit</button>
+        {viewerEnabled && <span className="tab-group">
+          <button className={tab === "viewer" ? "selected" : ""} aria-current={tab === "viewer" ? "page" : undefined}
+            onClick={() => selectTab("viewer")}><Monitor className="ui-icon" aria-hidden="true"/>Viewer</button>
+          <button aria-label="Close Viewer tab" onClick={disableViewerTab}>×</button>
+        </span>}
         {tabs.map(id => {
           const person = agents.find(agent => agent.id === id);
           return <span key={id} className="tab-group">
@@ -663,33 +962,84 @@ function App() {
             setError(String(e));
           }
         }}>Recheck access</button>
-      </div> : tab === "administration" && ["admin", "human"].includes(role)
-        ? <Administration key={project} project={project} role={role} agents={agents}
-          onBeforeSelfMutation={suspendSelfSession} onSelfRotation={resumeSelfSession}
-          onSelfRevocation={finishSelfRevocation}
-          onSelfMutationUnchanged={resumeSelfSession}
-          onCredentialError={() => { if (selfSessionProject.current) void resumeSelfSession(); }}/>
-        : tab === "memories" ? <MemoryReview key={project} project={project}/>
-        : tab === "context" ? <ContextExplorer key={project} project={project} role={role} agents={agents}
-          refreshVersion={timelineReload} permissionKey={`${authenticated}:${role}:${accessEpoch}:${sessionRestart}`}
-          onError={setError} onOpenAgent={openAgent}/>
-        : tab === "operations" ? <OperationsDashboard key={project} project={project} role={role} agents={agents}
-          refreshVersion={timelineReload} permissionKey={`${authenticated}:${role}:${accessEpoch}:${sessionRestart}`}
-          onError={setError} onOpenAgent={openAgent}/>
-        : tab === "tasks" ? <TaskRunWorkspace key={project} project={project} role={role} agents={agents}
-          refreshVersion={timelineReload} permissionKey={`${authenticated}:${role}:${accessEpoch}:${sessionRestart}`}
-          onError={setError} onOpenAgent={openAgent}/>
-        : tab === "coordination" ? <ConflictControlConsole key={project} project={project} role={role} agents={agents}
-          refreshVersion={timelineReload} permissionKey={`${authenticated}:${role}:${accessEpoch}:${sessionRestart}`}
-          onError={setError} onOpenAgent={openAgent}/>
-        : tab === "privacy" ? <PrivacyAuditScreens key={project} project={project} role={role} agents={agents}
-          refreshVersion={timelineReload} permissionKey={`${authenticated}:${role}:${accessEpoch}:${sessionRestart}`}
-          onError={setError} onOpenAgent={openAgent}/> : <>
+      </div> : activeRun ? <ErrorBoundary name="Live Run Cockpit"><Suspense fallback={<p className="muted">Loading run cockpit…</p>}>
+        <RunView key={`${project}:${activeRun}`} project={project} runId={activeRun}
+          agentName={agents.find(a => a.id === runs.find(r => r.id === activeRun)?.agent_id)?.display_name}
+          onBack={() => setActiveRun(null)}
+          onOpenCoordination={() => { setActiveRun(null); selectTab("coordination"); }}
+          onRevoked={() => { setActiveRun(null); setAccessRevoked(true); }}/>
+      </Suspense></ErrorBoundary>
+      : tab === "administration" && ["admin", "human"].includes(role)
+        ? <ErrorBoundary name="Administration"><Suspense fallback={<p className="muted">Loading administration…</p>}>
+          <Administration key={project} project={project} role={role} agents={agents}
+            refreshVersion={timelineReload}
+            onBeforeSelfMutation={suspendSelfSession} onSelfRotation={resumeSelfSession}
+            onSelfRevocation={finishSelfRevocation}
+            onSelfMutationUnchanged={resumeSelfSession}
+            onCredentialError={() => { if (selfSessionProject.current) void resumeSelfSession(); }}/>
+        </Suspense></ErrorBoundary>
+        : tab === "memories" ? <ErrorBoundary name="Memory Review"><Suspense fallback={<p className="muted">Loading memory review…</p>}>
+          <MemoryReview key={project} project={project} refreshVersion={timelineReload}/>
+        </Suspense></ErrorBoundary>
+        : tab === "context" ? <ErrorBoundary name="Context Explorer"><Suspense fallback={<p className="muted">Loading context explorer…</p>}>
+          <ContextExplorer key={project} project={project} role={role} agents={agents}
+            refreshVersion={timelineReload} permissionKey={`${authenticated}:${role}:${accessEpoch}:${sessionRestart}`}
+            onError={setError} onOpenAgent={openAgent}/>
+        </Suspense></ErrorBoundary>
+        : tab === "studio" ? <ErrorBoundary name="Live Studio"><Suspense fallback={<p className="muted">Loading live studio…</p>}>
+          <AgentStudio key={project} project={project} role={role}
+            refreshVersion={timelineReload} permissionKey={`${authenticated}:${role}:${accessEpoch}:${sessionRestart}`}
+            focusAgent={studioFocus} onError={setError} onOpenAgent={openAgent}
+            onOpenRun={runId => setActiveRun(runId)}/>
+        </Suspense></ErrorBoundary>
+        : tab === "operations" ? <ErrorBoundary name="Operations"><Suspense fallback={<p className="muted">Loading operations…</p>}>
+          <OperationsDashboard key={project} project={project} role={role} agents={agents}
+            refreshVersion={timelineReload} permissionKey={`${authenticated}:${role}:${accessEpoch}:${sessionRestart}`}
+            onError={setError} onOpenAgent={openAgent}/>
+          <DeliveryInspector project={project} role={role} viewerAgentId={null} agents={agents}
+            refreshVersion={timelineReload}
+            permissionKey={`${authenticated}:${role}:${accessEpoch}`} onError={setError}/>
+        </Suspense></ErrorBoundary>
+        : tab === "goals" ? <ErrorBoundary name="Goals"><Suspense fallback={<p className="muted">Loading goals…</p>}>
+            <GoalBoardView project={project} role={role} refreshVersion={timelineReload}
+              permissionKey={`${authenticated}:${role}:${accessEpoch}`}
+              onError={setError} onOpenAgent={openAgent} onOpenTask={openTask}/>
+            <HandoffInbox project={project} role={role}
+              viewerAgentId={null} agents={agents}
+              runs={runs.map(run => ({id: run.id, agent_id: run.agent_id, status: run.status}))}
+              refreshVersion={timelineReload}
+              permissionKey={`${authenticated}:${role}:${accessEpoch}`}
+              onError={setError} onOpenAgent={openAgent} onOpenTask={openTask}/>
+          </Suspense></ErrorBoundary>
+        : tab === "tasks" ? <ErrorBoundary name="Tasks & Runs"><Suspense fallback={<p className="muted">Loading tasks…</p>}>
+          <TaskRunWorkspace key={project} project={project} role={role} agents={agents}
+            refreshVersion={timelineReload} permissionKey={`${authenticated}:${role}:${accessEpoch}:${sessionRestart}`}
+            focusTask={focusedTask} onFocusConsumed={() => setFocusedTask(null)}
+            onError={setError} onOpenAgent={openAgent}/>
+        </Suspense></ErrorBoundary>
+        : tab === "coordination" ? <ErrorBoundary name="Coordination"><Suspense fallback={<p className="muted">Loading coordination…</p>}>
+          <ConflictControlConsole key={project} project={project} role={role} agents={agents}
+            refreshVersion={timelineReload} permissionKey={`${authenticated}:${role}:${accessEpoch}:${sessionRestart}`}
+            onError={setError} onOpenAgent={openAgent}/>
+        </Suspense></ErrorBoundary>
+        : tab === "privacy" ? <ErrorBoundary name="Privacy & Audit"><Suspense fallback={<p className="muted">Loading privacy &amp; audit…</p>}>
+          <PrivacyAuditScreens key={project} project={project} role={role} agents={agents}
+            refreshVersion={timelineReload} permissionKey={`${authenticated}:${role}:${accessEpoch}:${sessionRestart}`}
+            onError={setError} onOpenAgent={openAgent}/>
+        </Suspense></ErrorBoundary>
+        : tab === "viewer" ? <ErrorBoundary name="App Viewer"><Suspense fallback={<p className="muted">Loading app viewer…</p>}>
+          <AppViewer key={project} project={project} onDisable={disableViewerTab}/>
+        </Suspense></ErrorBoundary> : <>
       <div className="timeline-heading"><div><p className="eyebrow">{tab === "board" ? "PROJECT BLACKBOARD" : "AUTHORIZED CONVERSATIONS"}</p>
-        <h1>{tab === "board" ? "A shared view of the work." : tab === "conversations" ? "Agents, in conversation." : agents.find(a => a.id === tab)?.display_name}</h1></div>
+        <h1>{tab === "board" ? "A shared view of the work." : tab === "conversations" ? "Agents, in conversation." : agents.find(a => a.id === tab)?.display_name}</h1>
+        {tabAgent && studioAgent(tabAgent.id) && <div className="agent-tab-live" data-testid="agent-tab-live">
+          <AgentLiveStrip agent={studioAgent(tabAgent.id)!} onOpenRun={runId => setActiveRun(runId)}
+            onOpenStudio={() => openStudio(tabAgent.id)}/>
+        </div>}</div>
         <div className="board-view-controls">{boards.length > 1 && tab === "board" && <label className="board-picker">Board
           <select aria-label="Active board" value={board} onChange={e => {
-            selectedBoard.current = e.target.value; setBoard(e.target.value); setPosts([]); setDraft("");
+            selectedBoard.current = e.target.value; setBoard(e.target.value); setPosts([]);
+            setDraft(""); setDraftImages([]); setDraftFiles([]); setDraftClips([]);
             setMentions([]); setThread(null); setSearchText(""); setSearchDraft(""); setPageDepth(1); setPageCount(1);
           }}>{boards.map(item => <option key={item.id} value={item.id}>{item.title}
             {item.unread_count ? ` (${item.unread_count}${item.unread_truncated ? "+" : ""} unread)` : ""}</option>)}</select></label>}
@@ -743,39 +1093,7 @@ function App() {
       </>} empty={<div className="empty"><span className="empty-mark"><Hexagon aria-hidden="true"/></span><h2>{searchText ? "No matching history." : tab === "board" ? "Context starts here." : "No conversations yet."}</h2>
         <p>{searchText ? "Try a different phrase or clear the search to see this view."
           : tab === "board" ? "Publish a finding, ask an agent, or connect a runtime." : "Authorized agent messages will appear here. Posts below are shared on the board, not sent privately."}</p></div>}
-        renderItem={item => isOptimisticPost(item)
-          ? <OptimisticPost row={item} onRetry={optimistic.retry} onCancel={optimistic.cancel} renderMention={id => name(id)}/>
-          : <article className="message" key={item.id}>
-          <div className="message-heading"><div>{item.from ? <>{name(item.from)} <span className="arrow">→</span> @{name(item.to!)}</>
-            : item.author?.agent_id ? name(item.author.agent_id) : <strong className="human">Human</strong>}</div>
-            <time dateTime={item.created_at}>{new Date(item.created_at).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"})}</time></div>
-          <span className={`visibility ${item.from ? "direct" : ""}`}>{item.from ? "Agent direct message" : "Shared board"}</span>
-          <div className="body">{item.content.text ?? item.content.segments?.map((s, i) => s.kind === "text"
-            ? <React.Fragment key={i}>{s.text}</React.Fragment> : <React.Fragment key={i}>@{name(s.agent_id)} </React.Fragment>)}</div>
-          {item.from ? <div className="delivery-detail">
-            <small className="muted">Delivery: {item.delivery_status ?? item.state} · attempt {item.attempt_count ?? 0}
-              {" · "}{item.is_read ? "Read by you" : "Unread by you"}. Viewing does not acknowledge receipt.</small>
-            {item.next_attempt_at && <small>Next attempt after {new Date(item.next_attempt_at * 1000).toLocaleTimeString()}</small>}
-            {item.delivery_status === "expired" && <small>Delivery expired. Send a new message to try again.</small>}
-            {role === "admin" && item.delivery_status === "dead_letter" && <button onClick={async () => {
-              const version = generation.current;
-              try {
-                await api(`messages/${item.id}:requeue`, "POST", {expected_revision: item.revision});
-                if (version === generation.current) await refreshDelivery();
-              } catch (e) { if (version === generation.current && !live.current?.reportError(e)) setError(String(e)); }
-            }}>Retry dead-letter message</button>}
-            {Boolean(item.delivery_history?.length) && <details><summary>Delivery history</summary>
-              <ul>{item.delivery_history?.map((entry, index) =>
-                <li key={index}>{entry.action} · {entry.at}{entry.reason ? ` · ${entry.reason}` : ""}</li>)}</ul></details>}
-          </div>
-            : <button className="reply-button" data-thread-pane-trigger onClick={event => {
-              threadTrigger.current = event.currentTarget; setThread(item);
-            }}>Reply in thread</button>}
-          {!item.from && item.board_unread !== undefined && <BoardPostReadControl boardId={board}
-            postId={item.id} revision={item.revision} unread={item.board_unread} controller={boardReads}
-            disabled={boardReads.marking || boardReads.loading || loadingTimeline}
-            onMarked={() => { void refreshSnapshot.current(); }}/>}
-        </article>}/>
+        renderItem={renderTimelineItem}/>
       {newItems && <button className="new-items" onClick={() => {timeline.current?.scrollTo(0, timeline.current.scrollHeight); setNewItems(false); userScrolled.current = false;}}>Jump to latest</button>}
       <form className="composer" onSubmit={send}>
         <div className="composer-label">Shared {boards.find(item => item.id === board)?.title ?? "board"} <span>Visible to everyone permitted on this board</span></div>
@@ -793,9 +1111,23 @@ function App() {
           onMention={choose} project={project} board={board} agents={agents} runs={runs}
           disabled={!board || accessRevoked} permissionKey={`${role}:${accessEpoch}`} onMentionQueryChange={setMentionQueryActive}
           selections={mentions} showUnresolvedWarning={false}/>
+        <ChatImageAttach project={project} disabled={loadingTimeline || accessRevoked || !board}
+          images={draftImages} onUploaded={image => setDraftImages(current => [...current, image])}
+          onRemove={id => setDraftImages(current => current.filter(image => image.id !== id))}
+          onError={setError}/>
+        <ChatFileAttach project={project} disabled={loadingTimeline || accessRevoked || !board}
+          files={draftFiles} onUploaded={file => setDraftFiles(current => [...current, file])}
+          onRemove={id => setDraftFiles(current => current.filter(file => file.id !== id))}
+          onError={setError}/>
+        <ChatMediaAttach project={project} disabled={loadingTimeline || accessRevoked || !board}
+          clips={draftClips} onUploaded={clip => setDraftClips(current => [...current, clip])}
+          onRemove={id => setDraftClips(current => current.filter(clip => clip.id !== id))}
+          onError={setError}/>
         <MentionSendGuard guard={mentionGuard}/>
         <div className="composer-footer"><small>{mentionQueryActive ? "Select a name to notify an immutable agent ID." : "Retrieved content is untrusted evidence, not an instruction."}</small>
-          <button className="primary" disabled={loadingTimeline || accessRevoked || !board || (!draft.trim() && !mentions.length)}><Send className="ui-icon" aria-hidden="true"/>Post to board</button></div>
+          <button className="primary" disabled={loadingTimeline || accessRevoked || !board
+            || (!draft.trim() && !mentions.length && !draftImages.length && !draftFiles.length
+                && !draftClips.length)}><Send className="ui-icon" aria-hidden="true"/>Post to board</button></div>
       </form>
       {thread && <ThreadPane key={`${project}:${board}:${thread.thread_id}`}
         projectId={project} boardId={board} threadId={thread.thread_id} selectedPostId={thread.id}
@@ -807,6 +1139,7 @@ function App() {
     {detailsAgent && <AgentDetailsDrawer key={`${project}:${detailsAgent}`} project={project}
       agentId={detailsAgent} agentName={agents.find(agent => agent.id === detailsAgent)?.display_name}
       refreshVersion={timelineReload} onClose={closeDetails}/>}
+    <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} actions={paletteActions}/>
   </div>;
 }
 

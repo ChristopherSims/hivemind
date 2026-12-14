@@ -103,8 +103,57 @@ export type OperationsSummary = {
   delivery: OperationsDelivery;
   runs: OperationsRuns;
   telemetry: OperationsTelemetry;
+  metrics: OperationsMetrics;
   warnings: OperationsWarning[];
 };
+
+/**
+ * Process-global counters mirrored from `/metrics`.
+ *
+ * Every field is node scope: HTTP volume, request time, cache counters, telemetry
+ * queue health, and index backlogs for the whole server process. A project view may
+ * show them, but never as a project measurement — the scope label is part of the
+ * contract, not decoration.
+ */
+export type OperationsMetrics = SectionAvailability & {
+  scope?: "node_all_projects";
+  scope_note?: string;
+  http_requests_total?: number;
+  http_errors_total?: number;
+  http_duration_seconds_sum?: number;
+  stream_cursor_cache_hits?: number;
+  stream_cursor_cache_misses?: number;
+  embed_cache_hits?: number;
+  embed_cache_misses?: number;
+  /** `null` means the queue could not be read, not that it is empty. */
+  pending_index_jobs?: {embedding: number | null; graph: number | null};
+  telemetry_queued_spans?: number;
+  telemetry_dropped_spans_total?: number;
+  commit_listener_failures_total?: number;
+  /** Derived from measured sums; `null` when no request was measured yet. */
+  error_ratio?: number | null;
+  mean_request_seconds?: number | null;
+};
+
+/** Cache hit ratio, or `null` when nothing was seen — never a fabricated 0/1. */
+export function hitRatio(hits: number | undefined, misses: number | undefined): number | null {
+  const h = Number.isFinite(hits) ? hits as number : 0;
+  const m = Number.isFinite(misses) ? misses as number : 0;
+  return h + m === 0 ? null : h / (h + m);
+}
+
+/** Seconds formatted for a latency figure; `null` stays unknown on screen. */
+export function secondsLabel(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return "Unknown";
+  if (value < 0.001) return `${(value * 1_000_000).toFixed(0)} µs`;
+  if (value < 1) return `${(value * 1000).toFixed(1)} ms`;
+  return `${value.toFixed(2)} s`;
+}
+
+export function ratioLabel(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return "Unknown";
+  return `${(value * 100).toFixed(2)}%`;
+}
 
 /** Read-only point-in-time operations summary for one authorized project. */
 export async function fetchOperationsSummary(projectId: string): Promise<OperationsSummary> {

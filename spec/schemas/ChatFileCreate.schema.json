@@ -1,0 +1,65 @@
+{
+  "additionalProperties": false,
+  "description": "An opaque attachment for one chat message, board post, or run.\n\nUnlike ``ChatImageCreate`` nothing is parsed or rendered: the declared type\nmust be on the download-only allow list, the bytes are hashed for integrity,\nand a ``filename`` is stored for the ``Content-Disposition`` header.",
+  "properties": {
+    "project_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Project Id",
+      "type": "string"
+    },
+    "media_type": {
+      "enum": [
+        "text/plain",
+        "text/markdown",
+        "text/csv",
+        "application/json",
+        "application/pdf",
+        "application/zip"
+      ],
+      "title": "Media Type",
+      "type": "string"
+    },
+    "data_base64": {
+      "maxLength": 1048576,
+      "minLength": 8,
+      "title": "Data Base64",
+      "type": "string"
+    },
+    "filename": {
+      "maxLength": 255,
+      "minLength": 1,
+      "title": "Filename",
+      "type": "string"
+    },
+    "alt_text": {
+      "default": "",
+      "maxLength": 512,
+      "title": "Alt Text",
+      "type": "string"
+    },
+    "run_id": {
+      "anyOf": [
+        {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Run Id"
+    }
+  },
+  "required": [
+    "project_id",
+    "media_type",
+    "data_base64",
+    "filename"
+  ],
+  "title": "ChatFileCreate",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

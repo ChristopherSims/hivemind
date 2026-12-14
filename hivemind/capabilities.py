@@ -17,6 +17,7 @@ FEATURE_MODULES = (
     "message_push",
     "retrieval_runtime",
     "goal_orchestration",
+    "goal_board",
     "structured_handoffs",
     "capability_routing",
     "task_budgets",
@@ -36,6 +37,7 @@ FEATURE_MODULES = (
     "conflict_control_console",
     "privacy_audit",
     "agent_evidence",
+    "agent_studio",
 )
 INSTALLED_FEATURE_MODULES = FEATURE_MODULES
 

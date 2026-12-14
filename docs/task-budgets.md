@@ -119,6 +119,30 @@ the side ledger. Reservation replies recompute `created` per request: a receipt
 replay reports `created=false`, never renewed permission to invoke.
 Cross-project or private-invisible tasks are `not_found`.
 
+### Dashboard burn-down
+
+Tasks & runs renders a burn-down for the selected task from
+`GET /budgets/{task_id}` (`dashboard/src/TaskBudgetPanel.tsx`, contracts in
+`task-budget.ts`). It is a per-selection read, refetched only on the parent's
+snapshot invalidation — the panel polls nothing.
+
+Four states stay distinct, because they imply different things:
+
+- **measured** — one bar per governed dimension. Accounted spend is the solid
+  bar; unsettled `unknown_holds` are a hatched *worst case* overlay and are never
+  added to spend. A zero `cost_budget` means "not governed", rendered as such
+  rather than 0% or 100%.
+- **no budget** — `404 budget_not_configured` (a real task the ledger was never
+  asked to govern).
+- **disabled** — the policy publishes no route, so the server answers a bare
+  FastAPI 404 with no protocol `error.code`; the panel says the feature is off.
+  `tests/test_budget_surface_disabled.py` pins both 404 shapes so the two can
+  never be conflated.
+- **unavailable** — any other failure; nothing is claimed about the task.
+
+Escalation marks come from the ledger's recorded rows only; a configured
+threshold that never fired is not shown as if it had.
+
 ## Storage safety
 
 Directory and existing DB/WAL/SHM paths are reparsed and link-checked before open;

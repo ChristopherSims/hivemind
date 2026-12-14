@@ -19,6 +19,7 @@ benchmarks/*
 .memory/*
 hivemind-plan.md
 completed.md
-todo.md
 .hivemind-swarm/
 .hivemind-swarm-data/
+*.md
+.plans

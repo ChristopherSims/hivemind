@@ -28,10 +28,22 @@ OPERATION_DESCRIPTORS = {
                          "limits": "Traces only, not metrics/logs; no authoritative task or recovery decisions."},
 }
 _PARENT = contextvars.ContextVar("hivemind_trace_parent", default=None)
+
+
+def current_traceparent() -> str | None:
+    """Return a W3C ``traceparent`` header value for the active span, if any."""
+    parent = _PARENT.get()
+    if not parent:
+        return None
+    trace_id, span_id = parent
+    return f"00-{trace_id}-{span_id}-01"
 _IDENTITY = re.compile(r"^(?:project|agent|run|task|exec|execution|control|msg|memory|claim)_"
                        r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 _ATTRIBUTES = {"project_id", "agent_id", "run_id", "task_id", "execution_id", "control_id", "message_id"}
+_GEN_AI_STR_ATTRIBUTES = {"gen_ai.operation.name", "gen_ai.system", "gen_ai.request.model"}
+_GEN_AI_INT_ATTRIBUTES = {"gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens"}
 _NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{0,95}$")
+_GEN_AI_LABEL = re.compile(r"^[A-Za-z0-9_./:-]{1,96}$")
 
 
 @dataclass(frozen=True)
@@ -73,7 +85,7 @@ class Telemetry:
         self.policy = policy or TelemetryPolicy()
         self.transport = transport
         self.lock, self.export_lock = threading.RLock(), threading.Lock()
-        self.db, self.dropped = None, 0
+        self.db, self.dropped, self._queued_count = None, 0, 0
         if self.policy.enabled:
             directory = Path(self.policy.directory)
             if not directory.is_absolute():
@@ -88,6 +100,7 @@ class Telemetry:
             self.db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
             self.db.execute("PRAGMA journal_mode=WAL")
             self.db.execute("CREATE TABLE IF NOT EXISTS spans(id INTEGER PRIMARY KEY,project TEXT,body TEXT)")
+            self._queued_count = self.db.execute("SELECT COUNT(*) FROM spans").fetchone()[0]
 
     @contextmanager
     def span(self, name, **attributes):
@@ -111,6 +124,11 @@ class Telemetry:
             attrs = [{"key": "hivemind." + key, "value": {"stringValue": value}}
                      for key, value in attributes.items()
                      if key in _ATTRIBUTES and isinstance(value, str) and _IDENTITY.fullmatch(value)]
+            for key, value in attributes.items():
+                if key in _GEN_AI_STR_ATTRIBUTES and isinstance(value, str) and _GEN_AI_LABEL.fullmatch(value):
+                    attrs.append({"key": key, "value": {"stringValue": value}})
+                elif key in _GEN_AI_INT_ATTRIBUTES and type(value) is int and value >= 0:
+                    attrs.append({"key": key, "value": {"intValue": str(value)}})
             value = {"traceId": trace_id, "spanId": span_id, "name": name, "kind": 1,
                      "startTimeUnixNano": str(started), "endTimeUnixNano": str(time.time_ns()),
                      "attributes": attrs, "status": {"code": 2 if failed else 1}}
@@ -121,13 +139,14 @@ class Telemetry:
                 with self.lock:
                     if self.db is None:
                         self.dropped += 1
-                    elif self.db.execute("SELECT COUNT(*) FROM spans").fetchone()[0] >= self.policy.max_spans:
+                    elif self._queued_count >= self.policy.max_spans:
                         self.dropped += 1
                     else:
                         project = attributes.get("project_id")
                         project = project if isinstance(project, str) and _IDENTITY.fullmatch(project) else None
                         self.db.execute("INSERT INTO spans(project,body) VALUES(?,?)",
                                         (project, canonical(value)))
+                        self._queued_count += 1
             except Exception:
                 self.dropped += 1
 
@@ -165,6 +184,7 @@ class Telemetry:
                 raise RuntimeError("Partial or malformed collector response; batch remains queued")
             with self.lock:
                 self.db.executemany("DELETE FROM spans WHERE id=?", [(row[0],) for row in rows])
+                self._queued_count = max(0, self._queued_count - len(rows))
             return {"exported": len(rows), "remaining": self.status(project_id)["queued"]}
         finally:
             self.export_lock.release()

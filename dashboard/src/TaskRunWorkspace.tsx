@@ -16,6 +16,8 @@
 // sent. Revision conflicts are surfaced, never retried.
 import React, {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {api, ApiError} from "./api";
+import {GraphView} from "./GraphView";
+import {TaskBudgetPanel} from "./TaskBudgetPanel";
 import {
   BlockedRequestView,
   HistoryEntry,
@@ -46,6 +48,13 @@ export interface TaskRunWorkspaceProps {
   permissionKey?: string;
   onError?: (message: string) => void;
   onOpenAgent?: (id: string) => void;
+  /**
+   * Task to select after the next load. Used by the goal board to open a plan
+   * task inside the canonical workspace rather than re-implementing its detail
+   * pane. Consuming it resets it through `onFocusConsumed`.
+   */
+  focusTask?: string | null;
+  onFocusConsumed?: () => void;
 }
 
 const TASK_PAGE_SIZE = 100;
@@ -68,12 +77,14 @@ interface PendingAction {
 }
 
 export function TaskRunWorkspace(props: TaskRunWorkspaceProps) {
-  const {project, role, agents, refreshVersion = 0, permissionKey = "", onError, onOpenAgent} = props;
+  const {project, role, agents, refreshVersion = 0, permissionKey = "", onError, onOpenAgent,
+    focusTask = null, onFocusConsumed} = props;
   const [page, setPage] = useState<WorkspacePage | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
+  const [layoutMode, setLayoutMode] = useState<"list" | "dag">("list");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<Record<string, unknown> | null>(null);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
@@ -262,6 +273,18 @@ export function TaskRunWorkspace(props: TaskRunWorkspaceProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refreshVersion]);
 
+  // A task handed in from another view (the goal board). Select it through the
+  // same fenced path the list uses, then tell the parent it was consumed so a
+  // refresh cannot keep re-opening it.
+  const consumedFocus = useRef<string | null>(null);
+  useEffect(() => {
+    if (!focusTask || !page || consumedFocus.current === focusTask) return;
+    if (!page.tasks.some(task => task.id === focusTask)) return;
+    consumedFocus.current = focusTask;
+    void select(focusTask);
+    onFocusConsumed?.();
+  }, [focusTask, page, select, onFocusConsumed]);
+
   // ---- explicit canonical mutations ------------------------------------------
 
   const openReconcile = useCallback((task: WorkspaceTask, action: string) => {
@@ -417,11 +440,38 @@ export function TaskRunWorkspace(props: TaskRunWorkspaceProps) {
         <option value="">All statuses</option>
         {statuses.map(status => <option key={status} value={status}>{status}</option>)}
       </select>
+      <div className="trw-view-toggle" role="group" aria-label="Task view mode">
+        <button type="button" className={layoutMode === "list" ? "active" : ""}
+          aria-pressed={layoutMode === "list"} onClick={() => setLayoutMode("list")}>List</button>
+        <button type="button" className={layoutMode === "dag" ? "active" : ""}
+          aria-pressed={layoutMode === "dag"} onClick={() => setLayoutMode("dag")}>DAG</button>
+      </div>
     </div>
 
     {error && <p className="trw-error" role="alert" data-testid="trw-read-error">{error}</p>}
     {actionError && !pending &&
       <p className="trw-error" role="alert" data-testid="trw-action-error">{actionError}</p>}
+
+    {layoutMode === "dag" && (
+      <GraphView
+        ariaLabel="Task dependency graph"
+        selectedId={selectedId}
+        onSelect={id => void select(id === selectedId ? null : id)}
+        nodes={visible.map(task => ({
+          id: task.id,
+          label: task.title,
+          subtitle: progressLabel(task),
+          status: task.status,
+        }))}
+        edges={visible.flatMap(task =>
+          task.depends_on.map(depId => ({
+            source: depId,
+            target: task.id,
+            label: "blocks",
+          })),
+        )}
+      />
+    )}
 
     <div className="trw-body">
       <ul className="trw-list" data-testid="trw-task-list">
@@ -496,6 +546,9 @@ export function TaskRunWorkspace(props: TaskRunWorkspaceProps) {
           <p className="trw-note">Explanation only — {selected.blocked.authority?.replace(/_/g, " ")}.</p>
         </section>}
 
+        <TaskBudgetPanel project={project} taskId={selected.id} refreshVersion={refreshVersion}
+          permissionKey={permissionKey} onError={onError}/>
+
         <section className="trw-history" data-testid="trw-history">
           <h4>Execution &amp; attempt history
             ({historyPage?.total ?? selected.execution_history_count})</h4>
@@ -552,7 +605,13 @@ export function TaskRunWorkspace(props: TaskRunWorkspaceProps) {
       </section>}
 
     {pending && <div className="trw-dialog" role="dialog" aria-modal="true"
-      data-testid="trw-confirm-dialog">
+      data-testid="trw-confirm-dialog"
+      onKeyDown={event => {
+        if (event.key === "Escape" && !actionBusy) {
+          event.preventDefault();
+          cancelPending();
+        }
+      }}>
       <PendingDialog pending={pending} agents={agents} busy={actionBusy} error={actionError}
         onCancel={cancelPending} onSubmit={draft => void submitPending(draft)}/>
     </div>}

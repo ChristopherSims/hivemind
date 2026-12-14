@@ -174,3 +174,43 @@ is the equivalent in-process helper for the parent worker wiring. Contract:
 - The checkpoint sanitizer is a credential-pattern heuristic, not a proof that
   arbitrary sensitive prose is excluded; the visibility blinding above is the
   primary confidentiality control.
+
+
+## Dashboard inbox
+
+The Goals tab renders a handoff inbox (`dashboard/src/HandoffInbox.tsx`, contracts
+in `handoff-inbox.ts`) over `GET /v1/structured-handoffs?project_id=…`. It adds no
+protocol surface: offering and context consumption stay on the canonical
+endpoints; the inbox only lists and decides.
+
+Three server-computed shapes are kept distinct:
+
+- cleared viewer with current sources → summary and counts, `context_available: true`;
+- cleared viewer but stale/invisible sources → identity and state only, with the
+  server's `context_note` shown verbatim (never a guess at suppressed content);
+- blind project member → `BLIND_FIELDS` only, `freshness.checked: false`, and copy
+  that says the summary is *withheld*, not empty.
+
+Decisions mirror the server's own rules: the recipient may accept or reject a
+pending offer; the sender may revoke a pending or unconsumed-accepted one; an
+administrator may act for either. Accept requires a **live run**, and when the
+offer pins ``recipient_run_id`` (any ownership transfer), that exact run is the only
+acceptable one — the server refuses any other with ``recipient_run_mismatch``. The
+control is disabled with that reason rather than substituting another live run.
+
+Every decision sends ``expected_revision`` from the row and, for accept,
+``recipient_run_id``. The reply is the server's reauthorized view and replaces the
+row directly; a ``409`` is surfaced and triggers one reload, never a retry loop. A
+decision moves the row out of "Awaiting decision", so the inbox follows it into the
+unfiltered view instead of showing an empty pane.
+
+Registered as `dashboard.handoffs`. Reads reauthenticate under the store lock and
+re-check project access; a failed list clears the inbox rather than leaving stale
+offers on screen.
+
+A dashboard session carries no agent identity (`/v1/me` returns only
+`principal_id/role/project_id`), so the recipient/sender scopes cannot be honestly
+applied. The inbox therefore has no "me" default in that case: it opens
+project-wide with a note saying so, and offers no scope control it could not
+honour. Cleared-vs-blind still comes from the server, so such a viewer sees each
+row's actual clearance rather than a guessed one.

@@ -84,8 +84,9 @@ test("Radix tooltips describe details without interfering with keyboard access",
   const card = page.locator(".roster-card").first();
   const details = card.locator(".roster-details-button");
   const closeName = (await details.getAttribute("aria-label"))!.replace("Details for ", "Close ") + " details";
-  await card.locator(".agent-name").focus();
-  await page.keyboard.press("Tab");
+  // The live strip adds its own controls to the card, so the tooltip contract is
+  // verified on the details control itself rather than by tab adjacency.
+  await details.focus();
   await expect(details).toBeFocused();
   await expect(page.getByRole("tooltip")).toHaveText("Review tasks, run health, and evidence");
   await page.keyboard.press("Escape");
@@ -145,7 +146,7 @@ for (const width of [390, 1280]) {
     await page.getByRole("button", {name: "Open workspace"}).click();
     await expect(page.locator("header .connection")).toHaveText("Live");
     for (const [name, selector] of [["Context explorer", ".context-explorer"], ["Operations", ".operations-dashboard"],
-      ["Tasks & runs", ".trw"]]) {
+      ["Goals", ".goal-board"], ["Tasks & runs", ".trw"], ["Live studio", ".studio"]]) {
       await page.getByRole("button", {name, exact: true}).click();
       await expect(page.locator(selector)).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();

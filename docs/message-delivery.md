@@ -93,3 +93,42 @@ application-level deduplication. It does not renew leases or guarantee exactly-o
 MCP provides `hivemind_claim_message`, `hivemind_ack_message`, and
 `hivemind_fail_message`, alongside the existing non-mutating inbox reader.
 No paid agent execution is required for these features or their automated tests.
+
+
+## Delivery-queue inspector
+
+The Operations tab renders a delivery inspector (`dashboard/src/DeliveryInspector.tsx`,
+contracts in `delivery-inspector.ts`) over `GET /v1/projects/{id}/conversations`:
+each row carries the server's own derived `delivery_status`
+(`available`/`leased`/`retry_wait`/`dead_letter`/`expired`/`acked`), so the view
+groups and explains; it never recomputes a state.
+
+Honesty rules:
+
+- Only `dead_letter` and `expired` are flagged as needing an operator. Leased and
+  retry-wait rows are normal operation, and a lease with no `claim_until` reads
+  "lease expiry unknown" rather than "expired".
+- A `retry_wait` row with no `next_attempt_at` reads "next attempt time unknown"; it
+  is never shown as "due now".
+- The queue is a **bounded window of messages this principal may read**, not a
+  global total. The inspector follows the canonical `next_before` cursor (a
+  `created_seq`) for up to five 100-row pages and then says, in the header, that
+  counts cover only that window. A dead-letter row older than the examined pages is
+  therefore never silently omitted. State filtering is client-side over the rows
+  already read, so it cannot reach an unexamined message; the notice says so and
+  points at requeue-by-id instead of promising a filter that would only hide rows.
+
+Access and mutation:
+
+- `GET /v1/conversations` requires an administrator/observer grant. An agent
+  principal is refused even for its own conversation — the per-agent route applies
+  the same observer gate — so the inspector does not attempt the request at all for
+  an agent or a plain human, and states the refusal instead of an empty queue.
+- **Requeue** is the only operator action, offered solely for a dead-letter message
+  to an administrator or a party to it (`POST /v1/messages/{id}:requeue`). It is
+  fenced on the message revision; a `409`/`412` is surfaced and triggers one reload.
+  An unrelated principal receives `404`, not `403`, because the message is invisible
+  to it — the affordance and the server agree on that.
+- Lease renewal and forced attempts are runtime behaviour; no control offers them.
+- Every refusal is a definite code: `message_not_dead_letter` (409),
+  `revision_conflict` (412), `not_found` (404 for a non-party).

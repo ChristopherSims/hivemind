@@ -10,6 +10,7 @@
 import React from "react";
 import type {PostSegment} from "./useOptimisticPosts";
 import type {OptimisticPost as OptimisticPostRow} from "./useOptimisticPosts";
+import {SegmentList} from "./SegmentList";
 import "./optimistic-posts.css";
 
 export type OptimisticPostProps = {
@@ -25,12 +26,8 @@ export type OptimisticPostProps = {
 };
 
 function renderSegments(segments: PostSegment[] | undefined, renderMention?: OptimisticPostProps["renderMention"]) {
-  if (!segments?.length) return null;
-  return segments.map((segment, index) => segment.kind === "text"
-    ? <React.Fragment key={index}>{segment.text}</React.Fragment>
-    : <React.Fragment key={index}>{renderMention
-      ? renderMention(segment.agent_id)
-      : `@${segment.agent_id} `}</React.Fragment>);
+  // An optimistic row may predate the attach, so every attachment is `pending`.
+  return <SegmentList segments={segments} renderMention={renderMention} pending/>;
 }
 
 export function OptimisticPost({row, onRetry, onCancel, renderMention, label}: OptimisticPostProps) {

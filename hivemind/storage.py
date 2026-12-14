@@ -8,11 +8,28 @@ import time
 import uuid
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
 import sqlite_vec
 from .models import utc_timestamp
+
+
+@dataclass(frozen=True)
+class RetentionPolicy:
+    """Bounded canonical storage retention policy for ``Store.compact``."""
+    max_commands: int = 50_000
+    max_audit_rows: int = 50_000
+    max_events_per_project: int = 100_000
+    keep_versions_per_resource: int = 20
+    wal_checkpoint: bool = True
+
+    def __post_init__(self):
+        for field in ("max_commands", "max_audit_rows", "max_events_per_project", "keep_versions_per_resource"):
+            val = getattr(self, field)
+            if type(val) is not int or val < 1:
+                raise ValueError(f"RetentionPolicy.{field} must be a positive integer")
 
 
 def uid(prefix):
@@ -74,9 +91,14 @@ class Store:
         self.db.execute("PRAGMA synchronous=FULL")
         self.db.execute("PRAGMA foreign_keys=ON")
         self.db.execute("PRAGMA busy_timeout=5000")
+        self.db.execute("PRAGMA cache_size=-16000")
+        self.db.execute("PRAGMA temp_store=MEMORY")
         self.db.enable_load_extension(True)
         sqlite_vec.load(self.db)
         self.db.enable_load_extension(False)
+        self._read_local = threading.local()
+        self._read_conns: list[sqlite3.Connection] = []
+        self._read_conns_lock = threading.Lock()
         # Restored snapshots carry a restore_hold marker: their old Nexus/delivery
         # lease authority was invalidated offline and must never serve again until an
         # operator explicitly releases the hold after fresh verification.
@@ -95,71 +117,40 @@ class Store:
         self.team_access = TeamAccess(self)
 
     def _initialize_schema(self):
-        existing = self.db.execute(
-            "SELECT 1 FROM sqlite_master WHERE name='migrations' AND type='table'").fetchone()
-        if existing and (self.db.execute("SELECT max(version) FROM migrations").fetchone()[0] or 0) > 6:
-            raise Problem("schema_version_unsupported")
-        self.db.executescript("""
-        BEGIN IMMEDIATE;
-        CREATE TABLE IF NOT EXISTS migrations(version INTEGER PRIMARY KEY);
-        INSERT OR IGNORE INTO migrations VALUES(1);
-        CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY, title TEXT NOT NULL, seq INTEGER NOT NULL DEFAULT 0,
-          epoch INTEGER NOT NULL DEFAULT 0);
-        CREATE TABLE IF NOT EXISTS principals(id TEXT PRIMARY KEY, token_hash TEXT UNIQUE NOT NULL, role TEXT NOT NULL,
-          project TEXT REFERENCES projects(id), agent TEXT, coordinator INTEGER DEFAULT 0,
-          capture_authority INTEGER DEFAULT 0);
-        CREATE TABLE IF NOT EXISTS resources(id TEXT PRIMARY KEY, kind TEXT NOT NULL,
-          project TEXT NOT NULL REFERENCES projects(id), owner TEXT NOT NULL, private_agent TEXT,
-          revision INTEGER NOT NULL, seq INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, body TEXT NOT NULL);
-        CREATE INDEX IF NOT EXISTS resources_project_kind ON resources(project,kind,deleted);
-        CREATE TABLE IF NOT EXISTS versions(id TEXT, revision INTEGER, body TEXT NOT NULL,
-          PRIMARY KEY(id, revision));
-        CREATE TABLE IF NOT EXISTS events(project TEXT REFERENCES projects(id), id TEXT,
-          seq INTEGER, source TEXT, source_seq INTEGER, hash TEXT, body TEXT, result TEXT,
-          PRIMARY KEY(project,id), UNIQUE(project,source,source_seq));
-        CREATE TABLE IF NOT EXISTS commands(principal TEXT, operation TEXT, key TEXT, hash TEXT, response TEXT,
-          PRIMARY KEY(principal,operation,key));
-        CREATE TABLE IF NOT EXISTS jobs(id INTEGER PRIMARY KEY AUTOINCREMENT, project TEXT, seq INTEGER,
-          resource TEXT, revision INTEGER, kind TEXT, state TEXT DEFAULT 'pending', attempts INTEGER DEFAULT 0,
-          error TEXT, UNIQUE(resource,revision,kind));
-        CREATE TABLE IF NOT EXISTS relations(project TEXT, source TEXT, target TEXT, kind TEXT,
-          PRIMARY KEY(project,source,target,kind));
-        CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY, principal TEXT REFERENCES principals(id),
-          csrf_hash TEXT, expires REAL);
-        CREATE TABLE IF NOT EXISTS audit(id TEXT PRIMARY KEY, principal TEXT, operation TEXT, resource TEXT, time TEXT);
-        CREATE TABLE IF NOT EXISTS run_task_access(run TEXT,task TEXT,PRIMARY KEY(run,task));
-        CREATE TABLE IF NOT EXISTS conversation_reads(principal TEXT REFERENCES principals(id),
-          project TEXT REFERENCES projects(id), message TEXT REFERENCES resources(id), read_at TEXT NOT NULL,
-          PRIMARY KEY(principal,message));
-        CREATE TABLE IF NOT EXISTS memory_extractions(fingerprint TEXT PRIMARY KEY,
-          memory TEXT REFERENCES resources(id), agent TEXT NOT NULL);
-        CREATE VIRTUAL TABLE IF NOT EXISTS lexical USING fts5(id UNINDEXED, project UNINDEXED, text);
-        CREATE TABLE IF NOT EXISTS vector_chunks(id INTEGER PRIMARY KEY, resource TEXT, revision INTEGER,
-          project TEXT, chunk INTEGER, text TEXT, UNIQUE(resource,revision,chunk));
-        CREATE VIRTUAL TABLE IF NOT EXISTS vectors USING vec0(
-          chunk_id INTEGER PRIMARY KEY, embedding float[768], project TEXT partition key);
-        """)
-        columns = {row["name"] for row in self.db.execute("PRAGMA table_info(projects)").fetchall()}
-        if "path_case_sensitive" not in columns:
-            self.db.execute(
-                f"ALTER TABLE projects ADD COLUMN path_case_sensitive INTEGER NOT NULL DEFAULT {int(os.name != 'nt')}")
-            self.db.execute("UPDATE projects SET path_case_sensitive=?", (int(os.name != "nt"),))
-        self.db.execute("INSERT OR IGNORE INTO migrations VALUES(2)")
-        self.db.execute("INSERT OR IGNORE INTO migrations VALUES(3)")
-        self.db.execute("INSERT OR IGNORE INTO migrations VALUES(4)")
-        # Retained run observations/events can outlive an assignment. A later
-        # move to a public task must not disclose observations from a private one.
-        self.db.execute("""
-            INSERT OR IGNORE INTO run_task_access(run,task)
-            SELECT v.id,json_extract(v.body,'$.task_id') FROM versions v
-            JOIN resources r ON r.id=v.id WHERE r.kind='run'
-            AND json_type(v.body,'$.task_id')='text'
-        """)
-        self.db.execute("INSERT OR IGNORE INTO migrations VALUES(5)")
-        from .projection_rebuild import install
-        install(self.db)
-        self.db.execute("INSERT OR IGNORE INTO migrations VALUES(6)")
-        self.db.execute("COMMIT")
+        from .migrations import apply_migrations
+        apply_migrations(self.db)
+
+    def read_connection(self) -> sqlite3.Connection:
+        """Return a thread-local read-only WAL connection for concurrent reads."""
+        conn = getattr(self._read_local, "conn", None)
+        if conn is not None:
+            return conn
+        path = self.directory / "canonical.sqlite"
+        conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA query_only=ON")
+        conn.execute("PRAGMA busy_timeout=5000")
+        conn.execute("PRAGMA cache_size=-16000")
+        conn.execute("PRAGMA temp_store=MEMORY")
+        conn.enable_load_extension(True)
+        sqlite_vec.load(conn)
+        conn.enable_load_extension(False)
+        self._read_local.conn = conn
+        with self._read_conns_lock:
+            self._read_conns.append(conn)
+        return conn
+
+    @contextmanager
+    def read_tx(self):
+        """Explicit read-only Unit-of-Work on a pooled WAL connection."""
+        conn = self.read_connection()
+        yield conn
+
+    @contextmanager
+    def write_tx(self):
+        """Explicit serialized write Unit-of-Work."""
+        with self.transaction():
+            yield self.db
 
     @contextmanager
     def acting_as(self, principal):
@@ -211,7 +202,68 @@ class Store:
 
     def close(self):
         self._commit_listeners.clear()
+        with self._read_conns_lock:
+            for conn in self._read_conns:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+            self._read_conns.clear()
+        self._read_local = threading.local()
         self.db.close()
+
+    def compact(self, policy: RetentionPolicy | None = None) -> dict:
+        """Apply bounded retention compaction without breaking canonical integrity.
+
+        Prunes excess ``commands``, ``audit``, ``events``, and superseded
+        ``versions`` (always preserving revision 1 for ``message``/``board_post``
+        ``created_seq`` lineage and the latest ``keep_versions_per_resource``
+        revisions per resource), then checkpoints WAL and runs ``PRAGMA optimize``.
+        """
+        policy = policy or RetentionPolicy()
+        removed = {"commands": 0, "audit": 0, "events": 0, "versions": 0, "wal_checkpoint": False}
+        with self.transaction():
+            cmd_count = self.db.execute("SELECT COUNT(*) FROM commands").fetchone()[0]
+            if cmd_count > policy.max_commands:
+                excess = cmd_count - policy.max_commands
+                cur = self.db.execute(
+                    "DELETE FROM commands WHERE rowid IN (SELECT rowid FROM commands ORDER BY rowid ASC LIMIT ?)",
+                    (excess,))
+                removed["commands"] = cur.rowcount
+            audit_count = self.db.execute("SELECT COUNT(*) FROM audit").fetchone()[0]
+            if audit_count > policy.max_audit_rows:
+                excess = audit_count - policy.max_audit_rows
+                cur = self.db.execute(
+                    "DELETE FROM audit WHERE rowid IN (SELECT rowid FROM audit ORDER BY rowid ASC LIMIT ?)",
+                    (excess,))
+                removed["audit"] = cur.rowcount
+            for (proj_id,) in self.db.execute("SELECT id FROM projects").fetchall():
+                ev_count = self.db.execute(
+                    "SELECT COUNT(*) FROM events WHERE project=?", (proj_id,)).fetchone()[0]
+                if ev_count > policy.max_events_per_project:
+                    excess = ev_count - policy.max_events_per_project
+                    cur = self.db.execute(
+                        "DELETE FROM events WHERE rowid IN ("
+                        "SELECT rowid FROM events WHERE project=? ORDER BY seq ASC LIMIT ?)",
+                        (proj_id, excess))
+                    removed["events"] += cur.rowcount
+            # Keep revision 1 (original created_seq lineage) and the latest N revisions per resource.
+            cur = self.db.execute(
+                """DELETE FROM versions WHERE revision > 1 AND (id, revision) NOT IN (
+                    SELECT id, revision FROM (
+                        SELECT id, revision,
+                               ROW_NUMBER() OVER (PARTITION BY id ORDER BY revision DESC) AS rn
+                        FROM versions
+                    ) WHERE rn <= ?
+                )""",
+                (policy.keep_versions_per_resource,))
+            removed["versions"] = cur.rowcount
+        with self.lock:
+            self.db.execute("PRAGMA optimize")
+            if policy.wal_checkpoint:
+                self.db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+                removed["wal_checkpoint"] = True
+        return removed
 
     def project(self, project):
         row = self.db.execute("SELECT * FROM projects WHERE id=?", (project,)).fetchone()
@@ -244,6 +296,22 @@ class Store:
         if row["kind"] == "message":
             body = json.loads(row["body"])
             return principal["role"] in ("admin", "observer") or principal["agent"] in (body["from"], body["to"])
+        if row["kind"] in ("chat_image", "chat_file", "chat_media"):
+            # Unattached uploads stay visible to their uploader only; once a post,
+            # message, or run claims the attachment, that parent's audience
+            # governs it. Images and files share this rule so an attachment can
+            # never outlive or outgrow the thing that published it.
+            body = json.loads(row["body"])
+            target = body.get("attached_to")
+            if not target:
+                return principal["role"] == "admin" or row["owner"] == principal["id"]
+            try:
+                parent = self.raw(target["id"])
+            except Problem:
+                return False
+            if parent["kind"] != target.get("kind"):
+                return False
+            return self.visible(parent, principal)
         return True
 
     def get(self, resource_id, principal, kind=None, review_memory=False):
@@ -440,6 +508,13 @@ class Store:
         self.db.execute("DELETE FROM versions WHERE id=?", (resource_id,))
         self.db.execute("DELETE FROM conversation_reads WHERE message=?", (resource_id,))
         self.db.execute("DELETE FROM lexical WHERE id=?", (resource_id,))
+        if row["kind"] == "chat_image":
+            # Bytes never outlive the resource that describes them.
+            self.db.execute("DELETE FROM image_data WHERE id=?", (resource_id,))
+        if row["kind"] == "chat_file":
+            self.db.execute("DELETE FROM file_data WHERE id=?", (resource_id,))
+        if row["kind"] == "chat_media":
+            self.db.execute("DELETE FROM media_data WHERE id=?", (resource_id,))
         self.db.execute("UPDATE commands SET response=? WHERE json_extract(response,'$.id')=?",
                         (canonical({"id": resource_id, "deleted": True}), resource_id))
         for job in ("embedding", "graph"):
@@ -499,7 +574,8 @@ class Store:
 def searchable(body):
     content = body.get("content", {})
     if content.get("segments"):
-        text = " ".join(s.get("text", "") for s in content["segments"])
+        # Images carry no indexable text; only text segments contribute.
+        text = " ".join(segment.get("text") or "" for segment in content["segments"])
     else:
-        text = content.get("text", "")
+        text = content.get("text") or ""
     return " ".join(str(body.get(k, "")) for k in ("title", "display_name", "description", "intent")) + " " + text

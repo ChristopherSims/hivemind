@@ -1,7 +1,7 @@
 from datetime import datetime
 import math
 from pathlib import PurePosixPath
-from typing import Annotated, Literal
+from typing import Annotated, ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -14,9 +14,15 @@ UTCDateTime = Annotated[str, Field(pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2
 class Model(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False, strict=True)
 
+    # Top-level fields that carry an already-bounded binary payload (base64)
+    # instead of prose. They declare their own ``max_length``; the inline-string
+    # rule exists to keep canonical JSON small, which their own cap enforces.
+    BYTE_LIMIT_EXEMPT: ClassVar[frozenset[str]] = frozenset()
+
     @model_validator(mode="after")
     def byte_limits(self):
-        pending = list(self.__dict__.values())
+        pending = [value for name, value in self.__dict__.items()
+                   if name not in type(self).BYTE_LIMIT_EXEMPT]
         while pending:
             value = pending.pop()
             if isinstance(value, str) and len(value.encode()) > 65536:
@@ -40,16 +46,48 @@ class Ref(Model):
 
 
 class Segment(Model):
-    kind: Literal["text", "agent_mention"]
+    """One ordered piece of rich content.
+
+    An ``image`` or ``file`` segment references a canonical ``chat_image`` or
+    ``chat_file`` row; bytes never travel inside the message body, so every read
+    is authorized on its own and listing chat never loads file data. The optional
+    ``alt`` travels with the segment because it is authored prose for *this*
+    message: the canonical row is fetched as bytes, so nothing else would carry a
+    caption to a reader.
+
+    An image may be rendered by a browser; a file never is. That distinction is
+    in the canonical kinds, not in this shape, so a segment cannot ask for inline
+    rendering of something the server classified as a download.
+    """
+
+    kind: Literal["text", "agent_mention", "image", "file", "media"]
     text: Text | None = None
     agent_id: ID | None = None
+    image_id: ID | None = None
+    file_id: ID | None = None
+    media_id: ID | None = None
+    alt: Annotated[str, Field(max_length=512)] | None = None
 
     @model_validator(mode="after")
     def variant(self):
-        if self.kind == "text" and (self.text is None or self.agent_id is not None):
-            raise ValueError("Text segment requires text only")
-        if self.kind == "agent_mention" and (self.agent_id is None or self.text is not None):
-            raise ValueError("Mention segment requires agent_id only")
+        ids = (self.image_id, self.file_id, self.media_id)
+        if self.kind == "text":
+            if self.text is None or self.agent_id is not None or any(ids):
+                raise ValueError("Text segment requires text only")
+            if self.alt is not None:
+                raise ValueError("Only attachment segments carry alt text")
+        elif self.kind == "agent_mention":
+            if self.agent_id is None or self.text is not None or any(ids):
+                raise ValueError("Mention segment requires agent_id only")
+            if self.alt is not None:
+                raise ValueError("Only attachment segments carry alt text")
+        elif self.kind in ("image", "file", "media"):
+            own = {"image": self.image_id, "file": self.file_id, "media": self.media_id}[self.kind]
+            others = [field for field in ids if field is not None and field is not own]
+            if own is None or self.text is not None or self.agent_id is not None or others:
+                raise ValueError("Attachment segment requires exactly its own id")
+        else:
+            raise ValueError("Unknown segment kind")
         return self
 
 
@@ -63,7 +101,9 @@ class Content(Model):
         rich = self.media_type == "application/vnd.hivemind.chat+json"
         if rich != (self.segments is not None) or rich == (self.text is not None):
             raise ValueError("Content fields do not match media type")
-        size = len((self.text or "".join(s.text or s.agent_id or "" for s in self.segments or [])).encode())
+        size = len((self.text or "".join(
+            s.text or s.agent_id or s.image_id or s.file_id or s.media_id or s.alt or ""
+            for s in self.segments or [])).encode())
         if size > 65536:
             raise ValueError("Inline content too large")
         if len({s.agent_id for s in self.segments or [] if s.agent_id}) > 10:
@@ -380,8 +420,11 @@ class MessageCreate(Model):
     def reply(self):
         if self.type in ("response", "ack", "error", "cancel") and not self.in_reply_to:
             raise ValueError("Reply target required")
-        if self.content.segments is not None:
-            raise ValueError("Direct messages accept plain text or Markdown only")
+        # Mentions need a shared board; images are references that are
+        # authorized when fetched, so they are allowed on a direct message.
+        if self.content.segments is not None and any(
+                segment.kind == "agent_mention" for segment in self.content.segments):
+            raise ValueError("Direct messages accept plain text, Markdown, or attached images only")
         return self
 
 
@@ -618,4 +661,102 @@ class ArtifactCreate(Model):
     project_id: ID
     title: str = Field(min_length=1, max_length=512)
     content: Content
+    run_id: ID | None = None
+
+
+# Attachments that are never rendered by a browser. This is an allow list, not a
+# deny list: an unknown or active type is refused rather than served, so a file
+# segment can never become a script/HTML delivery channel.
+CHAT_FILE_MEDIA = Literal[
+    "text/plain", "text/markdown", "text/csv", "application/json",
+    "application/pdf", "application/zip",
+]
+CHAT_FILE_MAX_BYTES = 512 * 1024
+
+
+# Playable media. Narrower than "any audio/video": each entry has a container
+# sniff in ``chat_media`` and is served inline so a player can use it.
+CHAT_MEDIA_MEDIA = Literal[
+    "audio/mpeg", "audio/mp4", "audio/ogg", "audio/wav", "audio/webm",
+    "video/mp4", "video/webm", "video/ogg",
+]
+CHAT_MEDIA_MAX_BYTES = 8 * 1024 * 1024
+
+
+class ChatMediaCreate(Model):
+    """A playable audio/video attachment.
+
+    Bytes travel as ``raw`` (not base64): the 1 MiB JSON envelope cap is far below
+    a useful clip, so media has its own content type. The declared type is still
+    only a claim — ``chat_media.sniff_media_type`` must agree with it.
+    """
+
+    project_id: ID
+    media_type: CHAT_MEDIA_MEDIA
+    filename: Annotated[str, Field(min_length=1, max_length=255)]
+    alt_text: str = Field(default="", max_length=512)
+    run_id: ID | None = None
+
+    @field_validator("filename", mode="after")
+    @classmethod
+    def _filename(cls, value):
+        return ChatFileCreate._filename(value)
+
+
+class ChatFileCreate(Model):
+    """An opaque attachment for one chat message, board post, or run.
+
+    Unlike ``ChatImageCreate`` nothing is parsed or rendered: the declared type
+    must be on the download-only allow list, the bytes are hashed for integrity,
+    and a ``filename`` is stored for the ``Content-Disposition`` header.
+    """
+
+    BYTE_LIMIT_EXEMPT: ClassVar[frozenset[str]] = frozenset({"data_base64"})
+
+    project_id: ID
+    media_type: CHAT_FILE_MEDIA
+    data_base64: str = Field(min_length=8, max_length=CHAT_FILE_MAX_BYTES * 2)
+    filename: Annotated[str, Field(min_length=1, max_length=255)]
+    alt_text: str = Field(default="", max_length=512)
+    run_id: ID | None = None
+
+    @field_validator("filename", mode="after")
+    @classmethod
+    def _filename(cls, value):
+        # A client is supposed to send a bare name; a path or drive prefix is a
+        # caller bug, and silently rewriting it would hide that. Refuse instead.
+        name = value.strip()
+        if not name or name in (".", "..") or "\x00" in name or ":" in name \
+                or "/" in name or "\\" in name:
+            raise ValueError("Filename must be a plain name without a path")
+        # Quotes and CR/LF would escape the Content-Disposition header.
+        if any(char in name for char in '\r\n"'):
+            raise ValueError("Filename contains characters that are not allowed")
+        return name
+
+
+CHAT_IMAGE_MEDIA = Literal["image/png", "image/jpeg", "image/webp", "image/gif"]
+# Bounded by the HTTP JSON body cap (1 MiB): base64 inflates by 4/3, so an
+# upload this size plus envelope overhead always fits the canonical transport.
+CHAT_IMAGE_MAX_BYTES = 512 * 1024
+
+
+class ChatImageCreate(Model):
+    """An image uploaded for one chat message or board post.
+
+    The client declares a media type, but the server never trusts it: the bytes
+    are sniffed, the real type and dimensions are derived, and anything that is
+    not a small, well-formed image is refused.
+    """
+
+    BYTE_LIMIT_EXEMPT: ClassVar[frozenset[str]] = frozenset({"data_base64"})
+
+    project_id: ID
+    media_type: CHAT_IMAGE_MEDIA
+    data_base64: str = Field(min_length=8, max_length=CHAT_IMAGE_MAX_BYTES * 2)
+    alt_text: str = Field(default="", max_length=512)
+    # Attach straight to a run instead of leaving the upload unattached for a
+    # chat parent to claim. The run's audience then governs the bytes, which is
+    # what lets the live studio show an agent's own screenshots to whoever may
+    # already read that run. Uploading agent (or an administrator) only.
     run_id: ID | None = None

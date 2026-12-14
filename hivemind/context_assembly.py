@@ -129,6 +129,19 @@ def utf8_counter(text):
     return len(text.encode("utf-8"))
 
 
+def calibrated_token_estimate(text):
+    """Calibrated ~3.6 chars/token estimator for English/code when no exact tokenizer is cached."""
+    if not text:
+        return 0
+    return max(1, int(len(text) / 3.6 + 0.999) + 8)
+
+
+def calibrated_counter():
+    """Return a Counter backed by ``calibrated_token_estimate`` (explicitly marked fallback)."""
+    return Counter("calibrated_chars_estimate", calibrated_token_estimate,
+                   "calibrated_chars_per_token_estimate", False, True)
+
+
 def wrap_counter(value, identifier="injected"):
     """Normalize a caller-injected counter. Returns ``None`` for ``None``."""
     if value is None:

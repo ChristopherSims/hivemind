@@ -30,9 +30,9 @@ function Choices({label, items, value, change, max = 128}: {label: string;
   </fieldset>;
 }
 
-export function Administration({project, role, agents, onBeforeSelfMutation, onSelfRotation,
+export function Administration({project, role, agents, refreshVersion = 0, onBeforeSelfMutation, onSelfRotation,
   onSelfRevocation, onSelfMutationUnchanged, onCredentialError}: {project: string; role: string; agents: Person[];
-    onCredentialError?: (message: string) => void} &
+    refreshVersion?: number; onCredentialError?: (message: string) => void} &
     Pick<CredentialManagementProps, "onBeforeSelfMutation" | "onSelfRotation" | "onSelfRevocation" | "onSelfMutationUnchanged">) {
   const [section, setSection] = useState("teams");
   const [teams, setTeams] = useState<Team[]>([]);
@@ -129,9 +129,13 @@ export function Administration({project, role, agents, onBeforeSelfMutation, onS
         if (!disposed && current === workerVersion.current) { setWorkers([]); setWorkerAvailable(null); setError(String(e)); }
       } finally { pending = false; }
     }
-    const timer = window.setInterval(() => void poll(), 5000);
+    if (refreshVersion > 0) void poll();
+    // SSE invalidation drives refreshes; keep a visibility-gated fallback for worker health.
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void poll();
+    }, 15000);
     return () => { disposed = true; window.clearInterval(timer); };
-  }, [project, section, role, workerAvailable, busy]);
+  }, [project, section, role, workerAvailable, busy, refreshVersion]);
 
   async function loadPolicy(key: string) {
     const current = ++policyVersion.current;

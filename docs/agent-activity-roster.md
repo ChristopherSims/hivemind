@@ -33,3 +33,12 @@ derived run summary is not returned. Project authorization applies to the roster
 Status and summaries are canonical reported activity, not proof of an actual live
 process or successful work. Presence is `online` below 15 seconds since heartbeat,
 `stale` below 30 seconds, and `offline` thereafter.
+
+
+## Capture vs presence
+
+Presence answers *did this run heartbeat recently*; capture answers *did the runtime
+record every source event for this run*. They are independent: an online run may have
+recorded gaps, and an unmeasured capture path is not a healthy one. `agent-studio`
+reports both, and its honesty block states `presence_is_attestation: false` and
+`capture_health_is_measured: true`.

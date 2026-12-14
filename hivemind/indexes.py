@@ -9,11 +9,44 @@ import sqlite3
 import struct
 import threading
 import time
+from collections import OrderedDict
 
 import ladybug
 import sqlite_vec
 
 from .storage import Problem, canonical, searchable
+
+
+def structure_aware_chunks(text: str, max_chars: int = 3600, overlap_chars: int = 400) -> list[str]:
+    """Split text along Markdown headings and paragraph boundaries before falling back to char windows."""
+    if not text:
+        return [""]
+    if len(text) <= max_chars:
+        return [text]
+    blocks = [b for b in re.split(r"(?=\n#{1,6}\s)|\n\n+", text) if b]
+    chunks: list[str] = []
+    current = ""
+    for block in blocks:
+        if not current:
+            candidate = block
+        else:
+            candidate = current + "\n\n" + block
+        if len(candidate) <= max_chars:
+            current = candidate
+            continue
+        if current:
+            chunks.append(current)
+            tail = current[-overlap_chars:] if overlap_chars > 0 else ""
+            current = (tail + "\n\n" + block).strip() if tail else block
+        else:
+            current = block
+        while len(current) > max_chars:
+            chunks.append(current[:max_chars])
+            step = max(1, max_chars - overlap_chars)
+            current = current[step:]
+    if current:
+        chunks.append(current)
+    return chunks or [text]
 
 MODEL_ID = "google/embeddinggemma-2"
 MODEL_REVISION = "914f7f89142e33e77833254d9c9b90c3cef7303b"
@@ -88,13 +121,20 @@ class Gemma:
 
 
 class Indexes:
-    def __init__(self, store, encoder=None, *, graph_buffer_pool_size=64 * 1024 * 1024):
+    def __init__(self, store, encoder=None, *, graph_buffer_pool_size=64 * 1024 * 1024,
+                 reranker=None, embed_cache_size=4096):
         if (type(graph_buffer_pool_size) is not int
                 or not 16 * 1024 * 1024 <= graph_buffer_pool_size <= 4 * 1024 * 1024 * 1024):
             raise ValueError("Graph buffer pool must be 16 MiB..4 GiB")
         self.store = store
         self.encoder = encoder
+        self.reranker = reranker
         self.lock = threading.RLock()
+        self._embed_cache: OrderedDict[str, list[tuple[str, bytes]]] = OrderedDict()
+        self._embed_cache_limit = max(0, int(embed_cache_size))
+        self._embed_cache_lock = threading.Lock()
+        self.embed_cache_hits = 0
+        self.embed_cache_misses = 0
         # Process-local cursor signing key; cursors are only meaningful to this instance
         # and fail closed (cursor_invalid) after a restart.
         self._cursor_secret = secrets.token_bytes(32)
@@ -139,6 +179,33 @@ class Indexes:
             if self.graph_db:
                 self.graph_db.close()
             self.graph = self.graph_db = None
+
+    def metrics(self) -> dict:
+        with self._embed_cache_lock:
+            return {
+                "embed_cache_hits": self.embed_cache_hits,
+                "embed_cache_misses": self.embed_cache_misses,
+                "embed_cache_size": len(self._embed_cache),
+            }
+
+    def _encode_documents(self, title: str, text: str):
+        if self._embed_cache_limit <= 0:
+            return self.encoder.documents(title, text)
+        key = hashlib.sha256(f"{title}\0{text}".encode("utf-8")).hexdigest()
+        with self._embed_cache_lock:
+            cached = self._embed_cache.get(key)
+            if cached is not None:
+                self._embed_cache.move_to_end(key)
+                self.embed_cache_hits += 1
+                return list(cached)
+            self.embed_cache_misses += 1
+        vectors = self.encoder.documents(title, text)
+        with self._embed_cache_lock:
+            self._embed_cache[key] = list(vectors)
+            self._embed_cache.move_to_end(key)
+            while len(self._embed_cache) > self._embed_cache_limit:
+                self._embed_cache.popitem(last=False)
+        return vectors
 
     def close(self):
         if self.ro_db:
@@ -200,7 +267,7 @@ class Indexes:
                              and body["expires_at"] > time.time()))
                 if eligible and not self.encoder:
                     return False
-                vectors = (self.encoder.documents(body.get("title", body.get("display_name", "")), searchable(body))
+                vectors = (self._encode_documents(body.get("title", body.get("display_name", "")), searchable(body))
                            if eligible else [])
             else:
                 vectors = []
@@ -378,15 +445,12 @@ class Indexes:
                     break
                 before = rows[-1]["seq"]
                 examined += len(rows)
-                for row in rows:
-                    # TeamAccess traverses parents/policies on the canonical
-                    # connection. check_same_thread=False is not permission to
-                    # use that connection concurrently with other searches.
-                    # Lock only this short check, never encoding/vector ranking.
-                    with self.store.lock:
-                        visible = self.store.visible(dict(row), principal)
-                    if not visible:
-                        continue  # defense in depth; the SQL predicate is exact
+                # Batch canonical visibility check once per page (up to 512 rows)
+                # instead of acquiring store.lock per row.
+                row_dicts = [dict(row) for row in rows]
+                with self.store.lock:
+                    visible_rows = [rd for rd in row_dicts if self.store.visible(rd, principal)]
+                for row in visible_rows:
                     body = json.loads(row["body"])
                     if kind == "memory":
                         if body.get("status") != "verified":
@@ -590,6 +654,25 @@ class Indexes:
             for rank, resource in enumerate(ranking):
                 scores[resource] = scores.get(resource, 0) + 1 / (60 + rank + 1)
         ordered = sorted(((scores[r], r) for r in scores), key=lambda x: (-x[0], x[1]))
+        if self.reranker is not None and ordered:
+            top_k = ordered[:min(64, len(ordered))]
+            top_ids = [r for _, r in top_k]
+            placeholders = ",".join("?" for _ in top_ids)
+            text_rows, _ = self._ro_query(
+                f"SELECT id, body FROM resources WHERE id IN ({placeholders}) AND deleted=0",
+                top_ids, deadline)
+            texts = {row["id"]: searchable(json.loads(row["body"])) for row in text_rows}
+            candidates = [(rid, texts.get(rid, "")) for rid in top_ids]
+            try:
+                reranked = self.reranker(request.query, candidates)
+                reranked_map = {rid: float(sc) for rid, sc in reranked}
+                reranked_top = sorted(
+                    ((reranked_map.get(rid, sc), rid) for sc, rid in top_k),
+                    key=lambda x: (-x[0], x[1]),
+                )
+                ordered = reranked_top + ordered[len(top_k):]
+            except Exception:
+                warnings.append("Reranker unavailable; RRF ranking preserved")
         meta = {"freshness": freshness, "warnings": warnings,
                 "scan": {"scan_limit": scan_limit, "rank_depth": depth,
                          "authorized_candidates": authorized_counts,
@@ -680,11 +763,28 @@ class Indexes:
     def query_graph(self, principal, request):
         nodes, edges, frontier = {}, {}, set(request.seed_ids)
         graph_fallback = self.graph is None
+        checked_nodes = {}
+
+        def _get_authorized_node(node_id):
+            if node_id in checked_nodes:
+                return checked_nodes[node_id]
+            try:
+                body = self.store.get(node_id, principal)
+            except Problem:
+                checked_nodes[node_id] = None
+                return None
+            if body["project_id"] != request.project_id:
+                checked_nodes[node_id] = None
+                return None
+            checked_nodes[node_id] = body
+            return body
+
         for seed in frontier:
             body = self.store.get(seed, principal)
             if body["project_id"] != request.project_id:
                 raise Problem("not_found", 404)
             nodes[seed] = body
+            checked_nodes[seed] = body
         if len(nodes) > request.max_nodes:
             raise Problem("graph_limit", 422)
         with self.lock:
@@ -700,26 +800,31 @@ class Indexes:
                                 RETURN a.id,b.id,r.kind LIMIT 200""",
                                 {"project": request.project_id, "seed": seed})
                             while result.has_next():
-                                neighbors.append(result.get_next())
+                                neighbors.append(tuple(result.get_next()))
                         except Exception:
                             graph_fallback = True
                     if graph_fallback:
-                        neighbors = self.store.db.execute(
-                            "SELECT source,target,kind FROM relations WHERE project=? AND (source=? OR target=?) LIMIT 200",
-                            (request.project_id, seed, seed)).fetchall()
+                        neighbors = [
+                            (r["source"], r["target"], r["kind"])
+                            for r in self.store.db.execute(
+                                "SELECT source,target,kind FROM relations WHERE project=? AND (source=? OR target=?) LIMIT 200",
+                                (request.project_id, seed, seed)).fetchall()
+                        ]
+                        canonical_edges = set(neighbors)
+                    else:
+                        canonical_edges = {
+                            (r["source"], r["target"], r["kind"])
+                            for r in self.store.db.execute(
+                                "SELECT source,target,kind FROM relations WHERE project=? AND (source=? OR target=?)",
+                                (request.project_id, seed, seed)).fetchall()
+                        }
                     for source, target, kind in neighbors:
+                        if (source, target, kind) not in canonical_edges:
+                            continue
                         # Recheck both endpoints and canonical relation. Private intermediates never traversed.
-                        try:
-                            a = self.store.get(source, principal)
-                            b = self.store.get(target, principal)
-                        except Problem:
-                            continue
-                        if a["project_id"] != request.project_id or b["project_id"] != request.project_id:
-                            continue
-                        exists = self.store.db.execute(
-                            "SELECT 1 FROM relations WHERE project=? AND source=? AND target=? AND kind=?",
-                            (request.project_id, source, target, kind)).fetchone()
-                        if not exists:
+                        a = _get_authorized_node(source)
+                        b = _get_authorized_node(target)
+                        if a is None or b is None:
                             continue
                         if len(edges) >= request.max_edges or len(set(nodes) | {source, target}) > request.max_nodes:
                             continue

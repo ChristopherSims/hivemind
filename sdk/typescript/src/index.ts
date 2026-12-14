@@ -11,6 +11,31 @@ export type ContextRequest = {
   requester_run_id?: string; target_tokenizer?: string; min_ingestion_seq?: number;
 };
 export type Envelope<T> = {protocol: "hivemind"; protocol_version: "0.1.0"; data: T};
+export type ChatImageType = "image/png" | "image/jpeg" | "image/webp" | "image/gif";
+export type ImageSegment = {kind: "image"; image_id: string; alt?: string};
+export type FileSegment = {kind: "file"; file_id: string; alt?: string};
+/** Playable media types: served inline with Range, verified by container sniff. */
+export type ChatMediaType = "audio/mpeg" | "audio/mp4" | "audio/ogg" | "audio/wav"
+  | "audio/webm" | "video/mp4" | "video/webm" | "video/ogg";
+export type MediaSegment = {kind: "media"; media_id: string; alt?: string};
+export type ChatMedia = {
+  id: string; project_id: string; media_type: ChatMediaType; filename: string;
+  size_bytes: number; sha256?: string; alt_text?: string;
+  attached_to?: {kind: string; id: string} | null; revision?: number;
+};
+/** Download-only attachment types; a renderable type is never on this list. */
+export type ChatFileType = "text/plain" | "text/markdown" | "text/csv" | "application/json"
+  | "application/pdf" | "application/zip";
+export type ChatFile = {
+  id: string; project_id: string; media_type: ChatFileType; filename: string;
+  size_bytes: number; sha256?: string; alt_text?: string;
+  attached_to?: {kind: string; id: string} | null; revision?: number;
+};
+export type ChatImage = {
+  id: string; project_id: string; media_type: ChatImageType;
+  width: number | null; height: number | null; size_bytes: number;
+  sha256?: string; alt_text?: string; revision?: number;
+};
 export type ActivityFrame = {id?: string; event: "snapshot" | "activity" | "resync" | "shutdown";
   data: Record<string, unknown>};
 export type OperationDescription = {
@@ -256,6 +281,156 @@ export class Hivemind {
     return this.request<OperationContext>("GET", `tool-context${query}`);
   }
   assembleContext(request: ContextRequest) { return this.request("POST", "context:assemble", request); }
+  /**
+   * Upload one image for a chat message; the server sniffs the bytes and refuses
+   * a mismatched declared type. Reference the returned id from an `image`
+   * segment on a board post or direct message.
+   */
+  uploadChatImage(projectId: string, data: Uint8Array, mediaType: ChatImageType,
+    altText = "", key?: string, runId?: string): Promise<ChatImage> {
+    let binary = "";
+    for (let index = 0; index < data.length; index += 0x8000) {
+      binary += String.fromCharCode(...data.subarray(index, index + 0x8000));
+    }
+    const body: Record<string, unknown> = {
+      project_id: projectId, media_type: mediaType, data_base64: btoa(binary), alt_text: altText,
+    };
+    // With `runId` the image is attached at creation: the run's audience governs
+    // it and the upload is never claimable by a chat parent. This is the live
+    // studio screenshot path.
+    if (runId) body.run_id = runId;
+    return this.request<ChatImage>("POST", "chat-images", body, key);
+  }
+  /**
+   * Upload one opaque, download-only attachment. With `runId` it is attached to
+   * that run at creation (the live-studio path); otherwise reference the id from
+   * a `file` segment on a board post or direct message.
+   */
+  uploadChatFile(projectId: string, data: Uint8Array, mediaType: ChatFileType,
+    filename: string, altText = "", key?: string, runId?: string): Promise<ChatFile> {
+    let binary = "";
+    for (let index = 0; index < data.length; index += 0x8000) {
+      binary += String.fromCharCode(...data.subarray(index, index + 0x8000));
+    }
+    const body: Record<string, unknown> = {
+      project_id: projectId, media_type: mediaType, data_base64: btoa(binary),
+      filename, alt_text: altText,
+    };
+    if (runId) body.run_id = runId;
+    return this.request<ChatFile>("POST", "chat-files", body, key);
+  }
+  /**
+   * Upload a playable clip. Media does not ride JSON: the clip is the body and
+   * the metadata is in the query, so an 8 MiB clip is never base64-inflated.
+   */
+  async uploadChatMedia(projectId: string, data: Blob, mediaType: ChatMediaType,
+    filename: string, altText = "", key?: string, runId?: string): Promise<ChatMedia> {
+    const query = new URLSearchParams({
+      project_id: projectId, media_type: mediaType, filename, alt_text: altText});
+    if (runId) query.set("run_id", runId);
+    const response = await fetch(
+      `${this.baseURL.replace(/\/$/, "")}/v1/chat-media?${query}`,
+      {method: "POST", body: data,
+        headers: {Authorization: `Bearer ${this.token}`, "Content-Type": mediaType,
+          "Idempotency-Key": key ?? crypto.randomUUID()}});
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(`media rejected (${response.status}): ${payload?.error?.code ?? ""}`);
+    }
+    return payload.data as ChatMedia;
+  }
+  /** Clip bytes plus the served content type, as a player would receive them. */
+  async chatMediaBytes(mediaId: string): Promise<{bytes: ArrayBuffer; contentType: string}> {
+    const response = await fetch(
+      `${this.baseURL.replace(/\/$/, "")}/v1/chat-media/${encodeURIComponent(mediaId)}`,
+      {headers: {Authorization: `Bearer ${this.token}`}});
+    if (!response.ok) throw new Error(`chat media unavailable (${response.status})`);
+    return {bytes: await response.arrayBuffer(),
+      contentType: response.headers.get("content-type") ?? ""};
+  }
+  /** One direct message carrying text plus playable media references. */
+  sendMessageWithMedia(request: {
+    projectId: string; messageId: string; sender: string; recipient: string;
+    threadId: string; kind?: "inform" | "request" | "question" | "response" | "ack" | "error" | "cancel";
+    text?: string; mediaIds: string[]; altById?: Record<string, string>; key?: string;
+  }): Promise<unknown> {
+    const segments: (MediaSegment | {kind: "text"; text: string})[] = [];
+    if (request.text) segments.push({kind: "text", text: request.text});
+    for (const mediaId of request.mediaIds) {
+      const alt = request.altById?.[mediaId];
+      segments.push(alt ? {kind: "media", media_id: mediaId, alt}
+        : {kind: "media", media_id: mediaId});
+    }
+    return this.request("POST", "messages", {
+      message_id: request.messageId, project_id: request.projectId, from: request.sender,
+      to: request.recipient, thread_id: request.threadId, type: request.kind ?? "inform",
+      content: {media_type: "application/vnd.hivemind.chat+json", segments},
+    }, request.key);
+  }
+  /**
+   * Attachment bytes. The response is a binary download, never JSON, and a
+   * non-2xx becomes a thrown error carrying only the status.
+   */
+  async chatFileBytes(fileId: string): Promise<{bytes: ArrayBuffer; contentType: string}> {
+    const response = await fetch(
+      `${this.baseURL.replace(/\/$/, "")}/v1/chat-files/${encodeURIComponent(fileId)}`,
+      {headers: {Authorization: `Bearer ${this.token}`}});
+    if (!response.ok) throw new Error(`chat file unavailable (${response.status})`);
+    return {bytes: await response.arrayBuffer(), contentType: response.headers.get("content-type") ?? ""};
+  }
+  /** One direct message carrying text plus download-only file references. */
+  sendMessageWithFiles(request: {
+    projectId: string; messageId: string; sender: string; recipient: string;
+    threadId: string; kind?: "inform" | "request" | "question" | "response" | "ack" | "error" | "cancel";
+    text?: string; fileIds: string[]; altById?: Record<string, string>; key?: string;
+  }): Promise<unknown> {
+    const segments: (FileSegment | {kind: "text"; text: string})[] = [];
+    if (request.text) segments.push({kind: "text", text: request.text});
+    for (const fileId of request.fileIds) {
+      const alt = request.altById?.[fileId];
+      segments.push(alt ? {kind: "file", file_id: fileId, alt} : {kind: "file", file_id: fileId});
+    }
+    return this.request("POST", "messages", {
+      message_id: request.messageId, project_id: request.projectId, from: request.sender,
+      to: request.recipient, thread_id: request.threadId, type: request.kind ?? "inform",
+      content: {media_type: "application/vnd.hivemind.chat+json", segments},
+    }, request.key);
+  }
+  /**
+   * Send one direct message whose content carries text plus image references.
+   * Each id must already be uploaded (and unattached) by `sender`; the server
+   * binds them to the message in the same transaction.
+   */
+  sendMessageWithImages(request: {
+    projectId: string; messageId: string; sender: string; recipient: string;
+    threadId: string; kind?: "inform" | "request" | "question" | "response" | "ack" | "error" | "cancel";
+    text?: string; imageIds: string[]; altById?: Record<string, string>; key?: string;
+  }): Promise<unknown> {
+    const segments: (ImageSegment | {kind: "text"; text: string})[] = [];
+    if (request.text) segments.push({kind: "text", text: request.text});
+    for (const imageId of request.imageIds) {
+      const alt = request.altById?.[imageId];
+      segments.push(alt ? {kind: "image", image_id: imageId, alt} : {kind: "image", image_id: imageId});
+    }
+    return this.request("POST", "messages", {
+      message_id: request.messageId, project_id: request.projectId,
+      from: request.sender, to: request.recipient, thread_id: request.threadId,
+      type: request.kind ?? "inform",
+      content: {media_type: "application/vnd.hivemind.chat+json", segments},
+    }, request.key);
+  }
+  /**
+   * Raw bytes of an image this principal may read. The response is binary, so it
+   * bypasses the JSON envelope; a non-2xx response throws rather than yielding an
+   * empty body, keeping "forbidden" and "no bytes" distinguishable.
+   */
+  async chatImageBytes(imageId: string): Promise<{bytes: Uint8Array; mediaType: string}> {
+    const response = await fetch(`${this.baseURL.replace(/\/$/, "")}/v1/chat-images/${encodeURIComponent(imageId)}`,
+      {headers: {Authorization: `Bearer ${this.token}`}});
+    if (!response.ok) throw new Error(`Hivemind image read rejected (${response.status})`);
+    return {bytes: new Uint8Array(await response.arrayBuffer()),
+      mediaType: response.headers.get("content-type") ?? "application/octet-stream"};
+  }
   searchPage(request: Record<string, unknown>, cursor?: string) {
     const body = cursor === undefined ? {...request} : {...request, cursor};
     return this.request("POST", "retrieval:search-page", body);

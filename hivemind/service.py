@@ -1,11 +1,20 @@
+import hashlib
 import json
 import random
 import time
 
 from . import models as m
+from .models import CHAT_FILE_MAX_BYTES, CHAT_IMAGE_MAX_BYTES
 from .storage import Problem, canonical, digest, now, searchable, uid
 
 TERMINAL = {"completed", "failed", "cancelled"}
+# Segment kind -> (id field, canonical resource kind). One table so a fourth
+# attachment kind cannot reintroduce the per-kind branching this replaced.
+ATTACHMENTS = {
+    "image": ("image_id", "chat_image"),
+    "file": ("file_id", "chat_file"),
+    "media": ("media_id", "chat_media"),
+}
 PALETTE = ["blue", "teal", "violet", "coral", "green", "magenta"]
 
 
@@ -410,6 +419,7 @@ class Service:
             "thread_id": request.thread_id or uid("thread"), "author": author,
             "trust": "agent_reported" if principal["agent"] else "human_reported",
         })
+        self.claim_images(principal, project, content, "board_post", post["id"])
         for agent in mentions:
             self.create(principal, "notification", {
                 "project_id": project, "recipient_agent_id": agent, "post_id": post["id"],
@@ -422,6 +432,189 @@ class Service:
         if principal["agent"]:
             self.store.relate(project, principal["agent"], post["id"], "AUTHORED")
         return post
+
+    def chat_image(self, principal, request):
+        """Upload verified image bytes as an unattached ``chat_image`` resource.
+
+        The declared media type is a claim, not a fact: the bytes are sniffed and
+        a mismatch, an unsupported format, or a decode failure is refused. Bytes
+        live beside the resource row, so listing chat never loads image data.
+        """
+        import base64
+        import binascii
+        from .chat_images import inspect_image
+
+        self.project_access(principal, request.project_id)
+        try:
+            raw = base64.b64decode(request.data_base64, validate=True)
+        except (binascii.Error, ValueError):
+            raise Problem("image_encoding_invalid", 422) from None
+        if len(raw) > CHAT_IMAGE_MAX_BYTES:
+            raise Problem("image_too_large", 422)
+        media_type, width, height, error = inspect_image(raw)
+        if error:
+            raise Problem(error, 422)
+        if media_type != request.media_type:
+            raise Problem("image_media_type_mismatch", 422)
+        # A run-scoped upload is attached at creation, so the run's audience is
+        # the only reader and the image never exists in an unattached state that
+        # some other parent could claim. ``run`` enforces representation: an
+        # agent may only attach to its own runs; an administrator to any.
+        attached_to = None
+        if request.run_id:
+            run = self.run(principal, request.run_id)
+            if run["project_id"] != request.project_id:
+                raise Problem("not_found", 404)
+            attached_to = {"kind": "run", "id": request.run_id}
+        body = self.create(principal, "chat_image", {
+            "project_id": request.project_id, "media_type": media_type,
+            "width": width, "height": height, "size_bytes": len(raw),
+            "sha256": hashlib.sha256(raw).hexdigest(), "alt_text": request.alt_text,
+            "attached_to": attached_to,
+        })
+        # Bytes are keyed by the canonical resource id, in its own transaction;
+        # a failed insert leaves an unreadable image behind, never partial bytes
+        # served under a valid metadata row.
+        with self.store.lock:
+            self.store.db.execute(
+                "INSERT INTO image_data VALUES(?,?,?,?,?,?,?,?)",
+                (body["id"], request.project_id, media_type, width, height, len(raw),
+                 body["sha256"], raw))
+        return body
+
+    def chat_file(self, principal, request):
+        """Store an opaque, download-only attachment as a ``chat_file`` row.
+
+        Nothing is parsed: the declared type must already be on the allow list,
+        so the only thing verified is that the bytes exist, fit the bound, and
+        hash. The filename is sanitized by the model and re-used by the download
+        header; it is never used as a path.
+        """
+        import base64
+        import binascii
+
+        self.project_access(principal, request.project_id)
+        try:
+            raw = base64.b64decode(request.data_base64, validate=True)
+        except (binascii.Error, ValueError):
+            raise Problem("file_encoding_invalid", 422) from None
+        if not raw:
+            raise Problem("file_empty", 422)
+        if len(raw) > CHAT_FILE_MAX_BYTES:
+            raise Problem("file_too_large", 422)
+        attached_to = None
+        if request.run_id:
+            run = self.run(principal, request.run_id)
+            if run["project_id"] != request.project_id:
+                raise Problem("not_found", 404)
+            attached_to = {"kind": "run", "id": request.run_id}
+        checksum = hashlib.sha256(raw).hexdigest()
+        body = self.create(principal, "chat_file", {
+            "project_id": request.project_id, "media_type": request.media_type,
+            "filename": request.filename, "alt_text": request.alt_text,
+            "size_bytes": len(raw), "sha256": checksum, "attached_to": attached_to,
+        })
+        # Bytes are keyed by the resource id; a failed insert leaves an
+        # unreadable row rather than bytes served under a valid one.
+        with self.store.lock:
+            self.store.db.execute(
+                "INSERT INTO file_data VALUES(?,?,?,?,?,?,?)",
+                (body["id"], request.project_id, request.media_type, request.filename,
+                 len(raw), checksum, raw))
+        return body
+
+    def chat_media(self, principal, request, data):
+        """Store a verified audio/video clip from already-read body bytes.
+
+        The bytes arrive raw (the JSON envelope is far too small for a clip), so
+        the route parses the metadata from the query and this method re-checks
+        the container against the declared type before anything is stored.
+        """
+        from .chat_media import declared_matches, inspect_media
+
+        self.project_access(principal, request.project_id)
+        error = inspect_media(data)
+        if error:
+            raise Problem(error, 422)
+        if not declared_matches(request.media_type, data):
+            raise Problem("media_type_mismatch", 422)
+        attached_to = None
+        if request.run_id:
+            run = self.run(principal, request.run_id)
+            if run["project_id"] != request.project_id:
+                raise Problem("not_found", 404)
+            attached_to = {"kind": "run", "id": request.run_id}
+        checksum = hashlib.sha256(data).hexdigest()
+        body = self.create(principal, "chat_media", {
+            "project_id": request.project_id, "media_type": request.media_type,
+            "filename": request.filename, "alt_text": request.alt_text,
+            "size_bytes": len(data), "sha256": checksum, "attached_to": attached_to,
+        })
+        with self.store.lock:
+            self.store.db.execute(
+                "INSERT INTO media_data VALUES(?,?,?,?,?,?,?)",
+                (body["id"], request.project_id, request.media_type, request.filename,
+                 len(data), checksum, data))
+        return body
+
+    def media_bytes(self, principal, media_id):
+        """Authorized clip bytes plus metadata; visibility is the parent's."""
+        body = self.store.get(media_id, principal, "chat_media")
+        row = self.store.db.execute(
+            "SELECT bytes FROM media_data WHERE id=?", (media_id,)).fetchone()
+        if row is None:
+            raise Problem("not_found", 404)
+        return body, bytes(row["bytes"])
+
+    def file_bytes(self, principal, file_id):
+        """Authorized attachment bytes plus metadata; visibility is the parent's."""
+        body = self.store.get(file_id, principal, "chat_file")
+        row = self.store.db.execute(
+            "SELECT bytes FROM file_data WHERE id=?", (file_id,)).fetchone()
+        if row is None:
+            raise Problem("not_found", 404)
+        return body, bytes(row["bytes"])
+
+    def image_bytes(self, principal, image_id):
+        """Authorized image bytes plus metadata; visibility is the parent's."""
+        image = self.store.get(image_id, principal, "chat_image")
+        row = self.store.db.execute(
+            "SELECT bytes FROM image_data WHERE id=?", (image_id,)).fetchone()
+        if row is None:
+            raise Problem("not_found", 404)
+        return image, bytes(row["bytes"])
+
+    def claim_images(self, principal, project, content, kind, parent_id):
+        """Bind the images a new parent references to that parent.
+
+        Called inside the creating transaction, after the parent exists, so an
+        image is never readable to the parent's audience before the parent is.
+        Each image must be this author's still-unattached upload in this project.
+        """
+        # The parent must itself reference every claimed image: an attachment can
+        # never be used to re-home bytes onto a parent that does not show them.
+        parent = self.store.get(parent_id, principal, kind)
+        segments = (parent.get("content") or {}).get("segments") or []
+        # kind of segment -> (its id field, the canonical resource kind)
+        referenced = {segment.get(field) for segment in segments
+                      for segment_kind, (field, _) in ATTACHMENTS.items()
+                      if segment.get("kind") == segment_kind}
+        for segment in content.get("segments") or []:
+            kind_of = segment.get("kind")
+            if kind_of not in ATTACHMENTS:
+                continue
+            field, resource_kind = ATTACHMENTS[kind_of]
+            attachment_id = segment.get(field)
+            if attachment_id not in referenced:
+                raise Problem(f"{kind_of}_not_referenced", 422)
+            attachment = self.store.get(attachment_id, principal, resource_kind)
+            row = self.store.raw(attachment_id)
+            if (attachment.get("attached_to") or row["owner"] != principal["id"]
+                    or row["project"] != project):
+                raise Problem(f"{kind_of}_unavailable", 422)
+            self.store.save(resource_kind, project, row["owner"], {
+                **attachment, "attached_to": {"kind": kind, "id": parent_id},
+            }, expected=attachment["revision"])
 
     def message(self, principal, request):
         self.represent(principal, request.from_agent)
@@ -449,7 +642,7 @@ class Service:
             if original.get("payload_hash") != checksum:
                 raise Problem("idempotency_conflict")
             return original
-        return self.store.save("message", request.project_id, principal["id"], {
+        saved = self.store.save("message", request.project_id, principal["id"], {
             **request.model_dump(by_alias=True, exclude_none=True),
             "id": request.message_id, "created_at": now(), "state": "available",
             "correlation_id": request.correlation_id or request.thread_id,
@@ -459,6 +652,12 @@ class Service:
             "attempt_count": 0, "total_attempts": 0, "available_after": 0, "delivery_history": [],
             "payload_hash": checksum,
         })
+        # Images ride the envelope as references; bind them inside this
+        # transaction so they are never readable ahead of the message.
+        self.claim_images(principal, request.project_id,
+                          request.model_dump(by_alias=True, exclude_none=True)["content"],
+                          "message", saved["id"])
+        return saved
 
     def message_read(self, principal, message):
         self.project_access(principal, message["project_id"])
@@ -596,7 +795,8 @@ class Service:
         return [{**self.delivery_state(item), "is_read": item["id"] in reads}
                 for item in self.store.list("message", project, principal, 1000)]
 
-    def timeline_page(self, principal, project, kind, before=None, limit=100, query="", board_id=None, agent_id=None):
+    def timeline_page(self, principal, project, kind, before=None, limit=100, query="", board_id=None, agent_id=None,
+                      since_seq=None):
         self.project_access(principal, project)
         if kind == "message":
             self.conversation_access(principal, project)
@@ -612,6 +812,9 @@ class Service:
         if before is not None:
             sql += f" AND {creation}<?"
             args.append(before)
+        if since_seq is not None:
+            sql += " AND r.seq>?"
+            args.append(since_seq)
         sql += " ORDER BY creation_seq DESC"
         threads = set()
         if kind == "board_post" and agent_id:
@@ -735,8 +938,10 @@ class Service:
                 continue
             content = source.get("content", {})
             text = content.get("text") or " ".join(
-                segment.get("text", "") if segment["kind"] == "text" else "@" + segment["agent_id"]
-                for segment in content.get("segments") or [])
+                segment.get("text") or "" if segment.get("kind") == "text"
+                else "@" + (segment.get("agent_id") or "")
+                for segment in content.get("segments") or []
+                if segment.get("kind") in ("text", "agent_mention"))
             if not text.strip() or len(text.encode("utf-8")) > request.max_source_bytes:
                 skipped.append({"source_id": source["id"], "reason": "empty_or_oversized"})
                 continue

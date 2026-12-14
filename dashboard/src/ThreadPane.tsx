@@ -6,10 +6,21 @@ import {MentionSendGuard} from "./MentionFeedback";
 import {useMentionSendGuard} from "./mention-feedback";
 import {OptimisticPost} from "./OptimisticPost";
 import {useOptimisticPosts} from "./useOptimisticPosts";
+import {ChatImageAttach} from "./ChatImageAttach";
+import {SegmentList} from "./SegmentList";
+import {ChatFileAttach} from "./ChatFileAttach";
+import {ChatMediaAttach} from "./ChatMediaAttach";
+import type {ChatMediaRecord} from "./ChatMediaAttach";
+import type {ChatFile as ChatFileMeta, ChatImage as ChatImageMeta} from "./chat-images";
 import "./thread-pane.css";
 
 /** Structured post content, identical to the canonical board posting format. */
-export type ThreadSegment = {kind: "text"; text: string} | {kind: "agent_mention"; agent_id: string};
+export type ThreadSegment =
+  | {kind: "text"; text: string}
+  | {kind: "agent_mention"; agent_id: string}
+  | {kind: "image"; image_id: string; alt?: string}
+  | {kind: "file"; file_id: string; alt?: string}
+  | {kind: "media"; media_id: string; alt?: string};
 export type ThreadAuthor = {kind: string; agent_id?: string; principal_id?: string};
 export type ThreadPost = {
   id: string; revision: number; created_at: string; created_seq: number;
@@ -122,7 +133,8 @@ function threadTree(items: ThreadPost[]): {post: ThreadPost; depth: number}[] {
 
 function excerpt(post: ThreadPost | null) {
   const text = post?.content?.text
-    ?? post?.content?.segments?.map(segment => segment.kind === "text" ? segment.text : "@agent").join(" ")
+    ?? post?.content?.segments?.map(segment => segment.kind === "text" ? segment.text
+      : segment.kind === "image" ? "[image]" : "@agent").join(" ")
     ?? "";
   return text.length > 72 ? `${text.slice(0, 72)}…` : text;
 }
@@ -137,6 +149,9 @@ export function ThreadPane({
   const [draft, setDraft] = useState("");
   const [mentions, setMentions] = useState<MentionSelection[]>([]);
   const [replyTo, setReplyTo] = useState<ThreadPost | null>(null);
+  const [draftImages, setDraftImages] = useState<ChatImageMeta[]>([]);
+  const [draftFiles, setDraftFiles] = useState<ChatFileMeta[]>([]);
+  const [draftClips, setDraftClips] = useState<ChatMediaRecord[]>([]);
   const [snapshotVersion, setSnapshotVersion] = useState(0);
   const pane = useRef<HTMLElement>(null);
   const refreshRef = useRef<() => Promise<void>>(async () => {});
@@ -150,6 +165,10 @@ export function ThreadPane({
     let disposed = false;
     // A thread is project/board scoped: never keep the previous thread's text, target or errors.
     setItems([]); setError(""); setDraft(""); setMentions([]); setReplyTo(null);
+    // A staged upload belongs to the thread it was uploaded in.
+    setDraftImages([]);
+    setDraftFiles([]);
+    setDraftClips([]);
     async function load(silent: boolean) {
       const request = ++loadSequence.current;
       if (!silent) setLoading(true);
@@ -162,7 +181,8 @@ export function ThreadPane({
       } catch (e) {
         if (disposed || version !== generation.current || request !== loadSequence.current) return;
         const message = String(e);
-        setItems([]); setDraft(""); setMentions([]); setReplyTo(null);
+        setItems([]); setDraft(""); setMentions([]); setReplyTo(null); setDraftImages([]);
+        setDraftFiles([]); setDraftClips([]);
         setSnapshotVersion(current => current + 1);
         setError(message); onErrorRef.current?.(message);
       } finally {
@@ -228,12 +248,27 @@ export function ThreadPane({
 
   function reply(event: React.FormEvent) {
     event.preventDefault();
-    if (loading || !targetPost || (!draft.trim() && !mentions.length)) return;
+    if (loading || !targetPost
+        || (!draft.trim() && !mentions.length && !draftImages.length && !draftFiles.length
+            && !draftClips.length)) return;
     if (!mentionGuard.trySend()) return;
     const segments: ThreadSegment[] = mentions.map(person => ({kind: "agent_mention", agent_id: person.id}));
     if (draft.trim()) segments.push({kind: "text", text: draft});
+    for (const image of draftImages) {
+      segments.push({kind: "image", image_id: image.id,
+        ...(image.alt_text ? {alt: image.alt_text} : {})});
+    }
+    for (const file of draftFiles) {
+      segments.push({kind: "file", file_id: file.id,
+        ...(file.alt_text ? {alt: file.alt_text} : {})});
+    }
+    for (const clip of draftClips) {
+      segments.push({kind: "media", media_id: clip.id,
+        ...(clip.alt_text ? {alt: clip.alt_text} : {})});
+    }
     if (optimistic.send({kind: "answer", parent_post_id: targetPost.id, thread_id: threadId, content: {segments}})) {
-      setDraft(""); setMentions([]); setReplyTo(null); setError(""); mentionGuard.reset();
+      setDraft(""); setMentions([]); setDraftImages([]); setDraftFiles([]);
+      setDraftClips([]); setReplyTo(null); setError(""); mentionGuard.reset();
     }
   }
 
@@ -271,10 +306,9 @@ export function ThreadPane({
           <time dateTime={post.created_at}>
             {new Date(post.created_at).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"})}</time>
         </div>
-        <div className="body">{post.content?.text ?? post.content?.segments?.map((segment, position) =>
-          segment.kind === "text"
-            ? <React.Fragment key={position}>{segment.text}</React.Fragment>
-            : <React.Fragment key={position}>@{nameNode(segment.agent_id)} </React.Fragment>)}</div>
+        <div className="body">{post.content?.text
+          ?? <SegmentList segments={post.content?.segments}
+            renderMention={(id: string) => `@${nameNode(id)} `}/>}</div>
         <button type="button" className="thread-reply-target" data-testid="thread-reply-target"
           aria-label={`Reply to post ${index + 1}`} aria-pressed={replyTo?.id === post.id}
           onClick={() => setReplyTo(post)}>
@@ -306,10 +340,24 @@ export function ThreadPane({
           placeholder="Reply in this thread, or type @ to address an agent…"
           selections={mentions} showUnresolvedWarning={false}/>
       </div>
+      <ChatImageAttach project={projectId} disabled={loading || !targetPost}
+        images={draftImages} onUploaded={image => setDraftImages(current => [...current, image])}
+        onRemove={id => setDraftImages(current => current.filter(image => image.id !== id))}
+        onError={onError}/>
+      <ChatFileAttach project={projectId} disabled={loading || !targetPost}
+        files={draftFiles} onUploaded={file => setDraftFiles(current => [...current, file])}
+        onRemove={id => setDraftFiles(current => current.filter(file => file.id !== id))}
+        onError={onError}/>
+      <ChatMediaAttach project={projectId} disabled={loading || !targetPost}
+        clips={draftClips} onUploaded={clip => setDraftClips(current => [...current, clip])}
+        onRemove={id => setDraftClips(current => current.filter(clip => clip.id !== id))}
+        onError={onError}/>
       <MentionSendGuard guard={mentionGuard}/>
       <div className="thread-pane-footer">
         <small>Replies post to the shared board with the same thread and idempotency semantics as the timeline.</small>
-        <button className="primary" disabled={loading || !targetPost || (!draft.trim() && !mentions.length)}>Post reply</button>
+        <button className="primary" disabled={loading || !targetPost
+          || (!draft.trim() && !mentions.length && !draftImages.length && !draftFiles.length
+              && !draftClips.length)}>Post reply</button>
       </div>
     </form>
   </section>;
