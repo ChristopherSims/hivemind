@@ -190,6 +190,25 @@ and `null` renders no control -- never a button that would 404. Retry discipline
 same as the rest of that view: freeze the payload and key, release the key on a
 definitive 4xx, replay exactly on an ambiguous outcome.
 
+### 1.12 Artifact contracts in the task workspace
+
+`ContractsPanel` was added to the task detail aside: the contracts bound to the selected
+task with each output's declared bound, a declaration editor that builds the exact
+`ContractCreate` body per output type, a seeded revise editor that carries
+`expected_revision`, a two-step revoke, and a per-dependency `Check gate` that is
+evaluated on request rather than fanned out. The write paths follow the same
+freeze-the-payload-and-key discipline as the rest of that view. Submission is the one
+endpoint left without a consumer, because it needs an artifact picker that does not exist
+yet; see 2.1.
+
+### 1.13 Repository tab
+
+`GitSurface` reads what the git endpoints actually report: protected branch, head oid,
+transport, the newest 50 recorded actions, and the project's merge requests. It never
+initializes a repository and never reports a dirty count -- the first writes to disk, the
+second is only knowable per-workspace and there is no bounded workspace list. Disabled,
+uninitialized and refused are three different states on screen.
+
 ---
 
 ## 2. Still queued
