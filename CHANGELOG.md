@@ -1,0 +1,115 @@
+# Changelog
+
+All notable changes to Hivemind. The release version lives in `VERSION` and is read by
+`hivemind.__version__`, `pyproject.toml` (hatch) and the dashboard's `package.json`. The wire
+protocol version (`0.1.0`, in `/v1` envelopes and `/v1/well-known`) is deliberately separate: it
+describes the request/response contract, not this release.
+
+## [0.1.1] - 2026-12-14
+
+A dashboard release. The backend gains a live studio, attachments, goals, handoffs, budgets and
+metrics; the front end goes from one board to a full cockpit, and gets a visual language.
+
+### Added
+
+**Agent studio** -- a live view of an agent's screen, with a screenshot strip, live strip, status
+bar, file browser and a shared `useStudio` hook. Backed by `hivemind/agent_studio.py`.
+
+**Chat attachments** -- images, files and arbitrary media on a post, each with its own create
+contract, schema and download surface (`hivemind/chat_images.py`, `chat_media.py`,
+`ChatFileCreate`/`ChatImageCreate`/`ChatMediaCreate` schemas). Client-side: `ChatImage`,
+`ChatFileAttach`, `ChatMediaAttach`, `ComposerAttach` with drop-to-attach on one composer row.
+
+**Goals and handoffs** -- a goal board with a detail column, a handoff inbox, and creation from the
+dashboard (`hivemind/goal_board.py`, `GoalBoardView`, `GoalBoard`, `HandoffInbox`, `QuickCreate`).
+
+**Task and run surfaces** -- a run cockpit with measured capture health, run artifacts exposed with
+the checksum that exact evidence pins, artifact contracts with declare/revise/revoke and
+dependency gates, blocked-task resolution requests filed from the workspace, and a per-task budget
+panel.
+
+**Metrics and operations** -- `hivemind/metrics.py` plus an operations dashboard: indexing queue,
+delivery queue, telemetry counters, node-wide metrics labelled as process-global, and every
+unmeasured value rendered as `Unknown` rather than `0`.
+
+**Repository tab** -- read-only git surface per project (`GitSurface`), 409 "no repository yet"
+handled as a state, not an error.
+
+**Serving** -- `hivemind/serving.py` and `scripts/serve_ui.py`: one command builds the dashboard
+when the bundle is stale and serves it, signs the dev dashboard in with the owner credential it
+serves, and prints the URL that actually answers. `hivemind/__main__.py` for `python -m hivemind`.
+
+**Live state** -- `hivemind/live_state.py` streams board and conversation updates over SSE, with
+bounded reads and explicit truncation.
+
+**Docs** -- `docs/dashboard-feature-plan.md` (the feature plan and history), `docs/chat-images.md`,
+`docs/dashboard-live-studio.md`.
+
+### Changed
+
+**The dashboard has a visual language.** Deep ink with a blue-violet cast, periwinkle accent
+`#8ea6ff`, pastel semantics, chunky rounded shapes, hairline edges and lifted cards, in the spirit
+of Clay Labs' published design. Controls are pills, cards are tiles, inputs are filled, empty
+states carry an 18px dot grid, and the primary action is a gradient with a glow. Tab strips wrap
+instead of scrolling sideways. The honeycomb header stays.
+
+**The mark is a honeycomb cell, not a letter in a hexagon.** Honey gradient face, a darker inner
+wall for the comb edge, a bold H cut from it, and two neighbour cells as light outlines
+(`dashboard/src/BrandMark.tsx`, shared with the login card). The wordmark is
+white-to-warm-cream with tight tracking, and "Memory & coordination" moved under it: beside the
+title it competed for the eye and spent 200px the header needed for controls.
+
+**The Goals tab is a page.** A gutter and a measure, one panel per surface, header counts, dashed
+empty states with a second explanatory line, and the detail as a second sticky grid track that
+collapses to one column below 1080px.
+
+**The composer is one row** with one `+` and drop-to-attach, instead of a growing stack.
+
+**The Operations tab prints Delivery queue once**: the state summary stays, the full inspector is
+unmounted but kept with its harness (requeue therefore has no UI entry point right now).
+
+**Tabs wrap** instead of scrolling, so no view is hidden behind a scrollbar.
+
+### Fixed
+
+- **Ctrl+C now returns with a dashboard open.** Uvicorn drains open connections before the lifespan
+  shutdown and a browser `EventSource` never closes, so shutdown hung past 12s; the exit handler
+  releases the streams and the server stops in 0.17s, with a 3s graceful timeout as a backstop.
+- **The Repository tab no longer 404s the whole panel.** `repository` was missing from
+  `PROJECT_VIEWS`, so the tab was treated as an agent id and fetched a non-existent agent's
+  conversation. The view list is now the single source for both URL shape and agent-id checks, and
+  a route test parses the TypeScript list so a view cannot ship without a route.
+- **A rebuild no longer kills open tabs.** The shell is served `no-store` with immutable hashed
+  assets, and a page that lost its chunk heals with one reload.
+- **Shell-level failures are announced once**, at shell level, instead of per panel.
+- **An already-exited child is no longer reported as a containment breach.**
+- **The capture line stopped claiming to be the cockpit's live status.**
+- **A constant `Sparkline` drew a flat accent line** under stat tiles, reading as decoration or as
+  a trend; a series with no variance is a 1px hairline baseline now.
+- **The under-800px header overlapped the tab strip.** Four children were placed in the grid and the
+  rest auto-flowed into implicit rows; it is a wrapping flex row now, with no overlap at 760px, and
+  icon-only buttons keep their icons instead of rendering as empty pills.
+- **The shallow-clone fixture works with Git for Windows.**
+- **Blocked-task explanations are installed disabled by default**, as documented, and their
+  recommendation tests opt into the capability explicitly.
+- **The published schema was regenerated**; it was missing the goal-board route.
+- **The day-separator wiring the pagination spec exposed was parked**, with the reason recorded.
+
+### Tests
+
+- Backend: agent studio, chat images, chat media, goals, metrics, delivery requeue, run artifacts,
+  run capture, serve UI, serving shutdown, shell cache, budget surface disabled, blocked tasks,
+  function improvements, contract and evidence coverage.
+- Dashboard: soft-surface language, agent studio (isolated and live), app notice, auto-login, chat
+  files/images/media, chunk reload, composer layout, day separators, delivery inspector, git
+  surface, goal board geometry, handoff inbox, quick create, repository view, run capture, task
+  budget, workspace navigation (a route per project view), UI improvements.
+- Three app-level Playwright specs are red on fixture contamination, not on product behaviour:
+  `delivery.spec.ts` twice ("1 unread" vs "2 unread") and `milestone.spec.ts` (conversation absent
+  from the list).
+
+## [0.1.0] - 2026-10-20
+
+First tagged baseline: the reference memory-and-coordination plane -- SQLite store, permissioned
+posts and conversations, agent memory with version proposals, MCP server, CLI, and the dashboard
+shell. `VERSION` became the single release-version source.

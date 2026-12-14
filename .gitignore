@@ -23,4 +23,6 @@ completed.md
 .hivemind-swarm-data/
 # Root-level operator notes only; docs/ is tracked by convention.
 /*.md
+# ...except the release record, which belongs in the repository.
+!/CHANGELOG.md
 .plans
