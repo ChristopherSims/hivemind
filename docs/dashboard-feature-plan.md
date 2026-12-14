@@ -165,19 +165,23 @@ reloads the bounded page and opens the row through the existing selection path, 
 re-runs authorization. Goal creation clears any active filter first, so a new goal
 cannot be created and then appear to be missing.
 
+### 1.10 Capture health in the run cockpit
+
+`CaptureTag` reached roster strips and agent cards but not `RunView`, where an operator
+would actually investigate a gap. The run stream now carries a bounded `capture_health`
+block on `run.snapshot` and a separate `capture.changed` frame, projected by
+`run_stream._capture_view` from the run's own canonical state. The cockpit renders the
+state as a sentence (not a colour), the missing-source-sequence list with its
+truncation notice, and any quarantined-event count. `unknown` reads *capture
+unmeasured*, never a green all-clear; a gap with no detail says exactly that.
+
 ---
 
 ## 2. Still queued
 
 Ordered by value per unit of risk.
 
-### 2.1 Capture health inside the studio detail -- *partially done*
-
-`CaptureTag` renders on strips and agent cards with gap detail. Not yet in the run
-cockpit (`RunView`) where an operator would actually investigate a gap; the missing
-pieces are the missing-source-sequence list and a link to the affected run.
-
-### 2.2 Artifact contracts -- *not started*
+### 2.1 Artifact contracts -- *not started*
 
 `POST /v1/artifact-contracts`, `:revise`, `:revoke`, `:submit`, `GET …/submissions`,
 `GET …:gate` all exist with zero dashboard consumers. This is the largest untouched
@@ -185,18 +189,18 @@ surface: contract definition, submission review, and gate state per task depende
 Submissions carry `media_type`, so this is also the only path for structured file
 outputs.
 
-### 2.3 Git surface -- *not started*
+### 2.2 Git surface -- *not started*
 
 `GET /v1/projects/{id}/git`, `/git:audit`, `POST /git:initialize`. Useful as a review
 panel beside the delivery inspector: branch, dirty count, recent revisions. No UI.
 
-### 2.4 Assisted unblocking -- *not started*
+### 2.3 Assisted unblocking -- *not started*
 
 `POST /v1/projects/{id}/blocked-tasks:request` exists; `TaskRunWorkspace` can
 acknowledge and resolve requests but cannot file one. Small, and it closes the loop
 from "blocked" to "someone asked for help".
 
-### 2.5 Polish, deliberately deferred
+### 2.4 Polish, deliberately deferred
 
 - Timeline date separators (`VirtualTimeline` groups by sequence, not calendar day).
 - A global notice channel — `MentionFeedback` is the only `aria-live` region, so
@@ -237,10 +241,8 @@ from "blocked" to "someone asked for help".
   docs were grandfathered. It is now `/*.md`. Any new `docs/<feature>.md` must be
   verified with `git check-ignore -v` before assuming it was committed.
 
-**Where to start next.** Artifact contracts (§2.2): the largest untouched surface, and
+**Where to start next.** Artifact contracts (§2.1): the largest untouched surface, and
 submissions carry `media_type`, so it is also the only path for structured file outputs.
-Before that, capture health in the run cockpit (§2.1) is a small closing of a loop the
-studio already half-keeps.
 
 **Known-broken-at-HEAD traps.** Nothing is broken at HEAD, but two things look broken
 if you verify the wrong way. First, do **not** use `git stash push -u` to test the

@@ -339,6 +339,18 @@ aside { padding: 24px 16px; border-right: 1px solid var(--border); overflow: aut
 .run-tool-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .run-tool-badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--raised); color: var(--muted); }
 .run-artifact-viewer { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+/* Capture health: a measurement, rendered with text + tone, never color alone. */
+.run-capture { margin-top: 14px; padding: 12px 14px; background: var(--surface);
+  border: 1px solid var(--border); border-radius: var(--radius-panel); }
+.run-capture h2 { margin: 0 0 6px; font-size: 15px; }
+.run-capture-line { margin: 0; font-size: 13px; color: var(--muted); }
+.run-capture--healthy { color: var(--success); }
+.run-capture--gaps { color: var(--warning); }
+.run-capture--unknown, .run-capture--unreported { color: var(--muted); }
+.run-capture-basis { margin: 6px 0 0; font-size: 11px; line-height: 1.5; max-width: 76ch; }
+.run-capture-gaps { margin: 8px 0 0; padding-left: 18px; font-size: 12px; color: var(--text); }
+.run-capture-gaps code { font-size: 11px; color: var(--accent-text); }
+.run-capture-more, .run-capture-quarantine { margin: 6px 0 0; font-size: 11px; color: var(--warning); }
 
 /* Interactive SVG GraphView & Task DAG toggle */
 .graph-view-wrap { border: 1px solid var(--border); border-radius: var(--radius-panel); background: var(--bg); margin: 12px 0; overflow: hidden; }

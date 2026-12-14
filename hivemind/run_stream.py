@@ -41,6 +41,47 @@ def _tool_event_type(status: str | None) -> str:
     return "tool.started"
 
 
+CAPTURE_STATES = ("healthy", "gaps", "unknown")
+MISSING_SOURCE_LIMIT = 8
+SOURCE_ID_MAX = 200
+
+
+def _capture_view(run: dict[str, Any]) -> dict[str, Any]:
+    """Measured capture state for one run, bounded and content-free.
+
+    ``capture_health`` is written by the agent's own heartbeat and by canonical
+    gap detection; it is never inferred here. A run that never reported reads
+    ``unknown`` -- "not measured", which is distinct from "healthy". The gap
+    list names source ids and sequence ranges only: those are structural ids,
+    never source content, and the list is capped so a pathological gap pattern
+    cannot inflate every frame.
+    """
+    raw = run.get("capture_health")
+    health: dict[str, Any] = raw if isinstance(raw, dict) else {}
+    state = health.get("state") if health.get("state") in CAPTURE_STATES else "unknown"
+    missing = health.get("missing_source_sequences")
+    gaps: list[dict[str, Any]] = []
+    if isinstance(missing, list):
+        for entry in missing[:MISSING_SOURCE_LIMIT]:
+            if not isinstance(entry, dict):
+                continue
+            source, start, end = entry.get("source_id"), entry.get("from"), entry.get("to")
+            if not isinstance(source, str) or not source:
+                continue
+            if not isinstance(start, int) or not isinstance(end, int):
+                continue
+            gaps.append({"source_id": source[:SOURCE_ID_MAX], "from": start, "to": end})
+    quarantined = health.get("quarantined_event_count")
+    return {
+        "state": state,
+        "basis": "run_capture_health",
+        "missing_source_sequences": gaps,
+        "missing_sequences_truncated": isinstance(missing, list) and len(missing) > MISSING_SOURCE_LIMIT,
+        "quarantined_event_count": quarantined if isinstance(quarantined, int) and quarantined >= 0 else None,
+    }
+
+
+
 def _snapshot_run_state(store, service, request, project_id: str, run_id: str, expected_principal: dict):
     """Re-authenticate, re-authorize, and snapshot the run's visible trajectory state."""
     with store.lock:
@@ -83,6 +124,7 @@ def _snapshot_run_state(store, service, request, project_id: str, run_id: str, e
             "summary": run.get("summary"),
             "tools": tools,
             "artifacts": artifacts,
+            "capture_health": _capture_view(run),
             "seq": store.project(project_id)["seq"],
         }
 
@@ -103,9 +145,23 @@ def diff_run_states(prev: dict | None, curr: dict) -> list[dict]:
                 "revision": curr["revision"],
                 "tools": list(curr["tools"].values()),
                 "artifacts": list(curr["artifacts"].values()),
+                "capture_health": curr.get("capture_health"),
             }, sort_keys=True),
         })
         return events
+
+    if curr.get("capture_health") != prev.get("capture_health"):
+        # A separate, named event: capture is a measurement, so it must never be
+        # folded into a status change or read as progress.
+        events.append({
+            "event": "capture.changed",
+            "id": str(curr["seq"]),
+            "data": json.dumps({
+                "type": "CAPTURE_CHANGED",
+                "run_id": curr["run_id"],
+                "capture_health": curr["capture_health"],
+            }, sort_keys=True),
+        })
 
     if curr["status"] != prev["status"] or curr["task_id"] != prev["task_id"]:
         events.append({

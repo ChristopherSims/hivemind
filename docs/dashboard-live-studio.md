@@ -99,6 +99,19 @@ an online agent with a degraded capture path cannot pass for a verified one. Eac
 agent's tag appears in the roster strip and the agent card; the studio totals show
 fleet `capture gaps` and `capture unmeasured` counts beside the presence counts.
 
+**In the run cockpit.** The same measurement reaches the operator where a gap is
+actually investigated. The run stream (`GET …/runs/{runId}:stream`) now carries a
+bounded `capture_health` block on `run.snapshot` -- `state`, `basis` (`run_capture_health`),
+`missing_source_sequences` (`source_id`, `from`, `to`), a truncation flag, and any
+quarantined-event count -- and emits a separate `capture.changed` frame when it changes,
+so a measurement is never folded into a status change or read as progress. The
+projection is `run_stream._capture_view`: it reads the run's own canonical
+`capture_health`, never infers one, caps the gap list at 8 rows and each source id at
+200 characters, and drops malformed rows instead of coercing them. A run that never
+reported reads `unknown` and the cockpit says *capture unmeasured* -- it does not
+render a green all-clear.
+
+
 ## 4. Live indicators in the shell
 
 The same projection drives indicators outside the studio tab:
