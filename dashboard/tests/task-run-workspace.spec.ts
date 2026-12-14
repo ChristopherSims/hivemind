@@ -98,6 +98,8 @@ type MockControls = {
   failHistoryMore: boolean;
   /** HTTP status for the blocked-task request route; 0 means succeed. */
   failRequest: number;
+  /** HTTP status for contract declaration; 0 means succeed. */
+  failContract: number;
 };
 
 type MockHandles = {
@@ -120,7 +122,7 @@ async function installMocks(page: Page, options: {
   const tasks = options.tasks ?? fixtureTasks();
   const controls: MockControls = {
     failWorkspace: 0, failFirstMutation: false, deferFirstMutation: false,
-    failHistoryMore: false, failRequest: 0, ...options.controls,
+    failHistoryMore: false, failRequest: 0, failContract: 0, ...options.controls,
   };
   const workspaceCalls: string[] = [];
   const mutations: {path: string; body: Record<string, unknown>; key: string | null}[] = [];
@@ -190,6 +192,23 @@ async function installMocks(page: Page, options: {
     const id = url.split("/v1/tasks/")[1];
     const task = tasks.find(item => item.id === id) ?? tasks[0];
     await route.fulfill({json: {data: {...task, description: "Detail body"}}});
+  });
+  await page.route("**/v1/artifact-contracts/*:revoke", async route => {
+    const request = route.request();
+    mutations.push({path: request.url(), body: request.postDataJSON(),
+      key: request.headers()["idempotency-key"] ?? null});
+    await route.fulfill({json: {data: {id: "contract-a", revision: 3, status: "revoked"}}});
+  });
+  await page.route("**/v1/artifact-contracts", async route => {
+    const request = route.request();
+    mutations.push({path: request.url(), body: request.postDataJSON(),
+      key: request.headers()["idempotency-key"] ?? null});
+    if (controls.failContract) {
+      await route.fulfill({status: controls.failContract, json: {error: {
+        message: "contract_frozen", code: "contract_frozen"}}});
+      return;
+    }
+    await route.fulfill({json: {data: {id: "contract-new", revision: 1, status: "active"}}});
   });
   // Artifact contracts. With no `contracts` option the capability is installed
   // disabled, so its routes are not published: a bare 404 with no protocol envelope.
@@ -573,5 +592,87 @@ test.describe("task run workspace (isolated harness)", () => {
     const verdict = page.getByTestId("trw-gate-verdict-task-run-1");
     await expect(verdict).toHaveText("Deferred: contract_unsubmitted (missing_submission)");
     await expect(verdict).toHaveClass(/trw-gate-verdict--deferred/);
+  });
+
+  test("declaring a contract sends only the fields its output type accepts", async ({page}) => {
+    const mocks = await installMocks(page, {contracts: []});
+    await page.goto(HARNESS);
+    await page.getByTestId("trw-task-task-blocked-1").click();
+    await page.getByTestId("trw-contract-open").click();
+    const form = page.getByTestId("trw-contract-form");
+    await form.getByLabel("Title").fill("Release evidence");
+    await form.getByLabel("Output 1 name").fill("design.json");
+    await form.getByLabel("Output 1 schema").fill('{"type":"object"}');
+    // A second output of a different type: the form must not carry the json schema over.
+    await form.getByRole("button", {name: "Add output"}).click();
+    await form.getByLabel("Output 2 name").fill("notes.md");
+    await form.getByLabel("Output 2 type").selectOption("text");
+    await form.getByLabel("Output 2 maximum length").fill("4000");
+    await form.getByTestId("trw-contract-submit").click();
+    await expect(page.getByTestId("trw-contract-created")).toContainText("Contract recorded");
+    expect(mocks.mutations()).toHaveLength(1);
+    expect(mocks.mutations()[0].path).toContain("/v1/artifact-contracts");
+    expect(mocks.mutations()[0].body).toEqual({
+      project_id: "proj-1", task_id: "task-blocked-1", title: "Release evidence",
+      outputs: [
+        {name: "design.json", type: "json", schema: {type: "object"}},
+        {name: "notes.md", type: "text", media_type: "text/markdown", max_length: 4000},
+      ]});
+    expect(mocks.mutations()[0].key).toBeTruthy();
+  });
+
+  test("revoking asks once, names the consequence, and sends the revision it saw", async ({page}) => {
+    const mocks = await installMocks(page, {contracts: [
+      {id: "contract-a", revision: 2, title: "Release evidence", status: "active",
+        task_id: "task-blocked-1", outputs: [{name: "design.json", type: "json",
+          schema: {type: "object"}}]},
+    ]});
+    await page.goto(HARNESS);
+    await page.getByTestId("trw-task-task-blocked-1").click();
+    await page.getByTestId("trw-contract-revoke-contract-a").click();
+    const confirm = page.getByTestId("trw-contract-confirm-contract-a");
+    await expect(confirm).toContainText("dependents stay held");
+    // The first click only opens the confirmation; nothing is sent until the second.
+    expect(mocks.mutations()).toHaveLength(0);
+    await page.getByTestId("trw-contract-revoke-confirm-contract-a").click();
+    await expect(page.getByTestId("trw-contract-created")).toContainText("revoked");
+    const sent = mocks.mutations()[0];
+    expect(sent.path).toContain("/v1/artifact-contracts/contract-a:revoke");
+    expect(sent.body).toEqual({expected_revision: 2});
+    expect(sent.key).toBeTruthy();
+  });
+
+  test("a malformed schema is refused locally, before any request", async ({page}) => {
+    const mocks = await installMocks(page, {contracts: []});
+    await page.goto(HARNESS);
+    await page.getByTestId("trw-task-task-blocked-1").click();
+    await page.getByTestId("trw-contract-open").click();
+    const form = page.getByTestId("trw-contract-form");
+    await form.getByLabel("Title").fill("Release evidence");
+    await form.getByLabel("Output 1 name").fill("design.json");
+    await form.getByLabel("Output 1 schema").fill("{not json");
+    await form.getByTestId("trw-contract-submit").click();
+    await expect(page.getByTestId("trw-contract-local"))
+      .toContainText("the schema is not valid JSON");
+    expect(mocks.mutations()).toHaveLength(0);
+  });
+
+  test("a refused declaration names the server's reason and releases the key", async ({page}) => {
+    const mocks = await installMocks(page, {contracts: [], controls: {failContract: 409}});
+    await page.goto(HARNESS);
+    await page.getByTestId("trw-task-task-blocked-1").click();
+    await page.getByTestId("trw-contract-open").click();
+    const form = page.getByTestId("trw-contract-form");
+    await form.getByLabel("Title").fill("Release evidence");
+    await form.getByLabel("Output 1 name").fill("design.json");
+    await form.getByLabel("Output 1 schema").fill('{"type":"object"}');
+    await form.getByTestId("trw-contract-submit").click();
+    const error = page.getByTestId("trw-contract-error");
+    await expect(error).toHaveAttribute("data-kind", "refused");
+    await expect(error).toContainText("contract_frozen");
+    // Nothing was recorded, so the corrected attempt is a new intent under a new key.
+    await page.getByTestId("trw-contract-submit").click();
+    await expect.poll(() => mocks.mutations().length).toBe(2);
+    expect(mocks.mutations()[1].key).not.toBe(mocks.mutations()[0].key);
   });
 });

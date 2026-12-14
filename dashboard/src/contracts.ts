@@ -143,3 +143,124 @@ export function gateDiagnosticNote(verdict: GateVerdict, limit = 6): string {
   const rest = items.length - shown.length;
   return rest > 0 ? `${shown.join("; ")} (+${rest} more)` : shown.join("; ");
 }
+
+// ---- writing a contract ----------------------------------------------------
+
+/** Mirrors of the server's own limits; the server stays the authority and will refuse. */
+export const CONTRACT_OUTPUT_LIMIT = 16;
+export const OUTPUT_NAME_MAX = 64;
+export const SCHEMA_BYTES_MAX = 16 * 1024;
+export const CHECKS_MAX = 4;
+export const TITLE_MAX = 512;
+export const TEXT_MEDIA = ["text/plain", "text/markdown"] as const;
+
+/** An output as edited in the form, before it is turned into a wire object. */
+export interface OutputDraft {
+  name: string;
+  type: OutputType;
+  media_type: string;
+  schemaText: string;
+  min_length: string;
+  max_length: string;
+  max_bytes: string;
+  checks: string;
+}
+
+export function blankOutput(type: OutputType = "json"): OutputDraft {
+  return {name: "", type, media_type: type === "text" ? "text/markdown" : "", schemaText: "",
+    min_length: "", max_length: "", max_bytes: "", checks: ""};
+}
+
+function numberOrNull(value: string, label: string): number | null | string {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (!/^\d+$/.test(trimmed)) return `${label} must be a whole number.`;
+  return Number(trimmed);
+}
+
+/**
+ * Turn a draft into the exact `ContractOutput` the server accepts, or say why not.
+ *
+ * The three output types are discriminated on the wire and each forbids the other's
+ * fields (a json output carries only a schema; a file output carries only media type,
+ * a byte bound and checks). Sending everything and letting the server complain would
+ * teach the operator the wrong model, so the shape is decided here and the server is
+ * still free to refuse.
+ */
+export function outputPayload(draft: OutputDraft): {ok: true; value: Record<string, unknown>}
+  | {ok: false; message: string} {
+  const name = draft.name.trim();
+  if (!name) return {ok: false, message: "Every output needs a name."};
+  if (name.length > OUTPUT_NAME_MAX) return {ok: false, message: `Output names are at most ${OUTPUT_NAME_MAX} characters.`};
+  if (!/^[A-Za-z0-9._-]+$/.test(name)) {
+    return {ok: false, message: `"${name}" is not a valid output name: use letters, digits, dot, dash or underscore.`};
+  }
+  if (draft.type === "json") {
+    const text = draft.schemaText.trim();
+    if (!text) return {ok: false, message: `${name}: a json output needs a schema.`};
+    if (text.length > SCHEMA_BYTES_MAX) return {ok: false, message: `${name}: the schema is larger than ${SCHEMA_BYTES_MAX} bytes.`};
+    let schema: unknown;
+    try { schema = JSON.parse(text); } catch {
+      return {ok: false, message: `${name}: the schema is not valid JSON.`};
+    }
+    if (!schema || typeof schema !== "object" || Array.isArray(schema)) {
+      return {ok: false, message: `${name}: the schema must be a JSON object.`};
+    }
+    return {ok: true, value: {name, type: "json", schema: schema as Record<string, unknown>}};
+  }
+  if (draft.type === "text") {
+    const media = draft.media_type.trim();
+    if (!(TEXT_MEDIA as readonly string[]).includes(media)) {
+      return {ok: false, message: `${name}: a text output must be text/plain or text/markdown.`};
+    }
+    const min = numberOrNull(draft.min_length, `${name}: minimum length`);
+    if (typeof min === "string") return {ok: false, message: min};
+    const max = numberOrNull(draft.max_length, `${name}: maximum length`);
+    if (typeof max === "string") return {ok: false, message: max};
+    if (min !== null && max !== null && min > max) {
+      return {ok: false, message: `${name}: the minimum length is larger than the maximum.`};
+    }
+    const value: Record<string, unknown> = {name, type: "text", media_type: media};
+    if (min !== null) value.min_length = min;
+    if (max !== null) value.max_length = max;
+    return {ok: true, value};
+  }
+  const media = draft.media_type.trim();
+  if (!media) return {ok: false, message: `${name}: a file output needs a media type.`};
+  if (!/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/i.test(media)) {
+    return {ok: false, message: `${name}: "${media}" is not a type/subtype media type.`};
+  }
+  const bytes = numberOrNull(draft.max_bytes, `${name}: maximum bytes`);
+  if (typeof bytes === "string") return {ok: false, message: bytes};
+  const checks = draft.checks.split(",").map(item => item.trim()).filter(Boolean);
+  if (checks.length > CHECKS_MAX) {
+    return {ok: false, message: `${name}: at most ${CHECKS_MAX} checks per output.`};
+  }
+  const value: Record<string, unknown> = {name, type: "file", media_type: media};
+  if (bytes !== null) value.max_bytes = bytes;
+  if (checks.length) value.checks = checks;
+  return {ok: true, value};
+}
+
+/** The exact `ContractCreate` body, or the first reason it cannot be built. */
+export function contractPayload(project: string, taskId: string, title: string,
+  drafts: OutputDraft[]): {ok: true; value: Record<string, unknown>} | {ok: false; message: string} {
+  const trimmed = title.trim();
+  if (!trimmed) return {ok: false, message: "A contract needs a title."};
+  if (trimmed.length > TITLE_MAX) return {ok: false, message: `Titles are at most ${TITLE_MAX} characters.`};
+  if (drafts.length === 0) return {ok: false, message: "A contract needs at least one output."};
+  if (drafts.length > CONTRACT_OUTPUT_LIMIT) {
+    return {ok: false, message: `A contract declares at most ${CONTRACT_OUTPUT_LIMIT} outputs.`};
+  }
+  const outputs: Record<string, unknown>[] = [];
+  for (const draft of drafts) {
+    const built = outputPayload(draft);
+    if (!built.ok) return built;
+    outputs.push(built.value);
+  }
+  const names = outputs.map(output => output.name);
+  if (new Set(names).size !== names.length) {
+    return {ok: false, message: "Output names must be unique within a contract."};
+  }
+  return {ok: true, value: {project_id: project, task_id: taskId, title: trimmed, outputs}};
+}

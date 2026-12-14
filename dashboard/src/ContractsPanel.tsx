@@ -2,10 +2,16 @@ import {useEffect, useRef, useState} from "react";
 
 import {ApiError, api} from "./api";
 import {
+  CONTRACT_OUTPUT_LIMIT,
   ContractView,
   GateVerdict,
+  OutputDraft,
+  OutputType,
+  TEXT_MEDIA,
+  blankOutput,
   contractCounts,
   contractListNote,
+  contractPayload,
   contractStatusLabel,
   contractStatusNote,
   contractsUnavailable,
@@ -14,6 +20,8 @@ import {
   outputBound,
   outputLabel,
 } from "./contracts";
+import {classifyCreateFailure, failureCopy, mintKey, nextSubmission,
+  type CreateFailure, type FrozenSubmission} from "./quick-create";
 import "./contracts.css";
 
 /** The server's own cap on a contract listing; the panel says so when it is hit. */
@@ -42,14 +50,19 @@ type GateState = {kind: "checking"} | {kind: "verdict"; verdict: GateVerdict}
  * idle -- and the constraint is that a panel over an existing list earns its
  * requests, not that it takes them eagerly.
  */
-export function ContractsPanel({project, taskId, dependencies, onError}: {
+export function ContractsPanel({project, taskId, dependencies, canOperate = false, onError}: {
   project: string;
   taskId: string | null;
   dependencies: {id: string; title: string}[];
+  canOperate?: boolean;
   onError?: (message: string) => void;
 }) {
   const [state, setState] = useState<PanelState>({kind: "loading"});
   const [gates, setGates] = useState<Record<string, GateState>>({});
+  const [reload, setReload] = useState(0);
+  // The confirmation lives here, not in the form: a successful declaration reloads the
+  // panel, which unmounts the form and would take its own notice with it.
+  const [notice, setNotice] = useState("");
   const onErrorRef = useRef(onError);
   useEffect(() => { onErrorRef.current = onError; }, [onError]);
 
@@ -77,7 +90,7 @@ export function ContractsPanel({project, taskId, dependencies, onError}: {
         onErrorRef.current?.(message);
       });
     return () => { live = false; controller.abort(); };
-  }, [project, taskId]);
+  }, [project, taskId, reload]);
 
   async function checkGate(dependencyId: string) {
     if (!taskId) return;
@@ -134,6 +147,9 @@ export function ContractsPanel({project, taskId, dependencies, onError}: {
                 <span className="trw-contract-rev">rev {contract.revision}</span>
               </p>
               {revoked && <p className="trw-note trw-contract-note">{revoked}</p>}
+              {canOperate && contract.status === "active" &&
+                <RevokeContract contract={contract}
+                  onDone={message => { setNotice(message); setReload(value => value + 1); }}/>}
               {Array.isArray(contract.outputs) && contract.outputs.length > 0
                 ? <ul className="trw-contract-outputs">
                     {contract.outputs.map(output => <li key={output.name}>
@@ -147,6 +163,12 @@ export function ContractsPanel({project, taskId, dependencies, onError}: {
         </ul>
       </>}
     {note && <p className="trw-note">{note}</p>}
+
+    {notice && <p className="trw-note" role="status" data-testid="trw-contract-created">
+      {notice}</p>}
+
+    {canOperate && taskId && <ContractComposer project={project} taskId={taskId}
+      onCreated={message => { setNotice(message); setReload(value => value + 1); }}/>}
 
     {dependencies.length > 0 && <div className="trw-gates" data-testid="trw-gates">
       <h5>Dependency gates</h5>
@@ -178,3 +200,237 @@ export function ContractsPanel({project, taskId, dependencies, onError}: {
     </div>}
   </section>;
 }
+
+/**
+ * Declare a contract on this task.
+ *
+ * The output types are discriminated on the wire and each forbids the other's fields,
+ * so the form asks only for what the chosen type accepts. Local validation refuses the
+ * obvious mistakes (empty names, a schema that is not JSON, a minimum above a maximum)
+ * so the operator is not made to discover them through a 422, but the server is still
+ * the authority and its refusal is what the operator sees.
+ *
+ * Idempotency follows the rest of the dashboard: the payload and key freeze at first
+ * submit, a definitive refusal releases the key, and an ambiguous outcome keeps both so
+ * a retry replays the exact request instead of declaring the contract twice.
+ */
+function ContractComposer({project, taskId, onCreated}: {
+  project: string;
+  taskId: string;
+  onCreated: (message: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [title, setTitle] = useState("");
+  const [drafts, setDrafts] = useState<OutputDraft[]>([blankOutput()]);
+  const [busy, setBusy] = useState(false);
+  const [local, setLocal] = useState("");
+  const [failure, setFailure] = useState<CreateFailure | null>(null);
+  const frozen = useRef<FrozenSubmission | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  function edit(index: number, change: Partial<OutputDraft>) {
+    setDrafts(current => current.map((draft, position) =>
+      position === index ? {...draft, ...change} : draft));
+  }
+
+  function reset() {
+    frozen.current = null;
+    setTitle(""); setDrafts([blankOutput()]);
+    setLocal(""); setFailure(null); setOpen(false);
+  }
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    setLocal(""); setFailure(null);
+    const built = contractPayload(project, taskId, title, drafts);
+    if (!built.ok) { setLocal(built.message); return; }
+    const submission = nextSubmission(frozen.current, built.value, mintKey);
+    frozen.current = submission;
+    setBusy(true);
+    try {
+      await api("artifact-contracts", "POST", submission.payload, undefined, submission.key);
+      if (!mounted.current) return;
+      reset();
+      onCreated("Contract recorded. It binds this task from now on.");
+    } catch (cause) {
+      if (!mounted.current) return;
+      const next = classifyCreateFailure(cause);
+      if (next.kind === "refused") frozen.current = null;
+      setFailure(next);
+    } finally {
+      if (mounted.current) setBusy(false);
+    }
+  }
+
+  if (!open) return <div className="trw-contract-add">
+    <button type="button" data-testid="trw-contract-open"
+      onClick={() => setOpen(true)}>New contract…</button>
+  </div>;
+
+  return <form className="trw-contract-form" aria-label="Declare an artifact contract"
+    data-testid="trw-contract-form" onSubmit={submit}>
+    <h5>New contract</h5>
+    <label htmlFor={`contract-title-${taskId}`}>
+      <span>Title</span>
+      <input id={`contract-title-${taskId}`} value={title} disabled={busy} maxLength={512}
+        onChange={event => setTitle(event.target.value)}/>
+    </label>
+
+    <ol className="trw-output-drafts">
+      {drafts.map((draft, index) => <li key={index} data-testid={`trw-output-${index}`}>
+        <div className="trw-output-row">
+          <label htmlFor={`output-name-${index}`}>
+            <span>Name</span>
+            <input id={`output-name-${index}`} value={draft.name} disabled={busy}
+              aria-label={`Output ${index + 1} name`}
+              onChange={event => edit(index, {name: event.target.value})}/>
+          </label>
+          <label htmlFor={`output-type-${index}`}>
+            <span>Type</span>
+            <select id={`output-type-${index}`} value={draft.type} disabled={busy}
+              aria-label={`Output ${index + 1} type`}
+              onChange={event => edit(index, {
+                type: event.target.value as OutputType,
+                media_type: event.target.value === "text" ? "text/markdown" : "",
+              })}>
+              <option value="json">JSON (schema)</option>
+              <option value="text">Text</option>
+              <option value="file">File</option>
+            </select>
+          </label>
+          <button type="button" disabled={busy || drafts.length === 1}
+            aria-label={`Remove output ${index + 1}`}
+            onClick={() => setDrafts(current => current.filter((_, at) => at !== index))}>
+            Remove</button>
+        </div>
+        {draft.type === "json"
+          ? <label htmlFor={`output-schema-${index}`}>
+              <span>Schema (JSON)</span>
+              <textarea id={`output-schema-${index}`} rows={3} value={draft.schemaText}
+                aria-label={`Output ${index + 1} schema`} disabled={busy}
+                onChange={event => edit(index, {schemaText: event.target.value})}/>
+            </label>
+          : draft.type === "text"
+          ? <div className="trw-output-row">
+              <label htmlFor={`output-media-${index}`}>
+                <span>Media type</span>
+                <select id={`output-media-${index}`} value={draft.media_type} disabled={busy}
+                  aria-label={`Output ${index + 1} media type`}
+                  onChange={event => edit(index, {media_type: event.target.value})}>
+                  {TEXT_MEDIA.map(media => <option key={media} value={media}>{media}</option>)}
+                </select>
+              </label>
+              <label htmlFor={`output-min-${index}`}>
+                <span>Min length</span>
+                <input id={`output-min-${index}`} value={draft.min_length} disabled={busy}
+                  aria-label={`Output ${index + 1} minimum length`}
+                  onChange={event => edit(index, {min_length: event.target.value})}/>
+              </label>
+              <label htmlFor={`output-max-${index}`}>
+                <span>Max length</span>
+                <input id={`output-max-${index}`} value={draft.max_length} disabled={busy}
+                  aria-label={`Output ${index + 1} maximum length`}
+                  onChange={event => edit(index, {max_length: event.target.value})}/>
+              </label>
+            </div>
+          : <div className="trw-output-row">
+              <label htmlFor={`output-file-media-${index}`}>
+                <span>Media type</span>
+                <input id={`output-file-media-${index}`} value={draft.media_type} disabled={busy}
+                  placeholder="application/zip"
+                  aria-label={`Output ${index + 1} media type`}
+                  onChange={event => edit(index, {media_type: event.target.value})}/>
+              </label>
+              <label htmlFor={`output-bytes-${index}`}>
+                <span>Max bytes</span>
+                <input id={`output-bytes-${index}`} value={draft.max_bytes} disabled={busy}
+                  aria-label={`Output ${index + 1} maximum bytes`}
+                  onChange={event => edit(index, {max_bytes: event.target.value})}/>
+              </label>
+              <label htmlFor={`output-checks-${index}`}>
+                <span>Checks</span>
+                <input id={`output-checks-${index}`} value={draft.checks} disabled={busy}
+                  placeholder="sha256, nonempty"
+                  aria-label={`Output ${index + 1} checks`}
+                  onChange={event => edit(index, {checks: event.target.value})}/>
+              </label>
+            </div>}
+      </li>)}
+    </ol>
+
+    <div className="trw-contract-actions">
+      <button type="button" disabled={busy || drafts.length >= CONTRACT_OUTPUT_LIMIT}
+        onClick={() => setDrafts(current => [...current, blankOutput()])}>Add output</button>
+      <button type="button" disabled={busy} onClick={reset}>Cancel</button>
+      <button className="primary" disabled={busy} data-testid="trw-contract-submit">
+        {busy ? "Recording…" : "Record contract"}</button>
+    </div>
+    {local && <p className="trw-error" role="alert" data-testid="trw-contract-local">
+      {local}</p>}
+    {failure && <p className="trw-error" role="alert" data-testid="trw-contract-error"
+      data-kind={failure.kind}>{failureCopy(failure)}</p>}
+  </form>;
+}
+
+/**
+ * Revoke one contract, in two steps.
+ *
+ * Revocation is explicit and irreversible in intent: the contract stops being the
+ * promise, and unless the operator policy releases on revocation it holds the task's
+ * dependents from then on. So it asks once, names the consequence, and sends the
+ * revision it was looking at (a stale revision is refused rather than applied).
+ */
+function RevokeContract({contract, onDone}: {
+  contract: ContractView;
+  onDone: (message: string) => void;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<CreateFailure | null>(null);
+  const frozen = useRef<FrozenSubmission | null>(null);
+
+  async function revoke() {
+    if (busy) return;
+    setFailure(null);
+    const payload = {expected_revision: contract.revision};
+    const submission = nextSubmission(frozen.current, payload, mintKey);
+    frozen.current = submission;
+    setBusy(true);
+    try {
+      await api(`artifact-contracts/${encodeURIComponent(contract.id)}:revoke`, "POST",
+        submission.payload, undefined, submission.key);
+      frozen.current = null;
+      setConfirming(false);
+      onDone(`Contract "${contract.title}" revoked. Its dependents are held until the operator policy releases them.`);
+    } catch (cause) {
+      const next = classifyCreateFailure(cause);
+      if (next.kind === "refused") frozen.current = null;
+      setFailure(next);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!confirming) return <button type="button" className="trw-contract-revoke"
+    data-testid={`trw-contract-revoke-${contract.id}`}
+    onClick={() => { setFailure(null); setConfirming(true); }}>Revoke…</button>;
+
+  return <div className="trw-contract-confirm" data-testid={`trw-contract-confirm-${contract.id}`}>
+    <p className="trw-note">
+      Revoking stops this contract being the promise for rev {contract.revision}. Its
+      dependents stay held unless the operator policy releases on revocation.
+    </p>
+    <button type="button" disabled={busy} onClick={() => setConfirming(false)}>Cancel</button>
+    <button type="button" disabled={busy} className="danger"
+      data-testid={`trw-contract-revoke-confirm-${contract.id}`}
+      onClick={() => void revoke()}>{busy ? "Revoking…" : "Revoke contract"}</button>
+    {failure && <p className="trw-error" role="alert" data-testid="trw-contract-revoke-error"
+      data-kind={failure.kind}>{failureCopy(failure)}</p>}
+  </div>;
+}
+

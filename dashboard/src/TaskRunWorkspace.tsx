@@ -703,7 +703,7 @@ export function TaskRunWorkspace(props: TaskRunWorkspaceProps) {
           <RequestHelpForm project={project} task={selected} disabled={actionBusy}
             onFiled={() => { void load(); }} onError={reportMessage}/>}
 
-        <ContractsPanel project={project} taskId={selected.id}
+        <ContractsPanel project={project} taskId={selected.id} canOperate={canOperate}
           dependencies={[...new Set([...selected.depends_on,
             ...selected.external_dependency_ids])]
             .map(id => ({id, title: tasksById.get(id)?.title ?? "A dependency outside this page"}))}

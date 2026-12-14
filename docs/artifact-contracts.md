@@ -175,11 +175,27 @@ conventional `command`/`service.mutate` idempotency pipeline.
 
 `ContractsPanel` (`dashboard/src/ContractsPanel.tsx`) renders one task's contracts in
 the task detail aside of Tasks & runs: title, revision, status, and each declared
-output with its bound in words. It is read-only on purpose -- contract lifecycle
-(create/revise/revoke) and submission are governed mutations with their own
-frozen-intent rules, and a half-built write path is worse than none.
+output with its bound in words. Operators can declare a contract and revoke one.
 
-Two decisions are worth keeping:
+The write side is deliberately narrow:
+
+- **Declaring** builds the exact `ContractCreate` body client-side because the three
+  output types are discriminated on the wire and each forbids the other's fields (a json
+  output carries only a schema; a file output carries only media type, a byte bound and
+  checks). Sending everything and letting the server complain would teach the operator
+  the wrong model. Local validation catches empty names, a schema that is not JSON, a
+  minimum above a maximum and duplicate output names; everything else is the server's
+  call, and its refusal is what the operator sees.
+- **Revoking** is two steps and sends the revision it was looking at, so a stale view is
+  refused rather than applied. The confirmation says out loud that dependents stay held
+  unless the operator enabled `revocation_releases`.
+- **Revising** and **submitting** have no UI yet. A revision shares the declaration editor
+  plus an `expected_revision`, so it is close; a submission needs artifacts to point at
+  (`artifact_id` + `revision` + `sha256` per output) and there is no artifact picker to
+  point with, so it would have to invent identifiers. That one waits for the artifacts
+  surface rather than guessing.
+
+Two more decisions are worth keeping:
 
 - **Absence is a bare 404.** The capability is installed disabled by default and
   publishes no routes, so the server answers with no protocol envelope. The panel
