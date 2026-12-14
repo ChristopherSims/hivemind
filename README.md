@@ -150,6 +150,22 @@ Without `--embeddings`, canonical operations and lexical search still work.
 Semantic-only requests return `index_not_ready`; hybrid results explicitly report lexical fallback.
 Model startup never downloads weights implicitly.
 
+### Run the dashboard in one command (development checkout)
+
+```powershell
+.\.venv\Scripts\python.exe scripts\serve_ui.py
+```
+
+This builds `dashboard/dist` when it is missing or older than any dashboard source, then
+serves it on `http://127.0.0.1:8765` and opens a browser. `--port 8800`, `--no-open`,
+`--embeddings`, `--data-dir <dir>` and `--agent-integrations <json>` pass through;
+`--no-build` serves the existing bundle as-is and `--rebuild` forces a build.
+
+Do not serve a bundle you did not just build. `hivemind serve --enable-ui` serves whatever
+is in `dashboard/dist`, so a source edit with no `npm run build` serves the previous bundle:
+it looks correct and is not the code you just wrote. `serve_ui.py` exists so that mistake
+does not need remembering.
+
 ## Connect agents
 
 See [runtime setup](docs/adapters.md) for Droid and Oh my Pi, and
