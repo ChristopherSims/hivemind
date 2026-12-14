@@ -5,6 +5,54 @@ All notable changes to Hivemind. The release version lives in `VERSION` and is r
 protocol version (`0.1.0`, in `/v1` envelopes and `/v1/well-known`) is deliberately separate: it
 describes the request/response contract, not this release.
 
+## [0.1.3] - 2026-12-14
+
+The orchestrator role, local-trust dashboard sessions, and the container healthcheck fix. These
+landed after `0.1.2` was recorded but before anything was published, so `VERSION` moves here.
+
+### Added
+
+- **Local trust: no login screen for your own dashboard.** `serve --trust-local` (or
+  `HIVEMIND_TRUST_LOCAL=1`) lets a peer you have declared your own open a dashboard session without
+  pasting the owner token -- the friction of finding `owner.json` and typing 43 characters to look at
+  your own board. It is not a second authorization path: the session is the same row, for the same
+  owner principal, with the same CSRF check and expiry, and `/v1` stays bearer-only so agents are
+  unaffected. The trusted set is loopback plus, in a container, the docker bridge gateway as a
+  single address -- `docker-proxy` forwards from the host, so the peer is 172.17.0.1 and never
+  127.0.0.1, while another container on that bridge has its own address and is not trusted. Off by
+  default in the image and CLI; on in `docker-compose.yml`, whose port is pinned to loopback. The
+  server logs each session it opens this way.
+- **`--role nexus`**, a first-class orchestrator credential. Being an orchestrator already existed as
+  a grant plus a lease (`issue-token --coordinator` then `nexus:acquire`), and `agent_studio` already
+  reported `effective_role: "nexus"` for the lease holder, but reaching it required knowing the
+  incantation. `issue-token --role nexus --agent <id>` now mints it in one command, **restricted from
+  birth**: the credential may not lease or control anything until a `nexus-grant` names its targets
+  and actions. The stored role stays `agent` with the coordinator bit set, so every existing
+  authorization check keeps its meaning. `--role nexus --capture-authority` is refused: a credential
+  that both orchestrates and writes findings can author the evidence it acts on.
+
+### Fixed
+
+- **The embeddings image was permanently `unhealthy`.** One `HEALTHCHECK` was hard-coded to
+  `http://127.0.0.1:8765/healthz`, but `embed` mode serves on 8767 and `mcp-http` on 8766 with no
+  health route at all -- so `docker inspect` showed `unhealthy` (streak 24 in the live test) while the
+  container answered requests perfectly. Harmless until something waits on health, at which point
+  `depends_on: condition: service_healthy` hangs forever. The entrypoint now records the mode's
+  endpoint in `/tmp/hivemind-health-port` and `docker/healthcheck.sh` follows it. The check **fails
+  closed**: a missing or unreadable spec exits 1 instead of reporting healthy, and `none` (stdio
+  `mcp`, one-shot `init`) is an explicit statement that only liveness can be verified. `start-period`
+  is 120s so the first model load is not mistaken for a sick container, and `docker-compose.yml` no
+  longer carries a second, drifting copy of the port logic.
+- **Orchestrators could be unbounded while the docs said they were not.** `NexusDelegation` only
+  enforces grants for agents listed in `nexus_restrictions`, and that row was written only when a
+  grant was first created -- so an orchestrator in a project that never had one could control any
+  agent. `issue-token --role nexus` now writes the row, making the new role scoped by default; the
+  legacy `--coordinator` flag keeps its historical behaviour and the docs say so.
+- **The baked weights no longer depend on application code.** The model is fetched in the `deps`
+  stage, before `COPY hivemind/`, so editing the package no longer invalidates 1.49GB of layers. The
+  id and revision are repeated there as ARGs because that stage cannot import the package, and
+  `tests/test_dockerfile_model_pin.py` fails if they drift from `hivemind/indexes.py`.
+
 ## [0.1.2] - 2026-12-14
 
 ### Added
@@ -22,23 +70,6 @@ describes the request/response contract, not this release.
   raises instead of storing a zero vector that would look like a successful write. The
   `-embeddings` image bakes the pinned model (Apache-2.0, 744M parameters, revision
   `914f7f89`) into `/opt/hf` at build time, so a container never downloads at start.
-- **Local trust: no login screen for your own dashboard.** `serve --trust-local` (or
-  `HIVEMIND_TRUST_LOCAL=1`) lets a peer you have declared your own open a dashboard session without
-  pasting the owner token -- the friction of finding `owner.json` and typing 43 characters to look at
-  your own board. It is not a second authorization path: the session is the same row, for the same
-  owner principal, with the same CSRF check and expiry, and `/v1` stays bearer-only so agents are
-  unaffected. The trusted set is loopback plus, in a container, the docker bridge gateway as a
-  single address -- `docker-proxy` forwards from the host, so the peer is 172.17.0.1 and never
-  127.0.0.1, while another container on that bridge has its own address and is not trusted. Off by
-  default in the image and CLI; on in `docker-compose.yml`, whose port is pinned to loopback. The
-  server logs each session it opens this way.
-- **`--role nexus`**, a first-class orchestrator credential. Being an orchestrator already existed as
-  a grant plus a lease (`issue-token --coordinator` then `nexus:acquire`), and `agent_studio` already
-  reported `effective_role: "nexus"` for the lease holder, but reaching it required knowing the
-  incantation. `issue-token --role nexus --agent <id>` now mints it in one command. The stored role
-  stays `agent` with the coordinator bit set, so every existing authorization check keeps its meaning:
-  the grant lets the credential *acquire* orchestration, and the lease -- one per project, epoch
-  fenced, expiring, bounded by `nexus-grant` delegation -- is what actually authorizes it.
 - **`hivemind serve --host`** (default stays loopback), **`hivemind embed-serve`**, and
   **`HIVEMIND_DASHBOARD_DIST`** so the dashboard directory is explicit rather than inferred from
   where the package happens to be installed.
@@ -53,15 +84,6 @@ describes the request/response contract, not this release.
 
 ### Fixed
 
-- **The embeddings image was permanently `unhealthy`.** One `HEALTHCHECK` was hard-coded to
-  `http://127.0.0.1:8765/healthz`, but `embed` mode serves on 8767 and `mcp-http` on 8766 with no
-  health route at all -- so `docker inspect` showed `unhealthy` (streak 24 in the live test) while the
-  container answered requests perfectly. Harmless until something waits on health, at which point
-  `depends_on: condition: service_healthy` hangs forever. The entrypoint now records the mode's
-  endpoint in `/tmp/hivemind-health-port` and `docker/healthcheck.sh` follows it; both modes are
-  covered by a container test, and `mcp`/`init` carry no health contract instead of a false one.
-- **`docker/` now copies after the model download.** Entrypoint and healthcheck edits are the most
-  frequent change to the Dockerfile, and they used to invalidate 1.49GB of baked weights.
 - **The `-embeddings` image installed the CUDA stack.** `uv pip install -r <export>` installs every
   listed line, and the lock's linux resolution of `torch==2.14.1` carries `nvidia-*` and `triton` as
   hard requirements -- so the export step *replaced* the CPU torch wheel installed a layer earlier

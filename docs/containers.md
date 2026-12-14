@@ -76,12 +76,17 @@ this container is actually serving in `/tmp/hivemind-health-port`, and the check
 | `serve` | `http://127.0.0.1:${HIVEMIND_PORT:-8765}/healthz` |
 | `embed` | `http://127.0.0.1:${HIVEMIND_EMBED_PORT:-8767}/healthz` |
 | `mcp-http` | a TCP connect to `${HIVEMIND_MCP_PORT:-8766}` -- that transport has no health route |
-| `mcp`, `init` | nothing; they carry no health contract |
+| `mcp`, `init` | nothing probeable; the entrypoint records `none` and the check reports **liveness only** |
 
 Override the port env var and health follows. Before this existed the check was hard-coded to 8765,
 so every `embed` container reported `unhealthy` while answering requests correctly -- which is
 invisible until something waits on it, and `depends_on: condition: service_healthy` does exactly
 that.
+
+It **fails closed**: a missing or unreadable spec exits `1` rather than claiming healthy on the
+strength of not having looked. `none` is only accepted as an explicit, written-down statement that
+this mode has nothing to probe. `start-period` is 120s so the first model load in `embed` is not
+mistaken for a sick container.
 
 ## Embeddings
 
@@ -190,8 +195,9 @@ token, and refuses to overwrite an existing file.
    import json; p='/data/agents/worker.json'; d=json.load(open(p))
    d['base_url']='http://hivemind:8765'; open(p,'w').write(json.dumps(d))"
    ```
-2. **Every POST needs an `Idempotency-Key` header.** Without it the API answers
+2. **Every mutating POST needs an `Idempotency-Key` header.** Without it the API answers
    `{"error":{"code":"idempotency_key_required"}}` -- not a 400, and easy to misread as a bad body.
+   Read-style POSTs (`/v1/search`) are exempt.
 
 Then run the agent's MCP server against that credential:
 
@@ -224,11 +230,18 @@ project returns `200`, and the same credential trying to create another agent ge
 ### The Nexus role
 
 Being `nexus` is a **grant, not a title**. The credential can *acquire* orchestration; it does not
-hold it. Authority comes from the lease:
+hold it, and `issue-token --role nexus` mints it **restricted from birth** -- before a `nexus-grant`
+names its targets and actions it can neither take the lease nor control anything.
 
 ```bash
-# 1. the agent starts a run (POST /v1/runs with its own credential)
-# 2. it takes the lease
+# 1. the owner scopes it: which agents, which actions, for how long
+curl -X POST http://127.0.0.1:8765/v1/nexus-grants \
+  -H "authorization: Bearer $OWNER_TOKEN" -H 'content-type: application/json' \
+  -H "idempotency-key: grant-$(date +%s)" \
+  -d '{"project_id":"<project_id>","nexus_agent_id":"<agent_id>",
+       "target_agent_ids":["<other_agent_id>"],"actions":["pause","cancel"],"ttl_seconds":3600}'
+
+# 2. the agent starts a run (POST /v1/runs with its own credential), then takes the lease
 curl -X POST http://127.0.0.1:8765/v1/projects/<project_id>/nexus:acquire \
   -H "authorization: Bearer $NEXUS_TOKEN" -H 'content-type: application/json' \
   -H "idempotency-key: lease-$(date +%s)" \
@@ -240,14 +253,20 @@ That returns a `coordinator_epoch`. Every control (`POST /v1/controls`) must car
 - **one orchestrator at a time** -- acquiring bumps the project epoch, so a second acquire gets
   `coordinator_already_active`, and a stale epoch gets `stale_coordinator_epoch`;
 - **it expires** -- `requested_ttl_seconds`, renewable via `nexus:renew`;
-- **delegation is bounded** -- a `nexus-grant` names which agents and which actions
-  (`pause`, `cancel`, ...) the orchestrator may touch; anything outside it is `403`;
+- **delegation is enforced by default for `--role nexus`** -- `NexusDelegation` only checks grants
+  for agents listed in `nexus_restrictions`, and `issue-token --role nexus` writes that row, so
+  anything not named in an active grant is `403 nexus_delegation_denied`. This is why step 1 comes
+  first.
 - **it is not admin** -- the lease holder still gets `administrator_required` for principals,
-  projects and credentials.
+  projects and credentials;
+- **it cannot capture** -- `--role nexus --capture-authority` is refused, because a credential that
+  both orchestrates and writes findings can author the evidence it acts on.
 
-A plain `agent` credential attempting `nexus:acquire` gets `403 coordinator_grant_required`. MCP
-exposes this as `nexus_acquire_role` (take the lease) and `nexus_control_agent` (typed,
-revision-checked control).
+One caveat worth knowing: a credential minted with the older `--role agent --coordinator` keeps its
+historical **unscoped** behaviour -- `nexus_restrictions` has no row for it, so no grant is required.
+Use `--role nexus` for anything new. A plain `agent` credential attempting `nexus:acquire` gets
+`403 coordinator_grant_required`. MCP exposes this as `nexus_acquire_role` (take the lease) and
+`nexus_control_agent` (typed, revision-checked control).
 
 ## Configuration
 

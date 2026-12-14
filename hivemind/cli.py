@@ -540,6 +540,10 @@ def main():
                     raise ValueError("Agent and project do not match")
             elif args.agent or args.coordinator or args.capture_authority:
                 raise ValueError("Agent grants require role agent or nexus")
+            if args.role == "nexus" and args.capture_authority:
+                # Orchestration and evidence capture are different powers; a credential that holds
+                # both can write the findings it acts on.
+                raise ValueError("A nexus credential cannot also capture: --capture-authority is for workers")
             if Path(args.out).exists():
                 raise ValueError("Credential destination already exists")
             token = secrets.token_urlsafe(32)
@@ -548,6 +552,18 @@ def main():
                     "INSERT INTO principals VALUES(?,?,?,?,?,?,?)",
                     (uid("principal"), hash_token(token), role, args.project, args.agent,
                      int(coordinator), int(args.capture_authority)))
+                if args.role == "nexus":
+                    # Fail closed. NexusDelegation only enforces grants for agents listed in
+                    # nexus_restrictions, and that row was previously written only when someone
+                    # created a grant -- so an orchestrator in a project that never had one was
+                    # unbounded, able to control any agent. A credential named "orchestrator" must
+                    # start scoped: it can neither lease nor control until a grant names the targets
+                    # and actions. The legacy `--coordinator` flag keeps its unscoped behaviour.
+                    store.db.execute(
+                        "CREATE TABLE IF NOT EXISTS nexus_restrictions"
+                        "(project TEXT NOT NULL,agent TEXT NOT NULL,PRIMARY KEY(project,agent))")
+                    store.db.execute("INSERT OR IGNORE INTO nexus_restrictions VALUES(?,?)",
+                                     (args.project, agent["id"]))
             private_write(args.out, {"token": token, "project_id": args.project, "agent_id": args.agent,
                                       "base_url": "http://127.0.0.1:8765"})
             store.close()

@@ -54,11 +54,13 @@ case "${1:-serve}" in
             --port "${HIVEMIND_EMBED_PORT:-8767}"
         ;;
     init)
+        # One-shot: it exits when it is done, so there is nothing for a healthcheck to observe.
+        health_spec "none"
         exec python -m hivemind --data-dir "$DATA_DIR" init --title "${HIVEMIND_TITLE:-Hivemind}"
         ;;
     mcp)
         config_from_env
-        rm -f /tmp/hivemind-health-port
+        health_spec "none"
         exec python -m hivemind.mcp
         ;;
     mcp-http)

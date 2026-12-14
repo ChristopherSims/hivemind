@@ -63,19 +63,55 @@ def test_the_nexus_credential_can_take_the_lease_and_a_plain_agent_cannot(world,
     nexus = mint(world, tmp_path, monkeypatch, "--role", "nexus",
                  "--project", world.project, "--agent", agent["id"])["token"]
     run = world.call("POST", "runs", {"project_id": world.project, "agent_id": agent["id"]}, nexus)
+    # Restricted from birth: without a grant naming targets and actions, the credential may not even
+    # take the lease. This is the difference between "an orchestrator" and "an unscoped one".
+    world.call("POST", f"projects/{world.project}/nexus:acquire",
+               {"agent_id": agent["id"], "run_id": run["id"]}, nexus, status=403)
+    grant = world.call("POST", "nexus-grants", {
+        "project_id": world.project, "nexus_agent_id": agent["id"],
+        "target_agent_ids": [agent["id"]], "actions": ["pause"]})
     lease = world.call("POST", f"projects/{world.project}/nexus:acquire",
                        {"agent_id": agent["id"], "run_id": run["id"]}, nexus)
     assert lease["agent_id"] == agent["id"]
     assert lease["coordinator_epoch"] >= 1
+    assert grant["state"] == "active"
 
     # Same agent, credential without the grant: the lease is the difference, not the agent.
     worker_agent = world.agent("Worker")
     plain = world.credential(worker_agent)
     worker_run = world.call("POST", "runs",
                             {"project_id": world.project, "agent_id": worker_agent["id"]}, plain)
+    refusal = world.call("POST", f"projects/{world.project}/nexus:acquire",
+                         {"agent_id": worker_agent["id"], "run_id": worker_run["id"]}, plain,
+                         status=403)
+    assert refusal["error"]["code"] == "coordinator_grant_required"
+
+
+def test_a_second_orchestrator_cannot_hold_the_lease(world, tmp_path, monkeypatch):
+    agent = world.agent("Orchestrator")
+    nexus = mint(world, tmp_path, monkeypatch, "--role", "nexus",
+                 "--project", world.project, "--agent", agent["id"])["token"]
+    world.call("POST", "nexus-grants", {
+        "project_id": world.project, "nexus_agent_id": agent["id"],
+        "target_agent_ids": [agent["id"]], "actions": ["pause"]})
+    run = world.call("POST", "runs", {"project_id": world.project, "agent_id": agent["id"]}, nexus)
     world.call("POST", f"projects/{world.project}/nexus:acquire",
-               {"agent_id": worker_agent["id"], "run_id": worker_run["id"]}, plain,
-               status=403)
+               {"agent_id": agent["id"], "run_id": run["id"]}, nexus)
+    again = world.call("POST", f"projects/{world.project}/nexus:acquire",
+                       {"agent_id": agent["id"], "run_id": run["id"]}, nexus, status=409)
+    assert again["error"]["code"] == "coordinator_already_active"
+
+
+def test_a_nexus_credential_may_not_also_capture_evidence(world, tmp_path, monkeypatch):
+    """Orchestration plus capture lets a credential write the findings it acts on."""
+    agent = world.agent("Orchestrator")
+    out = tmp_path / "credential.json"
+    monkeypatch.setattr(sys, "argv", ["hivemind", "--data-dir", str(tmp_path), "issue-token",
+                                      "--role", "nexus", "--project", world.project,
+                                      "--agent", agent["id"], "--capture-authority",
+                                      "--out", str(out)])
+    assert cli.main() == 1
+    assert not out.exists()
 
 
 def test_observer_credentials_stay_read_only(world, tmp_path, monkeypatch):

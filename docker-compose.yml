@@ -38,12 +38,9 @@ services:
       - "8767"
     volumes:
       - embeddings-cache:/opt/hf
-    healthcheck:
-      test: ["CMD", "python", "-c", "import sys,urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8767/healthz', timeout=3).status == 200 else 1)"]
-      interval: 30s
-      timeout: 5s
-      start_period: 120s
-      retries: 3
+    # No healthcheck override. The image's own check follows the mode (embed -> 8767) and its
+    # start-period already allows for the first model load; a second copy of that logic here is one
+    # more thing to drift, and it silently overrode the image's policy.
     restart: unless-stopped
 
   mcp-http:

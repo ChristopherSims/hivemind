@@ -79,20 +79,27 @@ RUN apt-get update \
 WORKDIR /app
 COPY --from=deps /opt/venv /opt/venv
 COPY VERSION pyproject.toml ./
+# The weights are fetched here, ABOVE `COPY hivemind/` and below everything that changes rarely, so
+# an application-code edit does not invalidate 1.49GB. They are fetched with huggingface_hub rather
+# than `python -m hivemind download-model` because the package is not in the image yet at this layer;
+# the id and revision are repeated as ARGs for that reason, and tests/test_dockerfile_model_pin.py
+# fails if they drift from hivemind/indexes.py.
+#
+# `chown` runs inside this same RUN on purpose: doing it afterwards rewrites all 1.49GB into a second
+# layer, and on this daemon that turned a 10-minute build into one that wedged during export.
+ARG MODEL_ID=google/embeddinggemma-2
+ARG MODEL_REVISION=914f7f89142e33e77833254d9c9b90c3cef7303b
+ENV HF_HOME=/opt/hf
+RUN mkdir -p /opt/hf \
+ && if [ "$WITH_EMBEDDINGS" = "1" ]; then \
+        python -c "from huggingface_hub import snapshot_download as s; s('$MODEL_ID', revision='$MODEL_REVISION', ignore_patterns=['onnx/*', '*.onnx', '*.tflite', '*.gguf'])" \
+        && python -c "import torch, sys; sys.exit(0 if torch.version.cuda is None else 1)"; \
+    fi \
+ && chown -R 10001:999 /opt/hf
 COPY hivemind/ ./hivemind/
 COPY --from=dashboard /build/dashboard/dist ./dashboard/dist
-ENV HF_HOME=/opt/hf
-# The model is baked in when asked for, so the container never downloads at start: a first run that
-# fetches 1.5GB is a first run that looks broken. This deliberately sits ABOVE the docker/ COPY:
-# entrypoint and healthcheck edits are the most frequent change to this file and they must not
-# invalidate 1.49GB of weights.
-RUN mkdir -p /data /opt/hf \
- && chown -R hivemind:hivemind /data /app /opt/hf \
- && if [ "$WITH_EMBEDDINGS" = "1" ]; then \
-        python -c "import torch, sys; sys.exit(0 if torch.version.cuda is None else 1)" \
-        && python -m hivemind download-model; \
-    fi \
- && chown -R hivemind:hivemind /opt/hf
+RUN mkdir -p /data \
+ && chown -R hivemind:hivemind /data /app
 COPY --chmod=0755 docker/entrypoint.sh /usr/local/bin/hivemind-entrypoint
 COPY --chmod=0755 docker/healthcheck.sh /usr/local/bin/hivemind-healthcheck
 USER hivemind
@@ -102,7 +109,10 @@ EXPOSE 8767
 # The port is per mode -- serve 8765, embed 8767, mcp-http 8766 -- so the check reads what the
 # entrypoint recorded instead of assuming one. A hard-coded 8765 reported every `embed` container as
 # unhealthy while it was answering requests correctly.
-HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+#
+# start-period is 120s because `embed` loads a 1.49GB model on the first request: with 20s it would
+# be marked unhealthy during a load that is going exactly as designed.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=120s --retries=3 \
     CMD ["/usr/local/bin/hivemind-healthcheck"]
 ENTRYPOINT ["/usr/local/bin/hivemind-entrypoint"]
 CMD ["serve"]
