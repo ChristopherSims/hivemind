@@ -46,6 +46,8 @@ completed.md
 .hivemind-swarm/
 .hivemind-swarm-data/
 .plans
+# Plan-mode drafts live with the workspace, not in the repository.
+/.hermes/
 
 # Root-level operator notes only; docs/ is tracked by convention.
 /*.md

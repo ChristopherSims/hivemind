@@ -5,6 +5,43 @@ All notable changes to Hivemind. The release version lives in `VERSION` and is r
 protocol version (`0.1.0`, in `/v1` envelopes and `/v1/well-known`) is deliberately separate: it
 describes the request/response contract, not this release.
 
+## [0.1.2] - 2026-12-14
+
+### Added
+
+- **One container image for the API, the dashboard and MCP**, with a second tag that carries the
+  embedding model. Multi-stage build: node builds `dashboard/dist`, uv installs the locked deps
+  (plus the `mcp` extra), the runtime is `python:3.12-slim-bookworm` as uid 10001 with `git`
+  (the repository and worker surfaces shell out to it) and `/data` as the volume. Four entrypoint
+  modes: `serve` (uvicorn on `0.0.0.0:8765`, dashboard enabled, initializes an empty volume),
+  `embed` (the embedding service), `mcp` (stdio) and `mcp-http` (streamable HTTP on `:8766/mcp`).
+- **An embedding service for `google/embeddinggemma-2`.** `hivemind/embedding_service.py` exposes
+  `/healthz`, `/documents` and `/query`; it holds no authority (no token, no store) and validates
+  every vector through the same `vector_blob` contract the store enforces. `hivemind/embedding_client.py`
+  is the same two-method encoder contract over HTTP, with **no fallback**: an unreachable service
+  raises instead of storing a zero vector that would look like a successful write. The
+  `-embeddings` image bakes the pinned model (Apache-2.0, 744M parameters, revision
+  `914f7f89`) into `/opt/hf` at build time, so a container never downloads at start.
+- **`hivemind serve --host`** (default stays loopback), **`hivemind embed-serve`**, and
+  **`HIVEMIND_DASHBOARD_DIST`** so the dashboard directory is explicit rather than inferred from
+  where the package happens to be installed.
+- **`hivemind.mcp_http`**, the streamable HTTP transport for MCP clients that cannot spawn a
+  process. It authenticates nothing by itself and defaults to loopback.
+- **Container CI**: `.github/workflows/container.yml` builds both variants on every push and PR and
+  smoke-tests the API, the dashboard shell, an MCP handshake, and -- for the embeddings variant --
+  a real 768-float normalised vector from the baked model. Releases get
+  `hivemind-x.y.z[-embeddings]-image.tar.gz` (split into `part.*` above 1.9GB) plus checksums from
+  `.github/workflows/release-image.yml`, so the image can be downloaded without a registry login.
+- **`docs/containers.md`** and a README section for running the image.
+
+### Fixed
+
+- **The cgroup drain test patched the process clock.** `linux.time` *is* the `time` module, so
+  stubbing `monotonic` on it applied process-wide and any other thread's timer call drained the
+  test's two-value iterator -- one failure in 1921 during a full-suite run, passing in isolation.
+  The stub is installed on the module reference, with a guard test that hammers the clock from a
+  thread.
+
 ## [0.1.1] - 2026-12-14
 
 A dashboard release. The backend gains a live studio, attachments, goals, handoffs, budgets and

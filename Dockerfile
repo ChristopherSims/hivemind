@@ -1,0 +1,88 @@
+# syntax=docker/dockerfile:1.7
+#
+# One Dockerfile, two images:
+#   docker build -t hivemind:dev .                              # slim: API + dashboard + MCP
+#   docker build --build-arg WITH_EMBEDDINGS=1 -t hivemind:emb . # + google/embeddinggemma-2
+#
+# The slim image carries no torch on purpose: the embedding model is 744M parameters and belongs in
+# its own process (`embed` mode), which the API reaches over HTTP via HIVEMIND_EMBEDDING_URL.
+ARG PYTHON_VERSION=3.12
+ARG NODE_VERSION=22
+
+# --- dashboard bundle -------------------------------------------------------
+FROM node:${NODE_VERSION}-bookworm-slim AS dashboard
+WORKDIR /build/dashboard
+COPY dashboard/package.json dashboard/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY dashboard/ ./
+RUN npm run build
+
+# --- python dependencies ----------------------------------------------------
+# A named stage instead of `COPY --from=ghcr.io/astral-sh/uv:${UV_VERSION}`: this builder does not
+# expand variables inside --from, and a literal tag in one place is easier to audit anyway.
+FROM ghcr.io/astral-sh/uv:0.12.16 AS uv
+
+FROM python:${PYTHON_VERSION}-slim-bookworm AS deps
+ARG WITH_EMBEDDINGS=0
+ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
+    UV_LINK_MODE=copy \
+    UV_COMPILE_BYTECODE=1 \
+    UV_PYTHON_DOWNLOADS=never
+# build-essential is only needed if sqlite-vec or ladybug fall back to an sdist for this platform.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends build-essential \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=uv /uv /usr/local/bin/uv
+WORKDIR /app
+COPY pyproject.toml uv.lock VERSION ./
+RUN uv venv /opt/venv
+# Torch first, from the CPU index: pulling it as a side effect of the `embedding` extra downloads
+# the CUDA build (multi-gigabyte) on linux, and this image never has a GPU.
+RUN if [ "$WITH_EMBEDDINGS" = "1" ]; then \
+        uv pip install --python /opt/venv/bin/python --torch-backend=cpu \
+            "torch==2.14.1" "torchvision==0.29.1"; \
+    fi
+RUN set -eu; extras="--extra mcp"; \
+    if [ "$WITH_EMBEDDINGS" = "1" ]; then extras="$extras --extra embedding"; fi; \
+    # shellcheck disable=SC2086
+    uv export --locked --no-dev --no-emit-project $extras -o /tmp/requirements.txt; \
+    uv pip install --python /opt/venv/bin/python -r /tmp/requirements.txt
+
+# --- runtime ----------------------------------------------------------------
+FROM python:${PYTHON_VERSION}-slim-bookworm AS runtime
+ARG WITH_EMBEDDINGS=0
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONPATH=/app \
+    PATH=/opt/venv/bin:$PATH \
+    HIVEMIND_DATA_DIR=/data \
+    HIVEMIND_DASHBOARD_DIST=/app/dashboard/dist
+# git is not optional: the repository and worker surfaces shell out to it.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends git ca-certificates \
+ && rm -rf /var/lib/apt/lists/* \
+ && useradd --system --uid 10001 --user-group --home-dir /data --create-home hivemind
+WORKDIR /app
+COPY --from=deps /opt/venv /opt/venv
+COPY VERSION pyproject.toml ./
+COPY hivemind/ ./hivemind/
+COPY --from=dashboard /build/dashboard/dist ./dashboard/dist
+COPY docker/entrypoint.sh /usr/local/bin/hivemind-entrypoint
+# The model is baked in when asked for, so the container never downloads at start: a first run that
+# fetches 1.5GB is a first run that looks broken.
+ENV HF_HOME=/opt/hf
+RUN chmod 0755 /usr/local/bin/hivemind-entrypoint \
+ && mkdir -p /data /opt/hf \
+ && chown -R hivemind:hivemind /data /app /opt/hf \
+ && if [ "$WITH_EMBEDDINGS" = "1" ]; then \
+        python -m hivemind download-model; \
+    fi \
+ && chown -R hivemind:hivemind /opt/hf
+USER hivemind
+EXPOSE 8765
+EXPOSE 8766
+EXPOSE 8767
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+    CMD python -c "import sys,urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8765/healthz', timeout=3).status == 200 else 1)"
+ENTRYPOINT ["/usr/local/bin/hivemind-entrypoint"]
+CMD ["serve"]

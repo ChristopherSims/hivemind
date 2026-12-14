@@ -1,0 +1,89 @@
+name: Release image download
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing image tag to package (for example 0.1.2)
+        required: true
+
+permissions:
+  contents: write
+  packages: read
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: slim
+            suffix: ""
+          - variant: embeddings
+            suffix: "-embeddings"
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve the version
+        id: v
+        run: |
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            echo "version=${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Save the image
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          set -euo pipefail
+          REF="$IMAGE:$VERSION${{ matrix.suffix }}"
+          BASE="hivemind-$VERSION${{ matrix.suffix }}-image"
+          docker pull "$REF"
+          docker save "$REF" | gzip -9 | split -b 1900M - "$BASE.tar.gz.part."
+          ls -lh "$BASE.tar.gz.part."*
+          # A single part is renamed to the plain name, so the common case needs no reassembly.
+          parts=$(ls "$BASE.tar.gz.part."* | wc -l)
+          if [ "$parts" = "1" ]; then mv "$BASE.tar.gz.part.aa" "$BASE.tar.gz"; fi
+          sha256sum "$BASE".tar.gz* > "$BASE.sha256"
+          cat "$BASE.sha256"
+
+      - name: Attach to the release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.v.outputs.version }}
+          generate_release_notes: true
+          append_body: true
+          body: |
+            ### Container image (${{ matrix.variant }})
+
+            ```bash
+            gunzip -c hivemind-${{ steps.v.outputs.version }}${{ matrix.suffix }}-image.tar.gz | docker load
+            ```
+
+            If the download is split into `...tar.gz.part.aa`, `...ab`, reassemble first:
+
+            ```bash
+            cat hivemind-${{ steps.v.outputs.version }}${{ matrix.suffix }}-image.tar.gz.part.* \
+              | gunzip -c | docker load
+            ```
+
+            Verify with `sha256sum -c hivemind-${{ steps.v.outputs.version }}${{ matrix.suffix }}-image.sha256`.
+            Or pull: `docker pull ${{ env.IMAGE }}:${{ steps.v.outputs.version }}${{ matrix.suffix }}`.
+          files: |
+            hivemind-${{ steps.v.outputs.version }}${{ matrix.suffix }}-image.tar.gz*
+            hivemind-${{ steps.v.outputs.version }}${{ matrix.suffix }}-image.sha256

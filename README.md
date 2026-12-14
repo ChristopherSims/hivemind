@@ -3,7 +3,7 @@
 ![Hivemind: connected white agent nodes around a gold Nexus, on a green code-rain background](docs/assets/hivemind-banner.png)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-gold?style=flat-square)](LICENSE)
-[![Version](https://img.shields.io/badge/version-0.1.1-orange?style=flat-square)](VERSION)
+[![Version](https://img.shields.io/badge/version-0.1.2-orange?style=flat-square)](VERSION)
 [![Python: 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776AB?style=flat-square&logo=python&logoColor=white)](pyproject.toml)
 [![Agent integrations](https://img.shields.io/badge/Agents-Factory%20%7C%20Oh%20my%20Pi-22c55e?style=flat-square)](docs/adapters.md)
 
@@ -130,6 +130,19 @@ The service listens at `http://127.0.0.1:8765`. Sign in using the token in the p
 `.hivemind-data/owner.json` file. Do not paste that token into source files, URLs, or agent prompts.
 Initialization refuses to overwrite an existing project.
 
+### Run it in a container
+
+```bash
+docker run -d --name hivemind -p 127.0.0.1:8765:8765 -v hivemind-data:/data \
+  ghcr.io/christophersims/hivemind:latest
+```
+
+State lives in the `hivemind-data` volume and the first start initializes it. The same image serves
+the dashboard, the MCP stdio server (`... image mcp`) and MCP over HTTP (`... image mcp-http`); the
+`-embeddings` tag carries `google/embeddinggemma-2` and serves it as its own process
+(`... image embed`). [`docs/containers.md`](docs/containers.md) has the client configuration, the
+embedding wiring and the security position on the HTTP transport.
+
 ### Fresh installation
 
 Python 3.12 and Node.js 22+ are recommended.
@@ -236,7 +249,7 @@ Do not expose this server to a LAN or deploy it as a shared/team service.
 
 ## Releases
 
-The current release is **0.1.1**; see [CHANGELOG.md](CHANGELOG.md) for what changed. `VERSION` at
+The current release is **0.1.2**; see [CHANGELOG.md](CHANGELOG.md) for what changed. `VERSION` at
 the repository root is the single source of the release version -- `hivemind.__version__`, the
 hatch build and the health endpoints all read it. The wire protocol version in `/v1` envelopes
 stays `0.1.0`: it describes the request/response contract, not the release.
