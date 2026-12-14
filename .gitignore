@@ -21,5 +21,6 @@ hivemind-plan.md
 completed.md
 .hivemind-swarm/
 .hivemind-swarm-data/
-*.md
+# Root-level operator notes only; docs/ is tracked by convention.
+/*.md
 .plans
