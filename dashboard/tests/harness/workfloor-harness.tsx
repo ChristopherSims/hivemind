@@ -1,0 +1,23 @@
+// Isolated mount for dashboard/tests/workfloor-harness.spec.ts. Network is stubbed per
+// test with page.route; nothing here touches a Hivemind store.
+import React, {useState} from "react";
+import {createRoot} from "react-dom/client";
+import {Workfloor} from "../../src/Workfloor";
+import "../../src/tokens.css";
+
+function Harness() {
+  const [refreshVersion, setRefreshVersion] = useState(0);
+  const [openedAgent, setOpenedAgent] = useState("");
+  const [error, setError] = useState("");
+  return <main style={{padding: 12, fontFamily: "system-ui", color: "#e8eef7",
+    background: "#12151c", minHeight: "100vh"}}>
+    <p data-testid="harness-opened-agent">{openedAgent}</p>
+    {error && <p role="alert">{error}</p>}
+    <button type="button" data-testid="harness-refresh"
+      onClick={() => setRefreshVersion(v => v + 1)}>Refresh</button>
+    <Workfloor project="proj-1" role="human" refreshVersion={refreshVersion}
+      permissionKey="perm-1" onError={setError} onOpenAgent={setOpenedAgent} />
+  </main>;
+}
+
+createRoot(document.getElementById("root")!).render(<Harness/>);

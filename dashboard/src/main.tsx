@@ -53,6 +53,7 @@ const PrivacyAuditScreens = lazy(() => import("./PrivacyAuditScreens").then(m =>
 const RunView = lazy(() => import("./RunView").then(m => ({default: m.RunView})));
 const AppViewer = lazy(() => import("./AppViewer").then(m => ({default: m.AppViewer})));
 const AgentStudio = lazy(() => import("./AgentStudio").then(m => ({default: m.AgentStudio})));
+const Workfloor = lazy(() => import("./Workfloor").then(m => ({default: m.Workfloor})));
 
 /**
  * A rebuild replaces every hashed chunk name, so a page opened before the rebuild asks for
@@ -1013,6 +1014,8 @@ function App() {
           onClick={() => selectTab("studio")}><Radio className="ui-icon" aria-hidden="true"/>Live studio
           {studio.snapshot && studio.snapshot.counts.online_agents > 0 &&
             <span className="unread-badge">{studio.snapshot.counts.online_agents}</span>}</button>
+        <button className={tab === "workfloor" ? "selected" : ""} aria-current={tab === "workfloor" ? "page" : undefined}
+          onClick={() => selectTab("workfloor")}><Hexagon className="ui-icon" aria-hidden="true"/>Workfloor</button>
         <button className={tab === "operations" ? "selected" : ""} aria-current={tab === "operations" ? "page" : undefined}
           onClick={() => selectTab("operations")}><Activity className="ui-icon" aria-hidden="true"/>Operations</button>
         <button className={tab === "goals" ? "selected" : ""} aria-current={tab === "goals" ? "page" : undefined}
@@ -1084,6 +1087,12 @@ function App() {
             refreshVersion={timelineReload} permissionKey={`${authenticated}:${role}:${accessEpoch}:${sessionRestart}`}
             focusAgent={studioFocus} onError={setError} onOpenAgent={openAgent}
             onOpenRun={runId => setActiveRun(runId)}/>
+        </Suspense></ErrorBoundary>
+        : tab === "workfloor" ? <ErrorBoundary name="Workfloor"><Suspense fallback={<p className="muted">Loading workfloor…</p>}>
+          <Workfloor key={project} project={project} role={role}
+            refreshVersion={timelineReload}
+            permissionKey={`${authenticated}:${role}:${accessEpoch}:${sessionRestart}`}
+            onError={setError} onOpenAgent={openAgent}/>
         </Suspense></ErrorBoundary>
         : tab === "operations" ? <ErrorBoundary name="Operations"><Suspense fallback={<p className="muted">Loading operations…</p>}>
           <OperationsDashboard key={project} project={project} role={role} agents={agents}

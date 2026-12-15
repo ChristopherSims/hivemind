@@ -2,7 +2,7 @@ import {test, expect} from "@playwright/test";
 import {isProjectView, viewPath} from "../src/view-state";
 
 test("workspace features reserve project routes rather than masquerading as agent IDs", () => {
-  for (const view of ["tasks", "coordination", "context", "operations", "privacy", "studio"]) {
+  for (const view of ["tasks", "coordination", "context", "operations", "privacy", "studio", "workfloor"]) {
     expect(isProjectView(view)).toBe(true);
     expect(viewPath("project-1", view)).toBe(`/projects/project-1/${view}`);
   }

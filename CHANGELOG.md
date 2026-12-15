@@ -5,6 +5,24 @@ All notable changes to Hivemind. The release version lives in `VERSION` and is r
 protocol version (`0.1.0`, in `/v1` envelopes and `/v1/well-known`) is deliberately separate: it
 describes the request/response contract, not this release.
 
+## [Unreleased]
+
+### Added
+
+- **Workfloor view.** A new dashboard tab at `/projects/{id}/workfloor` shows the live agent roster
+  as rooms of state-sorted cards (working, attention, idle, offline, unknown), built from the
+  existing studio projection (`GET /v1/projects/{id}/agent-studio`) with no new API surface. Each
+  card reuses the studio's measured state rules (`needsAttention` / `isLive`) and never invents
+  data: unknown progress renders as "Progress unknown" with an empty ring, never 0%, and ETA/token
+  figures that the projection does not carry are absent. Rooms group the current coordinator
+  (`effective_role: "nexus"`) under Coordination and everyone else under Studio. A state-count
+  strip and an attention callout filter or open agents; clicking a card or chip opens the real
+  agent tab. The view has two themes that switch with one toggle and persist per browser in
+  `localStorage` (`hivemind.workfloor.theme`): **Studio** (soft-dark state-first tiles with
+  circular progress rings, follows the app light theme) and **Neon** (8-bit pixel studio at night
+  with self-hosted Press Start 2P / VT323 pixel fonts, glowing room signs, speech bubbles and
+  pixel sprites). Registered in `PROJECT_VIEWS` and the SPA routes so reloads boot into it.
+
 ## [0.1.3] - 2026-12-14
 
 The orchestrator role, local-trust dashboard sessions, and the container healthcheck fix. These
