@@ -157,16 +157,26 @@ class TestSandboxLauncher:
         assert calls == [True] and command == ["bwrap", "--", "/bin/echo", "hi"]
 
 
-@pytest.mark.skipif(os.name != "posix" or not shutil.which("bwrap"),
-                    reason="real sandbox test requires Linux with bubblewrap installed")
+# A system interpreter under /usr or /bin, which the sandbox binds. sys.executable can be a
+# uv-managed per-user interpreter (~/.local/share/uv/...), and a venv's python3 also lives
+# outside the bound roots; neither exists inside the sandbox.
+_SYSTEM_PYTHON = next((candidate for candidate in
+                       ("/usr/bin/python3", "/usr/local/bin/python3", "/bin/python3")
+                       if os.path.exists(candidate)), None)
+
+
+@pytest.mark.skipif(os.name != "posix" or not shutil.which("bwrap")
+                    or _SYSTEM_PYTHON is None,
+                    reason="real sandbox test requires Linux, bubblewrap and a system python3")
 def test_real_bubblewrap_sandbox_runs_and_denies_network(tmp_path):
     from hivemind.process_boundary import run_bounded
+    python = _SYSTEM_PYTHON
     env = {"PATH": os.environ.get("PATH", "")}
-    code, stdout, _ = run_bounded([sys.executable, "-c", "print('sandboxed')"], tmp_path, env, 10,
-                                  require_os_isolation=True)
-    assert code == 0 and stdout.strip() == b"sandboxed"
+    code, stdout, stderr = run_bounded([python, "-c", "print('sandboxed')"], tmp_path, env, 10,
+                                       require_os_isolation=True)
+    assert code == 0 and stdout.strip() == b"sandboxed", stderr
     code, _, _ = run_bounded(
-        [sys.executable, "-c", "import socket; socket.create_connection(('10.255.255.1', 9), 2)"],
+        [python, "-c", "import socket; socket.create_connection(('10.255.255.1', 9), 2)"],
         tmp_path, env, 10, require_os_isolation=True)
     assert code != 0  # unshared network namespace has no route
 

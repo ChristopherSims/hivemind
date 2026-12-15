@@ -724,14 +724,17 @@ def test_foreign_project_runs_are_never_read_or_tracked(world):
 
 
 def test_presence_pagination_is_bounded_and_fair(world):
-    install_on(world, bridge=True,
+    # The bridge's own loop does a presence pass on its first iteration (last_presence starts
+    # at 0), which can land after the runs below are created and silently consume a page ahead
+    # of the explicit ticks. Drive the bridge without a thread so each tick is the test's.
+    install_on(world, bridge=False,
                policy=fast_policy(presence_batch=2, presence_interval=60.0))
-    bridge = world.app.state.activity_stream_bridge
+    store = world.app.state.store
     hub = world.app.state.activity_stream_hub
+    bridge = ActivityBridge(store, hub, poll_interval=0.2, presence_interval=60.0)
     agent = world.agent("Paged")
     token = world.credential(agent)
     runs = [world.run(agent, token) for _ in range(5)]
-    store = world.app.state.store
     with store.transaction():
         for run in runs:
             row = store.raw(run["id"])

@@ -556,8 +556,15 @@ def test_push_wake_source_sets_event_reconnects_with_cursor_and_closes(tmp_path)
                             cursor_path=cursor_path, retry_seconds=0.05,
                             max_retry_seconds=0.1)
     source.start()
-    assert source.event.wait(5)  # reconnect wakes even when the stream is empty
+    assert source.event.wait(5)  # a subscription wakes the reconcile as soon as it is entered
+    # The wake fires on subscription entry, before the first signal is read; the cursor advances
+    # a moment later on the follower thread. Wait for the cursor rather than assume the order.
+    deadline = time.time() + 5
+    while source.cursor != 1 and time.time() < deadline:
+        time.sleep(0.01)
     assert source.cursor == 1
+    source.event.clear()
+    assert source.event.wait(5)  # reconnect wakes even when the stream is empty
     assert source.close() is True
     # The cursor file is durable, atomic, and identity-bound: a restart resumes.
     resumed = PushWakeSource(subscribe, project_id=P, agent_id=A,
