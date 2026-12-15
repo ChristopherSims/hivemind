@@ -189,7 +189,7 @@ def test_capture_tally_counts_only_agents_with_a_run(world):
     An idle agent would otherwise inflate "capture unmeasured" with nothing on screen
     to explain it. Those agents are reported separately as `no_run`.
     """
-    idle = world.agent("Idle")
+    world.agent("Idle")
     worker = world.agent("Worker")
     token = world.credential(worker)
     world.run(worker, token)

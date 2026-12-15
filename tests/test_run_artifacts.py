@@ -11,8 +11,6 @@ read artifacts its caller cannot see, and the page is bounded and says so.
 import hashlib
 import json
 
-import pytest
-
 from hivemind import artifact_contracts as ac
 
 

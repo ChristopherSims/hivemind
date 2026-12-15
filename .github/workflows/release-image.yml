@@ -13,8 +13,9 @@ permissions:
   contents: write
   packages: read
 
-env:
-  IMAGE: ghcr.io/${{ github.repository }}
+# The image reference is resolved in the job's first step, not in a workflow-level `env:`: GHCR
+# rejects an uppercase repository name and `github.repository` keeps the owner's casing
+# (`ChristopherSims/hivemind`).
 
 jobs:
   package:
@@ -30,6 +31,10 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+
+      - name: Resolve the lowercase image name
+        id: image
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
 
       - name: Resolve the version
         id: v
@@ -49,6 +54,7 @@ jobs:
       - name: Save the image
         env:
           VERSION: ${{ steps.v.outputs.version }}
+          IMAGE: ${{ steps.image.outputs.name }}
         run: |
           set -euo pipefail
           REF="$IMAGE:$VERSION${{ matrix.suffix }}"
@@ -83,7 +89,7 @@ jobs:
             ```
 
             Verify with `sha256sum -c hivemind-${{ steps.v.outputs.version }}${{ matrix.suffix }}-image.sha256`.
-            Or pull: `docker pull ${{ env.IMAGE }}:${{ steps.v.outputs.version }}${{ matrix.suffix }}`.
+            Or pull: `docker pull ${{ steps.image.outputs.name }}:${{ steps.v.outputs.version }}${{ matrix.suffix }}`.
           files: |
             hivemind-${{ steps.v.outputs.version }}${{ matrix.suffix }}-image.tar.gz*
             hivemind-${{ steps.v.outputs.version }}${{ matrix.suffix }}-image.sha256

@@ -11,8 +11,10 @@ permissions:
   contents: read
   packages: write
 
-env:
-  IMAGE: ghcr.io/${{ github.repository }}
+# The image reference is resolved in the first step of the job, not in a workflow-level `env:`:
+# GHCR rejects an uppercase repository name and `github.repository` keeps the owner's casing
+# (`ChristopherSims/hivemind`). The step lowercases it with bash (`ghcr.io/christophersims/hivemind`)
+# and exposes it as a step output.
 
 jobs:
   build:
@@ -36,6 +38,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Resolve the lowercase image name
+        id: image
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
       - name: A release tag must match VERSION
         if: startsWith(github.ref, 'refs/tags/v')
         run: test "v$(cat VERSION)" = "${GITHUB_REF_NAME}"
@@ -52,7 +58,7 @@ jobs:
       - id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ${{ env.IMAGE }}
+          images: ${{ steps.image.outputs.name }}
           flavor: |
             suffix=${{ matrix.suffix }}
           tags: |
@@ -76,11 +82,12 @@ jobs:
 
       - name: Pull what was pushed
         if: github.event_name != 'pull_request'
-        run: docker pull "$IMAGE:${{ steps.meta.outputs.version }}"
+        run: docker pull "${{ steps.image.outputs.name }}:${{ steps.meta.outputs.version }}"
 
       - name: Smoke the API and dashboard
         env:
           TAG: ${{ steps.meta.outputs.version }}
+          IMAGE: ${{ steps.image.outputs.name }}
         run: |
           set -euo pipefail
           docker run -d --name smoke -p 18080:8765 "$IMAGE:$TAG"
@@ -94,6 +101,7 @@ jobs:
       - name: Smoke MCP over stdio
         env:
           TAG: ${{ steps.meta.outputs.version }}
+          IMAGE: ${{ steps.image.outputs.name }}
         run: |
           set -euo pipefail
           TOKEN=$(docker exec smoke python -c "import json;print(json.load(open('/data/owner.json'))['token'])" | tr -d '\r')
@@ -109,6 +117,7 @@ jobs:
         if: matrix.variant == 'embeddings'
         env:
           TAG: ${{ steps.meta.outputs.version }}
+          IMAGE: ${{ steps.image.outputs.name }}
         run: |
           set -euo pipefail
           docker run -d --name embed -p 18081:8767 "$IMAGE:$TAG" embed
