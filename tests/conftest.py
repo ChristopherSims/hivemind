@@ -1,4 +1,5 @@
 import json
+import os
 import secrets
 
 import pytest
@@ -7,6 +8,29 @@ from fastapi.testclient import TestClient
 from hivemind.api import create_app, hash_token
 from hivemind.cli import initialize
 from hivemind.storage import uid
+
+
+@pytest.fixture(autouse=True, scope="session")
+def git_identity():
+    """Every git automation path needs an author, and the suite must not depend on the machine.
+
+    `git var GIT_AUTHOR_IDENT` reads an identity from ~/.gitconfig or the environment. A developer
+    machine has one; a CI runner has none, so git:initialize and every review/merge test answered
+    503 git_author_identity_missing there. Supplying the environment variables makes the identity a
+    property of the test session instead of a property of whoever runs it.
+    """
+    identity = {"GIT_AUTHOR_NAME": "Hivemind Test",
+                "GIT_AUTHOR_EMAIL": "test@example.invalid",
+                "GIT_COMMITTER_NAME": "Hivemind Test",
+                "GIT_COMMITTER_EMAIL": "test@example.invalid"}
+    previous = {name: os.environ.get(name) for name in identity}
+    os.environ.update(identity)
+    yield
+    for name, value in previous.items():
+        if value is None:
+            os.environ.pop(name, None)
+        else:
+            os.environ[name] = value
 
 
 class World:

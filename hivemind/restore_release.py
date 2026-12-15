@@ -78,8 +78,7 @@ import time
 from pathlib import Path
 
 from .coordinated_operations import (RESTORE_HOLD_KEY, _check_raw_components,
-                                     _HEX64, _is_reparse_or_symlink,
-                                     _system_roots)
+                                     _HEX64, _is_reparse_or_symlink, _under_system_root)
 from .recovery import looks_sensitive
 from .storage import (RESTORE_HOLD_SIDECAR, RESTORE_RELEASE_INTENT, Problem,
                       canonical, now)
@@ -289,9 +288,8 @@ def _check_store_path(store):
     home = Path.home().resolve()
     if resolved == home:
         raise Problem("restore_release_path_unsafe", 403)
-    for root in _system_roots():
-        if resolved == root or root in resolved.parents:
-            raise Problem("restore_release_path_unsafe", 403)
+    if _under_system_root(resolved):
+        raise Problem("restore_release_path_unsafe", 403)
     return resolved
 
 

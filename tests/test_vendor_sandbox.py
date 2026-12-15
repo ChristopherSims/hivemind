@@ -191,7 +191,7 @@ class TestArgvWrapping:
         command = vs.sandbox_vendor_argv(
             layout["argv"], layout["workspace"], config_file=layout["config"],
             session_dir=layout["session"], extra_read_binds=(layout["adapter"],),
-            decision=layout["decision"], platform="linux")
+            decision=layout["decision"], which=bwrap_which(), platform="linux")
         assert command[0].endswith("bwrap")
         assert "--unshare-all" in command and "--share-net" in command
         assert "--cap-drop" in command and "ALL" in command
@@ -222,7 +222,7 @@ class TestArgvWrapping:
         with pytest.raises(oi.IsolationRefused, match="config"):
             vs.sandbox_vendor_argv(layout["argv"], layout["workspace"],
                                    config_file=layout["config"],
-                                   session_dir=layout["session"], decision=layout["decision"],
+                                   session_dir=layout["session"], decision=layout["decision"], which=bwrap_which(),
                                    platform="linux")
 
     def test_symlinked_workspace_fails_closed(self, layout, tmp_path):
@@ -232,7 +232,7 @@ class TestArgvWrapping:
         link.symlink_to(layout["workspace"], target_is_directory=True)
         with pytest.raises(oi.IsolationRefused, match="symbolic link"):
             vs.sandbox_vendor_argv(layout["argv"], link, config_file=layout["config"],
-                                   session_dir=layout["session"], decision=layout["decision"],
+                                   session_dir=layout["session"], decision=layout["decision"], which=bwrap_which(),
                                    platform="linux")
 
     def test_config_inside_workspace_rejected(self, layout):
@@ -240,7 +240,7 @@ class TestArgvWrapping:
         inside.write_text("{}")
         with pytest.raises(oi.IsolationRefused, match="outside the agent workspace"):
             vs.sandbox_vendor_argv(layout["argv"], layout["workspace"], config_file=inside,
-                                   session_dir=layout["session"], decision=layout["decision"],
+                                   session_dir=layout["session"], decision=layout["decision"], which=bwrap_which(),
                                    platform="linux")
 
     def test_config_inside_writable_session_rejected(self, layout):
@@ -248,7 +248,7 @@ class TestArgvWrapping:
         inside.write_text("{}")
         with pytest.raises(oi.IsolationRefused, match="writable private state"):
             vs.sandbox_vendor_argv(layout["argv"], layout["workspace"], config_file=inside,
-                                   session_dir=layout["session"], decision=layout["decision"],
+                                   session_dir=layout["session"], decision=layout["decision"], which=bwrap_which(),
                                    platform="linux")
 
     def test_session_dir_inside_workspace_rejected(self, layout):
@@ -257,14 +257,14 @@ class TestArgvWrapping:
         with pytest.raises(oi.IsolationRefused, match="outside the agent workspace"):
             vs.sandbox_vendor_argv(layout["argv"], layout["workspace"],
                                    config_file=layout["config"], session_dir=nested,
-                                   decision=layout["decision"], platform="linux")
+                                   decision=layout["decision"], which=bwrap_which(), platform="linux")
 
     def test_session_dir_containing_workspace_rejected(self, layout):
         with pytest.raises(oi.IsolationRefused, match="must not contain"):
             vs.sandbox_vendor_argv(layout["argv"], layout["workspace"],
                                    config_file=layout["config"],
                                    session_dir=layout["workspace"].parent,
-                                   decision=layout["decision"], platform="linux")
+                                   decision=layout["decision"], which=bwrap_which(), platform="linux")
 
     def test_read_bind_aliasing_workspace_rejected(self, layout):
         inside = layout["workspace"] / "docs"
@@ -274,14 +274,14 @@ class TestArgvWrapping:
                                    config_file=layout["config"],
                                    session_dir=layout["session"],
                                    extra_read_binds=(inside,),
-                                   decision=layout["decision"], platform="linux")
+                                   decision=layout["decision"], which=bwrap_which(), platform="linux")
 
     def test_duplicate_binds_are_deduplicated(self, layout):
         command = vs.sandbox_vendor_argv(layout["argv"], layout["workspace"],
                                          config_file=layout["config"],
                                          session_dir=layout["session"],
                                          extra_read_binds=(layout["adapter"], layout["adapter"]),
-                                         decision=layout["decision"], platform="linux")
+                                         decision=layout["decision"], which=bwrap_which(), platform="linux")
         assert command.count(str(layout["adapter"].resolve())) == 2  # one --ro-bind pair
 
 

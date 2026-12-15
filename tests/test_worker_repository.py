@@ -1,5 +1,6 @@
 """Real local Git setup and fake vendor launch: no model or network calls."""
 import hashlib
+import os
 import shutil
 import subprocess
 from dataclasses import replace
@@ -13,12 +14,21 @@ from test_worker_provisioning import create, enabled as provisioning_enabled
 
 enabled = provisioning_enabled
 
+# `commit-tree` needs an author. A developer machine usually has one in ~/.gitconfig, a CI runner
+# has none, so every commit-building test failed there with exit 128 ("Author identity unknown").
+# Supplying it in the environment keeps the tests independent of the machine's git config.
+GIT_IDENTITY = {
+    "GIT_AUTHOR_NAME": "Hivemind Test", "GIT_AUTHOR_EMAIL": "test@example.invalid",
+    "GIT_COMMITTER_NAME": "Hivemind Test", "GIT_COMMITTER_EMAIL": "test@example.invalid",
+}
+
 
 def git(root, *args, data=None):
     executable = shutil.which("git")
     if executable is None:
         pytest.skip("Git not installed")
     result = subprocess.run([executable, "-C", str(root), *args], input=data,
+                            env={**os.environ, **GIT_IDENTITY},
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True, timeout=30)
     return result.stdout.decode().strip()
 

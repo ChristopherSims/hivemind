@@ -36,9 +36,14 @@ Thumbs.db
 desktop.ini
 *.swp
 
-# Operator-local artifacts: benchmarks, planning/milestone docs, private notes
-benchmarks
+# Operator-local artifacts: benchmark results and notes, planning/milestone docs, private notes.
+# The three frozen retrieval datasets are test *inputs* -- tests/test_retrieval_*.py and
+# hivemind/retrieval_workload.py read them -- so they have to be tracked, or the suite cannot run on
+# a clean checkout. Everything else under benchmarks/ stays local.
 benchmarks/*
+!benchmarks/retrieval-v1.json
+!benchmarks/retrieval-repository-v1.json
+!benchmarks/retrieval-repository-v1.manifest.json
 .memory
 .memory/*
 hivemind-plan.md

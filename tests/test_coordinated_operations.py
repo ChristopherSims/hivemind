@@ -355,6 +355,37 @@ def test_restore_requires_approval_and_new_destination(tmp_path):
         assert refusal.value.code == "destination_system_path"
 
 
+def test_system_root_guard_refuses_the_bare_root_not_everything_under_it(tmp_path, monkeypatch):
+    """`Path.cwd().anchor` is "/" on POSIX and a drive root on Windows.
+
+    Listed as a system *prefix* it refused every destination on the platform (POSIX) or on the
+    server's drive (Windows). The bare root is refused; a directory below it must be allowed.
+    """
+    assert coordinated._under_system_root(tmp_path) is False
+    assert coordinated._under_system_root(tmp_path.parent) is False
+    assert coordinated._under_system_root(tmp_path.anchor) is True
+    fake = tmp_path / "program-files"
+    fake.mkdir()
+    monkeypatch.setenv("ProgramFiles", str(fake))
+    assert coordinated._under_system_root(fake) is True
+    assert coordinated._under_system_root(fake / "hivemind" / "nested") is True
+
+
+def test_restore_destination_inside_a_declared_system_directory_is_refused(tmp_path, monkeypatch):
+    """Works on every platform: the root comes from an env var the guard reads, not SystemRoot."""
+    ops = CoordinatedOperations(tmp_path / "snapshots")
+    manifest = ops.create_snapshot(simple_source(tmp_path))
+    snapshot_dir = tmp_path / "snapshots" / manifest["name"]
+    system = tmp_path / "program-files"
+    system.mkdir()
+    monkeypatch.setenv("ProgramFiles", str(system))
+    with pytest.raises(Problem) as refusal:
+        ops.restore_snapshot(snapshot_dir, system / "hm-restore-test",
+                             approve=lambda digest, report: True)
+    assert refusal.value.code == "destination_system_path"
+    assert not (system / "hm-restore-test").exists()
+
+
 # --------------------------------------------------------------------- ledger
 def test_corrupt_ledger_is_fail_closed(tmp_path):
     ops = CoordinatedOperations(tmp_path / "snapshots")

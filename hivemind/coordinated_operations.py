@@ -160,6 +160,16 @@ def _validate_entry_path(relative):
 
 
 def _system_roots():
+    """OS locations a managed destination must never land inside.
+
+    ``Path.cwd().anchor`` was listed here. On POSIX that anchor is ``/`` -- an ancestor of every
+    absolute path -- so ``root in resolved_parent.parents`` refused every destination on Linux and
+    restore/release could not run at all. On Windows the anchor is a drive root, which refused
+    everything on the drive the server was started from, not just the root itself.
+
+    The bare root is now refused by exact comparison in ``_under_system_root``, Windows keeps its
+    environment-declared system directories, and POSIX names the ones that actually hold the OS.
+    """
     roots = set()
     for variable in ("SystemRoot", "WINDIR", "ProgramFiles", "ProgramFiles(x86)",
                      "PROGRAMDATA"):
@@ -169,9 +179,23 @@ def _system_roots():
                 roots.add(Path(value).resolve())
             except OSError:
                 pass
-    if Path.cwd().anchor:
-        roots.add(Path(Path.cwd().anchor))
+    if os.name != "nt":
+        for protected in ("/bin", "/boot", "/dev", "/etc", "/lib", "/lib64", "/opt", "/proc",
+                          "/root", "/run", "/sbin", "/sys", "/usr", "/var"):
+            roots.add(Path(protected))
     return roots
+
+
+def _under_system_root(path):
+    """True when ``path`` is a drive/filesystem root or sits inside an OS system directory."""
+    path = Path(path)
+    anchor = path.anchor
+    if anchor and path == Path(anchor):
+        return True
+    for root in _system_roots():
+        if path == root or root in path.parents:
+            return True
+    return False
 
 
 def _check_new_destination(destination):
@@ -182,9 +206,8 @@ def _check_new_destination(destination):
     _check_raw_components(destination)
     resolved_parent = destination.parent.resolve()
     home = Path.home().resolve()
-    for root in _system_roots():
-        if resolved_parent == root or root in resolved_parent.parents:
-            raise Problem("destination_system_path", 403)
+    if _under_system_root(resolved_parent):
+        raise Problem("destination_system_path", 403)
     if destination.parent == destination:
         raise Problem("destination_system_path", 403)
     if resolved_parent == home:

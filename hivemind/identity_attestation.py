@@ -26,6 +26,7 @@ resolved resource path, and to a ``checked_at`` timestamp; callers must enforce
 freshness with :meth:`Attestation.assert_fresh`.
 """
 import os
+import stat
 import sys
 import time
 from dataclasses import dataclass, field
@@ -256,7 +257,10 @@ def _check_reparse_or_symlink(path):
         info = os.lstat(path)
     except OSError as exc:
         raise AttestationFailed(f"Cannot stat protected path {path}: {exc}") from exc
-    if os.path.islink(path):
+    # Decided from the lstat result already in hand. Calling os.path.islink here re-stat'd the path
+    # (a second chance for it to change) and assumed the platform's own symlink detection: on POSIX
+    # it reads st_mode, which the Windows-logic tests do not provide on their fake stat result.
+    if stat.S_ISLNK(getattr(info, "st_mode", 0)):
         raise AttestationFailed(f"Protected path {path} is a symbolic link")
     attributes = getattr(info, "st_file_attributes", 0)
     if attributes & FILE_ATTRIBUTE_REPARSE_POINT:
