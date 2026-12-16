@@ -1,7 +1,12 @@
 """Tests for GET /v1/usage, the authenticated usage guide derived from AGENTS.md."""
 import json
 
+from fastapi.testclient import TestClient
+
 from hivemind import tool_context
+from hivemind.api import create_app
+from hivemind.capabilities import FEATURE_MODULES
+from hivemind.storage import digest
 from hivemind.usage_guide import USAGE
 
 
@@ -35,6 +40,21 @@ def test_discovery_advertises_usage_guide(world):
     assert usage["authentication_required"] is True
     assert "AGENTS.md" in usage["description"]
     assert "grants no permissions" in usage["description"]
+    assert world.app.state.usage_guide is True
+
+
+def test_discovery_omits_usage_guide_when_capability_is_not_installed(monkeypatch, tmp_path):
+    from hivemind import capabilities
+    monkeypatch.setattr(capabilities, "INSTALLED_FEATURE_MODULES",
+                        tuple(name for name in FEATURE_MODULES if name != "usage_guide"))
+    app = create_app(tmp_path, workers=False)
+    try:
+        response = TestClient(app).get("/.well-known/hivemind")
+        assert response.status_code == 200
+        assert "usage_guide" not in response.json()
+    finally:
+        app.state.indexes.close()
+        app.state.store.close()
 
 
 def test_owner_reads_usage_guide_envelope(world):
@@ -55,6 +75,9 @@ def test_owner_reads_usage_guide_envelope(world):
 
 def test_usage_content_covers_expected_sections(world):
     usage = world.call("GET", "usage")
+    assert usage["content_digest"] == USAGE["content_digest"]
+    assert usage["content_digest"] == digest(
+        {key: value for key, value in usage.items() if key != "content_digest"})
     assert usage["source"]["path"] == "AGENTS.md"
     principles = {item["id"] for item in usage["principles"]}
     assert {"untrusted_output", "idempotent_commands", "opt_in_automation",

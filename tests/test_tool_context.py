@@ -1,3 +1,4 @@
+import inspect
 import json
 import re
 from pathlib import Path
@@ -137,6 +138,47 @@ def test_every_v1_operation_has_specific_metadata_and_schema_coverage(full_app):
                 prefix = text[max(0, match.start() - 30):match.start()]
                 assert any(negation in prefix for negation in
                            ("never ", "not ", "no ", "cannot ")), (operation_id, field, text)
+
+
+def test_idempotency_claims_match_handler_contracts(full_app):
+    routes = {method + " " + route.path: route for route, method in _routes(full_app)}
+    operations = {item["id"]: item for item in tool_context.manifest(full_app)["operations"]}
+    for operation_id, descriptor in operations.items():
+        if not re.search(r"idempotent by idempotency-key", descriptor["description"], re.IGNORECASE):
+            continue
+        route = routes[operation_id]
+        params = inspect.signature(route.endpoint).parameters
+        assert "idempotency_key" in params, operation_id
+    # This operator trigger runs scans/hints directly and accepts no Idempotency-Key header.
+    trigger = operations["POST /v1/memory-events:trigger"]
+    assert "idempotent by idempotency-key" not in trigger["description"].lower()
+    assert trigger["retry_safety"].startswith("No Idempotency-Key is accepted")
+
+
+def test_get_handlers_that_write_sql_have_explicit_side_effect_overrides(full_app):
+    routes = {method + " " + route.path: route for route, method in _routes(full_app)}
+    operations = {item["id"]: item for item in tool_context.manifest(full_app)["operations"]}
+    write_sql = re.compile(r"\b(?:UPDATE\s+\w+\s+SET|INSERT\s+INTO|DELETE\s+FROM)\b")
+    writing = []
+    for operation_id, route in routes.items():
+        if not operation_id.startswith("GET "):
+            continue
+        try:
+            source = inspect.getsource(route.endpoint)
+        except OSError:
+            continue
+        if not write_sql.search(source):
+            continue
+        writing.append(operation_id)
+        descriptor = operations[operation_id]
+        assert descriptor["side_effects"] != "No domain mutation intended.", operation_id
+        entry = OPERATIONS[operation_id]
+        assert isinstance(entry, dict) and entry.get("side_effects"), operation_id
+        assert isinstance(entry, dict) and entry.get("retry_safety"), operation_id
+    assert "GET /v1/session" in writing
+    session = operations["GET /v1/session"]
+    assert "CSRF token" in session["side_effects"]
+    assert "new token" in session["retry_safety"]
 
 
 def test_feature_descriptions_cover_every_descriptor_module(full_app):

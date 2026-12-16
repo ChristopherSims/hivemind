@@ -9,6 +9,17 @@ describes the request/response contract, not this release.
 
 ### Added
 
+- **Self-describing API: `GET /v1/usage` and curated operation catalog.** Authenticated
+  read-only `GET /v1/usage` returns a structured how-to-use guide derived from `AGENTS.md`
+  (principles, workflow, environment/commands, API conventions, rules, common tasks, docs
+  and a canonical `content_digest`); `/.well-known/hivemind` advertises it when the
+  capability is installed. `hivemind/operation_catalog.py` now provides explicit
+  summary/description/context entries for all 264 `/v1` operations (read-only
+  classification, body schema names, family guidance), surfaced in `/v1/tool-context`
+  and regenerated `spec/openapi.json` (263 schema operations, every one with non-empty
+  description). Fixes catalog accuracy for `GET /v1/session` (CSRF token rotation side
+  effect) and `POST /v1/memory-events:trigger` (no Idempotency-Key accepted), with
+  consistency tests and updated agent tool-context docs.
 - **Delete workspace.** Administrator-only `DELETE /v1/projects/{id}`
   (`hivemind/workspace_admin.py`) with a two-step confirmation body
   (`confirm: true`, optional `expected_title` checked against the current

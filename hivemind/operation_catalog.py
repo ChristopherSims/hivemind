@@ -251,10 +251,20 @@ GENERIC_GUIDANCE = (
 
 OPERATIONS = {
     # -- authentication, discovery and maintenance -------------------------
-    "GET /v1/session": (
-        "Read a human session CSRF token",
-        "For an authenticated human, admin or observer session cookie, rotate and return a fresh CSRF "
-        "token for browser mutations; bearer-only or agent principals return 401 human_session_required."),
+    "GET /v1/session": {
+        "summary": "Read a human session CSRF token",
+        "description": (
+            "For an authenticated human, admin or observer session cookie, rotate and return a fresh CSRF "
+            "token for browser mutations; bearer-only or agent principals return 401 human_session_required."),
+        "read_only": True,
+        "side_effects": (
+            "Rotates the session CSRF token in the sessions table, invalidating the previous token; "
+            "no domain resources are mutated."),
+        "retry_safety": (
+            "Do not retry with a stale CSRF token: each call returns a new token and invalidates the "
+            "previous one; concurrent browser mutations using the old token may fail with csrf_required "
+            "and should be retried with the new token."),
+    },
     "POST /v1/session": (
         "Open a same-origin human session",
         "Exchange an admin, human or observer bearer token or a trusted loopback peer for an HttpOnly "
@@ -1092,10 +1102,21 @@ OPERATIONS = {
         "Read memory event bridge status",
         "Return event-driven memory maintenance status for a project: watermark, pending hints, worker "
         "state and holds."),
-    "POST /v1/memory-events:trigger": (
-        "Trigger memory event maintenance",
-        "Operator-only explicit trigger to run catch-up maintenance for a project or one binding; "
-        "advances the watermark only after durable decisions. Idempotent by Idempotency-Key."),
+    "POST /v1/memory-events:trigger": {
+        "summary": "Trigger memory event maintenance",
+        "description": (
+            "Operator-only explicit trigger to run catch-up maintenance for a project or one binding; "
+            "advances the watermark only after durable decisions. This route accepts no Idempotency-Key "
+            "header: each call runs a targeted scan or queues a catch-up hint and returns a review_only "
+            "outcome."),
+        "side_effects": (
+            "May scan a binding, advance the maintenance watermark after durable decisions, queue a "
+            "catch-up hint, or create durable review/hold records; never deletes or promotes memories."),
+        "retry_safety": (
+            "No Idempotency-Key is accepted. Inspect status and reviews before triggering again: a "
+            "repeated trigger may rescan a binding or queue another pass, and ambiguous or held work "
+            "requires explicit release rather than blind replay."),
+    },
     "GET /v1/memory-events:reviews": (
         "List event maintenance reviews",
         "Operator-only bounded list of durable bridge review decisions and holds for a project."),

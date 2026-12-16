@@ -35,7 +35,11 @@ The envelope wraps `data` with these top-level fields:
 | `common_tasks` | Task-to-files map for common changes |
 | `docs` | Key documentation paths |
 | `source` | `AGENTS.md` path plus the descriptive-only note |
-| `content_digest` | SHA-256 over the canonical JSON of the payload without the digest |
+| `content_digest` | SHA-256 over the repository-canonical JSON (`storage.digest`) of the payload without the digest |
+
+The guide is contributor/operator-oriented (it summarizes the repository `AGENTS.md` workflow
+and conventions); runtime project usage should combine it with `GET /v1/tool-context` and the
+generated OpenAPI schema.
 
 ## Related discovery surfaces
 

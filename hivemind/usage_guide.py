@@ -38,10 +38,9 @@ whole wiring: ``install`` uses the standard
 """
 from __future__ import annotations
 
-import hashlib
-import json
-
 from fastapi import Depends
+
+from .storage import digest
 
 # ---------------------------------------------------------------------------
 # Static guidance content (kept faithful to root AGENTS.md)
@@ -495,8 +494,9 @@ def _sections():
 
 
 def _digest(sections):
-    payload = json.dumps(sections, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
-    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    # Use the repository's canonical JSON form (ensure_ascii=False, sorted keys,
+    # compact separators) so clients can verify the digest with storage.digest.
+    return digest(sections)
 
 
 _SECTIONS = _sections()
@@ -517,6 +517,7 @@ def install(app, service, principal, command, envelope, **options):
     """
     from .capabilities import replace_routes
     replace_routes(app, __name__)
+    app.state.usage_guide = True
 
     @app.get("/v1/usage")
     async def usage_guide(p=Depends(principal)):
