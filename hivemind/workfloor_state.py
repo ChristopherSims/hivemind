@@ -17,7 +17,7 @@ import json
 import math
 import time
 
-from fastapi import Depends, Query
+from fastapi import Depends, Query, Response
 
 from . import models as m
 from .agent_activity import activity_roster, last_seen_at
@@ -30,6 +30,10 @@ ATTENTION_STATUSES = {"blocked", "waiting_input", "paused", "failed"}
 DEFAULT_INTERVAL_SECONDS = 15
 DEFAULT_STALE_RUN_SECONDS = 900
 DEFAULT_RETENTION_SECONDS = 30 * 86400
+PENDING_DELETION_KIND = "agent_deletion"
+DELETE_CONTROL_REASON = "Administrator requested agent deletion"
+DELETE_CONTROL_TTL_SECONDS = 3600
+ACTIVE_CONTROL_STATES = ("queued", "acknowledged", "applying")
 
 
 def derive_state(*, status, presence, run_id, run_status):
@@ -229,6 +233,347 @@ def reap_stale_runs(service, principal, project_id, *, now=None,
     return reaped
 
 
+def _pending_marker_id(agent_id):
+    return "agentdeletion-" + agent_id
+
+
+def _active_agent_runs(store, project_id, agent_id):
+    rows = store.db.execute(
+        "SELECT * FROM resources WHERE kind='run' AND project=? AND deleted=0",
+        (project_id,)).fetchall()
+    active = []
+    for run_row in rows:
+        run = json.loads(run_row["body"])
+        if run.get("agent_id") == agent_id and run.get("status") not in TERMINAL_RUN:
+            active.append((dict(run_row), run))
+    return active
+
+
+def _release_agent_leases(store, project_id, agent_id):
+    leases = store.db.execute(
+        "SELECT * FROM resources WHERE kind='nexus_lease' AND project=? AND deleted=0",
+        (project_id,)).fetchall()
+    released = False
+    for lease_row in leases:
+        lease = json.loads(lease_row["body"])
+        if lease.get("agent_id") == agent_id and lease.get("state") == "active":
+            lease["state"] = "released"
+            store.save("nexus_lease", lease_row["project"], lease_row["owner"], lease)
+            released = True
+    return released
+
+
+def _remove_agent_principals(store, agent_id):
+    principals = store.db.execute(
+        "SELECT * FROM principals WHERE agent=?", (agent_id,)).fetchall()
+    removed = 0
+    for principal_row in principals:
+        store.db.execute("DELETE FROM sessions WHERE principal=?", (principal_row["id"],))
+        store.db.execute(
+            "UPDATE credential_records SET state='revoked', revoked_at=?, revision=revision+1 "
+            "WHERE principal=? AND state != 'revoked'", (iso_now(), principal_row["id"]))
+        store.db.execute("DELETE FROM principals WHERE id=?", (principal_row["id"],))
+        removed += 1
+    return removed
+
+
+def _expires_after(value, stamp):
+    return (isinstance(value, (int, float)) and not isinstance(value, bool)
+            and value > stamp)
+
+
+def _supersede_control(store, project_id, control_row, control, stamp):
+    expires = control.get("expires_at")
+    control["state"] = ("outcome_unknown" if control.get("state") == "applying" else
+                        "expired" if isinstance(expires, (int, float))
+                        and not isinstance(expires, bool) and expires <= stamp else "superseded")
+    store.save("control", project_id, control_row["owner"], control)
+    if control.get("reserved_claim_id") and control["state"] != "outcome_unknown":
+        try:
+            claim_row = store.raw(control["reserved_claim_id"], "work_claim")
+        except Problem:
+            return
+        claim = json.loads(claim_row["body"])
+        if claim.get("state") == "reserved":
+            claim["state"] = "released"
+            with store.acting_as(None):
+                store.save("work_claim", project_id, claim_row["owner"], claim)
+
+
+def _retire_agent_controls(store, project_id, agent_id, stamp):
+    rows = store.db.execute(
+        "SELECT * FROM resources WHERE kind='control' AND project=? AND deleted=0",
+        (project_id,)).fetchall()
+    for row in rows:
+        control = json.loads(row["body"])
+        if control.get("target_agent_id") != agent_id:
+            continue
+        if control.get("state") in ACTIVE_CONTROL_STATES:
+            _supersede_control(store, project_id, row, control, stamp)
+
+
+def _delete_agent_locked(store, service, principal, project_id, agent_row, agent_id, stamp):
+    """Tombstone one settled agent and revoke its derived authority.
+
+    Caller holds ``store.transaction()`` and has verified no non-terminal run remains.
+    """
+    released = _release_agent_leases(store, project_id, agent_id)
+    store.delete(agent_id, principal, agent_row["revision"])
+    removed = _remove_agent_principals(store, agent_id)
+    _retire_agent_controls(store, project_id, agent_id, stamp)
+    if released:
+        try:
+            service.retire_controls(principal, project_id)
+        except Problem:
+            pass
+    return {"deleted": True, "agent_id": agent_id, "principals_removed": removed}
+
+
+def _read_pending_marker(store, agent_id):
+    try:
+        row = store.raw(_pending_marker_id(agent_id), PENDING_DELETION_KIND)
+    except Problem:
+        return None, None
+    return json.loads(row["body"]), row
+
+
+def _new_delete_control(principal_id, marker_id, project_id, agent_id, run, stamp):
+    return {
+        "id": uid("control"),
+        "project_id": project_id,
+        "target_run_id": run["id"],
+        "action": "cancel",
+        "replacement_task_id": None,
+        "target_run_revision": int(run.get("control_revision") or 1),
+        # No coordinator lease/epoch authorizes this control; live_control accepts it
+        # only through the explicit admin_delete branch (admin issuer + expiry).
+        "coordinator_epoch": None,
+        "reason": DELETE_CONTROL_REASON,
+        "state": "queued",
+        "target_agent_id": agent_id,
+        "issuer_agent_id": None,
+        "lease_id": None,
+        "reserved_claim_id": None,
+        "delegation": None,
+        "policy_version": 1,
+        "admin_delete": True,
+        "agent_deletion_id": marker_id,
+        "expires_at": stamp + DELETE_CONTROL_TTL_SECONDS,
+        "created_at": iso_now(),
+    }
+
+
+def _ensure_deletion_controls(store, principal, project_id, marker, active_runs, stamp):
+    """Queue/reuse one admin cancel control per active run for a pending delete."""
+    marker_id = marker["id"]
+    agent_id = marker["agent_id"]
+    rows = store.db.execute(
+        "SELECT * FROM resources WHERE kind='control' AND project=? AND deleted=0",
+        (project_id,)).fetchall()
+    active_by_run = {}
+    for row in rows:
+        control = json.loads(row["body"])
+        run_id = control.get("target_run_id")
+        if run_id:
+            active_by_run.setdefault(run_id, []).append((row, control))
+    control_ids = []
+    for _, run in active_runs:
+        run_id = run["id"]
+        revision = int(run.get("control_revision") or 1)
+        keep = None
+        for _row, control in active_by_run.get(run_id, []):
+            if (control.get("state") in ACTIVE_CONTROL_STATES
+                    and control.get("admin_delete") is True
+                    and control.get("agent_deletion_id") == marker_id
+                    and _expires_after(control.get("expires_at"), stamp)
+                    and control.get("target_run_revision") == revision):
+                keep = control
+                break
+        for row, control in active_by_run.get(run_id, []):
+            if control.get("state") not in ACTIVE_CONTROL_STATES:
+                continue
+            if keep is not None and control.get("id") == keep.get("id"):
+                continue
+            _supersede_control(store, project_id, row, control, stamp)
+        if keep is not None:
+            control_ids.append(keep["id"])
+        else:
+            control = _new_delete_control(
+                principal["id"], marker_id, project_id, agent_id, run, stamp)
+            store.save("control", project_id, principal["id"], control)
+            control_ids.append(control["id"])
+    return control_ids
+
+
+def request_agent_delete(service, principal, agent_id, expected_revision):
+    """Delete an idle agent now or queue a pending delete for its active runs.
+
+    Returns ``(payload, status_code)``: ``200`` deleted immediately when no run is
+    active, otherwise ``202`` with the queued cancel control ids.
+    """
+    store = service.store
+    stamp = time.time()
+    with store.transaction():
+        agent_row = store.raw(agent_id, "agent")
+        project_id = agent_row["project"]
+        if agent_row["revision"] != expected_revision:
+            raise Problem("revision_conflict", 412)
+        marker, marker_row = _read_pending_marker(store, agent_id)
+        active = _active_agent_runs(store, project_id, agent_id)
+        if not active:
+            result = _delete_agent_locked(
+                store, service, principal, project_id, agent_row, agent_id, stamp)
+            if marker is not None:
+                marker.update(state="completed", completed_at=stamp, outcome="deleted",
+                              control_ids=[])
+                store.save(PENDING_DELETION_KIND, project_id, marker_row["owner"], marker,
+                           history=False, index=False)
+            result.update(pending=False, status="deleted")
+            return result, 200
+        if marker is None:
+            marker = {
+                "id": _pending_marker_id(agent_id),
+                "project_id": project_id,
+                "agent_id": agent_id,
+                "agent_revision": agent_row["revision"],
+                "requested_by": principal["id"],
+                "requested_at": stamp,
+                "state": "pending",
+                "control_ids": [],
+                "run_ids": [],
+            }
+            store.save(PENDING_DELETION_KIND, project_id, principal["id"], marker,
+                       history=False, index=False)
+            store.db.execute(
+                "INSERT INTO audit VALUES(?,?,?,?,?)",
+                (uid("aud"), principal["id"], "request_delete_agent", agent_id, iso_now()))
+        else:
+            if marker.get("state") != "pending":
+                marker.update(state="pending", requested_by=principal["id"],
+                              requested_at=stamp, completed_at=None, outcome=None)
+        marker["agent_revision"] = agent_row["revision"]
+        control_ids = _ensure_deletion_controls(
+            store, principal, project_id, marker, active, stamp)
+        run_ids = [run["id"] for _, run in active]
+        marker.update(control_ids=control_ids, run_ids=run_ids)
+        store.save(PENDING_DELETION_KIND, project_id,
+                   marker_row["owner"] if marker_row is not None else principal["id"],
+                   marker, history=False, index=False)
+        payload = {
+            "deleted": False,
+            "pending": True,
+            "status": "delete_pending",
+            "agent_id": agent_id,
+            "agent_revision": agent_row["revision"],
+            "run_ids": run_ids,
+            "control_ids": control_ids,
+            "principals_removed": 0,
+        }
+        return payload, 202
+
+
+def _deletion_admin_principal(store, project_id, marker):
+    requested = marker.get("requested_by")
+    if requested:
+        row = store.db.execute(
+            "SELECT * FROM principals WHERE id=?", (requested,)).fetchone()
+        if row is not None and row["role"] == "admin" and row["project"] == project_id:
+            return dict(row)
+    row = store.db.execute(
+        "SELECT * FROM principals WHERE role='admin' AND project=? ORDER BY rowid LIMIT 1",
+        (project_id,)).fetchone()
+    return dict(row) if row is not None else None
+
+
+def process_pending_deletions(service, principal, project_id, now=None):
+    """Advance pending agent deletions: refresh controls, finalize settled agents.
+
+    Returns a list of ``{"agent_id", "deleted", "principals_removed", ...}`` records
+    for agents deleted during this pass. Only runs when the caller is an admin.
+    """
+    if principal.get("role") != "admin":
+        return []
+    store = service.store
+    stamp = time.time() if now is None else now
+    rows = store.db.execute(
+        "SELECT * FROM resources WHERE kind=? AND project=? AND deleted=0",
+        (PENDING_DELETION_KIND, project_id)).fetchall()
+    finalized = []
+    for marker_row in rows:
+        marker = json.loads(marker_row["body"])
+        if marker.get("state") == "completed":
+            continue
+        agent_id = marker.get("agent_id")
+        if not agent_id:
+            continue
+        with store.transaction():
+            try:
+                agent_row = store.raw(agent_id, "agent")
+            except Problem:
+                marker.update(state="completed", completed_at=stamp, outcome="already_deleted")
+                store.save(PENDING_DELETION_KIND, project_id, marker_row["owner"], marker,
+                           history=False, index=False)
+                continue
+            active = _active_agent_runs(store, project_id, agent_id)
+            if active:
+                control_ids = _ensure_deletion_controls(
+                    store, principal, project_id, marker, active, stamp)
+                marker.update(control_ids=control_ids,
+                              run_ids=[run["id"] for _, run in active])
+                store.save(PENDING_DELETION_KIND, project_id, marker_row["owner"], marker,
+                           history=False, index=False)
+                continue
+            result = _delete_agent_locked(
+                store, service, principal, project_id, agent_row, agent_id, stamp)
+            marker.update(state="completed", completed_at=stamp, outcome="deleted",
+                          control_ids=[])
+            store.save(PENDING_DELETION_KIND, project_id, marker_row["owner"], marker,
+                       history=False, index=False)
+            finalized.append({"agent_id": agent_id, **result})
+    return finalized
+
+
+def finalize_after_control(service, control):
+    """Finalize a pending agent deletion right after its cancel control applies.
+
+    Called after the control-result transaction commits. Any failure leaves the
+    pending marker in place for the automation tick to retry; it never raises.
+    """
+    if not isinstance(control, dict) or control.get("admin_delete") is not True:
+        return []
+    if control.get("state") != "applied":
+        return []
+    project_id = control.get("project_id")
+    if not project_id:
+        return []
+    store = service.store
+    marker = marker_row = None
+    marker_id = control.get("agent_deletion_id")
+    if marker_id:
+        try:
+            marker_row = store.raw(marker_id, PENDING_DELETION_KIND)
+            marker = json.loads(marker_row["body"])
+        except Problem:
+            marker = marker_row = None
+    if marker is None:
+        agent_id = control.get("target_agent_id")
+        if agent_id:
+            try:
+                marker_row = store.raw(_pending_marker_id(agent_id), PENDING_DELETION_KIND)
+                marker = json.loads(marker_row["body"])
+            except Problem:
+                marker = marker_row = None
+    if marker is None or marker.get("state") == "completed":
+        return []
+    principal = _deletion_admin_principal(store, project_id, marker)
+    if principal is None:
+        return []
+    try:
+        return process_pending_deletions(service, principal, project_id)
+    except Exception:
+        return []
+
+
 class WorkfloorStateAutomation:
     """Periodic transition recording, retention pruning, and stale-run reaping."""
 
@@ -290,6 +635,8 @@ class WorkfloorStateAutomation:
             reaped = [item["run_id"] for item in reap_stale_runs(
                 self.service, principal, project_id, now=stamp,
                 stale_after_seconds=self.stale_run_after_seconds)]
+        finalized = [item["agent_id"] for item in process_pending_deletions(
+            self.service, principal, project_id, now=stamp)]
         recorded = []
         if self.record_history_enabled:
             recorded = record_states(self.service, principal, project_id, now=stamp)
@@ -298,7 +645,7 @@ class WorkfloorStateAutomation:
             pruned = prune_history(self.service, project_id, now=stamp,
                                    retention_seconds=self.retention_seconds)
         result = {"project_id": project_id, "at": stamp, "reaped": reaped,
-                  "recorded": recorded, "pruned": pruned}
+                  "deletions_finalized": finalized, "recorded": recorded, "pruned": pruned}
         self.last_run = result
         return result
 
@@ -351,49 +698,12 @@ def install(app, service, principal, command, envelope, **options):
         return envelope({"deleted": True, "derived_cleanup": "pending"})
 
     @app.delete("/v1/agents/{agent_id}")
-    async def agent_delete(agent_id: str, body: m.Revision, p=Depends(principal)):
+    async def agent_delete(agent_id: str, body: m.Revision, response: Response,
+                           p=Depends(principal)):
         if p["role"] != "admin":
             raise Problem("administrator_required", 403)
-        with store.transaction():
-            row = store.raw(agent_id, "agent")
-            if row["deleted"]:
-                raise Problem("not_found", 404)
-            project_id = row["project"]
-            runs = store.db.execute(
-                "SELECT * FROM resources WHERE kind='run' AND project=? AND deleted=0",
-                (project_id,)).fetchall()
-            for run_row in runs:
-                run = json.loads(run_row["body"])
-                if run.get("agent_id") == agent_id and run.get("status") not in TERMINAL_RUN:
-                    raise Problem("agent_has_active_runs", 409)
-            leases = store.db.execute(
-                "SELECT * FROM resources WHERE kind='nexus_lease' AND project=? AND deleted=0",
-                (project_id,)).fetchall()
-            released = False
-            for lease_row in leases:
-                lease = json.loads(lease_row["body"])
-                if lease.get("agent_id") == agent_id and lease.get("state") == "active":
-                    lease["state"] = "released"
-                    store.save("nexus_lease", lease_row["project"], lease_row["owner"], lease)
-                    released = True
-            store.delete(agent_id, p, body.expected_revision)
-            principals = store.db.execute(
-                "SELECT * FROM principals WHERE agent=?", (agent_id,)).fetchall()
-            removed = 0
-            for principal_row in principals:
-                store.db.execute("DELETE FROM sessions WHERE principal=?",
-                                 (principal_row["id"],))
-                store.db.execute(
-                    "UPDATE credential_records SET state='revoked', revoked_at=?, "
-                    "revision=revision+1 WHERE principal=? AND state != 'revoked'",
-                    (iso_now(), principal_row["id"]))
-                store.db.execute("DELETE FROM principals WHERE id=?", (principal_row["id"],))
-                removed += 1
-            if released:
-                try:
-                    service.retire_controls(p, project_id)
-                except Problem:
-                    pass
-        return envelope({"deleted": True, "principals_removed": removed})
+        payload, status = request_agent_delete(service, p, agent_id, body.expected_revision)
+        response.status_code = status
+        return envelope(payload)
 
     return automation

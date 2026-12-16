@@ -43,7 +43,7 @@ React dashboard at `/`).
 | --- | --- |
 | `POST /v1/runs` | Start an authorized run (one per runtime/session) |
 | `GET /v1/runs/{id}` | Run context |
-| `DELETE /v1/runs/{id}`, `DELETE /v1/agents/{id}` | Admin-only revision-checked cleanup; agent delete refuses while it has a live run and revokes its tokens |
+| `DELETE /v1/runs/{id}`, `DELETE /v1/agents/{id}` | Admin-only revision-checked cleanup; agent delete revokes its tokens, deletes immediately when idle (`200`), or queues one admin `cancel` control per active run (`202`, `pending: true`, `control_ids`) and finalizes once the harness settles the run |
 | `POST /v1/runs/{id}/heartbeat` | Presence and capture health |
 | `POST /v1/events:batch`, `GET /v1/events` | Ordered, redacted evidence ingestion / cursor history |
 | `POST /v1/runs/{id}/permits:check` | Short-lived scoped tool-mutation permit (grants no claim) |
@@ -107,7 +107,7 @@ by project, actor, and stable item ID.
 | `GET /v1/projects/{id}/dashboard-snapshot` | Dashboard aggregate |
 | `GET /v1/projects/{id}/agent-studio` | Live agent studio aggregate ([live studio](dashboard-live-studio.md)) |
 | `GET /v1/projects/{id}/workfloor-state-history` | Derived agent-state transitions (working/attention/idle/offline/unknown) with reasons; bounded, newest first ([live studio](dashboard-live-studio.md)) |
-| `POST /v1/projects/{id}/workfloor-state:tick` | Admin-only manual sweep: records state transitions, cancels runs with a stale heartbeat, expires leases |
+| `POST /v1/projects/{id}/workfloor-state:tick` | Admin-only manual sweep: records state transitions, cancels runs with a stale heartbeat, expires leases, finalizes settled pending agent deletions |
 
 Mentions notify but never grant authority or file access.
 
@@ -153,7 +153,9 @@ A duplicate header claim is denied deterministically without Nexus.
 | `GET /v1/commands/receipt` | Command receipt lookup |
 
 "Applied" requires observed runtime checkpoint evidence from a supported adapter;
-unsupported agents fail closed (advisory only). Stale epochs cannot act.
+unsupported agents fail closed (advisory only). Stale epochs cannot act. An agent deletion with
+active runs queues `cancel` controls flagged `admin_delete: true`; those are admitted without a
+coordinator lease only for an admin issuer before expiry, and settle the same ack/result path.
 
 ## 9. Workers and provisioning
 

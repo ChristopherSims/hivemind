@@ -1426,6 +1426,13 @@ class Service:
         for control in self.store.list("control", project, principal, 1000):
             if control["state"] not in ("queued", "acknowledged", "applying"):
                 continue
+            if control.get("admin_delete") is True:
+                expires = control.get("expires_at")
+                if (isinstance(expires, (int, float)) and not isinstance(expires, bool)
+                        and expires > time.time()):
+                    # Administrator deletion cancels stay deliverable until the run
+                    # settles or they expire; they carry no coordinator lease.
+                    continue
             authorized = True
             issuer = self.store.db.execute("SELECT * FROM principals WHERE id=?",
                                            (self.store.raw(control["id"])["owner"],)).fetchone()
@@ -1479,12 +1486,28 @@ class Service:
         if control["state"] not in ("queued", "acknowledged", "applying"):
             raise Problem("stale_control")
         self.run(principal, control["target_run_id"])
-        lease = self.lease(principal, control["project_id"])
-        if (not lease or lease["id"] != control["lease_id"] or
-                lease["coordinator_epoch"] != control["coordinator_epoch"] or control["expires_at"] <= time.time()):
-            raise Problem("stale_control")
         issuer = self.store.db.execute("SELECT * FROM principals WHERE id=?",
                                        (self.store.raw(control_id)["owner"],)).fetchone()
+        expires_at = control.get("expires_at")
+        if control.get("admin_delete") is True:
+            # Administrator deletion cancel: delivered to the harness without a
+            # coordinator lease/epoch, but only when an admin issued it and before
+            # it expires. Non-admin controls keep the lease/epoch gate below.
+            if (issuer is None or issuer["role"] != "admin"
+                    or not isinstance(expires_at, (int, float))
+                    or isinstance(expires_at, bool) or expires_at <= time.time()):
+                raise Problem("stale_control")
+            self.store.team_access.require_contribute(self.store.raw(control_id), dict(issuer))
+            self.store.team_access.require_contribute(self.store.raw(control["target_run_id"]), principal)
+            target = self.run(principal, control["target_run_id"])
+            if target["control_revision"] != control["target_run_revision"]:
+                raise Problem("revision_conflict", 412)
+            return control
+        lease = self.lease(principal, control["project_id"])
+        if (not lease or lease["id"] != control["lease_id"] or
+                lease["coordinator_epoch"] != control["coordinator_epoch"]
+                or expires_at is None or expires_at <= time.time()):
+            raise Problem("stale_control")
         if issuer is None or (issuer["role"] != "admin" and
                               (not issuer["coordinator"] or issuer["agent"] != lease["agent_id"]
                                or issuer["project"] != control["project_id"])):

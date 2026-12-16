@@ -1,0 +1,290 @@
+/* Teleporter beam-out -- DELETED module, ported from sketch 30 card 03.
+   Stage coords: 96x84, sprite box x 23..73 y 1..56, desk box x 6..90 y 48..84.
+   Timeline (1300ms): beam drops 0..117ms, rows stream out 120..800ms (5px steps),
+   top spark ring pops 676..1300ms, beam collapses 806..1040ms, plate ghosts 806..1040ms. */
+
+.station.wf-anim-deleted-beam .stage .wf-anim-root {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* striped scan column that drops from the stage top over the sprite box */
+.station.wf-anim-deleted-beam .wf-dbeam-beam {
+  position: absolute;
+  left: 19px;
+  top: 0;
+  width: 58px;
+  height: 62px;
+  z-index: 2;
+  display: block;
+  overflow: hidden;
+  opacity: 0;
+  transform-origin: 50% 0;
+  background: repeating-linear-gradient(
+    0deg,
+    #d8f2ffcc 0 3px,
+    #5be7ff33 3px 7px
+  );
+  box-shadow: 0 0 22px #5be7ffaa, 0 0 46px #5be7ff44;
+  mix-blend-mode: screen;
+  animation: wf-anim-deleted-beam-beam 1300ms steps(3, end) both;
+}
+
+/* bright scan ticks sweeping upward inside the column */
+.station.wf-anim-deleted-beam .wf-dbeam-scan {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -16px;
+  bottom: 0;
+  display: block;
+  background: repeating-linear-gradient(
+    0deg,
+    #ffffffee 0 2px,
+    transparent 2px 16px
+  );
+  animation: wf-anim-deleted-beam-scanup 260ms steps(4, end) 0s 4 both;
+}
+
+/* cut line riding the top-down row removal at 5px steps */
+.station.wf-anim-deleted-beam .wf-dbeam-line {
+  position: absolute;
+  left: 21px;
+  top: 1px;
+  width: 54px;
+  height: 5px;
+  z-index: 4;
+  display: block;
+  opacity: 0;
+  background: linear-gradient(
+    90deg,
+    #5be7ff00,
+    #d8f2ff 18%,
+    #ffffff 50%,
+    #d8f2ff 82%,
+    #5be7ff00
+  );
+  box-shadow: 0 0 10px #bff0ff, 0 0 3px #ffffff;
+  mix-blend-mode: screen;
+  animation:
+    wf-anim-deleted-beam-cutmove 680ms steps(11, end) 120ms both,
+    wf-anim-deleted-beam-cutface 680ms linear 120ms both;
+}
+
+/* spark rings: one at the top of the beam, one at its base */
+.station.wf-anim-deleted-beam .wf-dbeam-ring {
+  position: absolute;
+  display: block;
+  opacity: 0;
+  border: 3px solid #bfefff;
+  border-radius: 50%;
+  box-shadow: 0 0 12px #6fd6ff, inset 0 0 10px #6fd6ff88;
+  pointer-events: none;
+}
+
+.station.wf-anim-deleted-beam .wf-dbeam-ring-top {
+  left: 12px;
+  top: 1px;
+  width: 72px;
+  height: 14px;
+  z-index: 4;
+  animation: wf-anim-deleted-beam-ringtop 1300ms steps(8, end) both;
+}
+
+.station.wf-anim-deleted-beam .wf-dbeam-ring-base {
+  left: 16px;
+  top: 54px;
+  width: 64px;
+  height: 12px;
+  z-index: 4;
+  animation: wf-anim-deleted-beam-ringbase 1300ms steps(8, end) both;
+}
+
+/* pixel sparks thrown out of the top ring when it pops */
+.station.wf-anim-deleted-beam .wf-dbeam-spark {
+  position: absolute;
+  left: calc(48px + var(--x, 0px));
+  top: calc(4px + var(--y, 0px));
+  width: 4px;
+  height: 4px;
+  z-index: 5;
+  display: block;
+  opacity: 0;
+  background: var(--c, #d8f2ff);
+  box-shadow: 0 0 6px var(--c, #d8f2ff);
+  animation: wf-anim-deleted-beam-spark 340ms steps(5, end) var(--d, 800ms) both;
+}
+
+/* sprite brightens and rises while its rows are clipped off top-down */
+.workfloor[data-wf-theme="neon"] .wf-neon .station.wf-anim-deleted-beam[data-state] .stage .pxav,
+.station.wf-anim-deleted-beam[data-state] .stage .pxav {
+  animation:
+    wf-anim-deleted-beam-rowclip 680ms steps(11, end) 120ms both,
+    wf-anim-deleted-beam-pxrise 1300ms linear both;
+}
+
+/* desk dims after the sprite has streamed out */
+.workfloor[data-wf-theme="neon"] .wf-neon .station.wf-anim-deleted-beam[data-state] .stage .pxdesk,
+.station.wf-anim-deleted-beam[data-state] .stage .pxdesk {
+  animation: wf-anim-deleted-beam-desk 1300ms linear both;
+}
+
+/* monitor glow dims */
+.workfloor[data-wf-theme="neon"] .wf-neon .station.wf-anim-deleted-beam[data-state] .stage::after,
+.station.wf-anim-deleted-beam[data-state] .stage::after {
+  animation: wf-anim-deleted-beam-glow 1300ms linear both;
+}
+
+/* nameplate ghosts */
+.workfloor[data-wf-theme="neon"] .wf-neon .station.wf-anim-deleted-beam[data-state] .plate,
+.station.wf-anim-deleted-beam[data-state] .plate {
+  animation: wf-anim-deleted-beam-plate 1300ms linear both;
+}
+
+/* speech bubble clears */
+.workfloor[data-wf-theme="neon"] .wf-neon .station.wf-anim-deleted-beam[data-state] .bub-slot,
+.station.wf-anim-deleted-beam[data-state] .bub-slot {
+  animation: wf-anim-deleted-beam-bub 1300ms linear both;
+}
+
+/* meta line dims to a dead readout */
+.workfloor[data-wf-theme="neon"] .wf-neon .station.wf-anim-deleted-beam[data-state] .meta,
+.station.wf-anim-deleted-beam[data-state] .meta {
+  animation: wf-anim-deleted-beam-meta 1300ms linear both;
+}
+
+@keyframes wf-anim-deleted-beam-beam {
+  0% { opacity: 0; transform: scaleY(.06); }
+  9% { opacity: .92; transform: scaleY(1); }
+  62% { opacity: .92; transform: scaleY(1); }
+  72% { opacity: .55; transform: scaleY(.42); }
+  80% { opacity: 0; transform: scaleY(.06); }
+  100% { opacity: 0; transform: scaleY(.06); }
+}
+
+@keyframes wf-anim-deleted-beam-scanup {
+  0% { background-position: 0 0; }
+  100% { background-position: 0 -64px; }
+}
+
+@keyframes wf-anim-deleted-beam-cutmove {
+  0% { transform: translateY(0); }
+  100% { transform: translateY(55px); }
+}
+
+@keyframes wf-anim-deleted-beam-cutface {
+  0% { opacity: 0; }
+  8% { opacity: 1; }
+  86% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@keyframes wf-anim-deleted-beam-ringtop {
+  0%, 52% { opacity: 0; transform: scale(.4); }
+  62% { opacity: .95; transform: scale(.75); }
+  76% { opacity: .85; transform: scale(1); }
+  88% { opacity: .45; transform: scale(1.3); }
+  100% { opacity: 0; transform: scale(1.5); }
+}
+
+@keyframes wf-anim-deleted-beam-ringbase {
+  0%, 16% { opacity: 0; transform: scale(.35); }
+  26% { opacity: .95; transform: scale(.7); }
+  46% { opacity: .8; transform: scale(1); }
+  58% { opacity: .5; transform: scale(1.2); }
+  68%, 100% { opacity: 0; transform: scale(1.35); }
+}
+
+@keyframes wf-anim-deleted-beam-spark {
+  0% { transform: translate(0, 0); opacity: 0; }
+  12% { opacity: 1; }
+  70% { opacity: 1; }
+  100% { transform: translate(var(--dx, 0px), var(--dy, 0px)); opacity: 0; }
+}
+
+@keyframes wf-anim-deleted-beam-rowclip {
+  0% { clip-path: inset(0px 0px 0px 0px); }
+  100% { clip-path: inset(55px 0px 0px 0px); }
+}
+
+@keyframes wf-anim-deleted-beam-pxrise {
+  0% { transform: translateY(0); filter: brightness(1) saturate(1) drop-shadow(0 0 0 #bff0ff00); opacity: 1; }
+  10% { transform: translateY(-1px); filter: brightness(1.8) saturate(1.3) drop-shadow(0 0 4px #bff0ffcc); opacity: 1; }
+  40% { transform: translateY(-3px); filter: brightness(2.1) saturate(1.5) drop-shadow(0 0 6px #bff0ffdd); opacity: 1; }
+  60% { transform: translateY(-6px); filter: brightness(2.5) saturate(1.4) drop-shadow(0 0 7px #bff0ffdd); opacity: 1; }
+  70% { transform: translateY(-9px); filter: brightness(3) saturate(1.2) drop-shadow(0 0 8px #bff0ffdd); opacity: 0; }
+  100% { transform: translateY(-9px); filter: brightness(3) saturate(1.2) drop-shadow(0 0 8px #bff0ffdd); opacity: 0; }
+}
+
+@keyframes wf-anim-deleted-beam-desk {
+  0%, 60% { opacity: 1; filter: drop-shadow(3px 3px 0 rgba(3, 6, 14, .5)) brightness(1) grayscale(0); }
+  72% { opacity: 1; filter: drop-shadow(3px 3px 0 rgba(3, 6, 14, .5)) brightness(1.3) grayscale(0); }
+  100% { opacity: .82; filter: drop-shadow(3px 3px 0 rgba(3, 6, 14, .5)) brightness(.6) grayscale(.85); }
+}
+
+@keyframes wf-anim-deleted-beam-glow {
+  0%, 62% { opacity: .55; filter: blur(2px) grayscale(0) brightness(1); }
+  70% { opacity: .85; filter: blur(2px) grayscale(0) brightness(1.4); }
+  86%, 100% { opacity: .12; filter: blur(2px) grayscale(1) brightness(.5); }
+}
+
+@keyframes wf-anim-deleted-beam-plate {
+  0%, 62% { opacity: 1; filter: none; background: var(--wf-plate, #101838); box-shadow: 3px 3px 0 rgba(3, 6, 14, .65); color: var(--wf-cream, #f2ead8); }
+  66% { opacity: .28; filter: none; background: var(--wf-plate, #101838); box-shadow: 3px 3px 0 rgba(3, 6, 14, .65); color: var(--wf-cream, #f2ead8); }
+  72% { opacity: .9; filter: none; background: var(--wf-plate, #101838); box-shadow: 3px 3px 0 rgba(3, 6, 14, .65); color: var(--wf-cream, #f2ead8); }
+  80%, 100% { opacity: .2; filter: grayscale(1); background: #0a1020; box-shadow: 3px 3px 0 rgba(0, 0, 0, 0); color: #98a1b6; }
+}
+
+@keyframes wf-anim-deleted-beam-bub {
+  0%, 34% { opacity: 1; }
+  56%, 100% { opacity: 0; }
+}
+
+@keyframes wf-anim-deleted-beam-meta {
+  0%, 62% { opacity: 1; filter: none; }
+  100% { opacity: .32; filter: grayscale(1); }
+}
+
+@keyframes wf-anim-deleted-beam-rm {
+  0% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .station.wf-anim-deleted-beam .stage .wf-anim-root {
+    display: none;
+  }
+  .workfloor[data-wf-theme="neon"] .wf-neon .station.wf-anim-deleted-beam[data-state] .stage .pxav,
+  .station.wf-anim-deleted-beam[data-state] .stage .pxav {
+    animation: wf-anim-deleted-beam-rm 180ms linear both;
+    clip-path: none;
+  }
+  .workfloor[data-wf-theme="neon"] .wf-neon .station.wf-anim-deleted-beam[data-state] .stage .pxdesk,
+  .station.wf-anim-deleted-beam[data-state] .stage .pxdesk {
+    animation: none;
+    opacity: .82;
+    filter: drop-shadow(3px 3px 0 rgba(3, 6, 14, .5)) brightness(.6) grayscale(.85);
+  }
+  .workfloor[data-wf-theme="neon"] .wf-neon .station.wf-anim-deleted-beam[data-state] .stage::after,
+  .station.wf-anim-deleted-beam[data-state] .stage::after {
+    animation: none;
+    opacity: .12;
+    filter: blur(2px) grayscale(1) brightness(.5);
+  }
+  .workfloor[data-wf-theme="neon"] .wf-neon .station.wf-anim-deleted-beam[data-state] .plate,
+  .station.wf-anim-deleted-beam[data-state] .plate {
+    animation: wf-anim-deleted-beam-rm 180ms linear both;
+  }
+  .workfloor[data-wf-theme="neon"] .wf-neon .station.wf-anim-deleted-beam[data-state] .bub-slot,
+  .station.wf-anim-deleted-beam[data-state] .bub-slot {
+    animation: wf-anim-deleted-beam-rm 180ms linear both;
+  }
+  .workfloor[data-wf-theme="neon"] .wf-neon .station.wf-anim-deleted-beam[data-state] .meta,
+  .station.wf-anim-deleted-beam[data-state] .meta {
+    animation: none;
+    opacity: .32;
+    filter: grayscale(1);
+  }
+}

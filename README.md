@@ -235,11 +235,16 @@ optional `zone` field when set (blank or whitespace-only zones are ignored), so 
 workspace shows **Build**, **Coordination**, **Review** and **Research**; a zoneless roster
 falls back to **Coordination** for the current coordinator (the nexus holder) and **Studio** for
 every other agent. Known rooms render in the order Build, Coordination, Review, Research, Studio,
-with any custom zone names alphabetically after them. Stations show the agent's self-reported
-progress, never an invented figure: a missing report reads `Progress unknown`, not `0%`. The
-`in state since <age>` line comes from the newest recorded state-history transition for that
-agent and is omitted when no row exists. The HUD state-count chips filter the floor; clicking a
-station opens the real agent tab. The view scrolls.
+with any custom zone names alphabetically after them. Each station nameplate shows the status
+square, the agent name and a two-word role label (from the agent description's leading role,
+else Coordinator/Agent), with a second row inside the same block: a self-reported progress bar
+for working agents, or `PROGRESS UNKNOWN` when no report exists (never `0%`), `COMPLETE` for a
+finished task, or `IDLE` / `ATTENTION` / `OFFLINE` / `UNKNOWN`, plus an `ON TASK <age>` duration
+when the state history knows when the current task started. The HUD state-count chips filter
+the floor; clicking a station opens the real agent tab. The view scrolls. When the roster
+changes, new agents play one of six spawn animations and removed agents play one of six
+despawn animations before leaving the floor (see
+[docs/dashboard-live-studio.md](docs/dashboard-live-studio.md)).
 
 The Workfloor is **Neon only** (the former Studio theme, its toggle and its stored preference
 are gone). Right-click a station (or press Shift+F10 / the context-menu key on it) for a menu

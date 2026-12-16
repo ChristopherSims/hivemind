@@ -239,8 +239,33 @@ sweep on demand and returns `reaped`, `recorded` and `pruned`. Each tick:
 roster; an unknown `agent_id` is `404 not_found`. Each entry carries `agent_id`, `state`, `reason`,
 `run_id`, `run_status`, `presence`, `task_id`, `progress` and `observed_at`.
 
-The Workfloor card shows `in state since <age>` from the newest history row for that agent, using
-`stateSince` in `workfloor-model.ts`. When no row is known the line is omitted; nothing is guessed.
+Each station's nameplate block (`.plate`) has two rows. Row 1 is the status square plus the
+agent name and a two-word role label (`roleLabelOf`: the leading role clause of the agent
+`description`, before ` -- ` / ` - ` / ` · ` / `:` / newline, trimmed and capped at two words;
+when the description is absent it falls back to `Coordinator` for the nexus holder and `Agent`
+otherwise). Row 2 is the status line (`plateStatus`): `working` with finite self-reported
+progress shows a pixel progress bar and the percentage; `working` with no report shows a
+striped indeterminate bar and `PROGRESS UNKNOWN` (never 0%); a completed task shows `COMPLETE`;
+remaining states show `IDLE`, `ATTENTION`, `OFFLINE` or `UNKNOWN`. When history contains the
+current `task_id`, the earliest observed row for that task yields a `ON TASK <age>` elapsed
+label (`taskStartAt` / `taskElapsed`); when no such row exists the duration is omitted rather
+than guessed. The newest state-history row still feeds `in state since <age>` in the station's
+accessible aria-label (`stateSince`).
+
+### Spawn and despawn sprite animations
+
+The Workfloor animates roster changes. `dashboard/src/workfloor-anims/` holds 12 one-shot CSS
+FX modules ported from `sketches/workfloor/29` (added) and `30` (deleted): 6 spawn animations
+(`added-beam`, `added-crt`, `added-print`, `added-hex`, `added-rain`, `added-swarm`) and 6
+despawn animations (`deleted-crt`, `deleted-dissolve`, `deleted-beam`, `deleted-vhs`,
+`deleted-packet`, `deleted-portal`), registered in `index.ts` with a stable FNV-1a hash
+(`pickWorkfloorAnim`) that assigns one animation per agent. `Workfloor.tsx` diffs each live
+snapshot against the previous one: the first snapshot is the baseline, later added agent ids
+get `wf-anim-<key>` on the station plus the module's overlay inside `.stage` for
+`meta.durationMs`, and removed agents leave a temporary ghost station (`wf-ghost`, same room
+retained while ghosts are present) playing their despawn animation before unmounting.
+`prefers-reduced-motion: reduce` skips the FX entirely. The registry is pure React/CSS with no
+timers inside the modules; the host owns cleanup timers.
 
 ### Admin cleanup
 
@@ -250,10 +275,19 @@ tick does not remove:
 | Route | Behaviour |
 | --- | --- |
 | `DELETE /v1/runs/{id}` | Releases any active nexus lease for the run, retires project controls, tombstones the run |
-| `DELETE /v1/agents/{id}` | Refuses `409 agent_has_active_runs` while the agent has a non-terminal run; releases its active leases, deletes the agent and its principals, and revokes its tokens |
+| `DELETE /v1/agents/{id}` | Idle agent (no non-terminal run): releases its active leases, deletes the agent and its principals, revokes its tokens, and answers `200` with `deleted: true`. With an active run: answers `202` `pending: true` with `run_ids` and `control_ids`, queues one admin-issued `cancel` control (`admin_delete: true`, no coordinator lease) per active run so the harness reads it via `GET /v1/agents/{id}/controls` before credentials are revoked, and finalizes deletion when a run becomes terminal or the cancel `:result` is applied (also retried by the workfloor tick and repeat DELETE). A failed or unsettled cancel never deletes; a repeat DELETE with the current revision reuses the queued control and a stale revision stays `412` |
 
 Both require `expected_revision` in the body and answer `403 administrator_required` for anyone
-else.
+else. When the deletion finalizes (control result, tick, or repeat DELETE), the agent, its
+principals and sessions are removed, its tokens are revoked, active leases are released, and its
+pending cancellation controls are superseded.
+
+The Workfloor station menu shows **DELETE AGENT** only for the `admin` role. Selecting it switches
+the menu to **CONFIRM DELETE \<NAME\>** plus **CANCEL** (focus lands on CANCEL, Escape closes);
+confirming fetches the current revision, calls `DELETE /v1/agents/{id}`, shows `AGENT DELETED` or
+`DELETE SENT TO HARNESS` as a non-blocking status, and refreshes the studio roster so the existing
+despawn animation plays. A 403/409/network failure keeps the station and leaves the confirmation
+open with the error text for retry or cancel.
 
 ## Standalone Workfloor page
 

@@ -20,6 +20,7 @@ import "@fontsource/press-start-2p/400.css";
 import "@fontsource/vt323/400.css";
 import "./workfloor.css";
 import {ageLabel} from "./agent-studio";
+import {api} from "./api";
 import {useStudio} from "./useStudio";
 import {fetchWorkfloorHistory} from "./workfloor-history";
 import {ChatBubble, ChatComposer, CommsBar, CourierPacket, StationMenu} from "./WorkfloorChat";
@@ -28,15 +29,17 @@ import {
   type WorkfloorChatItem,
 } from "./workfloor-chat";
 import {
-  buildRooms, deskSprite, filterMatches, pixelSprite, spriteRects,
-  stateCounts, stateSince, windowPlan,
+  buildRooms, deskSprite, filterMatches, pixelSprite, plateStatus, roomName, spriteRects,
+  stateCounts, stateSince, taskElapsed, taskStartAt, windowPlan, ROOM_ORDER,
   NEON_BANG_HEIGHT, NEON_BANG_PAL, NEON_BANG_ROWS, NEON_BANG_WIDTH,
   NEON_PLANT_HEIGHT, NEON_PLANT_L_ROWS, NEON_PLANT_PAL, NEON_PLANT_R_ROWS, NEON_PLANT_WIDTH,
   NEON_WIN_HEIGHT, NEON_WIN_PAL_DIM, NEON_WIN_PAL_LIT, NEON_WIN_ROWS, NEON_WIN_WIDTH,
   PIXEL_DESK_HEIGHT, PIXEL_DESK_WIDTH, PIXEL_SPRITE_HEIGHT, PIXEL_SPRITE_WIDTH, WORKFLOOR_STATES,
   WORKFLOOR_STATE_LABEL,
-  type WorkfloorCard, type WorkfloorFilter, type WorkfloorRoom, type WorkfloorState,
+  type WorkfloorCard, type WorkfloorFilter, type WorkfloorHistoryRow, type WorkfloorRoom,
+  type WorkfloorState,
 } from "./workfloor-model";
+import {animClassName, pickWorkfloorAnim, type WorkfloorAnim} from "./workfloor-anims";
 
 export type WorkfloorProps = {
   project: string;
@@ -183,22 +186,55 @@ function NeonBubble({card}: {card: WorkfloorCard}) {
   return null;
 }
 
-function NeonStation({card, dim, sinceAt, onOpen, onContextMenu, onMenuKey, fxClass}: {
-  card: WorkfloorCard; dim: boolean; sinceAt?: number; onOpen: () => void;
+type GhostStation = {
+  card: WorkfloorCard;
+  anim: WorkfloorAnim;
+  sinceAt?: number;
+  taskStartedAt?: number | null;
+};
+
+type WorkfloorGhost = GhostStation & {id: number; room: string};
+
+/** Respect the OS reduced-motion setting: skip spawn/despawn FX entirely. */
+function prefersReducedMotion(): boolean {
+  return typeof window !== "undefined" && typeof window.matchMedia === "function"
+    && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function NeonStation({card, dim, sinceAt, taskStartedAt, onOpen, onContextMenu, onMenuKey, fxClass, anim, ghost}: {
+  card: WorkfloorCard; dim: boolean; sinceAt?: number; taskStartedAt?: number | null;
+  onOpen: () => void;
   onContextMenu: (event: React.MouseEvent<HTMLButtonElement>) => void;
   onMenuKey: (x: number, y: number) => void;
   fxClass?: string;
+  anim?: WorkfloorAnim | null;
+  ghost?: boolean;
 }) {
-  const last = card.lastActiveAt ? ageLabel(card.lastActiveAt) : "no recent activity";
-  const sub = `${card.tool ? card.tool.name : card.line} · ${last}`;
-  const label = `${card.name}, ${card.role}: ${WORKFLOOR_STATE_LABEL[card.state]}. ${card.task ?? card.line}`;
+  const status = plateStatus(card);
+  const elapsed = typeof taskStartedAt === "number" ? taskElapsed(taskStartedAt) : null;
+  const sinceText = typeof sinceAt === "number" ? ` In state since ${ageLabel(sinceAt)}.` : "";
+  const elapsedText = elapsed ? ` On task ${elapsed}.` : "";
+  const label = `${card.name}, ${card.roleLabel}: ${WORKFLOOR_STATE_LABEL[card.state]}, `
+    + `${status.label}.${elapsedText}${sinceText} ${card.task ?? card.line}`;
   const sprite = pixelSprite(card.id);
   const desk = deskSprite();
+  const AnimFx = anim ? anim.Fx : null;
+  const classes = ["station"];
+  if (dim) classes.push("dim");
+  if (ghost) classes.push("wf-ghost");
+  if (anim) classes.push(animClassName(anim.meta));
+  if (fxClass) classes.push(fxClass);
   return (
-    <button type="button" className={`station${dim ? " dim" : ""}${fxClass ? ` ${fxClass}` : ""}`}
-      data-id={card.id} data-state={card.state} aria-label={label}
-      tabIndex={dim ? -1 : 0} onClick={onOpen} onContextMenu={onContextMenu}
-      onKeyDown={event => {
+    <button type="button" className={classes.join(" ")}
+      data-id={card.id} data-state={card.state}
+      data-anim={anim ? anim.meta.key : undefined}
+      data-ghost={ghost ? "true" : undefined}
+      aria-label={ghost ? `Removed agent ${label}` : label}
+      aria-hidden={ghost ? true : undefined}
+      tabIndex={dim || ghost ? -1 : 0}
+      onClick={ghost ? undefined : onOpen}
+      onContextMenu={ghost ? event => event.preventDefault() : onContextMenu}
+      onKeyDown={ghost ? undefined : event => {
         if ((event.shiftKey && event.key === "F10") || event.key === "ContextMenu") {
           event.preventDefault();
           const rect = event.currentTarget.getBoundingClientRect();
@@ -212,28 +248,44 @@ function NeonStation({card, dim, sinceAt, onOpen, onContextMenu, onMenuKey, fxCl
           width={PIXEL_SPRITE_WIDTH} height={PIXEL_SPRITE_HEIGHT} className="pxav" />
         <PixelSvg rows={desk.rows} palette={desk.palette}
           width={PIXEL_DESK_WIDTH} height={PIXEL_DESK_HEIGHT} className="pxdesk" />
+        {AnimFx && <AnimFx card={card} />}
       </span>
       <span className="plate">
-        <i className="dot" aria-hidden="true" style={{background: NEON_STATE_COLOR[card.state]}} />
-        <b>{card.name}</b>
+        <span className="plate-head">
+          <i className="dot" aria-hidden="true" style={{background: NEON_STATE_COLOR[card.state]}} />
+          <b>{card.name}</b>
+          <span className="role">{card.roleLabel.toUpperCase()}</span>
+        </span>
+        <span className={`plate-status plate-status-${status.kind}`} data-status={status.kind}>
+          {(status.kind === "progress" || status.kind === "indeterminate") && (
+            <span className={`sbar${status.kind === "indeterminate" ? " indet" : ""}`} aria-hidden="true">
+              {status.kind === "progress" && status.progress !== null && (
+                <i style={{width: `${status.progress}%`}} />
+              )}
+              {status.kind === "indeterminate" && <i />}
+            </span>
+          )}
+          <span className="stext">{status.label}</span>
+          {elapsed && <span className="ontask">ON TASK {elapsed}</span>}
+        </span>
       </span>
-      <span className="meta">{sub}</span>
-      {typeof sinceAt === "number" && (
-        <span className="meta meta-since wf-since">in state since {ageLabel(sinceAt)}</span>
-      )}
     </button>
   );
 }
 
-function NeonRoom({room, filter, since, onOpenAgent, onStationContext, onStationMenuKey, fxClassFor}: {
+function NeonRoom({room, filter, since, history, onOpenAgent, onStationContext, onStationMenuKey, fxClassFor, addedFx, ghosts}: {
   room: WorkfloorRoom; filter: WorkfloorFilter; since: Record<string, number>;
+  history: readonly WorkfloorHistoryRow[];
   onOpenAgent: (agentId: string) => void;
   onStationContext: (agentId: string, event: React.MouseEvent<HTMLButtonElement>) => void;
   onStationMenuKey: (agentId: string, x: number, y: number) => void;
   fxClassFor: (agentId: string) => string | undefined;
+  addedFx: Record<string, WorkfloorAnim>;
+  ghosts?: readonly GhostStation[];
 }) {
   const wins = windowPlan(room.name);
-  const matched = room.cards.some(card => filterMatches(card, filter));
+  const matched = room.cards.some(card => filterMatches(card, filter))
+    || (ghosts?.length ?? 0) > 0;
   // A crowded room (more than six stations) fans out into three columns like the mockup's
   // big Review/Discovery rooms so one room never towers over the rest of the floor.
   const dense = room.cards.length > 6;
@@ -257,10 +309,21 @@ function NeonRoom({room, filter, since, onOpenAgent, onStationContext, onStation
         <div className="stations">
           {room.cards.map(card => (
             <NeonStation key={card.id} card={card} dim={!filterMatches(card, filter)}
-              sinceAt={since[card.id]} onOpen={() => onOpenAgent(card.id)}
+              sinceAt={since[card.id]}
+              taskStartedAt={taskStartAt(history, card.id, card.agent.current_task?.id)}
+              onOpen={() => onOpenAgent(card.id)}
               onContextMenu={event => onStationContext(card.id, event)}
               onMenuKey={(x, y) => onStationMenuKey(card.id, x, y)}
-              fxClass={fxClassFor(card.id)} />
+              fxClass={fxClassFor(card.id)}
+              anim={addedFx[card.id] ?? null} />
+          ))}
+          {(ghosts ?? []).map(ghost => (
+            <NeonStation key={`ghost-${ghost.card.id}`} card={ghost.card} dim={false}
+              sinceAt={ghost.sinceAt} taskStartedAt={ghost.taskStartedAt}
+              anim={ghost.anim} ghost
+              onOpen={() => {}}
+              onContextMenu={event => event.preventDefault()}
+              onMenuKey={() => {}} />
           ))}
         </div>
       </div>
@@ -274,6 +337,7 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
     project, refreshVersion, permissionKey: JSON.stringify([role, permissionKey]), onError});
   const [filter, setFilter] = useState<WorkfloorFilter>("all");
   const [since, setSince] = useState<Record<string, number>>({});
+  const [historyRows, setHistoryRows] = useState<WorkfloorHistoryRow[]>([]);
 
   /* ----- messaging state: comms dock, menu, composer and FX layer ----- */
   const [dockHistory, setDockHistory] = useState<WorkfloorChatItem[]>([]);
@@ -286,23 +350,37 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
   const [packet, setPacket] = useState<WorkfloorPacket | null>(null);
   const [bubbles, setBubbles] = useState<WorkfloorBubble[]>([]);
   const [stationFx, setStationFx] = useState<Record<string, string>>({});
+  const [addedFx, setAddedFx] = useState<Record<string, WorkfloorAnim>>({});
+  const [ghosts, setGhosts] = useState<WorkfloorGhost[]>([]);
+  const [notice, setNotice] = useState<{key: number; text: string} | null>(null);
 
   const sectionRef = useRef<HTMLElement | null>(null);
   const mapRef = useRef<HTMLElement | null>(null);
   /** Feed ids already handled, so a replayed poll never re-fires a bubble or courier. */
   const seenIdsRef = useRef<Set<string>>(new Set());
   const fxTokenRef = useRef<Record<string, number>>({});
+  const prevCardsRef = useRef<Map<string, WorkfloorCard> | null>(null);
+  const ghostSeqRef = useRef(0);
   const genRef = useRef(0);
   const timersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
   const rafRef = useRef<number | null>(null);
   const keyRef = useRef(0);
+  const noticeSeqRef = useRef(0);
+  const sinceRef = useRef(since);
+  sinceRef.current = since;
+  const historyRef = useRef(historyRows);
+  historyRef.current = historyRows;
 
   useEffect(() => {
     const controller = new AbortController();
     setSince({});
+    setHistoryRows([]);
     fetchWorkfloorHistory(project, controller.signal)
       .then(history => {
-        if (!controller.signal.aborted) setSince(stateSince(history.states));
+        if (!controller.signal.aborted) {
+          setSince(stateSince(history.states));
+          setHistoryRows(history.states);
+        }
       })
       .catch(() => { /* history is an enhancement; failure is silent */ });
     return () => controller.abort();
@@ -311,6 +389,31 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
   const snapshot = studio.snapshot;
   const rooms = useMemo(() => buildRooms(snapshot?.agents ?? []), [snapshot]);
   const counts = useMemo(() => stateCounts(rooms), [rooms]);
+  const ghostsByRoom = useMemo(() => {
+    const map = new Map<string, GhostStation[]>();
+    for (const ghost of ghosts) {
+      const list = map.get(ghost.room) ?? [];
+      list.push({card: ghost.card, anim: ghost.anim, sinceAt: ghost.sinceAt,
+        taskStartedAt: ghost.taskStartedAt});
+      map.set(ghost.room, list);
+    }
+    return map;
+  }, [ghosts]);
+  // While a removed agent's despawn plays, keep its room on the floor even if the room
+  // emptied out, so the ghost station does not flash out of the layout.
+  const displayRooms = useMemo(() => {
+    const present = new Set(rooms.map(room => room.name));
+    const extra: WorkfloorRoom[] = [];
+    for (const name of ghostsByRoom.keys()) {
+      if (!present.has(name)) extra.push({name, cards: []});
+    }
+    if (extra.length === 0) return rooms;
+    const rank = (name: string) => {
+      const index = ROOM_ORDER.indexOf(name);
+      return index === -1 ? ROOM_ORDER.length : index;
+    };
+    return [...rooms, ...extra].sort((a, b) => rank(a.name) - rank(b.name) || a.name.localeCompare(b.name));
+  }, [rooms, ghostsByRoom]);
   const total = snapshot?.agents.length ?? 0;
   const toggleFilter = (state: WorkfloorFilter) =>
     setFilter(current => current === state ? "all" : state);
@@ -357,6 +460,10 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
     setBubbles([]);
     setPacket(null);
     setStationFx({});
+    setAddedFx({});
+    setGhosts([]);
+    setNotice(null);
+    prevCardsRef.current = null;
     setMenu(null);
     setComposer(null);
     setComposerText("");
@@ -383,6 +490,91 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
     timersRef.current.add(timer);
     return timer;
   }, []);
+
+  const showNotice = useCallback((text: string) => {
+    const key = noticeSeqRef.current + 1;
+    noticeSeqRef.current = key;
+    setNotice({key, text});
+    later(() => {
+      setNotice(current => (current && current.key === key ? null : current));
+    }, 5000);
+  }, [later]);
+
+  /**
+   * Admin-only station delete: read the current revision, call the canonical admin
+   * DELETE route, show the outcome non-blockingly and refresh the roster so a removed
+   * agent leaves through the existing despawn animation.
+   */
+  const deleteAgent = useCallback(async (agentId: string): Promise<"deleted" | "pending"> => {
+    const path = `agents/${encodeURIComponent(agentId)}`;
+    const current = await api<{revision: number}>(path, "GET");
+    const result = await api<{deleted?: boolean; pending?: boolean; status?: string}>(
+      path, "DELETE", {expected_revision: current.revision});
+    const pending = result?.pending === true || result?.status === "delete_pending";
+    showNotice(pending ? "DELETE SENT TO HARNESS" : "AGENT DELETED");
+    void studio.refresh();
+    return pending ? "pending" : "deleted";
+  }, [showNotice, studio.refresh]);
+
+  // Spawn/despawn FX: diff the live roster against the previous snapshot. The first snapshot
+  // is the baseline (nothing animates on first load). Later additions play one of the six
+  // spawn animations; removals leave a short-lived ghost station playing one of the six
+  // despawn animations, then disappear.
+  useEffect(() => {
+    if (!snapshot) { prevCardsRef.current = null; return; }
+    const current = new Map<string, WorkfloorCard>();
+    for (const room of buildRooms(snapshot.agents ?? [])) {
+      for (const card of room.cards) current.set(card.id, card);
+    }
+    const prev = prevCardsRef.current;
+    prevCardsRef.current = current;
+    if (!prev || prefersReducedMotion()) return;
+    const addedIds: string[] = [];
+    for (const id of current.keys()) if (!prev.has(id)) addedIds.push(id);
+    const removedCards: WorkfloorCard[] = [];
+    for (const [id, card] of prev) if (!current.has(id)) removedCards.push(card);
+    if (addedIds.length > 0) {
+      const entries = addedIds.map(id => ({id, anim: pickWorkfloorAnim("added", id)}));
+      setAddedFx(prevFx => {
+        const next = {...prevFx};
+        for (const entry of entries) next[entry.id] = entry.anim;
+        return next;
+      });
+      for (const entry of entries) {
+        later(() => {
+          setAddedFx(prevFx => {
+            if (prevFx[entry.id] !== entry.anim) return prevFx;
+            const next = {...prevFx};
+            delete next[entry.id];
+            return next;
+          });
+        }, entry.anim.meta.durationMs + 30);
+      }
+      setGhosts(prevGhosts => prevGhosts.filter(ghost => !addedIds.includes(ghost.card.id)));
+    }
+    if (removedCards.length > 0) {
+      const fresh: WorkfloorGhost[] = removedCards.map(card => {
+        ghostSeqRef.current += 1;
+        return {
+          id: ghostSeqRef.current,
+          room: roomName(card.agent),
+          card,
+          anim: pickWorkfloorAnim("deleted", card.id),
+          sinceAt: sinceRef.current[card.id],
+          taskStartedAt: taskStartAt(historyRef.current, card.id, card.agent.current_task?.id),
+        };
+      });
+      const removedIds = new Set(removedCards.map(card => card.id));
+      setGhosts(prevGhosts => [
+        ...prevGhosts.filter(ghost => !removedIds.has(ghost.card.id)),
+        ...fresh,
+      ]);
+      for (const ghost of fresh) {
+        later(() => setGhosts(prevGhosts => prevGhosts.filter(item => item.id !== ghost.id)),
+          ghost.anim.meta.durationMs + 30);
+      }
+    }
+  }, [snapshot, later]);
 
   const stationNode = useCallback((agentId: string): HTMLElement | null => {
     const map = mapRef.current;
@@ -681,6 +873,10 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
             <a className="fbtn wf-overview-link" href={overviewHref} aria-label="Overview">Overview</a>
           )}
         </header>
+        {notice && (
+          <div className="wf-notice" role="status" data-testid="wf-workfloor-notice"
+            key={notice.key}>{notice.text}</div>
+        )}
         <div className="wrap">
           {phase === "ready" && snapshot ? (
             <>
@@ -692,8 +888,11 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
                   target="_blank" rel="noreferrer">OPEN STANDALONE ↗</a>
               </div>
               <main className="map" aria-label="Studio floor" ref={mapRef}>
-                {rooms.map(room => (
+                {displayRooms.map(room => (
                   <NeonRoom key={room.name} room={room} filter={filter} since={since}
+                    history={historyRows}
+                    addedFx={addedFx}
+                    ghosts={ghostsByRoom.get(room.name)}
                     onOpenAgent={onOpenAgent}
                     onStationContext={handleStationContext}
                     onStationMenuKey={handleStationMenuKey}
@@ -739,6 +938,8 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
                 flashKey={dockFlashKey} onClear={() => setDockHistory([])} />
               {menu && (
                 <StationMenu x={menu.x} y={menu.y} name={nameOf(menu.agentId)}
+                  canDelete={role === "admin"}
+                  onDelete={role === "admin" ? () => deleteAgent(menu.agentId) : undefined}
                   onSend={() => openComposerFor(menu.agentId)}
                   onOpen={() => { const id = menu.agentId; setMenu(null); onOpenAgent(id); }}
                   onCopy={() => {

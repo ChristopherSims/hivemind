@@ -388,7 +388,7 @@ def test_delete_run_releases_lease_and_is_not_repeatable(world):
                status=404)
 
 
-def test_delete_agent_admin_gate_active_run_refusal_and_revocation(world):
+def test_delete_agent_admin_gate_active_run_queues_cancel_and_revokes_after_settle(world):
     agent = world.agent("Cleanup")
     token = world.credential(agent)
     run = world.run(agent, token)
@@ -397,20 +397,133 @@ def test_delete_agent_admin_gate_active_run_refusal_and_revocation(world):
                            {"expected_revision": agent["revision"]}, token, status=403)
     assert forbidden["error"]["code"] == "administrator_required"
 
-    blocked = world.call("DELETE", f"agents/{agent['id']}",
-                         {"expected_revision": agent["revision"]}, status=409)
-    assert blocked["error"]["code"] == "agent_has_active_runs"
+    pending = world.call("DELETE", f"agents/{agent['id']}",
+                         {"expected_revision": agent["revision"]}, status=202)
+    assert pending["deleted"] is False
+    assert pending["pending"] is True
+    assert pending["status"] == "delete_pending"
+    assert pending["run_ids"] == [run["id"]]
+    assert len(pending["control_ids"]) == 1
+    control_id = pending["control_ids"][0]
 
-    _mutate_run(world, run["id"], status="completed")
-    result = world.call("DELETE", f"agents/{agent['id']}",
-                        {"expected_revision": agent["revision"]})
-    assert result["deleted"] is True
-    assert result["principals_removed"] >= 1
+    # The agent survives while its run is active and its credential still reads the command.
+    world.call("GET", f"agents/{agent['id']}")
+    controls = world.call("GET", f"agents/{agent['id']}/controls?project_id={world.project}",
+                          token=token)
+    assert [item["id"] for item in controls] == [control_id]
+    control = controls[0]
+    assert control["action"] == "cancel"
+    assert control["admin_delete"] is True
+    assert control["target_run_id"] == run["id"]
+    assert control["state"] == "queued"
+    assert control["lease_id"] is None
 
+    acked = world.call("POST", f"controls/{control_id}:ack", {}, token=token,
+                       key=f"ack-{control_id}")
+    assert acked["state"] == "acknowledged"
+    settled = world.call("POST", f"controls/{control_id}:result", {
+        "outcome": "applied", "checkpoint_id": uid("checkpoint"),
+        "observed_status": "cancelled",
+    }, token=token, key=f"result-{control_id}")
+    assert settled["state"] == "applied"
+    assert world.call("GET", f"runs/{run['id']}")["status"] == "cancelled"
+
+    # The applied cancel settled the run and finalized the pending deletion.
+    world.call("GET", f"agents/{agent['id']}", status=404)
+    assert _resource_body(world, "agentdeletion-" + agent["id"])["state"] == "completed"
     response = world.client.get(f"/v1/agents?project_id={world.project}",
                                 headers={"Authorization": "Bearer " + token})
     assert response.status_code == 401
     world.call("DELETE", f"agents/{agent['id']}", {"expected_revision": agent["revision"]},
+               status=404)
+
+
+def test_delete_agent_pending_is_idempotent_and_keeps_revision_conflict(world):
+    agent = world.agent("Repeat delete")
+    token = world.credential(agent)
+    run = world.run(agent, token)
+
+    first = world.call("DELETE", f"agents/{agent['id']}",
+                       {"expected_revision": agent["revision"]}, status=202)
+    second = world.call("DELETE", f"agents/{agent['id']}",
+                        {"expected_revision": agent["revision"]}, status=202)
+    assert first["control_ids"] == second["control_ids"]
+
+    store = _store(world)
+    with store.lock:
+        rows = store.db.execute(
+            "SELECT body FROM resources WHERE kind='control' AND project=? AND deleted=0",
+            (world.project,)).fetchall()
+    active = [json.loads(row["body"]) for row in rows
+              if json.loads(row["body"])["target_run_id"] == run["id"]
+              and json.loads(row["body"])["state"] in ("queued", "acknowledged", "applying")]
+    assert [item["id"] for item in active] == first["control_ids"]
+
+    stale = world.call("DELETE", f"agents/{agent['id']}",
+                       {"expected_revision": agent["revision"] + 5}, status=412)
+    assert stale["error"]["code"] == "revision_conflict"
+    world.call("GET", f"agents/{agent['id']}")
+
+
+def test_delete_agent_failed_cancel_never_deletes_and_tick_finalizes_later(world):
+    agent = world.agent("Cancel fails")
+    token = world.credential(agent)
+    run = world.run(agent, token)
+
+    pending = world.call("DELETE", f"agents/{agent['id']}",
+                         {"expected_revision": agent["revision"]}, status=202)
+    control_id = pending["control_ids"][0]
+    world.call("POST", f"controls/{control_id}:ack", {}, token=token, key="ack-fail")
+    failed = world.call("POST", f"controls/{control_id}:result",
+                        {"outcome": "failed"}, token=token, key="result-fail")
+    assert failed["state"] == "failed"
+
+    # A failed cancel leaves the agent, its token and the pending marker in place.
+    world.call("GET", f"agents/{agent['id']}")
+    world.call("GET", f"agents?project_id={world.project}", token=token)
+    assert _resource_body(world, "agentdeletion-" + agent["id"])["state"] == "pending"
+
+    tick = world.call("POST", f"projects/{world.project}/workfloor-state:tick", {})
+    assert tick["deletions_finalized"] == []
+    world.call("GET", f"agents/{agent['id']}")
+
+    # Once the run becomes terminal, the tick finalizes deletion and revokes credentials.
+    _mutate_run(world, run["id"], status="cancelled")
+    tick = world.call("POST", f"projects/{world.project}/workfloor-state:tick", {})
+    assert tick["deletions_finalized"] == [agent["id"]]
+    world.call("GET", f"agents/{agent['id']}", status=404)
+    response = world.client.get(f"/v1/agents?project_id={world.project}",
+                                headers={"Authorization": "Bearer " + token})
+    assert response.status_code == 401
+    assert _resource_body(world, "agentdeletion-" + agent["id"])["state"] == "completed"
+
+
+def test_delete_agent_pending_cancel_settles_lease_and_retires_controls(world):
+    nexus = world.agent("Pending lease")
+    token = world.credential(nexus, coordinator=True)
+    run = world.run(nexus, token)
+    lease = _lease(world, nexus, token, run)
+    service, admin = _service(world), _admin(world)
+
+    pending = world.call("DELETE", f"agents/{nexus['id']}",
+                         {"expected_revision": nexus["revision"]}, status=202)
+    control_id = pending["control_ids"][0]
+    # The lease stays active until the harness cancels the run and deletion finalizes.
+    assert _lease_body(world, lease["id"])["state"] == "active"
+    controls = world.call("GET", f"agents/{nexus['id']}/controls?project_id={world.project}",
+                          token=token)
+    assert [item["id"] for item in controls] == [control_id]
+    world.call("POST", f"controls/{control_id}:ack", {}, token=token, key="ack-lease")
+    world.call("POST", f"controls/{control_id}:result", {
+        "outcome": "applied", "checkpoint_id": uid("checkpoint"),
+        "observed_status": "cancelled",
+    }, token=token, key="result-lease")
+
+    assert _lease_body(world, lease["id"])["state"] == "released"
+    assert service.lease(admin, world.project) is None
+    world.call("GET", f"agents/{nexus['id']}", status=404)
+    assert _resource_body(world, control_id)["state"] == "applied"
+    world.call("DELETE", f"agents/{nexus['id']}", {"expected_revision": nexus["revision"]},
                status=404)
 
 

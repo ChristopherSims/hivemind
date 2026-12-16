@@ -1,0 +1,294 @@
+/* 05 LOG-OFF PACKET -- deleted agent FX
+   A segmented light tube across the top of the 96x84 stage flickers out
+   segment by segment while the monitor glow and the real .pxav fold down
+   together. A small honey pixel courier envelope pops up at the sprite spot
+   and hops off the right/top of the stage in stepped zips. The nameplate
+   flips away on rotateX/translateY and fades, and the desk dims to a dead
+   pad. By 1400ms the station reads as cleared. */
+
+.workfloor[data-wf-theme] .wf-neon .station.wf-anim-deleted-packet {
+  --wf-pkt-dur: 1400ms;
+}
+
+.workfloor[data-wf-theme] .wf-neon .station.wf-anim-deleted-packet .wf-anim-root {
+  position: absolute;
+  inset: 0;
+  display: block;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* ---------- segmented light tube strip along the stage top ---------- */
+.workfloor[data-wf-theme] .wf-neon .station.wf-anim-deleted-packet .wf-pkt-tube {
+  position: absolute;
+  left: 4px;
+  top: 0;
+  width: 88px;
+  height: 7px;
+  box-sizing: border-box;
+  display: flex;
+  gap: 2px;
+  padding: 0;
+  background: #0a1028;
+  border: 2px solid #04070f;
+  box-shadow: 0 0 10px color-mix(in srgb, var(--ac, #7aa2ff) 32%, transparent);
+  z-index: 6;
+}
+
+.workfloor[data-wf-theme] .wf-neon .station.wf-anim-deleted-packet .wf-pkt-tube i {
+  flex: 1;
+  display: block;
+  height: 100%;
+  min-width: 0;
+  background: linear-gradient(180deg, #fff3d6, var(--ac, #7aa2ff));
+  box-shadow: 0 0 5px var(--ac, #7aa2ff),
+    0 0 12px color-mix(in srgb, var(--ac, #7aa2ff) 55%, transparent);
+  animation: wf-anim-deleted-packet-seg 230ms steps(2, end) both;
+  animation-delay: var(--sd, 0ms);
+}
+
+/* ---------- honey pixel courier envelope at the sprite spot ---------- */
+.workfloor[data-wf-theme] .wf-neon .station.wf-anim-deleted-packet .wf-pkt-courier {
+  position: absolute;
+  left: 23px;
+  top: 21px;
+  width: 50px;
+  height: 35px;
+  display: block;
+  z-index: 6;
+  opacity: 0;
+  pointer-events: none;
+  filter: drop-shadow(0 0 6px var(--wf-honey, #f2cc8f))
+    drop-shadow(0 0 12px color-mix(in srgb, var(--wf-honey, #f2cc8f) 60%, transparent));
+  animation: wf-anim-deleted-packet-env var(--wf-pkt-dur, 1400ms) steps(7, end) both;
+}
+
+.workfloor[data-wf-theme] .wf-neon .station.wf-anim-deleted-packet .wf-pkt-env {
+  display: block;
+  width: 50px;
+  height: 35px;
+}
+
+/* ---------- the real sprite folds down and collapses ---------- */
+.workfloor[data-wf-theme] .wf-neon .station.wf-anim-deleted-packet .stage .pxav {
+  transform-origin: 50% 100%;
+  animation: wf-anim-deleted-packet-fold var(--wf-pkt-dur, 1400ms) linear both;
+}
+
+/* ---------- nameplate flips away and fades ---------- */
+.workfloor[data-wf-theme] .wf-neon .station.wf-anim-deleted-packet .plate {
+  transform-origin: 50% 0;
+  animation: wf-anim-deleted-packet-plate var(--wf-pkt-dur, 1400ms) linear both;
+}
+
+/* ---------- desk dims while the tube flickers ---------- */
+.workfloor[data-wf-theme] .wf-neon .station.wf-anim-deleted-packet .stage .pxdesk {
+  animation: wf-anim-deleted-packet-desk var(--wf-pkt-dur, 1400ms) linear both;
+}
+
+/* ---------- monitor glow flickers and dies ---------- */
+.workfloor[data-wf-theme] .wf-neon .station.wf-anim-deleted-packet .stage::after {
+  animation: wf-anim-deleted-packet-glow var(--wf-pkt-dur, 1400ms) linear both;
+}
+
+@keyframes wf-anim-deleted-packet-seg {
+  0% {
+    opacity: 1;
+    filter: none;
+  }
+  30% {
+    opacity: 0.18;
+  }
+  48% {
+    opacity: 1;
+  }
+  66% {
+    opacity: 0.1;
+  }
+  100% {
+    opacity: 0;
+    filter: grayscale(1) brightness(0.3);
+  }
+}
+
+@keyframes wf-anim-deleted-packet-fold {
+  0%, 12% {
+    transform: none;
+    filter: none;
+    opacity: 1;
+  }
+  22% {
+    transform: scaleY(0.82) scaleX(1.02);
+    filter: brightness(1.5);
+    opacity: 1;
+  }
+  36% {
+    transform: scaleY(0.48) scaleX(0.92);
+    filter: brightness(1.8);
+    opacity: 1;
+  }
+  46% {
+    transform: scaleY(0.26) scaleX(0.86) translateY(4px);
+    filter: brightness(2);
+    opacity: 1;
+  }
+  54% {
+    transform: scaleY(0.14) scaleX(0.8) translateY(8px);
+    filter: brightness(2.4);
+    opacity: 0;
+  }
+  100% {
+    transform: scaleY(0.14) scaleX(0.8) translateY(8px);
+    filter: brightness(2.4);
+    opacity: 0;
+  }
+}
+
+@keyframes wf-anim-deleted-packet-env {
+  0%, 44% {
+    opacity: 0;
+    transform: translate(0, 6px) scale(0.4);
+  }
+  52% {
+    opacity: 1;
+    transform: translate(0, -4px) scale(1);
+  }
+  60% {
+    opacity: 1;
+    transform: translate(2px, -14px) scale(1);
+  }
+  68% {
+    opacity: 1;
+    transform: translate(22px, -22px) scale(1);
+  }
+  76% {
+    opacity: 1;
+    transform: translate(46px, -30px) scale(1);
+  }
+  84% {
+    opacity: 1;
+    transform: translate(70px, -24px) scale(1);
+  }
+  92% {
+    opacity: 0;
+    transform: translate(92px, -34px) scale(0.85);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(104px, -30px) scale(0.6);
+  }
+}
+
+@keyframes wf-anim-deleted-packet-plate {
+  0%, 42% {
+    transform: none;
+    opacity: 1;
+    filter: none;
+  }
+  54% {
+    transform: perspective(220px) rotateX(44deg) translateY(-2px) scaleY(0.9);
+    opacity: 1;
+    filter: brightness(1.5);
+  }
+  74% {
+    transform: perspective(220px) rotateX(-84deg) translateY(-6px);
+    opacity: 1;
+    filter: none;
+  }
+  82%, 100% {
+    transform: perspective(220px) rotateX(-90deg) translateY(-10px);
+    opacity: 0;
+  }
+}
+
+@keyframes wf-anim-deleted-packet-desk {
+  0%, 40% {
+    opacity: 1;
+    filter: drop-shadow(3px 3px 0 rgba(3, 6, 14, 0.5));
+  }
+  52% {
+    opacity: 0.95;
+    filter: brightness(1.35);
+  }
+  62% {
+    opacity: 0.9;
+    filter: brightness(0.8);
+  }
+  72% {
+    opacity: 0.82;
+    filter: brightness(1.15);
+  }
+  100% {
+    opacity: 0.55;
+    filter: grayscale(1) brightness(0.42);
+  }
+}
+
+@keyframes wf-anim-deleted-packet-glow {
+  0%, 8% {
+    opacity: 0.55;
+    filter: blur(2px) brightness(1);
+  }
+  12% {
+    opacity: 0.2;
+  }
+  16% {
+    opacity: 0.7;
+  }
+  20% {
+    opacity: 0.15;
+  }
+  26% {
+    opacity: 0.6;
+  }
+  30% {
+    opacity: 0.18;
+  }
+  38% {
+    opacity: 0.55;
+  }
+  46% {
+    opacity: 0.12;
+  }
+  54% {
+    opacity: 0.45;
+  }
+  62% {
+    opacity: 0.08;
+  }
+  70% {
+    opacity: 0.2;
+  }
+  80% {
+    opacity: 0.1;
+  }
+  100% {
+    opacity: 0.06;
+    filter: blur(2px) grayscale(1) brightness(0.4);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workfloor[data-wf-theme] .wf-neon .station.wf-anim-deleted-packet .wf-anim-root {
+    display: none;
+  }
+  .workfloor[data-wf-theme] .wf-neon .station.wf-anim-deleted-packet .stage .pxav {
+    animation: none;
+    opacity: 0;
+  }
+  .workfloor[data-wf-theme] .wf-neon .station.wf-anim-deleted-packet .plate {
+    animation: none;
+    opacity: 0;
+    filter: grayscale(1);
+  }
+  .workfloor[data-wf-theme] .wf-neon .station.wf-anim-deleted-packet .stage .pxdesk {
+    animation: none;
+    opacity: 0.55;
+    filter: grayscale(1) brightness(0.42);
+  }
+  .workfloor[data-wf-theme] .wf-neon .station.wf-anim-deleted-packet .stage::after {
+    animation: none;
+    opacity: 0.06;
+    filter: blur(2px) grayscale(1) brightness(0.4);
+  }
+}

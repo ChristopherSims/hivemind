@@ -1,0 +1,229 @@
+/* 06 PIXEL SWARM -- added agent FX
+   Sprite cells become 5x5 tiles that arc in from off-stage, lock on the
+   sprite box with a honey flash and a small hop, then the real .pxav takes over. */
+
+.workfloor[data-wf-theme] .station.wf-anim-added-swarm .wf-anim-root {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+  animation: wf-anim-added-swarm-root 20ms linear 1080ms both;
+}
+
+.workfloor[data-wf-theme] .station.wf-anim-added-swarm .wf-swarm-arena {
+  position: absolute;
+  inset: 0;
+  opacity: 1;
+  animation: wf-anim-added-swarm-settle 280ms steps(4, end) 800ms both;
+}
+
+.workfloor[data-wf-theme] .station.wf-anim-added-swarm .wf-swarm-tile {
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  opacity: 0;
+  animation: wf-anim-added-swarm-tile-arc 520ms steps(7, end) var(--d, 0ms) both;
+}
+
+.workfloor[data-wf-theme] .station.wf-anim-added-swarm .wf-swarm-reticle {
+  position: absolute;
+  left: 19px;
+  top: 0;
+  width: 58px;
+  height: 58px;
+  box-sizing: border-box;
+  z-index: 3;
+  opacity: 0;
+  border: 2px solid #4fe0c2;
+  box-shadow: 0 0 10px color-mix(in srgb, #4fe0c2 60%, transparent);
+  animation: wf-anim-added-swarm-reticle 460ms steps(1, end) 10ms both;
+}
+
+.workfloor[data-wf-theme] .station.wf-anim-added-swarm .wf-swarm-reticle::before,
+.workfloor[data-wf-theme] .station.wf-anim-added-swarm .wf-swarm-reticle::after {
+  content: "";
+  position: absolute;
+  background: #4fe0c2;
+  opacity: 0.5;
+}
+
+.workfloor[data-wf-theme] .station.wf-anim-added-swarm .wf-swarm-reticle::before {
+  left: 50%;
+  top: -4px;
+  bottom: -4px;
+  width: 2px;
+  margin-left: -1px;
+}
+
+.workfloor[data-wf-theme] .station.wf-anim-added-swarm .wf-swarm-reticle::after {
+  top: 50%;
+  left: -4px;
+  right: -4px;
+  height: 2px;
+  margin-top: -1px;
+}
+
+.workfloor[data-wf-theme] .station.wf-anim-added-swarm .wf-swarm-flash {
+  position: absolute;
+  left: 20px;
+  top: 0;
+  width: 56px;
+  height: 58px;
+  z-index: 7;
+  opacity: 0;
+  background: var(--wf-honey, #f2cc8f);
+  mix-blend-mode: screen;
+  animation: wf-anim-added-swarm-flash 260ms steps(3, end) 810ms both;
+}
+
+.workfloor[data-wf-theme] .station.wf-anim-added-swarm .wf-swarm-ring {
+  position: absolute;
+  left: 4px;
+  bottom: 0;
+  width: 88px;
+  height: 16px;
+  box-sizing: border-box;
+  z-index: 6;
+  opacity: 0;
+  border: 3px solid var(--ac, #ff8f7a);
+  background: color-mix(in srgb, var(--ac, #ff8f7a) 16%, transparent);
+  box-shadow: 0 0 10px var(--ac, #ff8f7a),
+    inset 0 0 6px color-mix(in srgb, var(--ac, #ff8f7a) 50%, transparent);
+  animation: wf-anim-added-swarm-ring 300ms steps(4, end) 790ms both;
+}
+
+.workfloor[data-wf-theme] .station.wf-anim-added-swarm .wf-swarm-spark {
+  position: absolute;
+  width: 4px;
+  height: 4px;
+  z-index: 8;
+  opacity: 0;
+  animation: wf-anim-added-swarm-spark 220ms steps(3, end) both;
+}
+
+.workfloor[data-wf-theme] .station.wf-anim-added-swarm .wf-swarm-spark.is-honey {
+  background: var(--wf-honey, #f2cc8f);
+  box-shadow: 0 0 6px var(--wf-honey, #f2cc8f);
+}
+
+.workfloor[data-wf-theme] .station.wf-anim-added-swarm .wf-swarm-spark.is-teal {
+  background: #4fe0c2;
+  box-shadow: 0 0 6px #4fe0c2;
+}
+
+/* hide the real sprite while the swarm is in flight, then reveal it at lock */
+.workfloor[data-wf-theme] .station.wf-anim-added-swarm .stage .pxav {
+  animation: wf-anim-added-swarm-pxav 280ms steps(4, end) 800ms both;
+}
+
+@keyframes wf-anim-added-swarm-tile-arc {
+  0% {
+    transform: translate(var(--sx, 0px), var(--sy, 0px));
+    opacity: 0;
+  }
+  10% {
+    opacity: 1;
+  }
+  55% {
+    transform: translate(var(--mx, 0px), var(--my, 0px));
+    opacity: 1;
+  }
+  100% {
+    transform: translate(0, 0);
+    opacity: 1;
+  }
+}
+
+@keyframes wf-anim-added-swarm-reticle {
+  0% { opacity: 0; }
+  8% { opacity: 1; }
+  30% { opacity: 1; }
+  38% { opacity: 0.25; }
+  46% { opacity: 1; }
+  62% { opacity: 1; }
+  70% { opacity: 0.25; }
+  78% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@keyframes wf-anim-added-swarm-settle {
+  0% {
+    transform: translateY(0);
+    opacity: 1;
+  }
+  30% {
+    transform: translateY(-4px);
+    opacity: 1;
+  }
+  70% {
+    transform: translateY(0);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(0);
+    opacity: 0;
+  }
+}
+
+@keyframes wf-anim-added-swarm-pxav {
+  0% {
+    opacity: 0;
+    transform: translateY(0);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-4px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes wf-anim-added-swarm-flash {
+  0% { opacity: 0; }
+  14% { opacity: 0.9; }
+  55% { opacity: 0.5; }
+  100% { opacity: 0; }
+}
+
+@keyframes wf-anim-added-swarm-ring {
+  0% {
+    transform: scale(1.1);
+    opacity: 0;
+  }
+  30% { opacity: 0.75; }
+  100% {
+    transform: scale(1);
+    opacity: 0;
+  }
+}
+
+@keyframes wf-anim-added-swarm-spark {
+  0% {
+    transform: translate(0, 0) scale(1);
+    opacity: 0;
+  }
+  12% { opacity: 1; }
+  100% {
+    transform: translate(var(--sdx, 0px), var(--sdy, 0px)) scale(0.5);
+    opacity: 0;
+  }
+}
+
+@keyframes wf-anim-added-swarm-root {
+  0% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workfloor[data-wf-theme] .station.wf-anim-added-swarm .wf-anim-root {
+    display: none;
+    animation: none;
+  }
+  .workfloor[data-wf-theme] .station.wf-anim-added-swarm .stage .pxav {
+    animation: none;
+    opacity: 1;
+    transform: none;
+  }
+}

@@ -2,7 +2,7 @@
 // chat components inside the Neon scope (.workfloor[data-wf-theme="neon"] .wf-neon) on a
 // dark page background. No network and no Hivemind store: tests drive the state through
 // the window.__wfChat handle and read the counters below.
-import React, {useEffect, useState} from "react";
+import React, {useEffect, useRef, useState} from "react";
 import {createRoot} from "react-dom/client";
 import "@fontsource/press-start-2p/400.css";
 import "@fontsource/vt323/400.css";
@@ -20,6 +20,7 @@ const nameOf = (agentId: string) => NAMES[agentId] ?? agentId;
 const colorOf = (agentId: string) => COLORS[agentId];
 
 type ComposerPatch = {busy?: boolean; error?: string | null; value?: string};
+type DeleteMode = "ok" | "pending" | "error";
 
 type HarnessApi = {
   setItems: (items: WorkfloorChatItem[]) => void;
@@ -28,6 +29,7 @@ type HarnessApi = {
   openMenu: (x: number, y: number, name: string) => void;
   closeMenu: () => void;
   setComposer: (patch: ComposerPatch) => void;
+  setDeleteMode: (mode: DeleteMode) => void;
 };
 
 declare global {
@@ -40,6 +42,9 @@ function Harness() {
   const [cleared, setCleared] = useState(0);
   const [menu, setMenu] = useState<{x: number; y: number; name: string; key: number} | null>(null);
   const [menuEvents, setMenuEvents] = useState<string[]>([]);
+  const [deleteMode, setDeleteMode] = useState<DeleteMode>("ok");
+  const deleteModeRef = useRef<DeleteMode>(deleteMode);
+  deleteModeRef.current = deleteMode;
   const [composerValue, setComposerValue] = useState("");
   const [composerBusy, setComposerBusy] = useState(false);
   const [composerError, setComposerError] = useState<string | null>(null);
@@ -58,6 +63,7 @@ function Harness() {
         if ("error" in patch) setComposerError(patch.error ?? null);
         if ("value" in patch) setComposerValue(patch.value ?? "");
       },
+      setDeleteMode: mode => setDeleteMode(mode),
     };
     window.__wfChat = api;
     return () => { if (window.__wfChat === api) delete window.__wfChat; };
@@ -119,6 +125,13 @@ function Harness() {
           )}
           {menu && (
             <StationMenu key={menu.key} x={menu.x} y={menu.y} name={menu.name}
+              canDelete={VIEW === "menu-admin"}
+              onDelete={VIEW === "menu-admin" ? async () => {
+                const mode = deleteModeRef.current;
+                setMenuEvents(list => [...list, `delete:${mode}`]);
+                if (mode === "error") throw new Error("409: agent has active runs");
+                return mode === "pending" ? "pending" : "deleted";
+              } : undefined}
               onSend={() => recordMenu("send")} onOpen={() => recordMenu("open")}
               onCopy={() => recordMenu("copy")} onClose={() => setMenu(null)} />
           )}

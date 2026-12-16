@@ -1,0 +1,117 @@
+/* Data rain resolve (added-rain): code streaks fall over the stage while a 5 column
+   sprite clone locks in top-to-bottom per column, pings a ring, then hands off to .pxav.
+   Timeline: streaks 0..896ms, column rows 360..1140ms, flash 1000..1240ms,
+   ring 960..1320ms, clone -> real .pxav swap at 1200ms. */
+
+.workfloor .station.wf-anim-added-rain .wf-anim-root {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* Real sprite stays hidden until the clone has fully resolved, then swaps straight on. */
+.workfloor .station.wf-anim-added-rain .stage .pxav {
+  animation: wf-anim-added-rain-pxav 1ms linear 1200ms both;
+}
+@keyframes wf-anim-added-rain-pxav {
+  0% { opacity: 0; }
+  100% { opacity: 1; }
+}
+
+/* Falling code streaks (7 columns, agent colour + honey). */
+.workfloor .station.wf-anim-added-rain .wf-rain-streak {
+  position: absolute;
+  top: -34px;
+  width: 3px;
+  z-index: 4;
+  opacity: 0;
+  animation: wf-anim-added-rain-streak 620ms steps(8, end) var(--d, 0ms) both;
+}
+@keyframes wf-anim-added-rain-streak {
+  0% { transform: translateY(0); opacity: 0; }
+  12% { opacity: .85; }
+  80% { opacity: .7; }
+  100% { transform: translateY(86px); opacity: 0; }
+}
+
+/* Pixel clone of the real sprite: 50x55 at stage (23, 1), same box as .pxav. */
+.workfloor .station.wf-anim-added-rain .wf-rain-clone {
+  position: absolute;
+  left: 23px;
+  top: 1px;
+  width: 50px;
+  height: 55px;
+  z-index: 1;
+  display: block;
+  overflow: visible;
+  animation: wf-anim-added-rain-clone-out 1ms linear 1210ms both;
+}
+@keyframes wf-anim-added-rain-clone-out {
+  0% { opacity: 1; visibility: visible; }
+  100% { opacity: 0; visibility: hidden; }
+}
+
+/* Top-to-bottom lock scan within each of the 5 column groups, staggered per column. */
+.workfloor .station.wf-anim-added-rain .wf-rain-row {
+  opacity: 0;
+  animation: wf-anim-added-rain-lock 140ms steps(2, end) calc(360ms + var(--i) * 110ms + var(--r) * 20ms) both;
+}
+@keyframes wf-anim-added-rain-lock {
+  0% { opacity: 0; filter: brightness(3.2) saturate(.4); }
+  55% { opacity: 1; filter: brightness(1.9); }
+  100% { opacity: 1; filter: brightness(1) saturate(1); }
+}
+
+/* Small honey flash and accent lock ring at the lock, both gone by the end. */
+.workfloor .station.wf-anim-added-rain .wf-rain-flash {
+  position: absolute;
+  left: 20px;
+  top: 0;
+  width: 58px;
+  height: 58px;
+  z-index: 7;
+  opacity: 0;
+  background: var(--wf-honey, #f2cc8f);
+  mix-blend-mode: screen;
+  animation: wf-anim-added-rain-flash 240ms steps(3, end) 1000ms both;
+}
+@keyframes wf-anim-added-rain-flash {
+  0% { opacity: 0; }
+  14% { opacity: .55; }
+  55% { opacity: .32; }
+  100% { opacity: 0; }
+}
+
+.workfloor .station.wf-anim-added-rain .wf-rain-ring {
+  position: absolute;
+  left: 20px;
+  top: 0;
+  width: 56px;
+  height: 58px;
+  z-index: 6;
+  opacity: 0;
+  border: 2px solid var(--ac, #7aa2ff);
+  background: color-mix(in srgb, var(--ac, #7aa2ff) 14%, transparent);
+  box-shadow: 0 0 10px var(--ac, #7aa2ff),
+    inset 0 0 8px color-mix(in srgb, var(--ac, #7aa2ff) 50%, transparent);
+  animation: wf-anim-added-rain-ring 360ms steps(4, end) 960ms both;
+}
+@keyframes wf-anim-added-rain-ring {
+  0% { transform: scale(.4); opacity: 0; }
+  35% { transform: scale(1); opacity: .85; }
+  70% { transform: scale(1); opacity: .5; }
+  100% { transform: scale(1.12); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workfloor .station.wf-anim-added-rain .stage .pxav { animation: none; }
+  .workfloor .station.wf-anim-added-rain .wf-rain-clone,
+  .workfloor .station.wf-anim-added-rain .wf-rain-row,
+  .workfloor .station.wf-anim-added-rain .wf-rain-streak,
+  .workfloor .station.wf-anim-added-rain .wf-rain-flash,
+  .workfloor .station.wf-anim-added-rain .wf-rain-ring {
+    animation: none;
+    opacity: 0;
+    visibility: hidden;
+  }
+}

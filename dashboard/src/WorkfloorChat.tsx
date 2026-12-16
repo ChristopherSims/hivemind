@@ -5,7 +5,8 @@
  * - CommsBar: the scrollable comms history dock under the floor window plus its CLEAR pill
  *   (positioned just outside the dock by CSS) and the right-click hint tooltip below it.
  * - StationMenu: the right-click context menu for a station (Send message / Open agent /
- *   Copy id), clamped into the viewport.
+ *   Copy id, plus admin-only Delete agent with an explicit confirmation step), clamped
+ *   into the viewport.
  * - ChatComposer: the honey composer bubble with a single-line input and SEND button.
  * - ChatBubble: an incoming / operator / agent-chat bubble that lands above a station.
  * - CourierPacket: the pixel envelope pill that travels from sender to receiver.
@@ -210,7 +211,7 @@ export function CommsBar({items, names, colors, flashKey, onClear}: {
    StationMenu: right-click context menu, clamped into the viewport
    ===================================================================================== */
 
-export function StationMenu({x, y, name, onSend, onOpen, onCopy, onClose}: {
+export function StationMenu({x, y, name, onSend, onOpen, onCopy, onClose, canDelete = false, onDelete}: {
   x: number;
   y: number;
   name: string;
@@ -218,12 +219,22 @@ export function StationMenu({x, y, name, onSend, onOpen, onCopy, onClose}: {
   onOpen: () => void;
   onCopy: () => void;
   onClose: () => void;
+  /** Admin-only destructive action: shows DELETE AGENT with an inline confirmation step. */
+  canDelete?: boolean;
+  /** Performs the delete; rejects with an Error whose message is shown non-blockingly. */
+  onDelete?: () => Promise<"deleted" | "pending">;
 }) {
   const menuRef = useRef<HTMLDivElement | null>(null);
   const firstRef = useRef<HTMLButtonElement | null>(null);
+  const cancelRef = useRef<HTMLButtonElement | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const closingRef = useRef(false);
+  const busyRef = useRef(false);
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  busyRef.current = busy;
   const [pos, setPos] = useState(() => {
     const width = typeof window === "undefined" ? 1280 : window.innerWidth;
     const height = typeof window === "undefined" ? 800 : window.innerHeight;
@@ -245,15 +256,16 @@ export function StationMenu({x, y, name, onSend, onOpen, onCopy, onClose}: {
     const left = Math.max(8, Math.min(x, width - menuWidth - 8));
     const top = Math.max(8, Math.min(y, height - menuHeight - 8));
     setPos(current => (current.left === left && current.top === top ? current : {left, top}));
-  }, [x, y]);
+  }, [x, y, confirming, error, busy]);
 
   useEffect(() => {
-    firstRef.current?.focus();
-  }, []);
+    if (confirming) cancelRef.current?.focus();
+    else firstRef.current?.focus();
+  }, [confirming]);
 
   useEffect(() => {
     const close = () => {
-      if (closingRef.current) return;
+      if (closingRef.current || busyRef.current) return;
       closingRef.current = true;
       onCloseRef.current();
     };
@@ -280,19 +292,68 @@ export function StationMenu({x, y, name, onSend, onOpen, onCopy, onClose}: {
     };
   }, []);
 
+  const cancelDelete = () => {
+    if (busy) return;
+    setError(null);
+    setConfirming(false);
+  };
+
+  const confirmDelete = async () => {
+    if (!onDelete || busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    setError(null);
+    try {
+      await onDelete();
+      closingRef.current = true;
+      onCloseRef.current();
+    } catch (cause) {
+      const raw = cause instanceof Error ? cause.message : String(cause ?? "");
+      const message = raw.length > 160 ? `${raw.slice(0, 157)}...` : raw;
+      setError(message || "Delete failed");
+      setBusy(false);
+      busyRef.current = false;
+    }
+  };
+
+  const showDelete = canDelete && typeof onDelete === "function";
+
   return (
     <div ref={menuRef} className="ctx" role="menu" aria-label={`Actions for ${name}`}
       data-testid="wf-station-menu" style={{left: pos.left, top: pos.top}}>
       <div className="chead">{name.toUpperCase()}</div>
-      <button ref={firstRef} type="button" role="menuitem" data-act="message" onClick={onSend}>
-        SEND MESSAGE…<span className="k">↵</span>
-      </button>
-      <button type="button" role="menuitem" data-act="open" onClick={onOpen}>
-        OPEN AGENT<span className="k">O</span>
-      </button>
-      <button type="button" role="menuitem" data-act="copy" onClick={onCopy}>
-        COPY ID<span className="k">C</span>
-      </button>
+      {confirming && showDelete ? (
+        <>
+          <div className="cdelete-note">DELETE AGENT · REMOVES ITS ACCESS</div>
+          <button ref={cancelRef} type="button" role="menuitem" data-act="delete-cancel"
+            disabled={busy} onClick={cancelDelete}>
+            CANCEL<span className="k">ESC</span>
+          </button>
+          <button type="button" role="menuitem" data-act="delete-confirm" className="danger"
+            disabled={busy} onClick={() => { void confirmDelete(); }}>
+            {busy ? "DELETING…" : `CONFIRM DELETE ${name.toUpperCase()}`}
+          </button>
+          {error ? <p className="cerror" role="alert">{error}</p> : null}
+        </>
+      ) : (
+        <>
+          <button ref={firstRef} type="button" role="menuitem" data-act="message" onClick={onSend}>
+            SEND MESSAGE…<span className="k">↵</span>
+          </button>
+          <button type="button" role="menuitem" data-act="open" onClick={onOpen}>
+            OPEN AGENT<span className="k">O</span>
+          </button>
+          <button type="button" role="menuitem" data-act="copy" onClick={onCopy}>
+            COPY ID<span className="k">C</span>
+          </button>
+          {showDelete && (
+            <button type="button" role="menuitem" data-act="delete" className="danger"
+              onClick={() => { setError(null); setConfirming(true); }}>
+              DELETE AGENT<span className="k">⌫</span>
+            </button>
+          )}
+        </>
+      )}
     </div>
   );
 }

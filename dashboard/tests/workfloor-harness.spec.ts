@@ -72,6 +72,43 @@ function studioAgents(): StudioAgent[] {
   ];
 }
 
+/** Stable FNV-1a mirror of workfloor-anims/index.ts so tests can choose ids per animation. */
+function animIndex(kind: "added" | "deleted", id: string): number {
+  const text = `${kind}:${id}`;
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0) % 6;
+}
+
+/** Six ids whose added/deleted hash lands on each animation slot 0..5. */
+function idsCovering(kind: "added" | "deleted", prefix: string): string[] {
+  const found: string[] = Array<string>(6).fill("");
+  for (let i = 0; i < 600 && found.some(value => !value); i += 1) {
+    const id = `${prefix}-${i}`;
+    const index = animIndex(kind, id);
+    if (!found[index]) found[index] = id;
+  }
+  if (found.some(value => !value)) throw new Error(`could not find ids covering ${kind} animations`);
+  return found;
+}
+
+function snapshotOf(agents: StudioAgent[]): StudioSnapshot {
+  const base = snapshot();
+  return {
+    ...base,
+    agents,
+    counts: {
+      ...base.counts,
+      agents: agents.length,
+      online_agents: agents.filter(agent => agent.presence === "online").length,
+      active_runs: 0,
+    },
+  };
+}
+
 /** Same roster with every zone stripped, to exercise the Coordination/Studio fallback. */
 function zonelessSnapshot(): StudioSnapshot {
   const base = snapshot();
@@ -228,6 +265,13 @@ async function openHarness(page: Page, {width = 1280, height = 900} = {}) {
   await expect(page.locator(".station")).toHaveCount(12);
 }
 
+async function routeStudio(page: Page, state: {current: StudioSnapshot}) {
+  await page.route(STUDIO_ROUTE, (route: Route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({data: state.current}),
+  }));
+}
+
 test.describe("workfloor (isolated harness)", () => {
   test.beforeAll(async () => {
     harness = spawn(process.execPath,
@@ -339,7 +383,7 @@ test.describe("workfloor (isolated harness)", () => {
     await expect(page.locator(".wf-neon .filters")).toHaveCount(0);
   });
 
-  test("a failed history read is silent: stations still render without '.wf-since'", async ({page}) => {
+  test("a failed history read is silent: stations still render without 'ON TASK'", async ({page}) => {
     await page.route(STUDIO_ROUTE, (route: Route) => route.fulfill({
       status: 200, contentType: "application/json", body: JSON.stringify({data: snapshot()}),
     }));
@@ -350,7 +394,7 @@ test.describe("workfloor (isolated harness)", () => {
     await page.goto(HARNESS);
     await expect(page.locator(".workfloor")).toBeVisible();
     await expect(page.locator(".station")).toHaveCount(12);
-    await expect(page.locator(".wf-since")).toHaveCount(0);
+    await expect(page.locator(".ontask")).toHaveCount(0);
     await expect(page.locator(".workfloor .wf-error")).toHaveCount(0);
   });
 
@@ -447,7 +491,9 @@ test.describe("workfloor (isolated harness)", () => {
       await expect(page.locator(".station .pxav")).toHaveCount(12);
       await expect(page.locator(".station .pxdesk")).toHaveCount(12);
       await expect(page.locator(".station .plate")).toHaveCount(12);
-      await expect(page.locator(".station .meta:not(.meta-since)")).toHaveCount(12);
+      await expect(page.locator(".station .plate .plate-status")).toHaveCount(12);
+      await expect(page.locator(".station .plate .role")).toHaveCount(12);
+      await expect(page.locator(".station .meta")).toHaveCount(0);
 
       // Legend: state key incl. the real fifth Unknown state, and the freshness stamp.
       const legend = page.locator(".wf-neon .legend");
@@ -609,20 +655,120 @@ test.describe("workfloor (isolated harness)", () => {
       .toContain("grayscale");
   });
 
-  test("neon stations show 'in state since' only for agents present in the history",
+  test("neon stations show 'ON TASK' only when history contains the current task", async ({page}) => {
+    await openNeon(page);
+
+    const working = page.locator('.station[data-id="agent-w1"] .ontask');
+    await expect(working).toHaveCount(1);
+    await expect(working).toHaveText(/ON TASK [12]m/);
+
+    // No history row for task-w2: the elapsed time is omitted, not invented.
+    await expect(page.locator('.station[data-id="agent-w2"] .ontask')).toHaveCount(0);
+    // No current task: no task-time text either.
+    await expect(page.locator('.station[data-id="agent-i1"] .ontask')).toHaveCount(0);
+  });
+
+  test("nameplate shows the two-word role from description and the honest fallback",
     async ({page}) => {
-      await openNeon(page);
+      const base = snapshot();
+      const agents = base.agents.map(agent => {
+        if (agent.id === "agent-w1") {
+          return {...agent, description: "Ops Analyst -- example agent (seeded demo data)"};
+        }
+        if (agent.id === "agent-w2") {
+          return {...agent, description: "Platform Engineer : builds pipelines"};
+        }
+        if (agent.id === "agent-w3") {
+          return {...agent, description: "Lead Data Science Engineer - longer clause"};
+        }
+        return agent;
+      });
+      await stub(page, {...base, agents});
+      await page.goto(HARNESS);
+      await expect(page.locator(".station")).toHaveCount(12);
 
-      const working = page.locator('.station[data-id="agent-w1"] .wf-since');
-      await expect(working).toHaveCount(1);
-      await expect(working).toContainText("in state since");
-      await expect(working).toContainText(/[12]m ago/);
+      const roleOf = (id: string) => page.locator(`.station[data-id="${id}"] .plate .role`);
+      await expect(roleOf("agent-w1")).toHaveText("OPS ANALYST");
+      await expect(roleOf("agent-w2")).toHaveText("PLATFORM ENGINEER");
+      // More than two words are capped at two; the rest of the clause is dropped.
+      await expect(roleOf("agent-w3")).toHaveText("LEAD DATA");
+      // Null descriptions fall back to the role rule (never invented).
+      await expect(roleOf("agent-nexus")).toHaveText("COORDINATOR");
+      await expect(roleOf("agent-i1")).toHaveText("AGENT");
+      expect(await roleOf("agent-w1").evaluate(el => getComputedStyle(el).color))
+        .toBe("rgb(143, 163, 177)");
+      expect(await page.locator('.station[data-id="agent-w1"]').getAttribute("aria-label"))
+        .toContain("Ops Analyst");
+    });
 
-      const idle = page.locator('.station[data-id="agent-i1"] .wf-since');
-      await expect(idle).toContainText(/1h ago/);
+  test("nameplate status row shows progress bars, PROGRESS UNKNOWN, COMPLETE and state labels",
+    async ({page}) => {
+      const base = snapshot();
+      const agents = base.agents.map(agent => {
+        if (agent.id === "agent-i2") {
+          return {...agent, current_task: {id: "task-c", title: "Done task",
+            status: "completed", progress: 100, summary: null}};
+        }
+        if (agent.id === "agent-w3") {
+          return {...agent, current_task: {id: "task-d", title: "Done run task",
+            status: "done", progress: null, summary: null}};
+        }
+        return agent;
+      });
+      await stub(page, {...base, agents});
+      await page.goto(HARNESS);
+      await expect(page.locator(".station")).toHaveCount(12);
 
-      // An agent absent from history shows no history line in Neon either.
-      await expect(page.locator('.station[data-id="agent-o1"] .wf-since')).toHaveCount(0);
+      const plateOf = (id: string) => page.locator(`.station[data-id="${id}"] .plate`);
+      // Working with self-reported progress: bar filled to 40% plus percentage text.
+      const working = plateOf("agent-w1");
+      await expect(working.locator(".sbar i")).toHaveCount(1);
+      expect(await working.locator(".sbar i").evaluate(el => (el as HTMLElement).style.width))
+        .toBe("40%");
+      await expect(working.locator(".stext")).toHaveText("40%");
+      // Working without progress: striped indeterminate bar + PROGRESS UNKNOWN, no 0%.
+      const unknownProgress = plateOf("agent-nexus");
+      await expect(unknownProgress.locator(".sbar.indet")).toHaveCount(1);
+      await expect(unknownProgress.locator(".stext")).toHaveText("PROGRESS UNKNOWN");
+      await expect(unknownProgress).not.toContainText("0%");
+      // Completed task wins over the working/idle label, whether reported completed or done.
+      await expect(plateOf("agent-i2").locator(".stext")).toHaveText("COMPLETE");
+      await expect(plateOf("agent-w3").locator(".stext")).toHaveText("COMPLETE");
+      await expect(plateOf("agent-i1").locator(".stext")).toHaveText("IDLE");
+      await expect(plateOf("agent-a1").locator(".stext")).toHaveText("ATTENTION");
+      await expect(plateOf("agent-o1").locator(".stext")).toHaveText("OFFLINE");
+      await expect(plateOf("agent-u1").locator(".stext")).toHaveText("UNKNOWN");
+    });
+
+  test("ON TASK uses the earliest history row for the current task_id and omits unknown starts",
+    async ({page}) => {
+      const now = Math.floor(Date.now() / 1000);
+      const rows = [
+        {agent_id: "agent-w1", state: "working", reason: "run_running", run_id: "run-x",
+          run_status: "running", presence: "online", task_id: "task-w1", progress: 40,
+          observed_at: now - 120},
+        {agent_id: "agent-w1", state: "working", reason: "run_running", run_id: "run-x",
+          run_status: "running", presence: "online", task_id: "task-w1", progress: 30,
+          observed_at: now - 4322},
+        {agent_id: "agent-w2", state: "working", reason: "run_running", run_id: "run-x",
+          run_status: "running", presence: "online", task_id: "task-old", progress: 10,
+          observed_at: now - 600},
+      ];
+      await page.setViewportSize({width: 1280, height: 900});
+      await stub(page);
+      await page.route(HISTORY_ROUTE, (route: Route) => route.fulfill({
+        status: 200, contentType: "application/json",
+        body: JSON.stringify({data: {
+          project_id: "proj-1", generated_at: now, states: rows,
+        }}),
+      }));
+      await page.goto(HARNESS);
+      await expect(page.locator(".station")).toHaveCount(12);
+
+      await expect(page.locator('.station[data-id="agent-w1"] .ontask'))
+        .toContainText("ON TASK 1h 12m");
+      // A history row for another task_id does not start the current task.
+      await expect(page.locator('.station[data-id="agent-w2"] .ontask')).toHaveCount(0);
     });
 
   test("neon never overflows the document or its rooms at desktop or phone width",
@@ -1065,6 +1211,238 @@ test.describe("workfloor (isolated harness)", () => {
       expect(overflow, `document overflow with Overview toggle at ${width}`).toBeLessThanOrEqual(0);
     }
   });
+
+  /* -------------------------------------------------------------------------------------
+   * Admin DELETE AGENT: confirmation, backend delete/pending, toast, refresh + despawn FX.
+   * ----------------------------------------------------------------------------------- */
+
+  type DeleteStubState = {
+    requests: Array<{method: string; body: {expected_revision?: number} | null}>;
+    mode: "deleted" | "pending" | "error";
+  };
+
+  function deleteAgentStub(page: Page, state: DeleteStubState & {current: StudioSnapshot}) {
+    return page.route("**/v1/agents/agent-w1", async (route: Route) => {
+      const request = route.request();
+      if (request.method() === "GET") {
+        state.requests.push({method: "GET", body: null});
+        return route.fulfill({
+          status: 200, contentType: "application/json",
+          body: JSON.stringify({data: {id: "agent-w1", display_name: "Ada", revision: 3}}),
+        });
+      }
+      if (request.method() === "DELETE") {
+        const body = JSON.parse(request.postData() ?? "{}") as {expected_revision?: number};
+        state.requests.push({method: "DELETE", body});
+        if (state.mode === "error") {
+          return route.fulfill({
+            status: 409, contentType: "application/json",
+            body: JSON.stringify({error: {
+              code: "agent_has_active_runs", message: "agent has active runs", retryable: false,
+            }}),
+          });
+        }
+        if (state.mode === "pending") {
+          return route.fulfill({
+            status: 202, contentType: "application/json",
+            body: JSON.stringify({data: {
+              deleted: false, pending: true, status: "delete_pending",
+              agent_id: "agent-w1", control_ids: ["ctl-delete-1"], run_ids: ["run-w1"],
+            }}),
+          });
+        }
+        state.current = snapshotOf(baseAgents().filter(agent => agent.id !== "agent-w1"));
+        return route.fulfill({
+          status: 200, contentType: "application/json",
+          body: JSON.stringify({data: {
+            deleted: true, pending: false, status: "deleted",
+            agent_id: "agent-w1", principals_removed: 1,
+          }}),
+        });
+      }
+      return route.fallback();
+    });
+  }
+
+  function baseAgents(): StudioAgent[] {
+    return studioAgents();
+  }
+
+  test("non-admin Workfloor menu never offers DELETE AGENT", async ({page}) => {
+    await page.setViewportSize({width: 1280, height: 900});
+    await stub(page);
+    await page.goto(HARNESS);
+    await expect(page.locator(".station")).toHaveCount(12);
+    await page.locator('.station[data-id="agent-w1"]').click({button: "right"});
+    const menu = page.getByRole("menu", {name: "Actions for Ada"});
+    await expect(menu).toBeVisible();
+    await expect(menu.getByRole("menuitem")).toHaveCount(3);
+    await expect(menu.locator('[data-act="delete"]')).toHaveCount(0);
+  });
+
+  test("admin DELETE AGENT confirms, deletes immediately, shows AGENT DELETED and plays despawn",
+    async ({page}) => {
+      const state: DeleteStubState & {current: StudioSnapshot} = {
+        requests: [], mode: "deleted", current: snapshot(),
+      };
+      await page.setViewportSize({width: 1280, height: 900});
+      await stub(page);
+      await page.route(STUDIO_ROUTE, (route: Route) => route.fulfill({
+        status: 200, contentType: "application/json",
+        body: JSON.stringify({data: state.current}),
+      }));
+      await deleteAgentStub(page, state);
+      await page.goto(`${HARNESS}?role=admin`);
+      await expect(page.locator(".station")).toHaveCount(12);
+
+      const station = page.locator('.station[data-id="agent-w1"]');
+      await station.click({button: "right"});
+      const menu = page.getByRole("menu", {name: "Actions for Ada"});
+      const del = menu.locator('[data-act="delete"]');
+      await expect(del).toBeVisible();
+      await del.click();
+      // Confirmation is a separate click; nothing is sent yet.
+      await expect(menu.locator('[data-act="delete-confirm"]')).toContainText("CONFIRM DELETE ADA");
+      expect(state.requests).toEqual([]);
+      await menu.locator('[data-act="delete-confirm"]').click();
+
+      await expect.poll(() => state.requests.filter(item => item.method === "DELETE").length)
+        .toBe(1);
+      const deleteRequest = state.requests.find(item => item.method === "DELETE");
+      expect(deleteRequest?.body).toEqual({expected_revision: 3});
+      await expect(page.getByTestId("wf-workfloor-notice")).toHaveText("AGENT DELETED");
+      await expect(page.getByTestId("wf-workfloor-notice")).toHaveAttribute("role", "status");
+      await expect(page.getByTestId("wf-station-menu")).toHaveCount(0);
+
+      // studio.refresh() pulls the post-delete roster and the existing despawn ghost plays.
+      await expect(page.locator('.station.wf-ghost[data-id="agent-w1"]')).toHaveCount(1);
+      await expect(page.locator('.station.wf-ghost[data-id="agent-w1"]'))
+        .toHaveAttribute("data-anim", /^deleted-/);
+      await expect(page.locator('.station[data-id="agent-w1"]:not(.wf-ghost)')).toHaveCount(0);
+      await expect(page.locator(".station.wf-ghost")).toHaveCount(0, {timeout: 5000});
+      await expect(page.locator(".station")).toHaveCount(11);
+    });
+
+  test("admin DELETE AGENT with an active run shows DELETE SENT TO HARNESS and keeps the station",
+    async ({page}) => {
+      const state: DeleteStubState & {current: StudioSnapshot} = {
+        requests: [], mode: "pending", current: snapshot(),
+      };
+      await page.setViewportSize({width: 1280, height: 900});
+      await stub(page);
+      await routeStudio(page, state);
+      await deleteAgentStub(page, state);
+      await page.goto(`${HARNESS}?role=admin`);
+      await expect(page.locator(".station")).toHaveCount(12);
+
+      await page.locator('.station[data-id="agent-w1"]').click({button: "right"});
+      const menu = page.getByRole("menu", {name: "Actions for Ada"});
+      await menu.locator('[data-act="delete"]').click();
+      await menu.locator('[data-act="delete-confirm"]').click();
+
+      await expect.poll(() => state.requests.filter(item => item.method === "DELETE").length)
+        .toBe(1);
+      await expect(page.getByTestId("wf-workfloor-notice")).toHaveText("DELETE SENT TO HARNESS");
+      await expect(page.getByTestId("wf-station-menu")).toHaveCount(0);
+      // Pending means the harness still owns the run: the station stays, no ghost.
+      await expect(page.locator(".station")).toHaveCount(12);
+      await expect(page.locator(".station.wf-ghost")).toHaveCount(0);
+    });
+
+  test("admin DELETE AGENT error keeps the station and menu open for retry or cancel",
+    async ({page}) => {
+      const state: DeleteStubState & {current: StudioSnapshot} = {
+        requests: [], mode: "error", current: snapshot(),
+      };
+      await page.setViewportSize({width: 1280, height: 900});
+      await stub(page);
+      await routeStudio(page, state);
+      await deleteAgentStub(page, state);
+      await page.goto(`${HARNESS}?role=admin`);
+      await expect(page.locator(".station")).toHaveCount(12);
+
+      await page.locator('.station[data-id="agent-w1"]').click({button: "right"});
+      const menu = page.getByRole("menu", {name: "Actions for Ada"});
+      await menu.locator('[data-act="delete"]').click();
+      const confirm = menu.locator('[data-act="delete-confirm"]');
+      await confirm.click();
+
+      const alert = menu.getByRole("alert");
+      await expect(alert).toContainText("409: agent has active runs");
+      await expect(menu).toBeVisible();
+      await expect(confirm).toBeEnabled();
+      await expect(page.locator(".station")).toHaveCount(12);
+      await expect(page.locator(".station.wf-ghost")).toHaveCount(0);
+      await expect(page.getByTestId("wf-workfloor-notice")).toHaveCount(0);
+
+      // Retrying after the conflict settles deletes through the same confirmation step.
+      state.mode = "deleted";
+      await confirm.click();
+      await expect.poll(() => state.requests.filter(item => item.method === "DELETE").length)
+        .toBe(2);
+      await expect(page.getByTestId("wf-workfloor-notice")).toHaveText("AGENT DELETED");
+      await expect(page.locator('.station.wf-ghost[data-id="agent-w1"]')).toHaveCount(1);
+    });
+
+  test("spawn and despawn animations cover all six added and six deleted agents, then clean up",
+    async ({page}) => {
+      await page.setViewportSize({width: 1280, height: 900});
+      const deletedIds = idsCovering("deleted", "gone");
+      const addedIds = idsCovering("added", "fresh");
+      const baseAgents = deletedIds.map((id, i) => studioAgent({
+        id, display_name: `Leaver ${i}`, zone: "Build",
+        description: "Test Engineer -- example agent", status: "idle", presence: "online",
+      }));
+      const nextAgents = addedIds.map((id, i) => studioAgent({
+        id, display_name: `Joiner ${i}`, zone: "Review",
+        description: "Ops Analyst -- example agent", status: "idle", presence: "online",
+      }));
+      const state = {current: snapshotOf(baseAgents)};
+      await stub(page);
+      await page.route(STUDIO_ROUTE, (route: Route) => route.fulfill({
+        status: 200, contentType: "application/json",
+        body: JSON.stringify({data: state.current}),
+      }));
+      await page.goto(HARNESS);
+      await expect(page.locator(".station")).toHaveCount(6);
+      await expect(page.locator(".station[data-anim]")).toHaveCount(0);
+      expect(await page.evaluate(() =>
+        Array.from(document.querySelectorAll(".station"))
+          .every(el => !/wf-anim-/.test(el.className)))).toBe(true);
+
+      state.current = snapshotOf(nextAgents);
+      await page.getByTestId("harness-refresh").click();
+      await expect(page.locator(".station[data-anim^='added-']")).toHaveCount(6, {timeout: 5000});
+      await expect(page.locator(".station.wf-ghost[data-anim^='deleted-']")).toHaveCount(6);
+      const running = await page.evaluate(() =>
+        Array.from(document.querySelectorAll(".station[data-anim]")).map(el => ({
+          key: el.getAttribute("data-anim"),
+          anims: el.getAnimations({subtree: true}).length,
+          children: el.querySelectorAll(".stage > .wf-anim-root, .stage > span").length,
+        })));
+      expect(running).toHaveLength(12);
+      for (const entry of running) {
+        expect(entry.anims, `animations for ${entry.key}`).toBeGreaterThan(0);
+      }
+      const addedKeys = await page.locator(".station[data-anim^='added-']").evaluateAll(
+        els => els.map(el => el.getAttribute("data-anim")));
+      const deletedKeys = await page.locator(".station.wf-ghost[data-anim^='deleted-']").evaluateAll(
+        els => els.map(el => el.getAttribute("data-anim")));
+      expect(new Set(addedKeys)).toEqual(new Set([
+        "added-beam", "added-crt", "added-print", "added-hex", "added-rain", "added-swarm"]));
+      expect(new Set(deletedKeys)).toEqual(new Set([
+        "deleted-crt", "deleted-dissolve", "deleted-beam", "deleted-vhs",
+        "deleted-packet", "deleted-portal"]));
+      // The emptied Build room stays on the floor while the despawn ghosts play.
+      await expect(page.locator('.room[data-zone="Build"] .station.wf-ghost')).toHaveCount(6);
+      await expect(page.locator('.room[data-zone="Build"]')).toHaveCount(1);
+      // Ghosts disappear and added stations settle once each animation's duration passes.
+      await expect(page.locator(".station.wf-ghost")).toHaveCount(0, {timeout: 4000});
+      await expect(page.locator(".station[data-anim]")).toHaveCount(0, {timeout: 4000});
+      await expect(page.locator(".station")).toHaveCount(6);
+      await expect(page.locator('.room[data-zone="Build"]')).toHaveCount(0);
+      await expect(page.locator('.room[data-zone="Review"] .station')).toHaveCount(6);
+    });
 });
 
 async function waitForHarness() {

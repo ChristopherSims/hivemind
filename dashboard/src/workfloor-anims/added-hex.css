@@ -1,0 +1,216 @@
+/* 04 HEX PAD BOOT -- ported from sketch 29 for the 96x84 Workfloor Neon stage.
+   Floor hex pad traces its outline, a ceiling emitter drops a light pillar over
+   the sprite box, the sprite lifts in and settles, then a honey flash and floor
+   ripple pop as the pad fades out. Everything ends hidden at 1500ms. */
+
+.workfloor[data-wf-theme="neon"] .wf-neon .station.wf-anim-added-hex .wf-hex-root {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* ceiling emitter hex ring (top centre) */
+.workfloor[data-wf-theme="neon"] .wf-neon .station.wf-anim-added-hex .wf-hex-emitter {
+  position: absolute;
+  left: 50%;
+  top: 1px;
+  width: 32px;
+  height: 14px;
+  margin-left: -16px;
+  z-index: 5;
+  opacity: 0;
+  background: var(--ac, var(--n-accent, #7aa2ff));
+  clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%);
+  filter: drop-shadow(0 0 4px var(--ac, #7aa2ff))
+    drop-shadow(0 0 7px color-mix(in srgb, var(--wf-honey, #f2cc8f) 55%, transparent));
+  animation:
+    wf-anim-added-hex-emitter .36s steps(1, end) 20ms both,
+    wf-anim-added-hex-emitter-out .3s linear 1100ms both;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .station.wf-anim-added-hex .wf-hex-emitter::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  background: #0b1024;
+  clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%);
+}
+
+/* vertical light pillar growing up from the pad over the sprite box */
+.workfloor[data-wf-theme="neon"] .wf-neon .station.wf-anim-added-hex .wf-hex-pillar {
+  position: absolute;
+  left: 50%;
+  bottom: 4px;
+  width: 62px;
+  height: 76px;
+  margin-left: -31px;
+  z-index: 4;
+  opacity: 0;
+  transform-origin: 50% 100%;
+  background: repeating-linear-gradient(
+    0deg,
+    color-mix(in srgb, var(--ac, #7aa2ff) 78%, transparent) 0 5px,
+    color-mix(in srgb, var(--wf-honey, #f2cc8f) 60%, transparent) 5px 7px,
+    transparent 7px 12px
+  );
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--wf-honey, #f2cc8f) 35%, transparent);
+  mix-blend-mode: screen;
+  animation: wf-anim-added-hex-pillar .86s steps(6, end) 340ms both;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .station.wf-anim-added-hex .wf-hex-pillar::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 14px;
+  margin-left: -7px;
+  background: linear-gradient(180deg, #fff3d6, var(--wf-honey, #f2cc8f));
+  opacity: .55;
+}
+
+/* floor hex pad around y 55..83 in stage coordinates */
+.workfloor[data-wf-theme="neon"] .wf-neon .station.wf-anim-added-hex .wf-hex-pad {
+  position: absolute;
+  left: 2px;
+  top: 55px;
+  width: 92px;
+  height: 28px;
+  z-index: 3;
+  line-height: 0;
+  opacity: 1;
+  animation: wf-anim-added-hex-padout .3s linear 1140ms both;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .station.wf-anim-added-hex .wf-hex-svg {
+  display: block;
+  width: 92px;
+  height: 28px;
+  overflow: visible;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .station.wf-anim-added-hex .wf-hex-o {
+  fill: rgba(6, 9, 22, .38);
+  stroke: var(--ac, #7aa2ff);
+  stroke-width: 3;
+  stroke-linejoin: miter;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 0;
+  filter: drop-shadow(0 0 4px var(--ac, #7aa2ff))
+    drop-shadow(0 0 6px color-mix(in srgb, var(--wf-honey, #f2cc8f) 45%, transparent));
+  animation: wf-anim-added-hex-trace .44s steps(10, end) 10ms both;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .station.wf-anim-added-hex .wf-hex-i {
+  fill: none;
+  stroke: var(--wf-honey, #f2cc8f);
+  stroke-width: 1.6;
+  opacity: .55;
+  animation: wf-anim-added-hex-in .2s steps(2, end) 380ms both;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .station.wf-anim-added-hex .wf-hex-c {
+  fill: color-mix(in srgb, var(--wf-honey, #f2cc8f) 55%, transparent);
+  opacity: .6;
+  animation: wf-anim-added-hex-core .24s steps(2, end) 460ms both;
+}
+
+/* honey flash over the sprite and desk as the agent lands */
+.workfloor[data-wf-theme="neon"] .wf-neon .station.wf-anim-added-hex .wf-hex-flash {
+  position: absolute;
+  left: 50%;
+  top: 16px;
+  width: 52px;
+  height: 48px;
+  margin-left: -26px;
+  z-index: 6;
+  opacity: 0;
+  background: var(--wf-honey, #f2cc8f);
+  mix-blend-mode: screen;
+  animation: wf-anim-added-hex-flash .34s steps(3, end) 1000ms both;
+}
+
+/* honey floor ripple on the pad */
+.workfloor[data-wf-theme="neon"] .wf-neon .station.wf-anim-added-hex .wf-hex-rip {
+  position: absolute;
+  left: 50%;
+  bottom: 2px;
+  width: 80px;
+  height: 20px;
+  margin-left: -40px;
+  z-index: 6;
+  box-sizing: border-box;
+  opacity: 0;
+  border: 3px solid var(--wf-honey, #f2cc8f);
+  border-radius: 2px;
+  box-shadow:
+    0 0 8px var(--wf-honey, #f2cc8f),
+    inset 0 0 6px color-mix(in srgb, var(--wf-honey, #f2cc8f) 40%, transparent);
+  animation: wf-anim-added-hex-rip .5s steps(5, end) 1000ms both;
+}
+
+/* the real sprite lifts in through the pillar and settles to rest */
+.workfloor[data-wf-theme="neon"] .wf-neon .station.wf-anim-added-hex .stage .pxav {
+  transform-origin: 50% 100%;
+  animation: wf-anim-added-hex-lift .6s steps(6, end) 380ms both;
+}
+
+@keyframes wf-anim-added-hex-emitter {
+  0% { opacity: .35; }
+  25% { opacity: 1; }
+  50% { opacity: .5; }
+  75% { opacity: 1; }
+  100% { opacity: 1; }
+}
+@keyframes wf-anim-added-hex-emitter-out {
+  0% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes wf-anim-added-hex-pillar {
+  0% { transform: scaleY(0); opacity: 0; }
+  10% { transform: scaleY(1); opacity: 1; }
+  62% { transform: scaleY(1); opacity: 1; }
+  80% { transform: scaleY(1); opacity: .75; }
+  100% { transform: scaleY(1); opacity: 0; }
+}
+@keyframes wf-anim-added-hex-trace {
+  0% { stroke-dashoffset: 100; opacity: 0; }
+  8% { opacity: 1; }
+  100% { stroke-dashoffset: 0; opacity: 1; }
+}
+@keyframes wf-anim-added-hex-in {
+  0% { opacity: 0; }
+  100% { opacity: .55; }
+}
+@keyframes wf-anim-added-hex-core {
+  0% { opacity: 0; }
+  100% { opacity: .6; }
+}
+@keyframes wf-anim-added-hex-padout {
+  0% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes wf-anim-added-hex-flash {
+  0% { opacity: 0; }
+  12% { opacity: .92; }
+  55% { opacity: .6; }
+  100% { opacity: 0; }
+}
+@keyframes wf-anim-added-hex-rip {
+  0% { transform: scale(.45); opacity: 0; }
+  10% { transform: scale(.5); opacity: 1; }
+  100% { transform: scale(1.16); opacity: 0; }
+}
+@keyframes wf-anim-added-hex-lift {
+  0% { transform: translateY(14px); opacity: 0; }
+  18% { transform: translateY(10px); opacity: 1; }
+  55% { transform: translateY(3px); }
+  82% { transform: translateY(-3px); }
+  100% { transform: none; opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workfloor[data-wf-theme="neon"] .wf-neon .station.wf-anim-added-hex .stage .pxav {
+    animation: none;
+    transform: none;
+    opacity: 1;
+  }
+  .workfloor[data-wf-theme="neon"] .wf-neon .station.wf-anim-added-hex .wf-hex-root {
+    display: none;
+  }
+}

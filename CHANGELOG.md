@@ -102,6 +102,42 @@ describes the request/response contract, not this release.
   header has a **Workfloor** button that
   opens this full view in the same tab, and the full view's HUD top bar carries an **Overview**
   link back to the project overview (`/projects/{id}/board`), so the two are a toggle.
+- **Workfloor station nameplate: two-word role + status/progress/elapsed block.** Each station's
+  `.plate` block now has row 1 = status square + agent name + two-word role label (derived from
+  the leading role clause of the agent description, capped at two words; falls back to
+  Coordinator for the nexus holder and Agent otherwise), and row 2 inside the same block = a
+  progress bar with the self-reported percentage for working agents, an indeterminate striped
+  bar + `PROGRESS UNKNOWN` when no report exists (never 0%), `COMPLETE` for a finished task, or
+  `IDLE` / `ATTENTION` / `OFFLINE` / `UNKNOWN`, plus `ON TASK <age>` computed from the earliest
+  state-history row for the current `task_id` (omitted when unknown). Old `.meta` /
+  `in state since` lines are folded into the aria-label. Role labels wrap instead of truncating.
+- **Workfloor spawn/despawn sprite animations.** New agent stations play one of six spawn
+  animations (transporter beam, CRT power-on on the sprite only, print head build, hex pad boot,
+  data rain resolve, pixel swarm); removed agents leave a ghost station playing one of six
+  despawn animations (CRT power-off, pixel dissolve, teleporter beam-out, VHS glitch collapse,
+  log-off courier packet, hex portal vacuum) before unmounting. Modules live in
+  `dashboard/src/workfloor-anims/`; the Workfloor diffs snapshots (baseline on first load),
+  picks animations through a stable FNV-1a hash per agent, keeps the room alive while despawn
+  ghosts play, cleans up after each animation's `durationMs`, and skips FX under reduced motion.
+- **Admin DELETE AGENT from the Workfloor, delivered to the harness.** The station context menu
+  now shows **DELETE AGENT** for admin roles only, with honey-red danger styling and an explicit
+  in-menu confirmation step (`CONFIRM DELETE <NAME>` + `CANCEL`, safe focus on `CANCEL`, Escape
+  closes, `role=menuitem`). Confirming reads the current agent revision, calls
+  `DELETE /v1/agents/{id}`, shows `AGENT DELETED` or `DELETE SENT TO HARNESS` as a non-blocking
+  status, and refreshes the studio roster so the existing despawn animation plays; 403/409/network
+  errors keep the station and leave the confirmation open with the error text for retry or cancel.
+  Backend: deleting an idle agent is unchanged (`200`, immediate tombstone plus principal removal,
+  token revocation and lease release). When the agent has non-terminal runs, the route answers
+  `202` with `pending: true`, `run_ids` and `control_ids` instead of `409`, records an
+  `agent_deletion` pending marker, and queues one admin-issued `cancel` control (`admin_delete:
+  true`, no coordinator lease) per active run. `service.live_control` admits such a control only
+  for an admin issuer before expiry so the agent's harness can read it from
+  `GET /v1/agents/{id}/controls` and ack/result it while its credential is still valid. The
+  deletion finalizes when the cancel result is applied (after the command commits), on the next
+  workfloor automation tick (`deletions_finalized`), or on a repeat DELETE: agent, principals and
+  sessions removed, tokens revoked, leases released, pending controls superseded. A failed or
+  unsettled cancel never deletes; repeated DELETE with the current revision reuses the queued
+  control and a stale revision stays `412`.
 
 ### Changed
 

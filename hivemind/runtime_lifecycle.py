@@ -963,8 +963,12 @@ class ServiceTransport:
             return self._mutate("control-ack:" + identity, key, _Empty(), ack)
         if action == "result":
             request = m.ControlResult.model_validate(body)
-            return self._mutate("control-result:" + identity, key, request,
-                                lambda: self.service.control_result(self.principal, identity, request))
+            saved = self._mutate("control-result:" + identity, key, request,
+                                 lambda: self.service.control_result(self.principal, identity, request))
+            if isinstance(saved, dict) and saved.get("admin_delete") is True:
+                from .workfloor_state import finalize_after_control
+                finalize_after_control(self.service, saved)
+            return saved
         if action == "checkpoint":
             request = m.Checkpoint.model_validate(body)
             return self._mutate("control-checkpoint:" + identity, key, request,

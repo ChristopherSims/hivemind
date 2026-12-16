@@ -32,6 +32,7 @@ export type WorkfloorCard = {
   name: string;
   initials: string;
   role: string;
+  roleLabel: string;            // two-word role from description, else Coordinator/Agent
   zone: string | null;          // trimmed agent zone, null when unset or blank
   colorToken: string;
   state: WorkfloorState;
@@ -56,6 +57,18 @@ export function zoneOf(agent: Pick<StudioAgent, "zone">): string | null {
   return zone ? zone : null;
 }
 
+/** Separators that end the leading role clause of an agent description. */
+const ROLE_CLAUSE_SPLIT = /(?: -- | - | · |:|\r?\n)/;
+
+/** Two-word role from the leading description clause, else the honest role fallback
+ *  (Coordinator for the nexus holder, Agent otherwise). Never invents a role. */
+export function roleLabelOf(agent: Pick<StudioAgent, "description" | "effective_role">): string {
+  const description = typeof agent.description === "string" ? agent.description : "";
+  const clause = (description.split(ROLE_CLAUSE_SPLIT)[0] ?? "").replace(/\s+/g, " ").trim();
+  if (clause) return clause.split(" ").slice(0, 2).join(" ");
+  return agent.effective_role === "nexus" ? "Coordinator" : "Agent";
+}
+
 export function workfloorCard(agent: StudioAgent): WorkfloorCard {
   const name = agent.display_name || agent.id;
   const progress = typeof agent.current_task?.progress === "number" ? agent.current_task.progress : null;
@@ -64,6 +77,7 @@ export function workfloorCard(agent: StudioAgent): WorkfloorCard {
     name,
     initials: initialsOf(name, agent.id),
     role: agent.effective_role === "nexus" ? "Coordinator" : "Agent",
+    roleLabel: roleLabelOf(agent),
     zone: zoneOf(agent),
     colorToken: agent.base_color_token ?? "",
     state: workfloorState(agent),
@@ -75,6 +89,39 @@ export function workfloorCard(agent: StudioAgent): WorkfloorCard {
     progressKnown: progress !== null,
     lastActiveAt: agent.recent_activity?.at ?? null,
   };
+}
+
+const COMPLETE_TASK_STATUSES = new Set(["completed", "complete", "done"]);
+
+/** True when the reported current task carries a completed task status. */
+export function taskIsComplete(agent: Pick<StudioAgent, "current_task">): boolean {
+  const status = agent.current_task?.status;
+  return typeof status === "string" && COMPLETE_TASK_STATUSES.has(status.trim().toLowerCase());
+}
+
+export type PlateStatusKind =
+  | "progress" | "indeterminate" | "complete" | "idle" | "attention" | "offline" | "unknown";
+
+export type PlateStatus = {
+  kind: PlateStatusKind;
+  label: string;
+  progress: number | null;      // clamped 0..100 only for kind "progress"
+};
+
+/** Second row of the station nameplate: state/progress label, never inventing a percentage. */
+export function plateStatus(card: Pick<WorkfloorCard, "state" | "progress" | "progressKnown" | "agent">): PlateStatus {
+  if (card.state === "attention") return {kind: "attention", label: "ATTENTION", progress: null};
+  if (card.state === "offline") return {kind: "offline", label: "OFFLINE", progress: null};
+  if (card.state === "unknown") return {kind: "unknown", label: "UNKNOWN", progress: null};
+  if (taskIsComplete(card.agent)) return {kind: "complete", label: "COMPLETE", progress: null};
+  if (card.state === "working") {
+    if (card.progressKnown && card.progress !== null && Number.isFinite(card.progress)) {
+      const pct = Math.max(0, Math.min(100, card.progress));
+      return {kind: "progress", label: `${pct}%`, progress: pct};
+    }
+    return {kind: "indeterminate", label: "PROGRESS UNKNOWN", progress: null};
+  }
+  return {kind: "idle", label: "IDLE", progress: null};
 }
 
 const STATE_ORDER: Record<WorkfloorState, number> = {
@@ -362,4 +409,38 @@ export function stateSince(rows: readonly WorkfloorHistoryRow[]): Record<string,
     if (current === undefined || row.observed_at > current) since[row.agent_id] = row.observed_at;
   }
   return since;
+}
+
+/** Earliest observed_at for an agent's current task in history, or null when the history
+ *  has no finite row with that exact task_id (never invents a task start). */
+export function taskStartAt(
+  rows: readonly WorkfloorHistoryRow[],
+  agentId: string,
+  taskId: string | null | undefined,
+): number | null {
+  if (!taskId) return null;
+  let earliest: number | null = null;
+  for (const row of rows) {
+    if (row.agent_id !== agentId || row.task_id !== taskId) continue;
+    if (!Number.isFinite(row.observed_at)) continue;
+    if (earliest === null || row.observed_at < earliest) earliest = row.observed_at;
+  }
+  return earliest;
+}
+
+/** Elapsed time on a task in the ageLabel style without "ago": 45s, 4m, 1h 12m, 2d 3h. */
+export function taskElapsed(startAt: number, now = Date.now()): string | null {
+  if (!Number.isFinite(startAt)) return null;
+  const seconds = Math.max(0, Math.round((now - startAt * 1000) / 1000));
+  if (seconds < 5) return "just now";
+  if (seconds < 60) return `${seconds}s`;
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m`;
+  if (seconds < 86400) {
+    const hours = Math.floor(seconds / 3600);
+    const minutes = Math.floor((seconds % 3600) / 60);
+    return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`;
+  }
+  const days = Math.floor(seconds / 86400);
+  const hours = Math.floor((seconds % 86400) / 3600);
+  return hours > 0 ? `${days}d ${hours}h` : `${days}d`;
 }

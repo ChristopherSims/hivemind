@@ -1222,8 +1222,13 @@ def create_app(directory=".hivemind-data", encoder=None, workers=True, capabilit
     @app.post("/v1/controls/{control_id}:result")
     async def control_result(control_id: str, body: m.ControlResult, p=Depends(principal),
                              idempotency_key: str | None = Header(None)):
-        return command(p, "control-result:" + control_id, idempotency_key, body,
-                       lambda: service.control_result(p, control_id, body))
+        result = command(p, "control-result:" + control_id, idempotency_key, body,
+                         lambda: service.control_result(p, control_id, body))
+        saved = result.get("data") if isinstance(result, dict) else None
+        if isinstance(saved, dict) and saved.get("admin_delete") is True:
+            from .workfloor_state import finalize_after_control
+            finalize_after_control(service, saved)
+        return result
 
     @app.post("/v1/controls/{control_id}:checkpoint")
     async def control_checkpoint(control_id: str, body: m.Checkpoint, p=Depends(principal),

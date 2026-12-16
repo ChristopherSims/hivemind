@@ -1,0 +1,90 @@
+/* Workfloor ADDED animation "added-crt" (CRT POWER-ON).
+   Ported from sketches/workfloor/29-neon-agent-added-7.html card 02, where only
+   the agent sprite does the CRT turn-on (the room, desk and plants stay steady).
+
+   Stage coordinates (96x84): sprite box x 23..73, y 1..56, centre (48, 28.5).
+   The overlay root is rendered inside .stage right after the desk SVG.
+   Scoped under .workfloor[data-wf-theme="neon"] .wf-neon .station.wf-anim-added-crt. */
+
+/* ---------- overlay root ---------- */
+.workfloor[data-wf-theme="neon"] .wf-neon .station.wf-anim-added-crt .stage .wf-anim-root {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+}
+
+/* ---------- crisp CRT scan line, centred on the sprite box ---------- */
+.workfloor[data-wf-theme="neon"] .wf-neon .station.wf-anim-added-crt .stage .wf-anim-root .crt-line {
+  position: absolute;
+  left: 22px;
+  top: 26.5px;
+  width: 52px;
+  height: 4px;
+  z-index: 7;
+  opacity: 0;
+  transform-origin: 50% 50%;
+  background: #dfe9ff;
+  box-shadow: 0 0 13px #7aa2ff, 0 0 5px #fff, 0 0 2px #fff;
+  animation: wf-anim-added-crt-line 720ms steps(1, end) 10ms both;
+}
+
+/* ---------- soft screen flash over the sprite box ---------- */
+.workfloor[data-wf-theme="neon"] .wf-neon .station.wf-anim-added-crt .stage .wf-anim-root .crt-flash {
+  position: absolute;
+  left: 18px;
+  top: 0;
+  width: 60px;
+  height: 60px;
+  z-index: 6;
+  opacity: 0;
+  background: #cfe0ff;
+  mix-blend-mode: screen;
+  animation: wf-anim-added-crt-flash 340ms steps(2, end) 330ms both;
+}
+
+/* ---------- sprite-only CRT power-on ---------- */
+.workfloor[data-wf-theme="neon"] .wf-neon .station.wf-anim-added-crt .stage .pxav {
+  transform-origin: 50% 50%;
+  animation: wf-anim-added-crt-on 820ms steps(1, end) 20ms both;
+}
+
+@keyframes wf-anim-added-crt-on {
+  0% { transform: scaleY(.03); filter: brightness(2.6) saturate(1.6); }
+  16% { transform: scaleY(.03); filter: brightness(2.6) saturate(1.6); }
+  30% { transform: scaleY(.34); filter: brightness(2) saturate(1.3); }
+  42% { transform: scaleY(.82); filter: brightness(1.6) saturate(1.15); }
+  52% { transform: translateX(-5px) scaleY(1); filter: brightness(1.3); }
+  60% { transform: translateX(5px) skewX(1.5deg); filter: brightness(1.15); }
+  68% { transform: translateX(-3px); filter: brightness(1.05); }
+  78% { transform: translateX(2px); filter: none; }
+  100% { transform: none; filter: none; }
+}
+
+@keyframes wf-anim-added-crt-line {
+  0% { transform: scaleX(0); opacity: 0; }
+  6% { transform: scaleX(0); opacity: 0; }
+  12% { transform: scaleX(1); opacity: 1; }
+  30% { transform: scaleX(1); opacity: 1; }
+  44% { opacity: 0; }
+  100% { transform: scaleX(1); opacity: 0; }
+}
+
+@keyframes wf-anim-added-crt-flash {
+  0% { opacity: 0; }
+  8% { opacity: .5; }
+  100% { opacity: 0; }
+}
+
+/* ---------- reduced motion: station simply appears normal ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .workfloor[data-wf-theme="neon"] .wf-neon .station.wf-anim-added-crt .stage .pxav {
+    animation: none;
+    transform: none;
+  }
+  .workfloor[data-wf-theme="neon"] .wf-neon .station.wf-anim-added-crt .stage .wf-anim-root .crt-line,
+  .workfloor[data-wf-theme="neon"] .wf-neon .station.wf-anim-added-crt .stage .wf-anim-root .crt-flash {
+    display: none;
+    animation: none;
+  }
+}

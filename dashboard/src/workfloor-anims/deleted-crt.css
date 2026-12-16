@@ -1,0 +1,294 @@
+/* 01 CRT POWER-OFF -- deleted agent FX
+   The real .pxav squashes in snapped steps to a bright horizontal line at the
+   sprite box centre (48, 28.5), the line collapses to a dot, a honey afterglow
+   blooms and fades, and the station ends cleared: sprite gone, desk and glow
+   dimmed, nameplate blinked out to a grayscale ghost. */
+
+.workfloor[data-wf-theme] .station.wf-anim-deleted-crt .wf-anim-root {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+}
+
+/* overlay: horizontal CRT line at the sprite box centre */
+.workfloor[data-wf-theme] .station.wf-anim-deleted-crt .wf-crt-line {
+  position: absolute;
+  left: 17px;
+  top: 26px;
+  width: 62px;
+  height: 5px;
+  z-index: 5;
+  background: #fff6de;
+  box-shadow: 0 0 10px var(--wf-honey, #f2cc8f),
+    0 0 26px color-mix(in srgb, var(--wf-honey, #f2cc8f) 66%, transparent);
+  opacity: 0;
+  transform-origin: 50% 50%;
+  animation: wf-anim-deleted-crt-line 1300ms linear both;
+}
+
+/* overlay: collapsed dot where the line pinches out */
+.workfloor[data-wf-theme] .station.wf-anim-deleted-crt .wf-crt-dot {
+  position: absolute;
+  left: 45px;
+  top: 25.5px;
+  width: 6px;
+  height: 6px;
+  z-index: 6;
+  background: #fff6de;
+  border-radius: 1px;
+  box-shadow: 0 0 8px var(--wf-honey, #f2cc8f),
+    0 0 18px color-mix(in srgb, var(--wf-honey, #f2cc8f) 70%, transparent);
+  opacity: 0;
+  animation: wf-anim-deleted-crt-dot 1300ms linear both;
+}
+
+/* overlay: honey afterglow centred on the sprite box */
+.workfloor[data-wf-theme] .station.wf-anim-deleted-crt .wf-crt-after {
+  position: absolute;
+  left: 18px;
+  top: -1px;
+  width: 60px;
+  height: 60px;
+  z-index: 5;
+  background: radial-gradient(circle, #fff8e6 0 30%, var(--wf-honey, #f2cc8f) 46%, transparent 72%);
+  mix-blend-mode: screen;
+  opacity: 0;
+  transform-origin: 50% 50%;
+  animation: wf-anim-deleted-crt-after 1300ms linear both;
+}
+
+/* the real sprite squashes in snapped steps to a bright line, then vanishes */
+.workfloor[data-wf-theme] .station.wf-anim-deleted-crt .stage .pxav {
+  transform-origin: 50% 50%;
+  animation: wf-anim-deleted-crt-squash 1300ms steps(1, end) both;
+}
+
+/* nameplate blinks itself dark, then holds as a faint grayscale ghost */
+.workfloor[data-wf-theme] .station.wf-anim-deleted-crt .plate {
+  animation: wf-anim-deleted-crt-plate 1300ms linear both;
+}
+
+/* desk and monitor glow die down to a dead pad */
+.workfloor[data-wf-theme] .station.wf-anim-deleted-crt .stage .pxdesk {
+  animation: wf-anim-deleted-crt-desk 1300ms linear both;
+}
+
+.workfloor[data-wf-theme] .station.wf-anim-deleted-crt .stage::after {
+  animation: wf-anim-deleted-crt-glow 1300ms linear both;
+}
+
+@keyframes wf-anim-deleted-crt-squash {
+  0% {
+    transform: none;
+    filter: none;
+    opacity: 1;
+  }
+  18% {
+    transform: scale(1.06, 1.05);
+    filter: brightness(1.7) saturate(1.3);
+    opacity: 1;
+  }
+  32% {
+    transform: scale(1.3, 0.6);
+    filter: brightness(2) saturate(1.2);
+    opacity: 1;
+  }
+  42% {
+    transform: scale(1.55, 0.24);
+    filter: brightness(2.3);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.7, 0.07);
+    filter: brightness(2.6);
+    opacity: 1;
+  }
+  62% {
+    transform: scale(1.2, 0.05);
+    filter: brightness(2.8);
+    opacity: 1;
+  }
+  72% {
+    transform: scale(0.14, 0.05);
+    filter: brightness(3);
+    opacity: 1;
+  }
+  82% {
+    transform: scale(0.05, 0.05);
+    filter: brightness(3);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(0.05, 0.05);
+    filter: brightness(3);
+    opacity: 0;
+  }
+}
+
+@keyframes wf-anim-deleted-crt-line {
+  0%, 42% {
+    opacity: 0;
+    transform: scaleX(0.2);
+  }
+  46% {
+    opacity: 1;
+    transform: scaleX(1.85);
+  }
+  54% {
+    opacity: 1;
+    transform: scaleX(1.85);
+  }
+  60% {
+    opacity: 1;
+    transform: scaleX(1.3);
+  }
+  68% {
+    opacity: 1;
+    transform: scaleX(0.86);
+  }
+  76% {
+    opacity: 1;
+    transform: scaleX(0.16);
+  }
+  82% {
+    opacity: 1;
+    transform: scaleX(0.06);
+  }
+  92% {
+    opacity: 0;
+    transform: scaleX(0.04);
+  }
+  100% {
+    opacity: 0;
+    transform: scaleX(0);
+  }
+}
+
+@keyframes wf-anim-deleted-crt-dot {
+  0%, 76% {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  80% {
+    opacity: 1;
+    transform: scale(1.2);
+  }
+  88% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  94% {
+    opacity: 0.7;
+    transform: scale(0.8);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+}
+
+@keyframes wf-anim-deleted-crt-after {
+  0%, 76% {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  84% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  92% {
+    opacity: 0.5;
+    transform: scale(2);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(2.4);
+  }
+}
+
+@keyframes wf-anim-deleted-crt-plate {
+  0%, 42% {
+    opacity: 1;
+    filter: none;
+  }
+  46% {
+    opacity: 0.15;
+  }
+  52% {
+    opacity: 1;
+  }
+  57% {
+    opacity: 0.12;
+  }
+  63% {
+    opacity: 1;
+  }
+  67% {
+    opacity: 0.2;
+  }
+  71% {
+    opacity: 0.75;
+  }
+  78%, 100% {
+    opacity: 0.18;
+    filter: grayscale(1);
+    background: #0a1020;
+    box-shadow: 3px 3px 0 rgba(0, 0, 0, 0);
+  }
+}
+
+@keyframes wf-anim-deleted-crt-desk {
+  0%, 66% {
+    opacity: 1;
+    filter: none;
+  }
+  78% {
+    opacity: 0.9;
+    filter: brightness(1.5);
+  }
+  100% {
+    opacity: 0.58;
+    filter: grayscale(1) brightness(0.45);
+  }
+}
+
+@keyframes wf-anim-deleted-crt-glow {
+  0%, 66% {
+    opacity: 0.55;
+    filter: blur(2px) brightness(1);
+  }
+  76% {
+    opacity: 0.8;
+    filter: blur(2px) brightness(1.6);
+  }
+  100% {
+    opacity: 0.14;
+    filter: blur(2px) grayscale(1) brightness(0.5);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workfloor[data-wf-theme] .station.wf-anim-deleted-crt .wf-anim-root {
+    display: none;
+  }
+  .workfloor[data-wf-theme] .station.wf-anim-deleted-crt .stage .pxav {
+    animation: none;
+    opacity: 0;
+  }
+  .workfloor[data-wf-theme] .station.wf-anim-deleted-crt .plate {
+    animation: none;
+    opacity: 0;
+    filter: grayscale(1);
+  }
+  .workfloor[data-wf-theme] .station.wf-anim-deleted-crt .stage .pxdesk {
+    animation: none;
+    opacity: 0.58;
+    filter: grayscale(1) brightness(0.45);
+  }
+  .workfloor[data-wf-theme] .station.wf-anim-deleted-crt .stage::after {
+    animation: none;
+    opacity: 0.14;
+    filter: blur(2px) grayscale(1) brightness(0.5);
+  }
+}

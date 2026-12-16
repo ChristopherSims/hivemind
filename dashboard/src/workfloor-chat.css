@@ -414,6 +414,57 @@
   font-size: 15px;
   opacity: .65;
 }
+/* Destructive station action: honey-red danger styling + inline confirmation step. */
+.workfloor[data-wf-theme="neon"] .wf-neon .ctx button.danger {
+  color: #ff9d8c;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .ctx button.danger:hover,
+.workfloor[data-wf-theme="neon"] .wf-neon .ctx button.danger:focus-visible {
+  background: #e2563f;
+  color: #1f0a07;
+  border-color: #6e2117;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .ctx button:disabled {
+  opacity: .55;
+  cursor: default;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .ctx .cdelete-note {
+  padding: 4px 8px 6px;
+  color: #ffb4a6;
+  font-family: var(--wf-ft);
+  font-size: 14px;
+  line-height: 1.1;
+  white-space: normal;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .ctx .cerror {
+  margin: 4px 6px 2px;
+  padding: 6px 7px;
+  border: 2px solid #744443;
+  background: #33211f;
+  color: #ffd9cf;
+  font-family: var(--wf-ft);
+  font-size: 14px;
+  line-height: 1.15;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* Non-blocking workfloor action status (e.g. AGENT DELETED / DELETE SENT TO HARNESS). */
+.workfloor[data-wf-theme="neon"] .wf-neon .wf-notice {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 80;
+  padding: 9px 13px;
+  background: #101838;
+  border: 3px solid var(--wf-honey);
+  box-shadow: 4px 4px 0 #03060d, 0 0 18px #f2cc8f44;
+  color: var(--wf-honey);
+  font-family: var(--wf-fp);
+  font-size: 9px;
+  letter-spacing: .04em;
+  pointer-events: none;
+}
 
 /* ---------- composer bubble ---------- */
 .workfloor[data-wf-theme="neon"] .wf-neon .composer {

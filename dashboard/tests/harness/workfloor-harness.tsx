@@ -5,6 +5,8 @@ import {createRoot} from "react-dom/client";
 import {Workfloor} from "../../src/Workfloor";
 import "../../src/tokens.css";
 
+const harnessRole = new URLSearchParams(window.location.search).get("role") ?? "human";
+
 function Harness() {
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [openedAgent, setOpenedAgent] = useState("");
@@ -15,7 +17,7 @@ function Harness() {
     {error && <p role="alert">{error}</p>}
     <button type="button" data-testid="harness-refresh"
       onClick={() => setRefreshVersion(v => v + 1)}>Refresh</button>
-    <Workfloor project="proj-1" role="human" refreshVersion={refreshVersion}
+    <Workfloor project="proj-1" role={harnessRole} refreshVersion={refreshVersion}
       permissionKey="perm-1" chatPollMs={150} onError={setError} onOpenAgent={setOpenedAgent}
       overviewHref={window.location.search.includes("overview") ? "/projects/proj-1/board" : undefined} />
   </main>;

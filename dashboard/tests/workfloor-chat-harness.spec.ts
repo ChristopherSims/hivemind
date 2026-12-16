@@ -22,6 +22,7 @@ type HarnessWindow = {
     openMenu: (x: number, y: number, name: string) => void;
     closeMenu: () => void;
     setComposer: (patch: {busy?: boolean; error?: string | null; value?: string}) => void;
+    setDeleteMode: (mode: "ok" | "pending" | "error") => void;
   };
 };
 
@@ -355,6 +356,80 @@ test.describe("workfloor chat (isolated harness)", () => {
       await page.locator('[data-act="copy"]').click();
       await expect(page.getByTestId("wf-station-menu")).toHaveCount(0);
       await expect(page.getByTestId("harness-menu-events")).toHaveText("send,open,copy");
+    });
+
+  test("StationMenu hides DELETE AGENT from non-admins and shows it for admins",
+    async ({page}) => {
+      await openView(page, "menu");
+      await openMenu(page, 400, 260);
+      await expect(page.getByRole("menu", {name: "Actions for Ada"})
+        .locator('[data-act="delete"]')).toHaveCount(0);
+      await page.keyboard.press("Escape");
+
+      await openView(page, "menu-admin");
+      await openMenu(page, 400, 260);
+      const menu = page.getByRole("menu", {name: "Actions for Ada"});
+      await expect(menu.getByRole("menuitem")).toHaveCount(4);
+      const del = menu.locator('[data-act="delete"]');
+      await expect(del).toContainText("DELETE AGENT");
+      await expect(del).toHaveClass(/danger/);
+      expect(await del.evaluate(el => getComputedStyle(el).color)).toBe("rgb(255, 157, 140)");
+    });
+
+  test("StationMenu admin DELETE requires confirmation, CANCEL returns and Escape closes",
+    async ({page}) => {
+      await openView(page, "menu-admin");
+      await openMenu(page, 400, 260);
+      const menu = page.getByRole("menu", {name: "Actions for Ada"});
+      const del = menu.locator('[data-act="delete"]');
+      expect(await del.evaluate(el => getComputedStyle(el).backgroundColor)).not.toBe("rgb(226, 86, 63)");
+      await del.click();
+      // One click only switches to confirmation; it never calls onDelete yet.
+      await expect(page.getByTestId("harness-menu-events")).toHaveText("");
+      await expect(menu.locator('[data-act="delete-confirm"]')).toContainText("CONFIRM DELETE ADA");
+      await expect(menu.locator('[data-act="delete-cancel"]')).toContainText("CANCEL");
+      await expect(menu.getByRole("menuitem")).toHaveCount(2);
+      // Safe focus lands on CANCEL; the destructive item is the second Tab stop.
+      await expect(menu.locator('[data-act="delete-cancel"]')).toBeFocused();
+      await menu.locator('[data-act="delete-cancel"]').click();
+      await expect(menu.getByRole("menuitem")).toHaveCount(4);
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId("wf-station-menu")).toHaveCount(0);
+    });
+
+  test("StationMenu admin delete supports keyboard confirm and reports errors without closing",
+    async ({page}) => {
+      await openView(page, "menu-admin");
+      await page.evaluate(() => {
+        (window as unknown as HarnessWindow).__wfChat!.setDeleteMode("error");
+      });
+      await openMenu(page, 400, 260);
+      const menu = page.getByRole("menu", {name: "Actions for Ada"});
+      // Keyboard path: Tab to DELETE AGENT, Enter opens confirmation, Tab to confirm, Enter.
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Tab");
+      await expect(menu.locator('[data-act="delete"]')).toBeFocused();
+      await page.keyboard.press("Enter");
+      const cancel = menu.locator('[data-act="delete-cancel"]');
+      const confirm = menu.locator('[data-act="delete-confirm"]');
+      await expect(cancel).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(confirm).toBeFocused();
+      await page.keyboard.press("Enter");
+      const alert = menu.getByRole("alert");
+      await expect(alert).toContainText("409: agent has active runs");
+      await expect(menu).toBeVisible();
+      await expect(confirm).toBeEnabled();
+      await expect(page.getByTestId("harness-menu-events")).toHaveText("delete:error");
+
+      // Retry succeeds and closes the menu.
+      await page.evaluate(() => {
+        (window as unknown as HarnessWindow).__wfChat!.setDeleteMode("pending");
+      });
+      await confirm.click();
+      await expect(page.getByTestId("wf-station-menu")).toHaveCount(0);
+      await expect(page.getByTestId("harness-menu-events")).toHaveText("delete:error,delete:pending");
     });
 
   /* ---------------------------------------------------------------------------------

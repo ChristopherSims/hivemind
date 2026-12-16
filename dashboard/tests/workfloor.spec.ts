@@ -3,8 +3,8 @@ import {readFileSync} from "node:fs";
 import {resolve} from "node:path";
 import {
   buildRooms, deskSprite, filterMatches, NEON_WINDOW_DEFAULT, NEON_WINDOW_PLAN, pixelSprite,
-  roomName, sortCards, spriteRects, stateCounts, stateSince,
-  windowPlan, workfloorCard, workfloorState,
+  plateStatus, roleLabelOf, roomName, sortCards, spriteRects, stateCounts, stateSince,
+  taskElapsed, taskIsComplete, taskStartAt, windowPlan, workfloorCard, workfloorState,
   WORKFLOOR_STATES, type WorkfloorHistoryRow,
 } from "../src/workfloor-model";
 import type {StudioAgent, StudioSnapshot} from "../src/agent-studio";
@@ -43,6 +43,83 @@ test("cards never invent progress, ETA or tokens", () => {
   expect(known.task).toBe("Token rotation");
   expect("tokens" in known).toBe(false);
   expect("eta" in known).toBe(false);
+});
+
+test("roleLabelOf reads the leading description clause, caps at two words, falls back honestly", () => {
+  expect(roleLabelOf(agent({description: "Ops Analyst -- example agent (seeded demo data)"})))
+    .toBe("Ops Analyst");
+  expect(roleLabelOf(agent({description: "Frontend Engineer - builds layout"}))).toBe("Frontend Engineer");
+  expect(roleLabelOf(agent({description: "Data Engineer · owns pipelines"}))).toBe("Data Engineer");
+  expect(roleLabelOf(agent({description: "Security Reviewer: audits"}))).toBe("Security Reviewer");
+  expect(roleLabelOf(agent({description: "Technical Writer\nwrites docs"}))).toBe("Technical Writer");
+  // Whitespace is collapsed and extra words beyond two are dropped.
+  expect(roleLabelOf(agent({description: "  Lead   Data   Science   Engineer  -- x "}))).toBe("Lead Data");
+  // Absent, null, blank or empty leading clause falls back to the role rule.
+  for (const description of [undefined, null, "", "   ", " -- no role"]) {
+    expect(roleLabelOf(agent({description, effective_role: "worker"}))).toBe("Agent");
+    expect(roleLabelOf(agent({description, effective_role: "nexus"}))).toBe("Coordinator");
+  }
+  // workfloorCard exposes the derived label.
+  expect(workfloorCard(agent({description: "Ops Analyst -- example agent"})).roleLabel)
+    .toBe("Ops Analyst");
+});
+
+test("plateStatus maps states and task completion without inventing progress", () => {
+  const working = (over: Partial<StudioAgent>) => workfloorCard(agent({
+    run_id: "r1", run_status: "running", presence: "online", ...over}));
+  expect(plateStatus(working({
+    current_task: {id: "t1", title: "Token rotation", status: "running", progress: 40, summary: null},
+  }))).toEqual({kind: "progress", label: "40%", progress: 40});
+  expect(plateStatus(working({
+    current_task: {id: "t1", title: "Token rotation", status: "running", progress: 140, summary: null},
+  }))).toEqual({kind: "progress", label: "100%", progress: 100});
+  expect(plateStatus(working({}))).toEqual({kind: "indeterminate", label: "PROGRESS UNKNOWN", progress: null});
+  expect(plateStatus(working({current_task: {id: "t1", title: "Ship", status: "running",
+    progress: null, summary: null}})))
+    .toEqual({kind: "indeterminate", label: "PROGRESS UNKNOWN", progress: null});
+
+  for (const status of ["completed", "complete", "done", "Completed"]) {
+    expect(plateStatus(working({current_task: {id: "t1", title: "Ship", status,
+      progress: 100, summary: null}})))
+      .toEqual({kind: "complete", label: "COMPLETE", progress: null});
+    expect(taskIsComplete(agent({current_task: {id: "t1", title: "Ship", status,
+      progress: 100, summary: null}}))).toBe(true);
+  }
+  expect(plateStatus(workfloorCard(agent({status: "idle", presence: "online"}))))
+    .toEqual({kind: "idle", label: "IDLE", progress: null});
+  expect(plateStatus(workfloorCard(agent({status: "failed", presence: "offline"}))))
+    .toEqual({kind: "attention", label: "ATTENTION", progress: null});
+  expect(plateStatus(workfloorCard(agent({presence: "offline"}))))
+    .toEqual({kind: "offline", label: "OFFLINE", progress: null});
+  expect(plateStatus(workfloorCard(agent({presence: "unknown"}))))
+    .toEqual({kind: "unknown", label: "UNKNOWN", progress: null});
+});
+
+test("taskStartAt uses the earliest finite history row for the agent's current task_id", () => {
+  const row = (agent_id: string, task_id: string | null, observed_at: number): WorkfloorHistoryRow => ({
+    agent_id, state: "working", reason: "run_running", run_id: "run-x", run_status: "running",
+    presence: "online", task_id, progress: 40, observed_at,
+  });
+  const rows = [
+    row("a", "task-1", 300), row("a", "task-1", 100), row("a", "task-old", 50),
+    row("b", "task-1", 20), row("a", "task-1", Number.NaN),
+  ];
+  expect(taskStartAt(rows, "a", "task-1")).toBe(100);
+  expect(taskStartAt(rows, "b", "task-1")).toBe(20);
+  expect(taskStartAt(rows, "a", "task-missing")).toBeNull();
+  expect(taskStartAt(rows, "a", null)).toBeNull();
+  expect(taskStartAt([], "a", "task-1")).toBeNull();
+});
+
+test("taskElapsed formats durations like ageLabel without 'ago'", () => {
+  const now = 1_000_000_000;
+  expect(taskElapsed(now - 2, now * 1000)).toBe("just now");
+  expect(taskElapsed(now - 45, now * 1000)).toBe("45s");
+  expect(taskElapsed(now - 240, now * 1000)).toBe("4m");
+  expect(taskElapsed(now - 4320, now * 1000)).toBe("1h 12m");
+  expect(taskElapsed(now - 3600, now * 1000)).toBe("1h");
+  expect(taskElapsed(now - 2 * 86400 - 3 * 3600, now * 1000)).toBe("2d 3h");
+  expect(taskElapsed(Number.NaN, now * 1000)).toBeNull();
 });
 
 test("rooms: zoneless fallback keeps coordination then studio", () => {

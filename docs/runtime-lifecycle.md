@@ -142,6 +142,14 @@ created with the same `workspace_id` as the runs whose workspace it scans.
 6. `permit()` therefore inherits the stronger boundary and refuses mutating work while a
    stop is requested.
 
+An administrator `DELETE /v1/agents/{id}` while runs are active queues a `cancel` control flagged
+`admin_delete: true` for each live run and returns `202` (`pending: true`, `control_ids`). It
+carries no coordinator lease; `live_control` admits it only for an admin issuer before expiry, so
+the harness sees it through the ordinary controls poll/ack/result path while its credential is
+still valid. Once the cancel is applied and the run is terminal, the pending deletion finalizes
+(also via the workfloor tick or a repeat DELETE), removing the agent, its principals and tokens;
+a failed or unsettled cancel never deletes.
+
 A `resume` still has to satisfy the service rule that the run holds an active work
 claim. `enabled=False` disables the stronger boundary with the rest of the module.
 

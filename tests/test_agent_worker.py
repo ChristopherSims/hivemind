@@ -254,6 +254,18 @@ def test_pending_control_halts_dispatch_without_acking():
     assert handle.halt_reason == "control:pause" and client.acked == []
 
 
+def test_admin_delete_cancel_control_halts_dispatch_without_acking():
+    control = {"id": "ctl-delete", "action": "cancel", "target_run_id": RUN,
+               "admin_delete": True, "state": "queued"}
+    client = FakeClient(tasks=[make_task()], controls=[control])
+    runtime = SyntheticRuntime()
+    handle = worker(client, runtime)
+    report = handle.tick()
+    assert report["control"] == "cancel"
+    assert client.dispatches == 0 and client.starts == [] and runtime.calls == []
+    assert handle.halt_reason == "control:cancel" and client.acked == []
+
+
 def test_control_pending_checkpoint_aborts_without_losing_progress():
     client = FakeClient(tasks=[make_task()], claims=[make_claim()],
                         checkpoint_error=http_error(403, "control_pending"))

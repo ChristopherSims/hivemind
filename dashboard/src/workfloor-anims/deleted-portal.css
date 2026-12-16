@@ -1,0 +1,357 @@
+/* 07 HEX PORTAL VACUUM -- deleted agent FX
+   Three concentric hex rings draw and spin up out of the floor pad (centred at
+   stage 48,68). The real .pxav spirals inward while flattening onto the pad
+   centre, a white / honey flare blooms where it collapses, and the pad powers
+   down to one dim hex outline. The station ends cleared: sprite gone, desk and
+   monitor glow dimmed, nameplate ghosted, overlays faded. */
+
+.workfloor[data-wf-theme] .wf-neon .station.wf-anim-deleted-portal .wf-anim-root {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+}
+
+/* ---------- hex rings ---------- */
+.workfloor[data-wf-theme] .wf-neon .station.wf-anim-deleted-portal .wf-portal-ring {
+  position: absolute;
+  display: block;
+  z-index: 5;
+  opacity: 0;
+  transform-origin: 50% 50%;
+  animation: wf-anim-deleted-portal-spin var(--rd, 1380ms) linear both;
+}
+
+.workfloor[data-wf-theme] .wf-neon .station.wf-anim-deleted-portal .wf-portal-ring svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.workfloor[data-wf-theme] .wf-neon .station.wf-anim-deleted-portal .wf-portal-ring polygon {
+  fill: none;
+  stroke: var(--pc, var(--wf-honey, #f2cc8f));
+  stroke-width: 2;
+  stroke-linejoin: miter;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  filter: drop-shadow(0 0 2px var(--pc, var(--wf-honey, #f2cc8f)));
+  animation: wf-anim-deleted-portal-draw 520ms ease-out both;
+  animation-delay: var(--dd, 0ms);
+}
+
+.workfloor[data-wf-theme] .wf-neon .station.wf-anim-deleted-portal .wf-portal-r1 {
+  left: 16px;
+  top: 48px;
+  width: 64px;
+  height: 40px;
+  --rot: 150deg;
+  --rd: 1380ms;
+  --dd: 0ms;
+  --pc: var(--wf-honey, #f2cc8f);
+}
+
+.workfloor[data-wf-theme] .wf-neon .station.wf-anim-deleted-portal .wf-portal-r2 {
+  left: 25px;
+  top: 53px;
+  width: 46px;
+  height: 30px;
+  --rot: -120deg;
+  --rd: 1320ms;
+  --dd: 70ms;
+  --pc: var(--ac, #7aa2ff);
+}
+
+.workfloor[data-wf-theme] .wf-neon .station.wf-anim-deleted-portal .wf-portal-r3 {
+  left: 34px;
+  top: 58px;
+  width: 28px;
+  height: 20px;
+  --rot: 180deg;
+  --rd: 1260ms;
+  --dd: 140ms;
+  --pc: #fff3d6;
+}
+
+/* ---------- powered-down pad outline ---------- */
+.workfloor[data-wf-theme] .wf-neon .station.wf-anim-deleted-portal .wf-portal-off {
+  position: absolute;
+  left: 20px;
+  top: 51px;
+  width: 56px;
+  height: 34px;
+  z-index: 5;
+  opacity: 0;
+  animation: wf-anim-deleted-portal-off 1380ms linear both;
+}
+
+.workfloor[data-wf-theme] .wf-neon .station.wf-anim-deleted-portal .wf-portal-off svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.workfloor[data-wf-theme] .wf-neon .station.wf-anim-deleted-portal .wf-portal-off polygon {
+  fill: rgba(9, 13, 32, 0.55);
+  stroke: #2c3568;
+  stroke-width: 1.5;
+  stroke-linejoin: miter;
+}
+
+/* ---------- white / honey flare at the pad centre ---------- */
+.workfloor[data-wf-theme] .wf-neon .station.wf-anim-deleted-portal .wf-portal-flare {
+  position: absolute;
+  left: 16px;
+  top: 36px;
+  width: 64px;
+  height: 64px;
+  z-index: 7;
+  border-radius: 50%;
+  background: radial-gradient(circle, #ffffff 0 16%, #f2cc8f 34%, rgba(255, 179, 71, 0.4) 50%, transparent 70%);
+  mix-blend-mode: screen;
+  opacity: 0;
+  transform-origin: 50% 50%;
+  animation: wf-anim-deleted-portal-flare 1380ms linear both;
+}
+
+/* ---------- the real sprite spirals inward and flattens onto the pad ---------- */
+.workfloor[data-wf-theme] .wf-neon .station.wf-anim-deleted-portal .stage .pxav {
+  transform-origin: 50% 100%;
+  animation: wf-anim-deleted-portal-vac 1380ms linear both;
+}
+
+/* ---------- nameplate ghosts out ---------- */
+.workfloor[data-wf-theme] .wf-neon .station.wf-anim-deleted-portal .plate {
+  animation: wf-anim-deleted-portal-plate 1380ms linear both;
+}
+
+/* ---------- desk and monitor glow die down ---------- */
+.workfloor[data-wf-theme] .wf-neon .station.wf-anim-deleted-portal .stage .pxdesk {
+  animation: wf-anim-deleted-portal-desk 1380ms linear both;
+}
+
+.workfloor[data-wf-theme] .wf-neon .station.wf-anim-deleted-portal .stage::after {
+  animation: wf-anim-deleted-portal-glow 1380ms linear both;
+}
+
+/* ---------- keyframes ---------- */
+@keyframes wf-anim-deleted-portal-draw {
+  0% {
+    stroke-dashoffset: 100;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes wf-anim-deleted-portal-spin {
+  0% {
+    opacity: 0;
+    transform: rotate(0deg) scale(0.45);
+  }
+  12% {
+    opacity: 0.95;
+    transform: rotate(calc(var(--rot, 150deg) * 0.08)) scale(0.92);
+  }
+  30% {
+    opacity: 0.95;
+    transform: rotate(calc(var(--rot, 150deg) * 0.24)) scale(1);
+  }
+  55% {
+    opacity: 0.95;
+    transform: rotate(calc(var(--rot, 150deg) * 0.56)) scale(1);
+  }
+  74% {
+    opacity: 0.9;
+    transform: rotate(calc(var(--rot, 150deg) * 0.88)) scale(0.96);
+  }
+  86% {
+    opacity: 0.55;
+    transform: rotate(var(--rot, 150deg)) scale(0.74);
+  }
+  94% {
+    opacity: 0;
+    transform: rotate(var(--rot, 150deg)) scale(0.3);
+  }
+  100% {
+    opacity: 0;
+    transform: rotate(var(--rot, 150deg)) scale(0.2);
+  }
+}
+
+@keyframes wf-anim-deleted-portal-off {
+  0%, 78% {
+    opacity: 0;
+  }
+  86% {
+    opacity: 0.55;
+  }
+  92%, 100% {
+    opacity: 0.72;
+  }
+}
+
+@keyframes wf-anim-deleted-portal-flare {
+  0%, 62% {
+    opacity: 0;
+    transform: scale(0.25);
+  }
+  70% {
+    opacity: 0.5;
+    transform: scale(0.75);
+  }
+  76% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+  84% {
+    opacity: 0.6;
+    transform: scale(1.32);
+  }
+  92% {
+    opacity: 0.16;
+    transform: scale(1.5);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.6);
+  }
+}
+
+@keyframes wf-anim-deleted-portal-vac {
+  0%, 6% {
+    transform: none;
+    filter: none;
+    opacity: 1;
+  }
+  14% {
+    transform: translateY(2px) rotate(-10deg) scale(0.97);
+    filter: brightness(1.4) saturate(1.3);
+    opacity: 1;
+  }
+  26% {
+    transform: translateY(5px) rotate(20deg) scale(0.84);
+    filter: brightness(1.5) saturate(1.25);
+    opacity: 1;
+  }
+  38% {
+    transform: translateY(8px) rotate(-30deg) scale(0.68);
+    filter: brightness(1.7);
+    opacity: 1;
+  }
+  50% {
+    transform: translateY(10px) rotate(36deg) scale(0.54);
+    filter: brightness(1.9);
+    opacity: 1;
+  }
+  60% {
+    transform: translateY(12px) rotate(-20deg) scale(0.92, 0.5);
+    filter: brightness(2.2);
+    opacity: 1;
+  }
+  68% {
+    transform: translateY(12px) rotate(0deg) scale(1.42, 0.2);
+    filter: brightness(2.7);
+    opacity: 1;
+  }
+  74% {
+    transform: translateY(12px) rotate(0deg) scale(0.5, 0.08);
+    filter: brightness(3.2);
+    opacity: 0.9;
+  }
+  80% {
+    transform: translateY(12px) rotate(0deg) scale(0.06, 0.05);
+    filter: brightness(3.4);
+    opacity: 0;
+  }
+  100% {
+    transform: translateY(12px) rotate(0deg) scale(0.06, 0.05);
+    filter: brightness(3.4);
+    opacity: 0;
+  }
+}
+
+@keyframes wf-anim-deleted-portal-plate {
+  0%, 62% {
+    opacity: 1;
+    filter: none;
+  }
+  70% {
+    opacity: 0.35;
+    filter: grayscale(0.4);
+  }
+  76% {
+    opacity: 1;
+    filter: brightness(1.3);
+  }
+  84% {
+    opacity: 0.3;
+  }
+  90%, 100% {
+    opacity: 0.22;
+    filter: grayscale(1);
+    background: #0a1020;
+    box-shadow: 3px 3px 0 rgba(0, 0, 0, 0);
+  }
+}
+
+@keyframes wf-anim-deleted-portal-desk {
+  0%, 60% {
+    opacity: 1;
+    filter: drop-shadow(3px 3px 0 rgba(3, 6, 14, 0.5));
+  }
+  76% {
+    opacity: 0.92;
+    filter: brightness(1.35) drop-shadow(3px 3px 0 rgba(3, 6, 14, 0.5));
+  }
+  100% {
+    opacity: 0.6;
+    filter: grayscale(1) brightness(0.5) drop-shadow(3px 3px 0 rgba(3, 6, 14, 0.5));
+  }
+}
+
+@keyframes wf-anim-deleted-portal-glow {
+  0%, 56% {
+    opacity: 0.55;
+    filter: blur(2px) brightness(1);
+  }
+  74% {
+    opacity: 0.85;
+    filter: blur(2px) brightness(1.7);
+  }
+  86% {
+    opacity: 0.3;
+    filter: blur(2px) brightness(1.1);
+  }
+  100% {
+    opacity: 0.08;
+    filter: blur(2px) grayscale(1) brightness(0.5);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workfloor[data-wf-theme] .wf-neon .station.wf-anim-deleted-portal .wf-anim-root {
+    display: none;
+  }
+  .workfloor[data-wf-theme] .wf-neon .station.wf-anim-deleted-portal .stage .pxav {
+    animation: none;
+    opacity: 0;
+  }
+  .workfloor[data-wf-theme] .wf-neon .station.wf-anim-deleted-portal .plate {
+    animation: none;
+    opacity: 0.22;
+    filter: grayscale(1);
+    background: #0a1020;
+  }
+  .workfloor[data-wf-theme] .wf-neon .station.wf-anim-deleted-portal .stage .pxdesk {
+    animation: none;
+    opacity: 0.6;
+    filter: grayscale(1) brightness(0.5) drop-shadow(3px 3px 0 rgba(3, 6, 14, 0.5));
+  }
+  .workfloor[data-wf-theme] .wf-neon .station.wf-anim-deleted-portal .stage::after {
+    animation: none;
+    opacity: 0.08;
+    filter: blur(2px) grayscale(1) brightness(0.5);
+  }
+}

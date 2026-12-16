@@ -1,0 +1,162 @@
+/* Workfloor FX module: added-print (PRINT HEAD BUILD, sketch 29 card 03).
+   Host adds .wf-anim-added-print to .station and mounts <Fx> inside .stage.
+   Stage coordinates: 96x84; sprite box x 23..73, y 1..56; desk box y 48..84.
+   The overlay root creates no stacking context: the build plate sits behind .pxav
+   (z 0), the rail, head, pips and puffs sit above .pxav and behind .pxdesk (z 1),
+   so the head slides behind the desk top edge as it parks near the bed. */
+
+.station.wf-anim-added-print .stage .wf-anim-root {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* ---------- the real sprite: four stepped bottom-up layers ---------- */
+.station.wf-anim-added-print .stage .pxav {
+  animation: wf-anim-added-print-reveal 880ms linear 40ms both;
+}
+
+/* ---------- build plate (behind the sprite) ---------- */
+.station.wf-anim-added-print .stage .wf-print-bed {
+  position: absolute;
+  left: 21px;
+  top: 45px;
+  width: 54px;
+  height: 3px;
+  z-index: 0;
+  opacity: 0;
+  background: repeating-linear-gradient(90deg, #1a2450 0 6px, #131a3a 6px 12px);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--ac, #7aa2ff) 35%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--ac, #7aa2ff) 55%, transparent);
+  animation: wf-anim-added-print-in 120ms steps(2, end) 0ms forwards,
+    wf-anim-added-print-out 120ms linear 920ms forwards;
+}
+
+/* ---------- gantry rail across the top of the sprite box ---------- */
+.station.wf-anim-added-print .stage .wf-print-rail {
+  position: absolute;
+  left: 22px;
+  top: 0;
+  width: 52px;
+  height: 3px;
+  z-index: 1;
+  opacity: 0;
+  background: repeating-linear-gradient(90deg, var(--ac, #7aa2ff) 0 7px, #2a1f0e 7px 10px);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--ac, #7aa2ff) 55%, transparent);
+  animation: wf-anim-added-print-in 120ms steps(2, end) 0ms forwards,
+    wf-anim-added-print-out 120ms linear 920ms forwards;
+}
+
+/* ---------- print head: 12x8 body plus a honey nozzle ---------- */
+.station.wf-anim-added-print .stage .wf-print-head {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 12px;
+  height: 8px;
+  z-index: 1;
+  opacity: 0;
+  background: var(--ac, #7aa2ff);
+  border: 2px solid #2a1f0e;
+  box-shadow: 0 0 10px var(--ac, #7aa2ff), 2px 2px 0 #03060e;
+  animation: wf-anim-added-print-head 880ms linear 40ms both;
+}
+.station.wf-anim-added-print .stage .wf-print-head::after {
+  content: "";
+  position: absolute;
+  left: 2px;
+  bottom: -4px;
+  width: 4px;
+  height: 3px;
+  background: var(--wf-honey, #f2cc8f);
+  box-shadow: 0 0 5px var(--wf-honey, #f2cc8f);
+}
+
+/* ---------- four progress pips at the bed's left corner ---------- */
+.station.wf-anim-added-print .stage .wf-print-pips {
+  position: absolute;
+  left: 2px;
+  top: 40px;
+  display: flex;
+  gap: 1px;
+  z-index: 1;
+  opacity: 0;
+  animation: wf-anim-added-print-in 120ms steps(2, end) 0ms forwards,
+    wf-anim-added-print-out 120ms linear 920ms forwards;
+}
+.station.wf-anim-added-print .stage .wf-print-pip {
+  display: block;
+  width: 4px;
+  height: 4px;
+  background: #16203c;
+  box-shadow: 0 0 0 1px #050912;
+  animation: wf-anim-added-print-pip 90ms steps(1, end) 0ms both;
+}
+
+/* ---------- puffs: one 5x5 pixel-burst per pass ---------- */
+.station.wf-anim-added-print .stage .wf-print-puff {
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  z-index: 1;
+  opacity: 0;
+  background: #f27fd3;
+  box-shadow: 0 0 6px #f27fd3;
+  animation: wf-anim-added-print-puff 180ms steps(4, end) 0ms both;
+}
+
+/* ---------- keyframes (all prefixed wf-anim-added-print-) ---------- */
+@keyframes wf-anim-added-print-reveal {
+  0%, 24.9% { clip-path: inset(100% 0 0 0); }
+  25%, 49.9% { clip-path: inset(75% 0 0 0); }
+  50%, 74.9% { clip-path: inset(50% 0 0 0); }
+  75%, 99.9% { clip-path: inset(25% 0 0 0); }
+  100% { clip-path: inset(0 0 0 0); }
+}
+@keyframes wf-anim-added-print-head {
+  0% { transform: translate(23px, 40px); opacity: 1; }
+  24.5% { transform: translate(61px, 40px); }
+  25% { transform: translate(61px, 27px); }
+  49.5% { transform: translate(23px, 27px); }
+  50% { transform: translate(23px, 14px); }
+  74.5% { transform: translate(61px, 14px); }
+  75% { transform: translate(61px, 1px); }
+  96% { transform: translate(23px, 1px); opacity: 1; }
+  100% { transform: translate(23px, 1px); opacity: 0; }
+}
+@keyframes wf-anim-added-print-in {
+  0% { opacity: 0; }
+  100% { opacity: 1; }
+}
+@keyframes wf-anim-added-print-out {
+  0% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes wf-anim-added-print-pip {
+  0% {
+    background: #16203c;
+    box-shadow: 0 0 0 1px #050912;
+  }
+  100% {
+    background: var(--ac, #7aa2ff);
+    box-shadow: 0 0 0 1px #050912,
+      0 0 6px color-mix(in srgb, var(--ac, #7aa2ff) 55%, transparent);
+  }
+}
+@keyframes wf-anim-added-print-puff {
+  0% { transform: translate(0, 0) scale(1); opacity: 0; }
+  12% { opacity: 1; }
+  100% { transform: translate(8px, -8px) scale(.6); opacity: 0; }
+}
+
+/* ---------- reduced motion: station appears normal, no overlays ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .station.wf-anim-added-print .stage .pxav {
+    animation: none;
+    clip-path: none;
+  }
+  .station.wf-anim-added-print .stage .wf-anim-root {
+    display: none;
+    animation: none;
+  }
+}

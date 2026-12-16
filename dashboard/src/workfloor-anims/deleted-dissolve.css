@@ -1,0 +1,225 @@
+/* 02 PIXEL DISSOLVE -- deleted agent FX, ported from sketch 30 card 02.
+   Stage coords: 96x84, sprite box x 23..73 (y 1..56, 5px cells), desk y 48..84.
+   Timeline (1340ms cleanup): tiles dissolve over 0..1260ms (per-tile delay up to
+   220ms + 1040ms run); station ghost/dim/stamp run over the full 1260ms; everything
+   is faded or cleared by 1260ms. */
+
+.workfloor[data-wf-theme="neon"] .wf-neon .station.wf-anim-deleted-dissolve[data-state] {
+  --wf-dd-dur: 1040ms;
+  --wf-dd-total: 1260ms;
+  pointer-events: none;
+}
+
+/* overlay root in stage coordinates. No z-index of its own so the tile sheet can
+   ride in front of .pxav (z 1) and behind the desk (z 2), while the DELETED stamp
+   sits above the monitor glow (z 4). */
+.workfloor[data-wf-theme="neon"] .wf-neon .station.wf-anim-deleted-dissolve[data-state] .stage .wf-anim-root {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.workfloor[data-wf-theme="neon"] .wf-neon .station.wf-anim-deleted-dissolve[data-state] .wf-dd-tiles {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+
+/* one 5x5 tile per filled sprite pixel: glows in its pixel colour, lifts and
+   drifts up/sideways, then dims like neon dust */
+.workfloor[data-wf-theme="neon"] .wf-neon .station.wf-anim-deleted-dissolve[data-state] .wf-dd-tile {
+  position: absolute;
+  display: block;
+  width: 5px;
+  height: 5px;
+  background: var(--wf-dd-tx, var(--ac));
+  box-shadow: 0 0 6px var(--wf-dd-tx, var(--ac));
+  animation: wf-anim-deleted-dissolve-tile var(--wf-dd-dur, 1040ms) linear both;
+  animation-delay: var(--wf-dd-delay, 0ms);
+  will-change: transform, opacity;
+}
+
+/* the real sprite is replaced pixel for pixel by the tile sheet */
+.workfloor[data-wf-theme="neon"] .wf-neon .station.wf-anim-deleted-dissolve[data-state] .stage .pxav {
+  opacity: 0;
+  animation: none;
+}
+
+/* desk dims to a dead pad */
+.workfloor[data-wf-theme="neon"] .wf-neon .station.wf-anim-deleted-dissolve[data-state] .stage .pxdesk {
+  animation: wf-anim-deleted-dissolve-desk var(--wf-dd-total, 1260ms) linear both;
+}
+
+/* monitor glow fades out */
+.workfloor[data-wf-theme="neon"] .wf-neon .station.wf-anim-deleted-dissolve[data-state] .stage::after {
+  animation: wf-anim-deleted-dissolve-glow var(--wf-dd-total, 1260ms) linear both;
+}
+
+/* nameplate ghosts out */
+.workfloor[data-wf-theme="neon"] .wf-neon .station.wf-anim-deleted-dissolve[data-state] .plate {
+  animation: wf-anim-deleted-dissolve-plate var(--wf-dd-total, 1260ms) linear both;
+}
+
+/* meta lines and bubble slot clear with the station */
+.workfloor[data-wf-theme="neon"] .wf-neon .station.wf-anim-deleted-dissolve[data-state] .meta {
+  animation: wf-anim-deleted-dissolve-meta var(--wf-dd-total, 1260ms) linear both;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .station.wf-anim-deleted-dissolve[data-state] .bub-slot {
+  animation: wf-anim-deleted-dissolve-bubbles var(--wf-dd-total, 1260ms) linear both;
+}
+
+/* small stamp that ends the dissolve */
+.workfloor[data-wf-theme="neon"] .wf-neon .station.wf-anim-deleted-dissolve[data-state] .wf-dd-vac {
+  position: absolute;
+  left: 50%;
+  top: 24px;
+  z-index: 4;
+  display: block;
+  padding: 4px 6px 3px;
+  transform: translateX(-50%);
+  font-family: var(--wf-font-pixel, "Press Start 2P", monospace);
+  font-size: 7px;
+  line-height: 1;
+  letter-spacing: .04em;
+  white-space: nowrap;
+  color: #ffb3a2;
+  background: #1c0f1c;
+  border: 2px solid #04070f;
+  box-shadow: 2px 2px 0 #03060e;
+  opacity: 0;
+  pointer-events: none;
+  animation: wf-anim-deleted-dissolve-vac var(--wf-dd-total, 1260ms) linear both;
+}
+
+@keyframes wf-anim-deleted-dissolve-tile {
+  0% {
+    transform: none;
+    opacity: 1;
+    filter: brightness(1);
+  }
+  16% {
+    transform: translate(calc(var(--wf-dd-dx, 0px) * .1), calc(var(--wf-dd-dy, 0px) * .16));
+    opacity: 1;
+    filter: brightness(2.2) saturate(1.5);
+  }
+  62% {
+    opacity: .85;
+    filter: brightness(1.5);
+  }
+  100% {
+    transform: translate(var(--wf-dd-dx, 0px), var(--wf-dd-dy, 0px)) scale(.4);
+    opacity: 0;
+    filter: brightness(1.2);
+  }
+}
+
+@keyframes wf-anim-deleted-dissolve-desk {
+  0%, 66% {
+    opacity: 1;
+    filter: drop-shadow(3px 3px 0 rgba(3, 6, 14, .5)) brightness(1);
+  }
+  78% {
+    opacity: .9;
+    filter: drop-shadow(3px 3px 0 rgba(3, 6, 14, .5)) brightness(1.5);
+  }
+  100% {
+    opacity: .55;
+    filter: drop-shadow(3px 3px 0 rgba(3, 6, 14, .5)) grayscale(1) brightness(.45);
+  }
+}
+
+@keyframes wf-anim-deleted-dissolve-glow {
+  0%, 70% {
+    opacity: .55;
+  }
+  82% {
+    opacity: .32;
+  }
+  100% {
+    opacity: .08;
+  }
+}
+
+@keyframes wf-anim-deleted-dissolve-plate {
+  0%, 62% {
+    opacity: 1;
+    filter: none;
+  }
+  66% {
+    opacity: .28;
+  }
+  72% {
+    opacity: .9;
+  }
+  80%, 100% {
+    opacity: .18;
+    filter: grayscale(1);
+    background: #0a1020;
+    box-shadow: 3px 3px 0 rgba(0, 0, 0, 0);
+  }
+}
+
+@keyframes wf-anim-deleted-dissolve-meta {
+  0%, 58% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes wf-anim-deleted-dissolve-bubbles {
+  0%, 40% {
+    opacity: 1;
+  }
+  78%, 100% {
+    opacity: 0;
+  }
+}
+
+@keyframes wf-anim-deleted-dissolve-vac {
+  0%, 76% {
+    opacity: 0;
+  }
+  80%, 84% {
+    opacity: 1;
+  }
+  86% {
+    opacity: .35;
+  }
+  89%, 100% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workfloor[data-wf-theme="neon"] .wf-neon .station.wf-anim-deleted-dissolve[data-state] .stage .wf-anim-root {
+    display: none;
+  }
+  .workfloor[data-wf-theme="neon"] .wf-neon .station.wf-anim-deleted-dissolve[data-state] .stage .pxav {
+    animation: none;
+    opacity: 0;
+  }
+  .workfloor[data-wf-theme="neon"] .wf-neon .station.wf-anim-deleted-dissolve[data-state] .plate {
+    animation: none;
+    opacity: 0;
+    filter: grayscale(1);
+    background: #0a1020;
+    box-shadow: none;
+  }
+  .workfloor[data-wf-theme="neon"] .wf-neon .station.wf-anim-deleted-dissolve[data-state] .stage .pxdesk {
+    animation: none;
+    opacity: .55;
+    filter: drop-shadow(3px 3px 0 rgba(3, 6, 14, .5)) grayscale(1) brightness(.45);
+  }
+  .workfloor[data-wf-theme="neon"] .wf-neon .station.wf-anim-deleted-dissolve[data-state] .stage::after {
+    animation: none;
+    opacity: .08;
+  }
+  .workfloor[data-wf-theme="neon"] .wf-neon .station.wf-anim-deleted-dissolve[data-state] .meta,
+  .workfloor[data-wf-theme="neon"] .wf-neon .station.wf-anim-deleted-dissolve[data-state] .bub-slot {
+    animation: none;
+    opacity: 0;
+  }
+}

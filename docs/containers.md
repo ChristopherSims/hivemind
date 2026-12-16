@@ -87,7 +87,8 @@ tokens) persists in `/data/canonical.sqlite` until it is deleted, so a probe poi
 volume leaves a probe agent behind that shows up in the dashboard -- as **Attention**, because a
 dead run with a stale heartbeat is flagged. For residue that does exist there are admin-only,
 revision-checked cleanup routes, `DELETE /v1/runs/{id}` and `DELETE /v1/agents/{id}` (the agent
-delete refuses while it has a live run), and the background workfloor tick cancels runs whose
+delete is immediate when idle, or queues an admin `cancel` control to the live harness and
+finalizes once its runs settle), and the background workfloor tick cancels runs whose
 heartbeat is older than the stale threshold and expires their leases.
 
 ### Example workspace (demo data)
