@@ -114,11 +114,15 @@ class InjectCredential:
 
     @staticmethod
     def _is_document(scope) -> bool:
-        # Only the HTML documents that run the app: the single-page shell at "/" and the
-        # standalone Workfloor at /workfloor/<project_id>. JSON, /docs and static assets are
-        # passed through untouched: a rewritten Content-Length on a binary response corrupts it.
+        # Only the HTML documents that run the app: the single-page shell at "/", every deep
+        # link the SPA owns (/projects/...) and the standalone Workfloor (/workfloor/...).
+        # Deep links matter because reloading or reopening a project view boots the shell in
+        # place; without the credential there a missing or expired session cookie would leave
+        # the login screen. JSON, /docs and static assets are passed through untouched: a
+        # rewritten Content-Length on a binary response corrupts it.
         path = scope.get("path") or ""
-        return (path == "/" or path.startswith("/workfloor/")) and scope.get("method") in ("GET", "HEAD")
+        return (path == "/" or path.startswith(("/projects/", "/workfloor/"))) and \
+            scope.get("method") in ("GET", "HEAD")
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http" or not self._is_document(scope):

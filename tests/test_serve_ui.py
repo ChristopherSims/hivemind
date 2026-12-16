@@ -147,10 +147,26 @@ def test_the_credential_is_injected_into_the_shell(module):
 def test_json_and_other_paths_are_passed_through(module):
     payload = b'{"csrf_token": "not-a-page"}'
     app = module.InjectCredential(Response(payload, b"application/json"), "owner-token-value")
-    for path in ("/v1/session", "/"):
+    for path in ("/v1/session", "/", "/projects/proj-1/workfloor",
+                 "/v1/projects/proj-1/workfloor-messages"):
         start, body = drive(app, path)
         assert body == payload
         assert dict(start["headers"])[b"content-length"] == str(len(payload)).encode()
+
+
+def test_the_credential_is_injected_into_every_shell_deep_link(module):
+    # A reload or bookmark on a project view boots the SPA shell at that path; the dev
+    # auto-login must be present there too, not only on "/" and the standalone Workfloor.
+    page = b"<!doctype html><html><head><title>Hivemind</title></head><body></body></html>"
+    app = module.InjectCredential(Response(page), "owner-token-value")
+    for path in ("/", "/projects/proj-1/board", "/projects/proj-1/workfloor",
+                 "/projects/proj-1/agents/agent-1", "/projects/proj-1/runs/run-1",
+                 "/workfloor/proj-1"):
+        _, body = drive(app, path)
+        assert b'<meta name="hivemind-bootstrap-credential" content="owner-token-value">' in body, path
+    for path in ("/docs", "/openapi.json", "/assets/main-abc123.js"):
+        _, body = drive(app, path)
+        assert b"hivemind-bootstrap-credential" not in body, path
 
 
 def test_the_credential_cannot_escape_its_attribute(module):
