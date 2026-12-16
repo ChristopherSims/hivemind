@@ -81,21 +81,21 @@ to the whole floor. [Workfloor guide](docs/dashboard-live-studio.md) ·
 
 ### Workfloor demos
 
-**Send a message** with a mention and an attachment.
+<p align="center"><strong>Send a message</strong> with a mention and an attachment.</p>
 
-![An operator sends a message to Jae and the message arrives at the agent station](docs/assets/workfloor-message-send.gif)
+<p align="center"><img src="docs/assets/workfloor-message-send.gif" alt="An operator sends a message to Jae and the message arrives at the agent station"></p>
 
-**Follow an agent conversation** as Nexus sends a message to Bram.
+<p align="center"><strong>Follow an agent conversation</strong> as Nexus sends a message to Bram.</p>
 
-![A message travels from the Nexus station to Bram and appears in the chat dock](docs/assets/workfloor-agent-message.gif)
+<p align="center"><img src="docs/assets/workfloor-agent-message.gif" alt="A message travels from the Nexus station to Bram and appears in the chat dock"></p>
 
-**Watch an agent join** the Build room.
+<p align="center"><strong>Watch an agent join</strong> the Build room.</p>
 
-![Nova arrives at a new station in the Build room](docs/assets/workfloor-agent-added.gif)
+<p align="center"><img src="docs/assets/workfloor-agent-added.gif" alt="Nova arrives at a new station in the Build room"></p>
 
-**Watch an agent leave** when its demo visit ends.
+<p align="center"><strong>Watch an agent leave</strong> when its demo visit ends.</p>
 
-![Nova leaves and the station disappears from the Workfloor](docs/assets/workfloor-agent-deleted.gif)
+<p align="center"><img src="docs/assets/workfloor-agent-deleted.gif" alt="Nova leaves and the station disappears from the Workfloor"></p>
 
 ### Android
 
