@@ -255,6 +255,7 @@ function App() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         if (!authenticated) return;
         event.preventDefault();
@@ -441,6 +442,9 @@ function App() {
               }
             }
             setTab(initialTab);
+            if (initialTab === "tasks" && routeMatches) {
+              setFocusedTask(new URLSearchParams(location.search).get("task"));
+            }
             const validBoard = !savedView.board || accessibleBoards.some(item => item.id === savedView.board);
             const validView = !initialRoute[3] || initialRoute[3] === "board"
               || initialTab === initialRoute[3] || (initialRoute[3] === "agents" && initialTab === initialRoute[4]);
@@ -1005,6 +1009,7 @@ function App() {
         </Suspense></ErrorBoundary>
         : tab === "workfloor" ? <ErrorBoundary name="Workfloor"><Suspense fallback={<p className="muted">Loading workfloor…</p>}>
           <Workfloor key={project} project={project} role={role}
+            projectTitle={projects.find(item => item.id === project)?.title} onOpenTask={openTask}
             refreshVersion={timelineReload}
             permissionKey={`${authenticated}:${role}:${accessEpoch}:${sessionRestart}`}
             onError={setError} onOpenAgent={openAgent}/>

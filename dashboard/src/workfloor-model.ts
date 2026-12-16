@@ -265,7 +265,7 @@ export const PIXEL_DESK_PALETTE: Record<string, string> = {
   g: PIXEL_AGENT_INK,
 };
 
-function hashId(id: string): number {
+export function hashId(id: string): number {
   let h = 2166136261;
   for (let i = 0; i < id.length; i += 1) { h ^= id.charCodeAt(i); h = Math.imul(h, 16777619); }
   return h >>> 0;
@@ -385,7 +385,7 @@ export const NEON_WINDOW_DEFAULT: WindowPlacement[] = NEON_WINDOW_PLAN.Build;
 
 /** Data-driven decor lookup: every zone gets a window plan; unknown rooms fall back. */
 export function windowPlan(zone: string): WindowPlacement[] {
-  return NEON_WINDOW_PLAN[zone] ?? NEON_WINDOW_DEFAULT;
+  return Object.hasOwn(NEON_WINDOW_PLAN, zone) ? NEON_WINDOW_PLAN[zone] : NEON_WINDOW_DEFAULT;
 }
 
 export type WorkfloorHistoryRow = {
@@ -443,4 +443,14 @@ export function taskElapsed(startAt: number, now = Date.now()): string | null {
   const days = Math.floor(seconds / 86400);
   const hours = Math.floor((seconds % 86400) / 3600);
   return hours > 0 ? `${days}d ${hours}h` : `${days}d`;
+}
+
+/** Explain the same measured conditions as needsAttention. */
+export function attentionReason({agent}: WorkfloorCard): string {
+  if (agent.run_status === "failed") return "Run failed";
+  if (agent.status === "failed") return "Agent failed";
+  if (agent.status === "blocked") return "Blocked";
+  if (agent.status === "paused") return "Paused";
+  if (agent.status === "waiting_input") return "Awaiting input";
+  return agent.presence === "stale" ? "Heartbeat stale" : "Heartbeat offline";
 }

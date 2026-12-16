@@ -101,10 +101,13 @@ export function WorkfloorAttachmentChips({images, files, clips, disabled = false
    CommsBar: comms history dock + CLEAR pill + hint tooltip
    ===================================================================================== */
 
-export function CommsBar({items, names, colors, flashKey, onClear}: {
+export function CommsBar({items, names, colors, flashKey, onClear, reply, filtered, size}: {
   items: readonly WorkfloorChatItem[];
   names: (agentId: string) => string;
   colors: (agentId: string) => string | undefined;
+  size?: string;
+  reply?: (item: WorkfloorChatItem) => void;
+  filtered?: boolean;
   flashKey: number;
   onClear: () => void;
 }) {
@@ -151,6 +154,19 @@ export function CommsBar({items, names, colors, flashKey, onClear}: {
     setAway(false);
     if (el) el.scrollTop = el.scrollHeight;
   };
+
+  // Row wrapping changes with the dock size. Keep readers at the end pinned.
+  useLayoutEffect(() => {
+    const node = linesRef.current;
+    if (!node) return;
+    const pin = () => {
+      if (atBottomRef.current) node.scrollTop = node.scrollHeight;
+    };
+    pin();
+    const observer = new ResizeObserver(pin);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [size]);
 
   // Append/follow rules: first non-empty batch is history (no entry animation, pinned to the
   // bottom); later ids are fresh lines. While at the bottom the list follows them; while
@@ -235,7 +251,7 @@ export function CommsBar({items, names, colors, flashKey, onClear}: {
           <div ref={linesRef} className="cd-lines" tabIndex={0}
             aria-label="Message history, scrollable" aria-live="polite" onScroll={handleScroll}>
             {items.length === 0 ? (
-              <div className="cd-empty">{EMPTY_TEXT}</div>
+              <div className="cd-empty">{filtered ? "No matching messages" : reply ? "No messages yet" : EMPTY_TEXT}</div>
             ) : items.map((item, index) => {
               const parts = chatLineParts(item, names);
               const latest = index === items.length - 1;
@@ -276,6 +292,7 @@ export function CommsBar({items, names, colors, flashKey, onClear}: {
                     </span>
                   )}
                   <span className="stamp">{chatStamp(item.created_at)}</span>
+                  {reply && <button className="wf-reply" onClick={() => reply(item)}>Reply</button>}
                 </div>
               );
             })}
@@ -508,7 +525,7 @@ export function ChatComposer({toName, color, value, onChange, onSend, onClose, b
             onError={attachments.onError}/>
         )}
         <input ref={inputRef} type="text" aria-label="Message text" maxLength={280}
-          placeholder="Type a one-line message…" value={value}
+          placeholder="Type a one-line message…" value={value} disabled={busy}
           onChange={event => onChange(event.target.value)} />
         <button type="button" className="csend" disabled={!canSend}
           onClick={() => { if (canSend) onSend(); }}>SEND</button>
@@ -603,7 +620,7 @@ export function WorkfloorDockComposer({
             value={value} onChange={onChange} onMention={onMention}
             project={project} permissionKey={permissionKey}
             disabled={disabled || busy}
-            placeholder="Message the floor, or type @ to mention an agent…"
+            placeholder="Message or @mention"
             ariaLabel="Workfloor message" maxLength={280}
             selections={mentions} showUnresolvedWarning={false} />
         </div>
@@ -621,7 +638,8 @@ export function WorkfloorDockComposer({
    ChatBubble + CourierPacket: FX layer children
    ===================================================================================== */
 
-export function ChatBubble({variant, tag, text, color, style, attachments}: {
+export function ChatBubble({variant, tag, text, color, style, attachments, expand}: {
+  expand?: () => void;
   variant: "incoming" | "you" | "chat";
   tag: string;
   text: string;
@@ -638,7 +656,8 @@ export function ChatBubble({variant, tag, text, color, style, attachments}: {
         <i style={color ? {background: color} : undefined} aria-hidden="true" />
         {tag}
       </span>
-      {text.length > 0 && <span className="itext">{text}</span>}
+      {expand ? <button className="itext" onClick={expand} title="Open in comms">{text || "View attachments"}</button>
+        : text.length > 0 && <span className="itext">{text}</span>}
       {hasAttachments && (
         <span className="wf-attachments iatt" aria-label="Attachments">
           <SegmentList segments={attachments} />

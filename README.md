@@ -227,15 +227,13 @@ is typed, and the last workspace in a data directory cannot be deleted (the API 
 
 ### Workfloor
 
-<p align="center"><img src="docs/assets/workfloor-neon.png" alt="Hivemind Workfloor in the Neon theme: the seeded Example workspace as a neon night floor with four rooms -- Build 3, Coordination 2, Review 3 and Research 4 -- each holding pixel people at desks with speech bubbles and two-row nameplates showing role, a progress bar or state label, and on-task time, above a comms history bar and a dock composer with + attachment and @ mention controls"></p>
+<p align="center"><img src="docs/assets/workfloor-neon.png" alt="Neon Workfloor with four pixel-art rooms, attention alerts, recent activity and the message dock"></p>
 
-<p align="center"><em>The Workfloor in the Neon theme (standalone view), showing the seeded Example workspace grouped
-into Build, Coordination, Review and Research: state counts read working 4, attention 2, idle 2,
-offline 2, unknown 2. Each station's two-row nameplate shows the status square, agent name and
-two-word role, then a self-reported progress bar or state label (<code>PROGRESS UNKNOWN</code>, <code>ATTENTION</code>,
-<code>IDLE</code>, <code>OFFLINE</code>, <code>UNKNOWN</code>) plus <code>ON TASK</code> elapsed time when known; below the state key sit the
-scrollable comms history bar and the persistent dock composer with its <code>+</code> attachment control and
-<code>@</code> mention field.</em></p>
+**Select a station** to inspect a task, read state transitions or message the agent.
+Use **Activity** to find failures and heartbeat problems. Search with `Ctrl+K` or `/`.
+The layout menu switches between Balanced, Immersive and Compact. On the
+[mobile floor](docs/assets/workfloor-mobile.png) the inspector opens as a sheet and the
+station menu is available from the three-dot button.
 
 **Workfloor** (`/projects/{id}/workfloor`) is a dashboard tab that turns the existing studio
 projection into a live Neon night floor of rooms and pixel stations. Each agent's state is
@@ -249,9 +247,9 @@ with any custom zone names alphabetically after them. Each station nameplate sho
 square, the agent name and a two-word role label (from the agent description's leading role,
 else Coordinator/Agent), with a second row inside the same block: a self-reported progress bar
 for working agents, or `PROGRESS UNKNOWN` when no report exists (never `0%`), `COMPLETE` for a
-finished task, or `IDLE` / `ATTENTION` / `OFFLINE` / `UNKNOWN`, plus an `ON TASK <age>` duration
+finished task, or `IDLE`, an attention reason, `OFFLINE` or `UNKNOWN`, plus an `ON TASK <age>` duration
 when the state history knows when the current task started. The HUD state-count chips filter
-the floor; clicking a station opens the real agent tab. The view scrolls. When the roster
+the floor. **Open agent** in the inspector opens the full agent tab. When the roster
 changes, new agents play one of six spawn animations and removed agents play one of six
 despawn animations before leaving the floor (see
 [docs/dashboard-live-studio.md](docs/dashboard-live-studio.md)).
@@ -265,12 +263,12 @@ quick one-sentence bubbles and agent-to-agent messages through
 picked up too). A new agent-to-agent message flies a courier packet between the two stations,
 flashes the receiver and lands as an incoming `FROM <NAME>` bubble; agent quick lines render as
 a `CHAT` bubble; every line is appended to the scrollable **comms** history bar under the floor
-window (newest at the bottom, auto-follow, `LATEST` / `NEW MESSAGE` jump pill, `CLEAR` just
-outside the bottom-right corner, tooltip below).
+window. Expand the dock to search recent messages, filter by agent or message type, and
+reply. **Clear** only clears local history.
 
-A persistent **dock composer** sits below the comms bar. With no mention it posts a floor
-message; typing `@` opens agent mention options and selected mentions become removable chips,
-with the first mention as the message target. Both the dock composer and the right-click
+The persistent **dock composer** targets the selected recipient. By default it broadcasts
+to the floor unless you select an `@` mention, in which case the first mention is the target.
+Explicit recipient drafts stay separate until you leave the view. Both the dock composer and the right-click
 station composer carry a `+` menu for **Image**, **Clip** and **File** attachments: pending
 chips show before send and attachments land in the `YOU -> <NAME>` bubble and the comms line.
 Sending to a mentioned agent flies an operator packet from the composer's SEND button to the

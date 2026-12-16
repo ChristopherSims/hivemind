@@ -40,6 +40,7 @@ type Phase = "checking" | "signed-out" | "blocked" | "ready";
 function StandaloneWorkfloor() {
   const [phase, setPhase] = useState<Phase>("checking");
   const [role, setRole] = useState("");
+  const [title, setTitle] = useState("");
   const [projectId, setProjectId] = useState("");
   const [error, setError] = useState("");
   const [tick, setTick] = useState(0);
@@ -80,6 +81,7 @@ function StandaloneWorkfloor() {
           return;
         }
         setProjectId(match.id);
+        setTitle(match.title);
         setError("");
         setPhase("ready");
       } catch (e) {
@@ -125,7 +127,10 @@ function StandaloneWorkfloor() {
       <span>{error}</span>
       <button type="button" onClick={() => setError("")}>Dismiss</button>
     </div>}
-    <Workfloor project={projectId} role={role} refreshVersion={tick}
+    <Workfloor project={projectId} projectTitle={title}
+      onOpenTask={id => {
+        window.location.href = `/projects/${encodeURIComponent(projectId)}/tasks?task=${encodeURIComponent(id)}`;
+      }} role={role} refreshVersion={tick}
       permissionKey={`standalone:${role}`} onError={setError}
       overviewHref={`/projects/${encodeURIComponent(projectId)}/board`}
       onOpenAgent={id => {

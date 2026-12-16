@@ -3,6 +3,8 @@ import {defineConfig} from "vite";
 
 export default defineConfig({
   build: {
+    // The same-origin dashboard CSP permits local fonts and blocks data URLs.
+    assetsInlineLimit: path => /\.woff2?$/i.test(path) ? false : undefined,
     rollupOptions: {
       input: {
         main: fileURLToPath(new URL("./index.html", import.meta.url)),

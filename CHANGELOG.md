@@ -9,6 +9,11 @@ describes the request/response contract, not this release.
 
 ### Added
 
+- **Neon Workfloor** now has three layouts, room focus and collapse, searchable agents
+  and tasks, an activity feed, attention reasons, and a station inspector. A sticky comms
+  dock supports message filters, replies and per-recipient drafts. Touch controls,
+  keyboard shortcuts and reduced-motion support apply in the shell and standalone view.
+
 - **Self-describing API: `GET /v1/usage` and curated operation catalog.** Authenticated
   read-only `GET /v1/usage` returns a structured how-to-use guide derived from `AGENTS.md`
   (principles, workflow, environment/commands, API conventions, rules, common tasks, docs

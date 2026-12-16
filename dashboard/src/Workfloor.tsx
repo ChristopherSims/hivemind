@@ -1,24 +1,11 @@
-/**
- * Workfloor view: the live agent roster as rooms of state-sorted agent stations.
- *
- * Every number and label comes from the studio projection through the pure workfloor
- * model; the view never shows an unmeasured value as zero. Clicking an agent opens the
- * real agent tab through `onOpenAgent`. The Workfloor is Neon only: the root carries
- * data-wf-theme="neon" and the .wf-neon tree is a faithful port of
- * sketches/workfloor/19-p1-i2-neon.html ("Neon night floor") wired to the real rooms,
- * states, filters, history and freshness -- no demo data.
- *
- * Messaging (sketches/workfloor/28-neon-messaging-comms-clear-outside.html): the message
- * feed polled from `GET /v1/projects/{id}/workfloor-messages` drives quick bubbles, the
- * courier packet arc between stations and the scrollable comms history dock under the
- * legend. Right-click (or Shift+F10 / the context-menu key) on a station opens the action
- * menu; SEND MESSAGE opens the honey composer anchored beside that station and posts
- * through `POST /v1/projects/{id}/workfloor-messages`.
- */
+/** Neon Workfloor. Server snapshots own the roster, the operator owns the view. */
 import React, {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import "@fontsource/press-start-2p/400.css";
 import "@fontsource/vt323/400.css";
 import "./workfloor.css";
+import {ChevronDown, Focus, Maximize2, Minus, MoreHorizontal, Plus, Search, Settings2, X} from "lucide-react";
+import {ActivityGlyph, FloorPanel, FloorSearch} from "./FloorPanels";
+import {DeskGear, roomArt, Skyline, Vent} from "./FloorArt";
 import {ageLabel} from "./agent-studio";
 import {api} from "./api";
 import {useStudio} from "./useStudio";
@@ -34,7 +21,7 @@ import {
   type WorkfloorAttachment, type WorkfloorChatItem,
 } from "./workfloor-chat";
 import {
-  buildRooms, deskSprite, filterMatches, pixelSprite, plateStatus, roomName, spriteRects,
+  attentionReason, buildRooms, hashId, deskSprite, filterMatches, pixelSprite, plateStatus, roomName, spriteRects,
   stateCounts, stateSince, taskElapsed, taskStartAt, windowPlan, ROOM_ORDER,
   NEON_BANG_HEIGHT, NEON_BANG_PAL, NEON_BANG_ROWS, NEON_BANG_WIDTH,
   NEON_PLANT_HEIGHT, NEON_PLANT_L_ROWS, NEON_PLANT_PAL, NEON_PLANT_R_ROWS, NEON_PLANT_WIDTH,
@@ -48,6 +35,8 @@ import {animClassName, pickWorkfloorAnim, type WorkfloorAnim} from "./workfloor-
 
 export type WorkfloorProps = {
   project: string;
+  projectTitle?: string;
+  onOpenTask?: (taskId: string) => void;
   role: string;
   refreshVersion?: number;
   permissionKey?: string;
@@ -92,8 +81,7 @@ type WorkfloorBubble = {
 
 type WorkfloorPacket = {
   key: number;
-  fromId: string;
-  toId: string;
+  path: string;
   fromLabel: string;
   toLabel: string;
   x: number;
@@ -138,7 +126,7 @@ function PixelSvg({rows, palette, width, height, className}: {
     <svg className={className} viewBox={`0 0 ${width} ${height}`} shapeRendering="crispEdges"
       aria-hidden="true" focusable="false">
       {spriteRects(rows, palette).map((rect, index) => (
-        <rect key={index} x={rect.x} y={rect.y} width={rect.w} height="1" style={{fill: rect.fill}} />
+        <rect key={index} className={rect.fill === palette.e ? "wf-eyes" : undefined} x={rect.x} y={rect.y} width={rect.w} height="1" style={{fill: rect.fill}} />
       ))}
     </svg>
   );
@@ -176,19 +164,10 @@ function BubbleTail() {
 function NeonBubble({card}: {card: WorkfloorCard}) {
   const text = card.task ?? card.line;
   if (card.state === "working") {
-    const pct = card.progressKnown && card.progress !== null
-      ? Math.max(0, Math.min(100, card.progress)) : null;
     return (
       <span className="bubble b-work">
         <span className="btask">{text}</span>
-        {pct !== null ? (
-          <span className="bprog">
-            <span className="pbar"><i style={{width: `${pct}%`}} /></span>
-            <em>{card.progress}% self-reported</em>
-          </span>
-        ) : (
-          <span className="bnote">Progress unknown</span>
-        )}
+        {card.tool && card.task && <small>Reported · {card.tool.name}</small>}
         <BubbleTail />
       </span>
     );
@@ -206,7 +185,7 @@ function NeonBubble({card}: {card: WorkfloorCard}) {
   if (card.state === "idle") {
     return <span className="zzz" aria-hidden="true"><span>z</span><span>z</span><span>Z</span></span>;
   }
-  // offline / unknown: empty bubble slot, desaturated station as in the mockup.
+  // Offline and unknown use their station treatments without a task bubble.
   return null;
 }
 
@@ -239,7 +218,7 @@ function NeonStation({card, dim, sinceAt, taskStartedAt, onOpen, onContextMenu, 
   const sinceText = typeof sinceAt === "number" ? ` In state since ${ageLabel(sinceAt)}.` : "";
   const elapsedText = elapsed ? ` On task ${elapsed}.` : "";
   const label = `${card.name}, ${card.roleLabel}: ${WORKFLOOR_STATE_LABEL[card.state]}, `
-    + `${status.label}.${elapsedText}${sinceText} ${card.task ?? card.line}`;
+    + `${card.state === "attention" ? attentionReason(card) : status.label}${status.kind === "progress" ? " self-reported" : ""}.${elapsedText}${sinceText} ${card.task ?? card.line}`;
   const sprite = pixelSprite(card.id);
   const desk = deskSprite();
   const AnimFx = anim ? anim.Fx : null;
@@ -249,55 +228,69 @@ function NeonStation({card, dim, sinceAt, taskStartedAt, onOpen, onContextMenu, 
   if (anim) classes.push(animClassName(anim.meta));
   if (fxClass) classes.push(fxClass);
   return (
-    <button type="button" className={classes.join(" ")}
-      data-id={card.id} data-state={card.state}
-      data-anim={anim ? anim.meta.key : undefined}
-      data-ghost={ghost ? "true" : undefined}
-      aria-label={ghost ? `Removed agent ${label}` : label}
-      aria-hidden={ghost ? true : undefined}
-      tabIndex={dim || ghost ? -1 : 0}
-      onClick={ghost ? undefined : onOpen}
-      onContextMenu={ghost ? event => event.preventDefault() : onContextMenu}
-      onKeyDown={ghost ? undefined : event => {
-        if ((event.shiftKey && event.key === "F10") || event.key === "ContextMenu") {
-          event.preventDefault();
-          const rect = event.currentTarget.getBoundingClientRect();
-          onMenuKey(rect.left + 16, rect.top + 20);
-        }
-      }}
-      style={agentStyle(card)}>
-      <span className="bub-slot"><NeonBubble card={card} /></span>
-      <span className="stage">
-        <PixelSvg rows={sprite.rows} palette={sprite.palette}
-          width={PIXEL_SPRITE_WIDTH} height={PIXEL_SPRITE_HEIGHT} className="pxav" />
-        <PixelSvg rows={desk.rows} palette={desk.palette}
-          width={PIXEL_DESK_WIDTH} height={PIXEL_DESK_HEIGHT} className="pxdesk" />
-        {AnimFx && <AnimFx card={card} />}
-      </span>
-      <span className="plate">
-        <span className="plate-head">
-          <i className="dot" aria-hidden="true" style={{background: NEON_STATE_COLOR[card.state]}} />
-          <b>{card.name}</b>
-          <span className="role">{card.roleLabel.toUpperCase()}</span>
+    <div className="wf-seat" hidden={dim}>
+      <button type="button" className={classes.join(" ")}
+        data-failed={card.agent.status === "failed" || undefined}
+        aria-pressed={fxClass?.split(" ").includes("selected") ?? false}
+        data-id={card.id} data-state={card.state}
+        title={label}
+        data-anim={anim ? anim.meta.key : undefined}
+        data-ghost={ghost ? "true" : undefined}
+        aria-label={ghost ? `Removed agent ${label}` : label}
+        aria-hidden={ghost ? true : undefined}
+        tabIndex={dim || ghost ? -1 : 0}
+        onClick={ghost ? undefined : onOpen}
+        onContextMenu={ghost ? event => event.preventDefault() : onContextMenu}
+        onKeyDown={ghost ? undefined : event => {
+          if ((event.shiftKey && event.key === "F10") || event.key === "ContextMenu") {
+            event.preventDefault();
+            const rect = event.currentTarget.getBoundingClientRect();
+            onMenuKey(rect.left + 16, rect.top + 20);
+          }
+        }}
+        style={{...agentStyle(card), "--phase": -(hashId(card.id) % 5100) + "ms"} as React.CSSProperties}>
+        <span className="bub-slot"><NeonBubble card={card} /></span>
+        <span className="stage">
+          <PixelSvg rows={sprite.rows} palette={sprite.palette}
+            width={PIXEL_SPRITE_WIDTH} height={PIXEL_SPRITE_HEIGHT} className="pxav" />
+          <PixelSvg rows={desk.rows} palette={desk.palette}
+            width={PIXEL_DESK_WIDTH} height={PIXEL_DESK_HEIGHT} className="pxdesk" />
+          <DeskGear card={card}/>
+          {card.state === "unknown" && <span className="wf-question">?</span>}
+          {AnimFx && <AnimFx card={card} />}
         </span>
-        <span className={`plate-status plate-status-${status.kind}`} data-status={status.kind}>
-          {(status.kind === "progress" || status.kind === "indeterminate") && (
-            <span className={`sbar${status.kind === "indeterminate" ? " indet" : ""}`} aria-hidden="true">
-              {status.kind === "progress" && status.progress !== null && (
-                <i style={{width: `${status.progress}%`}} />
-              )}
-              {status.kind === "indeterminate" && <i />}
-            </span>
-          )}
-          <span className="stext">{status.label}</span>
+        <span className="plate">
+          <span className="plate-head">
+            <i className="dot" aria-hidden="true" style={{background: NEON_STATE_COLOR[card.state]}} />
+            <b>{card.name}</b>
+            <span className="role">{card.roleLabel.toUpperCase()}</span>
+          </span>
+          <span className={`plate-status plate-status-${status.kind}`} data-status={status.kind}>
+            {(status.kind === "progress" || status.kind === "indeterminate") && (
+              <span className={`sbar${status.kind === "indeterminate" ? " indet" : ""}`} aria-hidden="true">
+                {status.kind === "progress" && status.progress !== null && (
+                  <i style={{width: `${status.progress}%`}} />
+                )}
+                {status.kind === "indeterminate" && <i />}
+              </span>
+            )}
+            <span className="stext">{card.state === "attention" ? attentionReason(card) : status.label}</span>
+            {status.kind === "progress" && <span className="wf-report">self-reported</span>}
+          </span>
           {elapsed && <span className="ontask">ON TASK {elapsed}</span>}
         </span>
-      </span>
-    </button>
+      </button>
+      {!ghost && !dim && <button className="wf-more" aria-label={`Actions for ${card.name}`}
+        aria-haspopup="menu" onClick={e => {
+          const r = e.currentTarget.getBoundingClientRect();
+          onMenuKey(r.left, r.bottom);
+        }}><MoreHorizontal size={18}/></button>}
+    </div>
   );
 }
 
-function NeonRoom({room, filter, since, history, onOpenAgent, onStationContext, onStationMenuKey, fxClassFor, addedFx, ghosts}: {
+function NeonRoom({room, collapsed, collapse, focusRoom, focused, filter, since, history, onOpenAgent, onStationContext, onStationMenuKey, fxClassFor, addedFx, ghosts}: {
+  collapsed: boolean; collapse: () => void; focusRoom: () => void; focused: boolean;
   room: WorkfloorRoom; filter: WorkfloorFilter; since: Record<string, number>;
   history: readonly WorkfloorHistoryRow[];
   onOpenAgent: (agentId: string) => void;
@@ -310,13 +303,21 @@ function NeonRoom({room, filter, since, history, onOpenAgent, onStationContext, 
   const wins = windowPlan(room.name);
   const matched = room.cards.some(card => filterMatches(card, filter))
     || (ghosts?.length ?? 0) > 0;
-  // A crowded room (more than six stations) fans out into three columns like the mockup's
-  // big Review/Discovery rooms so one room never towers over the rest of the floor.
-  const dense = room.cards.length > 6;
+  const count = room.cards.filter(card => filterMatches(card, filter)).length;
+  const [color, kind] = roomArt(room.name);
   return (
-    <section className={`room${dense ? " dense" : ""}${filter !== "all" && !matched ? " no-match" : ""}`}
-      data-zone={room.name} aria-label={`${room.name} room`}>
-      <div className="sign">{room.name.toUpperCase()}<span className="sn">{room.cards.length}</span></div>
+    <section className={`room${!matched ? " no-match" : ""}`}
+      data-count={count} data-zone={room.name} data-kind={kind} aria-label={`${room.name} room`}
+      style={{"--neon": color} as React.CSSProperties}>
+      <div className="wf-wall">
+        <Skyline name={room.name}/>
+        <button className="sign" aria-expanded={!collapsed} onClick={collapse}>
+          <ChevronDown size={15}/><span>{room.name.toUpperCase()}</span><span className="sn">{count}</span>
+        </button>
+        <Vent/>
+        <button className="wf-focus" aria-pressed={focused} aria-label={`Focus ${room.name} room`}
+          onClick={focusRoom}><Focus size={16}/></button>
+      </div>
       {wins.map((win, index) => (
         <span key={`${win.side}-${win.offset}-${index}`} className={`win ${win.lit ? "lit" : "dim"}`}
           style={win.side === "left" ? {left: `${win.offset}px`} : {right: `${win.offset}px`}}
@@ -329,7 +330,7 @@ function NeonRoom({room, filter, since, history, onOpenAgent, onStationContext, 
         width={NEON_PLANT_WIDTH} height={NEON_PLANT_HEIGHT} className="pxplant plant l" />
       <PixelSvg rows={NEON_PLANT_R_ROWS} palette={NEON_PLANT_PAL}
         width={NEON_PLANT_WIDTH} height={NEON_PLANT_HEIGHT} className="pxplant plant r" />
-      <div className="floor">
+      <div className="floor" hidden={collapsed}>
         <div className="stations">
           {room.cards.map(card => (
             <NeonStation key={card.id} card={card} dim={!filterMatches(card, filter)}
@@ -355,10 +356,53 @@ function NeonRoom({room, filter, since, history, onOpenAgent, onStationContext, 
   );
 }
 
-export function Workfloor({project, role, refreshVersion = 0, permissionKey = "",
+export function Workfloor(props: WorkfloorProps) {
+  return <FloorSession key={JSON.stringify([props.project, props.role, props.permissionKey])} {...props}/>;
+}
+
+// A pending upload keeps its original draft key even if the operator changes targets.
+function useDraft<T>(key: string, empty: T): [T, React.Dispatch<React.SetStateAction<T>>] {
+  const [values, setValues] = useState(new Map<string, T>());
+  const update = useCallback((change: React.SetStateAction<T>) => {
+    setValues(prev => {
+      const value = typeof change === "function"
+        ? (change as (current: T) => T)(prev.get(key) ?? empty) : change;
+      const next = new Map(prev);
+      if (value == null || value === "" || (Array.isArray(value) && !value.length)) next.delete(key);
+      else next.set(key, value);
+      return next;
+    });
+  }, [key, empty]);
+  return [values.get(key) ?? empty, update];
+}
+
+function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion = 0, permissionKey = "",
   onError, onOpenAgent, chatPollMs = 3000, overviewHref}: WorkfloorProps) {
   const studio = useStudio({
     project, refreshVersion, permissionKey: JSON.stringify([role, permissionKey]), onError});
+  const [layout, setLayout] = useState(() => {
+    try {
+      const saved = localStorage.getItem("hivemind.floor.layout");
+      if (saved === "compact" || saved === "immersive") return saved;
+    } catch { /* Storage may be unavailable. */ }
+    return "balanced";
+  });
+  const [scale, setScale] = useState(100);
+  const [tools, setTools] = useState(false);
+  const [find, setFind] = useState(false);
+  const [wide, setWide] = useState(false);
+  const [selected, setSelected] = useState("");
+  const [panel, setPanel] = useState<boolean | null>(null);
+  const panelOpen = panel ?? (wide && layout === "balanced");
+  const [links, setLinks] = useState(false);
+  const [focus, setFocus] = useState("");
+  const [folded, setFolded] = useState<string[]>([]);
+  const [dockHeight, setDockHeight] = useState(148);
+  const [dockMode, setDockMode] = useState("collapsed");
+  const [thread, setThread] = useState("");
+  const [search, setSearch] = useState("");
+  const [channel, setChannel] = useState("all");
+  const [unread, setUnread] = useState(0);
   const [filter, setFilter] = useState<WorkfloorFilter>("all");
   const [since, setSince] = useState<Record<string, number>>({});
   const [historyRows, setHistoryRows] = useState<WorkfloorHistoryRow[]>([]);
@@ -368,21 +412,23 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
   const [dockFlashKey, setDockFlashKey] = useState(0);
   const [menu, setMenu] = useState<{agentId: string; x: number; y: number} | null>(null);
   const [composer, setComposer] = useState<{agentId: string; left: number; top: number} | null>(null);
-  const [composerText, setComposerText] = useState("");
+  const [recipient, setRecipient] = useState("");
+  const direct = composer?.agentId ?? "";
+  const [composerText, setComposerText] = useDraft(direct, "");
   const [composerBusy, setComposerBusy] = useState(false);
-  const [composerError, setComposerError] = useState<string | null>(null);
-  const [composerImages, setComposerImages] = useState<ChatImage[]>([]);
-  const [composerFiles, setComposerFiles] = useState<ChatFile[]>([]);
-  const [composerClips, setComposerClips] = useState<ChatMediaRecord[]>([]);
+  const [composerError, setComposerError] = useDraft<string | null>(direct, null);
+  const [composerImages, setComposerImages] = useDraft<ChatImage[]>(direct, []);
+  const [composerFiles, setComposerFiles] = useDraft<ChatFile[]>(direct, []);
+  const [composerClips, setComposerClips] = useDraft<ChatMediaRecord[]>(direct, []);
   /* Persistent dock composer: always-visible floor/agent message input. */
-  const [dockText, setDockText] = useState("");
-  const [dockMentions, setDockMentions] = useState<MentionSelection[]>([]);
+  const [dockText, setDockText] = useDraft(recipient, "");
+  const [dockMentions, setDockMentions] = useDraft<MentionSelection[]>(recipient, []);
   const [dockBusy, setDockBusy] = useState(false);
-  const [dockError, setDockError] = useState<string | null>(null);
-  const [dockImages, setDockImages] = useState<ChatImage[]>([]);
-  const [dockFiles, setDockFiles] = useState<ChatFile[]>([]);
-  const [dockClips, setDockClips] = useState<ChatMediaRecord[]>([]);
-  const [packet, setPacket] = useState<WorkfloorPacket | null>(null);
+  const [dockError, setDockError] = useDraft<string | null>(recipient, null);
+  const [dockImages, setDockImages] = useDraft<ChatImage[]>(recipient, []);
+  const [dockFiles, setDockFiles] = useDraft<ChatFile[]>(recipient, []);
+  const [dockClips, setDockClips] = useDraft<ChatMediaRecord[]>(recipient, []);
+  const [packets, setPackets] = useState<WorkfloorPacket[]>([]);
   const [opPacket, setOpPacket] = useState<WorkfloorPacket | null>(null);
   const [bubbles, setBubbles] = useState<WorkfloorBubble[]>([]);
   const [stationFx, setStationFx] = useState<Record<string, string>>({});
@@ -413,8 +459,6 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
 
   useEffect(() => {
     const controller = new AbortController();
-    setSince({});
-    setHistoryRows([]);
     fetchWorkfloorHistory(project, controller.signal)
       .then(history => {
         if (!controller.signal.aborted) {
@@ -455,8 +499,16 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
     return [...rooms, ...extra].sort((a, b) => rank(a.name) - rank(b.name) || a.name.localeCompare(b.name));
   }, [rooms, ghostsByRoom]);
   const total = snapshot?.agents.length ?? 0;
-  const toggleFilter = (state: WorkfloorFilter) =>
+  const toggleFilter = (state: WorkfloorFilter) => {
     setFilter(current => current === state ? "all" : state);
+    setFolded([]);
+    setFocus("");
+    setSelected("");
+    setPanel(null);
+    setTools(false);
+    changeDock("collapsed");
+    sectionRef.current?.scrollTo(0, 0);
+  };
   // The LIVE lamp is lit only while a fresh snapshot is loaded: a read error or a snapshot the
   // server generated more than two minutes ago reads as not-live, never as a healthy heartbeat.
   const fresh = snapshot !== null && !studio.error
@@ -472,6 +524,10 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
     for (const room of rooms) for (const card of room.cards) cards.set(card.id, card);
     return cards;
   }, [rooms]);
+  useEffect(() => {
+    if (snapshot && focus && !displayRooms.some(room => room.name === focus)) setFocus("");
+    if (snapshot && selected && !cardById.has(selected)) setSelected("");
+  }, [snapshot, displayRooms, focus, selected, cardById]);
   const cardByIdRef = useRef(cardById);
   cardByIdRef.current = cardById;
 
@@ -483,48 +539,8 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
     return `var(--agent-${token})`;
   }, []);
 
-  // A project switch or unmount cancels every timer, animation frame and in-flight effect
-  // (generation bump) and clears the transient dock/menu/composer/FX state.
+  // The keyed session owns timers and in-flight effects for one permission scope.
   useEffect(() => {
-    genRef.current += 1;
-    for (const timer of timersRef.current) clearTimeout(timer);
-    timersRef.current.clear();
-    if (rafRef.current !== null) {
-      cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
-    }
-    if (opRafRef.current !== null) {
-      cancelAnimationFrame(opRafRef.current);
-      opRafRef.current = null;
-    }
-    opLandRef.current = null;
-    fxTokenRef.current = {};
-    seenIdsRef.current = new Set();
-    setDockHistory([]);
-    setDockFlashKey(0);
-    setBubbles([]);
-    setPacket(null);
-    setOpPacket(null);
-    setStationFx({});
-    setAddedFx({});
-    setGhosts([]);
-    setNotice(null);
-    prevCardsRef.current = null;
-    setMenu(null);
-    setComposer(null);
-    setComposerText("");
-    setComposerError(null);
-    setComposerBusy(false);
-    setComposerImages([]);
-    setComposerFiles([]);
-    setComposerClips([]);
-    setDockText("");
-    setDockMentions([]);
-    setDockError(null);
-    setDockBusy(false);
-    setDockImages([]);
-    setDockFiles([]);
-    setDockClips([]);
     return () => {
       genRef.current += 1;
       for (const timer of timersRef.current) clearTimeout(timer);
@@ -583,10 +599,7 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
   // despawn animations, then disappear.
   useEffect(() => {
     if (!snapshot) { prevCardsRef.current = null; return; }
-    const current = new Map<string, WorkfloorCard>();
-    for (const room of buildRooms(snapshot.agents ?? [])) {
-      for (const card of room.cards) current.set(card.id, card);
-    }
+    const current = cardById;
     const prev = prevCardsRef.current;
     prevCardsRef.current = current;
     if (!prev || prefersReducedMotion()) return;
@@ -635,12 +648,13 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
           ghost.anim.meta.durationMs + 30);
       }
     }
-  }, [snapshot, later]);
+  }, [snapshot, cardById, later]);
 
   const stationNode = useCallback((agentId: string): HTMLElement | null => {
     const map = mapRef.current;
     if (!map) return null;
-    return map.querySelector<HTMLElement>(`.station[data-id="${CSS.escape(agentId)}"]`);
+    const node = map.querySelector<HTMLElement>(`.station[data-id="${CSS.escape(agentId)}"]`);
+    return node?.offsetWidth ? node : null;
   }, []);
 
   const appendDock = useCallback((...items: WorkfloorChatItem[]) => {
@@ -723,7 +737,7 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
     const gen = genRef.current;
     const land = () => {
       if (gen !== genRef.current) return;
-      setPacket(current => (current && current.key === key ? null : current));
+      setPackets(current => current.filter(p => p.key !== key));
       flashStation(to, "fx-flash", 1900);
       showBubble(to, "incoming", `FROM ${fromLabel}`, item.text, fromColor, BUBBLE_MS.incoming,
         item.attachments);
@@ -736,8 +750,9 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
       land();
       return;
     }
-    setPacket({key, fromId: from, toId: to, fromLabel, toLabel,
-      x: startX, y: startY, rotate: 0, scale: 1});
+    setPackets(current => [...current, {key, fromLabel, toLabel,
+      path: `M${startX} ${startY} Q${(startX + endX) / 2} ${(startY + endY) / 2 - 68} ${endX} ${endY}`,
+      x: startX, y: startY, rotate: 0, scale: 1}]);
     const started = performance.now();
     const step = (now: number) => {
       if (gen !== genRef.current) return;
@@ -748,10 +763,10 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
         return;
       }
       const x = startX + (endX - startX) * t;
-      const y = startY + (endY - startY) * t - 34 * Math.sin(Math.PI * t);
+      const y = startY + (endY - startY) * t - 136 * t * (1 - t);
       const rotate = Math.sin(t * Math.PI) * 16 * 0.25;
       const scale = 1 + Math.sin(t * Math.PI) * 0.12;
-      setPacket(current => (current && current.key === key ? {...current, x, y, rotate, scale} : current));
+      setPackets(current => current.map(p => p.key === key ? {...p, x, y, rotate, scale} : p));
       rafRef.current = requestAnimationFrame(step);
     };
     rafRef.current = requestAnimationFrame(step);
@@ -781,6 +796,7 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
     const land = () => {
       if (gen !== genRef.current) return;
       appendDock(item);
+      flashStation(targetId, "fx-flash", 1200);
       showBubble(targetId, "you", `YOU → ${nameOf(targetId).toUpperCase()}`,
         messageTextWithMentions(item.text, item.mentions, nameOf),
         undefined, BUBBLE_MS.you, item.attachments);
@@ -815,9 +831,10 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
     const key = keyRef.current + 1;
     keyRef.current = key;
     opLandRef.current = land;
-    setOpPacket({key, fromId: "operator", toId: targetId, fromLabel: "YOU", toLabel,
-      x: startX, y: startY, rotate: 0, scale: 1});
     const arc = Math.min(90, Math.max(34, Math.hypot(endX - startX, endY - startY) * 0.09));
+    setOpPacket({key, fromLabel: "YOU", toLabel,
+      path: `M${startX} ${startY} Q${(startX + endX) / 2} ${(startY + endY) / 2 - 2 * arc} ${endX} ${endY}`,
+      x: startX, y: startY, rotate: 0, scale: 1});
     const started = performance.now();
     const step = (now: number) => {
       if (gen !== genRef.current) return;
@@ -830,7 +847,7 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
         return;
       }
       const x = startX + (endX - startX) * t;
-      const y = startY + (endY - startY) * t - arc * Math.sin(Math.PI * t);
+      const y = startY + (endY - startY) * t - 4 * arc * t * (1 - t);
       const rotate = Math.sin(t * Math.PI) * 16 * 0.25;
       const scale = 1 + Math.sin(t * Math.PI) * 0.12;
       setOpPacket(current => (current && current.key === key
@@ -838,7 +855,7 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
       opRafRef.current = requestAnimationFrame(step);
     };
     opRafRef.current = requestAnimationFrame(step);
-  }, [appendDock, nameOf, showBubble, stationNode]);
+  }, [appendDock, flashStation, nameOf, showBubble, stationNode]);
 
   const handleBatch = useCallback((items: WorkfloorChatItem[], initial: boolean) => {
     const seen = seenIdsRef.current;
@@ -855,6 +872,9 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
       fresh.push(item);
     }
     if (fresh.length === 0) return;
+    if (dockMode === "collapsed" || thread || search || channel !== "all") {
+      setUnread(n => n + fresh.filter(m => m.kind !== "operator").length);
+    }
     let courierIndex = 0;
     for (const item of fresh) {
       if (item.kind === "operator") {
@@ -883,7 +903,7 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
         else later(() => startCourier(item), delay);
       }
     }
-  }, [appendDock, colorOf, later, nameOf, showBubble, startCourier, stationNode]);
+  }, [appendDock, colorOf, later, nameOf, showBubble, startCourier, stationNode, dockMode, thread, search, channel]);
 
   // Feed failures are silent: the comms bar simply keeps its empty state (no onError).
   useWorkfloorChatFeed({
@@ -893,17 +913,14 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
     onBatch: handleBatch,
   });
 
-  const closeComposer = useCallback(() => {
-    setComposer(null);
-    setComposerText("");
-    setComposerError(null);
-    setComposerBusy(false);
-    setComposerImages([]);
-    setComposerFiles([]);
-    setComposerClips([]);
-  }, []);
+  const closeComposer = () => {
+    if (!composerBusy) setComposer(null);
+  };
 
   const openComposerFor = (agentId: string) => {
+    if (composerBusy) return;
+    if (!wide) setPanel(false);
+    if (dockMode !== "collapsed") changeDock("collapsed");
     const map = mapRef.current;
     const station = stationNode(agentId);
     let left = 8;
@@ -918,8 +935,10 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
         // Keep the honey bubble inside the visible slice of the floor so focusing the input
         // never scrolls the section (a scroll closes the composer again).
         const sectionRect = section.getBoundingClientRect();
-        const visibleTop = sectionRect.top - mapRect.top + 8;
-        const visibleBottom = sectionRect.bottom - mapRect.top - 126;
+        const hud = section.hasAttribute("data-short") ? 0 : section.querySelector(".hud")?.clientHeight ?? 0;
+        const visibleTop = sectionRect.top + hud - mapRect.top + 8;
+        const visibleBottom = sectionRect.bottom - (section.querySelector(".wf-console-dock")?.clientHeight ?? 0)
+          - mapRect.top - 126;
         if (visibleBottom > visibleTop) {
           top = Math.min(Math.max(top, visibleTop), visibleBottom);
         }
@@ -927,12 +946,6 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
     }
     setMenu(null);
     setComposer({agentId, left, top});
-    setComposerText("");
-    setComposerError(null);
-    setComposerBusy(false);
-    setComposerImages([]);
-    setComposerFiles([]);
-    setComposerClips([]);
   };
 
   const sendComposer = async () => {
@@ -958,7 +971,12 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
         attachments: item.attachments?.length ? item.attachments : (attachments.length ? attachments : undefined),
       };
       flyOperator(stored, targetId, "composer");
-      closeComposer();
+      setComposerText("");
+      setComposerImages([]);
+      setComposerFiles([]);
+      setComposerClips([]);
+      setComposerBusy(false);
+      setComposer(null);
     } catch (error) {
       if (gen !== genRef.current) return;
       const raw = error instanceof Error ? error.message : String(error);
@@ -979,8 +997,8 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
   }, []);
 
   /**
-   * Send from the persistent dock composer. The first selected mention is the message
-   * target; with no mentions the message goes to the floor (to: null). Success clears the
+   * Explicit recipients win. Otherwise use the first selected mention or broadcast
+   * to the floor (to: null). Success clears the
    * draft and chips; failure keeps both so the operator can retry.
    */
   const sendDock = useCallback(async () => {
@@ -989,7 +1007,11 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
     const attachments = attachmentSegments(dockImages, dockFiles, dockClips);
     if (!text && attachments.length === 0) return;
     const mentionIds = dockMentions.map(agent => agent.id);
-    const targetId = mentionIds.length > 0 ? mentionIds[0] : null;
+    const targetId = recipient || mentionIds[0] || null;
+    if (recipient && !cardByIdRef.current.has(recipient)) {
+      setDockError("Recipient is no longer on the floor.");
+      return;
+    }
     const gen = genRef.current;
     setDockBusy(true);
     setDockError(null);
@@ -1029,7 +1051,7 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
       setDockBusy(false);
     }
   }, [appendDock, dockBusy, dockClips, dockFiles, dockImages, dockMentions, dockText,
-    flyOperator, project, showBubble]);
+    flyOperator, project, recipient]);
 
   const bubbleAgentIds = useMemo(
     () => new Set(bubbles.map(bubble => bubble.agentId)), [bubbles]);
@@ -1038,6 +1060,7 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
     if (bubbleAgentIds.has(agentId)) classes.push("fx-incoming");
     const fx = stationFx[agentId];
     if (fx) classes.push(fx);
+    if (selected === agentId) classes.push("selected");
     return classes.length > 0 ? classes.join(" ") : undefined;
   };
 
@@ -1054,6 +1077,129 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
       closeComposer();
     }
   };
+
+  const focusInput = () => requestAnimationFrame(() => {
+    sectionRef.current?.querySelector<HTMLTextAreaElement>(".wfd-field textarea")?.focus({preventScroll: true});
+  });
+  const choose = (id: string) => {
+    if (dockBusy) return;
+    setRecipient(id);
+    if (!wide) setPanel(false);
+    focusInput();
+  };
+  const inspect = (id: string) => {
+    const card = cardById.get(id);
+    if (!card) return;
+    setFind(false);
+    setSelected(id);
+    setPanel(true);
+    changeDock("collapsed");
+    if (!filterMatches(card, filter)) setFilter("all");
+    if (focus !== roomName(card.agent)) setFocus("");
+    setFolded(list => list.filter(n => n !== roomName(card.agent)));
+    requestAnimationFrame(() => stationNode(id)?.scrollIntoView({block: wide ? "nearest" : "start"}));
+  };
+  const focusRoom = (room: string) => {
+    setFind(false);
+    setFilter("all");
+    setFocus(room);
+    setFolded([]);
+    setSelected("");
+    setPanel(false);
+    sectionRef.current?.scrollTo(0, 0);
+  };
+  const changeLayout = (next: string) => {
+    setLayout(next);
+    setPanel(null);
+    setSelected("");
+    setTools(false);
+    try { localStorage.setItem("hivemind.floor.layout", next); } catch { /* Session only. */ }
+  };
+  const closePanel = () => {
+    setPanel(false);
+    setSelected("");
+    stationNode(selected)?.focus({preventScroll: true});
+  };
+
+  useEffect(() => {
+    const section = sectionRef.current!;
+    const resize = new ResizeObserver(() => {
+      setWide(section.clientWidth >= 1100);
+      section.toggleAttribute("data-short", section.clientHeight < 510);
+      section.toggleAttribute("data-snug", section.clientHeight < 820);
+      section.style.setProperty("--view", section.clientHeight + "px");
+      section.style.setProperty("--head", (section.querySelector<HTMLElement>(".hud")?.offsetHeight ?? 0) + "px");
+      section.style.setProperty("--dock", (section.querySelector<HTMLElement>(".wf-console-dock")?.offsetHeight ?? 0) + "px");
+    });
+    resize.observe(section);
+    section.querySelectorAll(".hud,.wf-console-dock").forEach(el => resize.observe(el));
+    return () => resize.disconnect();
+  }, [phase]);
+
+  useEffect(() => {
+    if (phase !== "ready") return;
+    const keydown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing || e.altKey || find || menu || composer
+          || document.querySelector("dialog[open], [aria-modal=true], .composer-attach-menu")) return;
+      const target = e.target as HTMLElement;
+      if (target.isContentEditable || target.matches("input,textarea,select")) {
+        if (e.key === "Escape" && target.closest(".wf-filters")) changeDock("collapsed");
+        return;
+      }
+      const key = e.key.toLowerCase();
+      if (e.ctrlKey || e.metaKey) {
+        if (key !== "k") return;
+        setFind(true);
+      } else if (key === "/") setFind(true);
+      else if (key === "a") toggleFilter("attention");
+      else if (key === "m") focusInput();
+      else if (key === "f") changeLayout(layout === "immersive" ? "balanced" : "immersive");
+      else if (key === "escape") {
+        if (tools) setTools(false);
+        else if (dockMode !== "collapsed") setDockMode("collapsed");
+        else if (panelOpen) closePanel();
+        else if (focus) focusRoom("");
+        else return;
+      } else return;
+      e.preventDefault();
+    };
+    document.addEventListener("keydown", keydown);
+    return () => document.removeEventListener("keydown", keydown);
+  });
+
+  const filteredMessages = useMemo(() => dockHistory.filter(m =>
+    (channel === "all" || (channel === "direct" ? m.to : m.mentions?.length))
+    && (!thread || m.from === thread || m.to === thread || m.mentions?.includes(thread))
+    && [m.text, nameOf(m.from), m.to && nameOf(m.to), ...m.mentions?.map(nameOf) ?? []]
+      .join(" ").toLowerCase().includes(search.trim().toLowerCase())),
+    [dockHistory, channel, thread, search, nameOf, cardById]);
+
+  const changeDock = (mode: string) => {
+    setDockMode(mode);
+    setSearch("");
+    setChannel("all");
+    setThread("");
+    setUnread(0);
+    if (mode !== "collapsed" && !wide) setPanel(false);
+  };
+
+  // Keep animation frames and draft keystrokes out of the pixel-art tree.
+  const stationRooms = useMemo(() => displayRooms.filter(room => !focus || focus === room.name).map(room => (
+    <NeonRoom key={room.name} room={room} filter={filter} since={since}
+      history={historyRows}
+      addedFx={addedFx}
+      ghosts={ghostsByRoom.get(room.name)}
+      collapsed={folded.includes(room.name)}
+      collapse={() => setFolded(list => list.includes(room.name)
+        ? list.filter(n => n !== room.name) : [...list, room.name])}
+      focused={focus === room.name} focusRoom={() => focusRoom(focus ? "" : room.name)}
+      onOpenAgent={inspect}
+      onStationContext={handleStationContext}
+      onStationMenuKey={handleStationMenuKey}
+      fxClassFor={fxClassFor} />
+  )),
+    [displayRooms, focus, filter, since, historyRows, addedFx, ghostsByRoom, folded,
+      selected, stationFx, bubbleAgentIds, wide, cardById]);
 
   const status = phase === "loading"
     ? <p className="wf-state" role="status">Loading workfloor…</p>
@@ -1072,15 +1218,25 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
   return (
     <section className="workfloor" data-wf-theme="neon" aria-label="Workfloor"
       ref={sectionRef} onScroll={handleSectionScroll}>
-      <div className="wf-neon">
+      <div className="wf-neon" data-layout={layout} data-panel={panelOpen}
+        style={{"--zoom": scale / 100} as React.CSSProperties}>
         <header className="hud">
           <div className="brand">
             <span className="logo" aria-hidden="true"><LogoSvg /></span>
             <h1>HIVEMIND <span className="slash">/</span> WORKFLOOR</h1>
           </div>
           <span className="live wf-live" data-on={fresh ? "true" : "false"} title="Live feed">
-            <i aria-hidden="true" />LIVE
+            <i aria-hidden="true" />{fresh ? "LIVE" : "NOT LIVE"}
           </span>
+          <span className="wf-project">{projectTitle ?? project}</span>
+          {phase === "ready" && <div className="wf-row wf-actions">
+            <button aria-label="Find on floor" title="Search (Ctrl+K)" onClick={() => setFind(true)}><Search size={17}/></button>
+            <button className="wf-activity" aria-label="Toggle activity" aria-pressed={panelOpen}
+              onClick={() => { setSelected(""); setPanel(!panelOpen || !!selected); }}>
+              <ActivityGlyph/><span>Activity</span></button>
+            <button aria-label="Layout settings" aria-expanded={tools} onClick={() => setTools(!tools)}>
+              <Settings2 size={17}/><span>{layout}</span></button>
+          </div>}
           {phase === "ready" && (
             <div className="filters" role="group" aria-label="Filter agents by state">
               <button type="button" className="fbtn" data-filter="all"
@@ -1099,7 +1255,26 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
           {overviewHref && (
             <a className="fbtn wf-overview-link" href={overviewHref} aria-label="Overview">Overview</a>
           )}
+          {tools && <div className="wf-settings">
+            <div className="wf-row">
+              {["immersive", "balanced", "compact"].map(mode => <button key={mode}
+                aria-pressed={layout === mode} onClick={() => changeLayout(mode)}>{mode}</button>)}
+              <button aria-label="Close settings" onClick={() => setTools(false)}><X size={16}/></button>
+            </div>
+            <div className="wf-row">
+              <button aria-label="Zoom out" disabled={scale <= 80} onClick={() => setScale(scale - 10)}><Minus size={14}/></button>
+              {scale}%
+              <button aria-label="Zoom in" disabled={scale >= 140} onClick={() => setScale(scale + 10)}><Plus size={14}/></button>
+              <button onClick={() => {
+                focusRoom("");
+                setScale(total > 12 ? 80 : 100);
+                changeLayout(total > 12 ? "compact" : "balanced");
+              }}><Maximize2 size={14}/> Fit floor</button>
+            </div>
+            <small>/ Search · M Message · A Attention · F Immersive</small>
+          </div>}
         </header>
+        {find && <FloorSearch rooms={rooms} inspect={inspect} focusRoom={focusRoom} close={() => setFind(false)}/>}
         {notice && (
           <div className="wf-notice" role="status" data-testid="wf-workfloor-notice"
             key={notice.key}>{notice.text}</div>
@@ -1108,105 +1283,131 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
           {phase === "ready" && snapshot ? (
             <>
               <div className="subbar">
-                <span className="tag">STUDIO FLOOR · NEON NIGHT</span>
-                <span>{rooms.length} {rooms.length === 1 ? "ROOM" : "ROOMS"} · {total} AGENTS · 1 SHIFT</span>
-                <span className="hint">CLICK AN AGENT TO OPEN</span>
+                <span className="tag">NEON NIGHT</span>
+                <span>{rooms.length} {rooms.length === 1 ? "ROOM" : "ROOMS"} · {total} AGENTS{snapshot.truncated.agents && " (LIMITED)"}</span>
+                {focus && <button onClick={() => focusRoom("")}>All rooms <X size={13}/></button>}
                 <a className="wf-standalone-link" href={`/workfloor/${encodeURIComponent(project)}`}
                   target="_blank" rel="noreferrer">OPEN STANDALONE ↗</a>
               </div>
-              <main className="map" aria-label="Studio floor" ref={mapRef}>
-                {displayRooms.map(room => (
-                  <NeonRoom key={room.name} room={room} filter={filter} since={since}
-                    history={historyRows}
-                    addedFx={addedFx}
-                    ghosts={ghostsByRoom.get(room.name)}
-                    onOpenAgent={onOpenAgent}
-                    onStationContext={handleStationContext}
-                    onStationMenuKey={handleStationMenuKey}
-                    fxClassFor={fxClassFor} />
-                ))}
-                <div className="wf-fx-layer" aria-hidden={false}>
-                  {packet && (
-                    <CourierPacket key={packet.key} fromLabel={packet.fromLabel}
-                      toLabel={packet.toLabel}
-                      style={{left: packet.x, top: packet.y,
-                        rotate: `${packet.rotate ?? 0}deg`, scale: String(packet.scale ?? 1)}} />
+              <div className="wf-center">
+                <main className="map" data-fit={filter === "all" && !focus && rooms.length === 4 && scale <= 100} aria-label="Studio floor" ref={mapRef}>
+                  {filter !== "all" && !counts[filter] && <p role="status">No agents match this filter.</p>}
+                  {stationRooms}
+                  <div className="wf-fx-layer" aria-hidden={false}>
+                    {links && selected && <Connections selected={selected} station={stationNode}
+                      messages={dockHistory} map={mapRef} layoutKey={JSON.stringify([layout, scale, folded, focus, filter, snapshot.generated_at])}/>}
+                    {(opPacket || packets.length > 0) && <svg className="wf-links wf-flight" aria-hidden="true">
+                      {packets.map(packet => <path key={packet.key} d={packet.path}/>)}
+                      {opPacket && <path d={opPacket.path} stroke="var(--wf-honey)"/>}
+                    </svg>}
+                    {packets.map(packet => (
+                      <CourierPacket key={packet.key} fromLabel={packet.fromLabel}
+                        toLabel={packet.toLabel}
+                        style={{left: packet.x, top: packet.y,
+                          rotate: `${packet.rotate ?? 0}deg`, scale: String(packet.scale ?? 1)}} />
+                    ))}
+                    {opPacket && (
+                      <CourierPacket key={opPacket.key} kind="operator"
+                        fromLabel={opPacket.fromLabel} toLabel={opPacket.toLabel}
+                        style={{left: opPacket.x, top: opPacket.y,
+                          rotate: `${opPacket.rotate ?? 0}deg`, scale: String(opPacket.scale ?? 1)}} />
+                    )}
+                    {bubbles.map(bubble => (
+                      <ChatBubble key={bubble.key} variant={bubble.variant} tag={bubble.tag}
+                        text={bubble.text} color={bubble.color}
+                        expand={() => { changeDock("full"); setThread(bubble.agentId); }}
+                        attachments={bubble.attachments}
+                        style={{left: bubble.left, top: bubble.top}} />
+                    ))}
+                  </div>
+                  {composer && (
+                    <ChatComposer key={composer.agentId}
+                      toName={nameOf(composer.agentId)}
+                      color={colorOf(composer.agentId)}
+                      value={composerText}
+                      onChange={setComposerText}
+                      onSend={() => { void sendComposer(); }}
+                      onClose={closeComposer}
+                      busy={composerBusy}
+                      error={composerError}
+                      project={project}
+                      attachments={{
+                        images: composerImages,
+                        files: composerFiles,
+                        clips: composerClips,
+                        onImage: image => { setComposerImages(current => [...current, image]); setComposerError(null); },
+                        onImageRemove: id => setComposerImages(current => current.filter(image => image.id !== id)),
+                        onFile: file => { setComposerFiles(current => [...current, file]); setComposerError(null); },
+                        onFileRemove: id => setComposerFiles(current => current.filter(file => file.id !== id)),
+                        onClip: clip => { setComposerClips(current => [...current, clip]); setComposerError(null); },
+                        onClipRemove: id => setComposerClips(current => current.filter(clip => clip.id !== id)),
+                        onError: message => setComposerError(message),
+                      }}
+                      style={{left: composer.left, top: composer.top}} />
                   )}
-                  {opPacket && (
-                    <CourierPacket key={opPacket.key} kind="operator"
-                      fromLabel={opPacket.fromLabel} toLabel={opPacket.toLabel}
-                      style={{left: opPacket.x, top: opPacket.y,
-                        rotate: `${opPacket.rotate ?? 0}deg`, scale: String(opPacket.scale ?? 1)}} />
-                  )}
-                  {bubbles.map(bubble => (
-                    <ChatBubble key={bubble.key} variant={bubble.variant} tag={bubble.tag}
-                      text={bubble.text} color={bubble.color}
-                      attachments={bubble.attachments}
-                      style={{left: bubble.left, top: bubble.top}} />
-                  ))}
-                </div>
-                {composer && (
-                  <ChatComposer
-                    toName={nameOf(composer.agentId)}
-                    color={colorOf(composer.agentId)}
-                    value={composerText}
-                    onChange={setComposerText}
-                    onSend={() => { void sendComposer(); }}
-                    onClose={closeComposer}
-                    busy={composerBusy}
-                    error={composerError}
-                    project={project}
-                    attachments={{
-                      images: composerImages,
-                      files: composerFiles,
-                      clips: composerClips,
-                      onImage: image => { setComposerImages(current => [...current, image]); setComposerError(null); },
-                      onImageRemove: id => setComposerImages(current => current.filter(image => image.id !== id)),
-                      onFile: file => { setComposerFiles(current => [...current, file]); setComposerError(null); },
-                      onFileRemove: id => setComposerFiles(current => current.filter(file => file.id !== id)),
-                      onClip: clip => { setComposerClips(current => [...current, clip]); setComposerError(null); },
-                      onClipRemove: id => setComposerClips(current => current.filter(clip => clip.id !== id)),
-                      onError: message => setComposerError(message),
-                    }}
-                    style={{left: composer.left, top: composer.top}} />
-                )}
-              </main>
-              <footer className="legend" aria-label="State key">
-                <span>STATE KEY</span>
-                {WORKFLOOR_STATES.map(state => (
-                  <span key={state} className="lg">
-                    <i aria-hidden="true" style={{background: NEON_STATE_COLOR[state]}} />
-                    {WORKFLOOR_STATE_LABEL[state]} {counts[state]}
-                  </span>
-                ))}
-                <span className="stamp">ROOM CAM 1 · UPDATED {ageLabel(snapshot.generated_at)}</span>
-              </footer>
-              <CommsBar items={dockHistory} names={nameOf} colors={colorOf}
-                flashKey={dockFlashKey} onClear={() => setDockHistory([])} />
-              <WorkfloorDockComposer
-                project={project}
-                permissionKey={permissionKey}
-                value={dockText}
-                onChange={setDockText}
-                mentions={dockMentions}
-                onMention={addDockMention}
-                onRemoveMention={removeDockMention}
-                onSend={() => { void sendDock(); }}
-                busy={dockBusy}
-                error={dockError}
-                hasAttachments={dockImages.length + dockFiles.length + dockClips.length > 0}
-                colorOf={colorOf}
-                leading={(
-                  // Pending chips render in the `below` slot; the shared control stays list-free.
-                  <ComposerAttach project={project} disabled={dockBusy}
-                    images={[]} files={[]} clips={[]}
-                    onImage={image => { setDockImages(current => [...current, image]); setDockError(null); }}
-                    onImageRemove={id => setDockImages(current => current.filter(image => image.id !== id))}
-                    onFile={file => { setDockFiles(current => [...current, file]); setDockError(null); }}
-                    onFileRemove={id => setDockFiles(current => current.filter(file => file.id !== id))}
-                    onClip={clip => { setDockClips(current => [...current, clip]); setDockError(null); }}
-                    onClipRemove={id => setDockClips(current => current.filter(clip => clip.id !== id))}
-                    onError={message => setDockError(message)} />
+                </main>
+                {panelOpen && <FloorPanel snapshot={snapshot} history={historyRows} messages={dockHistory}
+                  cards={cardById} selected={cardById.get(selected)} inspect={inspect} close={closePanel}
+                  back={() => setSelected("")} message={choose} open={onOpenAgent} task={onOpenTask}
+                  menu={handleStationMenuKey} links={links} toggleLinks={() => setLinks(!links)}/>}
+              </div>
+              <div className="wf-console-dock" data-size={dockMode}
+                style={{"--chat-height": dockHeight + "px"} as React.CSSProperties}>
+                <footer className="legend wf-row" aria-label="Communication controls">
+                  <b>COMMS{unread > 0 && <span> · {unread} new</span>}</b>
+                  <span className="stamp">Updated {ageLabel(snapshot.generated_at)}</span>
+                  <select aria-label="Recipient" value={recipient} disabled={dockBusy} onChange={e => choose(e.target.value)}>
+                    <option value="">{dockMentions.length ? "To @" + dockMentions[0].display_name : "To floor"}</option>
+                    {recipient && !cardById.has(recipient) && <option value={recipient}>Unavailable</option>}
+                    {[...cardById.values()].map(c => <option key={c.id} value={c.id}>To {c.name}</option>)}
+                  </select>
+                  <button onClick={() => changeDock(dockMode === "collapsed" ? "expanded" : "collapsed")}>
+                    {dockMode === "collapsed" ? "Expand" : "Collapse"}</button>
+                  <button aria-label="Full conversation" aria-pressed={dockMode === "full"}
+                    onClick={() => changeDock(dockMode === "full" ? "expanded" : "full")}><Maximize2 size={15}/></button>
+                </footer>
+                {dockMode !== "collapsed" && <div className="wf-row wf-filters">
+                  {dockMode === "expanded" && <input aria-label="History height" type="range" min="80" max="380"
+                    value={dockHeight} onChange={e => setDockHeight(Number(e.target.value))}/>}
+                  <input type="search" placeholder="Search chat" aria-label="Search messages" value={search}
+                    onChange={e => setSearch(e.target.value)}/>
+                  <select aria-label="Message type" value={channel} onChange={e => setChannel(e.target.value)}>
+                    <option value="all">All messages</option><option value="mentions">Mentions</option>
+                    <option value="direct">Direct</option>
+                  </select>
+                  <select aria-label="Conversation" value={thread} onChange={e => setThread(e.target.value)}>
+                    <option value="">All agents</option>
+                    {[...cardById.values()].map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                  </select>
+                </div>}
+                <CommsBar size={dockMode} items={filteredMessages} names={nameOf} colors={colorOf}
+                  filtered={!!thread || !!search || channel !== "all"}
+                  reply={item => choose(item.kind === "operator" ? item.to ?? "" : item.from)}
+                  flashKey={dockFlashKey} onClear={() => { setDockHistory([]); setUnread(0); }} />
+                <WorkfloorDockComposer key={recipient}
+                  project={project}
+                  permissionKey={permissionKey}
+                  value={dockText}
+                  onChange={setDockText}
+                  mentions={dockMentions}
+                  onMention={addDockMention}
+                  onRemoveMention={removeDockMention}
+                  onSend={() => { void sendDock(); }}
+                  busy={dockBusy}
+                  error={dockError}
+                  hasAttachments={dockImages.length + dockFiles.length + dockClips.length > 0}
+                  colorOf={colorOf}
+                  leading={(
+                    // Pending chips render in the `below` slot; the shared control stays list-free.
+                    <ComposerAttach project={project} disabled={dockBusy}
+                      images={[]} files={[]} clips={[]}
+                      onImage={image => { setDockImages(current => [...current, image]); setDockError(null); }}
+                      onImageRemove={id => setDockImages(current => current.filter(image => image.id !== id))}
+                      onFile={file => { setDockFiles(current => [...current, file]); setDockError(null); }}
+                      onFileRemove={id => setDockFiles(current => current.filter(file => file.id !== id))}
+                      onClip={clip => { setDockClips(current => [...current, clip]); setDockError(null); }}
+                      onClipRemove={id => setDockClips(current => current.filter(clip => clip.id !== id))}
+                      onError={message => setDockError(message)} />
                 )}
                 below={(
                   <WorkfloorAttachmentChips images={dockImages} files={dockFiles} clips={dockClips}
@@ -1215,6 +1416,7 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
                     onRemoveFile={id => setDockFiles(current => current.filter(file => file.id !== id))}
                     onRemoveClip={id => setDockClips(current => current.filter(clip => clip.id !== id))} />
                 )} />
+              </div>
               {menu && (
                 <StationMenu x={menu.x} y={menu.y} name={nameOf(menu.agentId)}
                   canDelete={role === "admin"}
@@ -1236,4 +1438,34 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
       </div>
     </section>
   );
+}
+
+function Connections({selected, messages, station, map, layoutKey}: {
+  selected: string; messages: WorkfloorChatItem[]; station: (id: string) => HTMLElement | null;
+  map: React.RefObject<HTMLElement | null>; layoutKey: string;
+}) {
+  const [paths, setPaths] = useState<string[]>([]);
+  useEffect(() => {
+    const floor = map.current;
+    if (!floor) return;
+    const draw = () => {
+      const origin = floor.getBoundingClientRect();
+      const point = (id: string) => {
+        const rect = station(id)?.getBoundingClientRect();
+        return rect && [rect.left - origin.left + rect.width / 2, rect.top - origin.top + rect.height / 2];
+      };
+      const start = point(selected);
+      const others = messages.slice(-30).flatMap(m =>
+        m.from === selected && m.to ? [m.to] : m.to === selected && m.kind !== "operator" ? [m.from] : []);
+      setPaths(!start ? [] : [...new Set(others)].flatMap(id => {
+        const end = point(id);
+        if (!end) return [];
+        return [`M${start} Q${(start[0]+end[0])/2},${(start[1]+end[1])/2-60} ${end}`];
+      }));
+    };
+    const resize = new ResizeObserver(draw);
+    resize.observe(floor);
+    return () => resize.disconnect();
+  }, [selected, messages, station, map, layoutKey]);
+  return <svg className="wf-links" aria-hidden="true">{paths.map(d => <path key={d} d={d}/>)}</svg>;
 }

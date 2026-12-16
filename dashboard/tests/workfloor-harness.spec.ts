@@ -600,6 +600,145 @@ test.describe("workfloor (isolated harness)", () => {
     await expect(page.locator(".station")).toHaveCount(12);
   }
 
+  test("floor navigation, pixel activity, search and layout work without intercepting drafts", async ({page}) => {
+    await openNeon(page);
+    const panel = page.getByLabel("Floor activity");
+    await expect(panel.locator(".wf-portrait").first()).toBeVisible();
+    expect(await panel.locator("h3").first().evaluate(n => getComputedStyle(n).fontFamily)).toContain("Press Start");
+    await panel.getByText("Run failed").click();
+    await expect(page.locator('.station.selected')).toHaveAttribute("data-id", "agent-a1");
+    await page.keyboard.press("Control+k");
+    const search = page.getByLabel("Search agents, rooms and tasks");
+    await search.fill("Token rotation");
+    await search.press("Enter");
+    await expect(page.getByLabel("Agent inspector")).toContainText("40% self-reported");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("m");
+    const draft = page.getByLabel("Workfloor message", {exact: true});
+    await expect(draft).toBeFocused();
+    await draft.pressSequentially("a/fm");
+    await expect(draft).toHaveValue("a/fm");
+    await page.getByLabel("Focus Review room").click();
+    await expect(page.locator(".room")).toHaveCount(1);
+    await page.locator(".sign").click();
+    await expect(page.locator(".station:visible")).toHaveCount(0);
+    await page.getByText("All rooms").click();
+    await page.getByLabel("Layout settings").click();
+    await page.getByText("compact", {exact:true}).click();
+    await page.reload();
+    await expect(page.locator(".wf-neon")).toHaveAttribute("data-layout", "compact");
+    await expect(draft).toHaveValue("");
+  });
+
+  test("message filters, reply, links and recipient drafts stay separate", async ({page}) => {
+    const feed = chatStub([chatItem(1), chatItem(2, {from: "agent-i1", to: null, kind: "agent_chat",
+      mentions: ["agent-w1"]})]);
+    await stub(page);
+    await stubChat(page, feed);
+    await page.goto(HARNESS);
+    await page.locator('[data-id="agent-w1"].station').click();
+    await page.getByText("Show recent connections").click();
+    await expect(page.locator(".wf-links path")).toHaveCount(1);
+    await page.getByLabel("Close panel").click();
+    await page.getByText("Expand", {exact:true}).click();
+    await page.getByLabel("Message type").selectOption("mentions");
+    await expect(page.locator(".cd-line")).toHaveCount(1);
+    await page.getByLabel("Search messages").fill("not present");
+    await expect(page.locator(".cd-empty")).toHaveText("No matching messages");
+    await page.getByLabel("Search messages").fill("");
+    await page.getByLabel("Message type").selectOption("direct");
+    const draft = page.getByLabel("Workfloor message", {exact:true});
+    await draft.fill("floor draft");
+    await page.getByText("Reply", {exact:true}).click();
+    const target = page.getByLabel("Recipient");
+    await expect(target).toHaveValue("agent-w1");
+    await expect(draft).toHaveValue("");
+    await draft.fill("targeted draft");
+    await target.selectOption("");
+    await expect(draft).toHaveValue("floor draft");
+    await target.selectOption("agent-w1");
+    await expect(draft).toHaveValue("targeted draft");
+    await draft.press("Enter");
+    await expect.poll(() => feed.posts).toEqual([{to: "agent-w1", text: "targeted draft"}]);
+  });
+
+  test("a departed recipient never converts a targeted draft to a broadcast", async ({page}) => {
+    const body = snapshot();
+    const feed = chatStub();
+    await stub(page, body);
+    await stubChat(page, feed);
+    await page.goto(HARNESS);
+    await page.getByLabel("Recipient").selectOption("agent-w1");
+    const input = page.getByLabel("Workfloor message", {exact: true});
+    await input.fill("Hold this task");
+    body.agents = body.agents.filter(a => a.id !== "agent-w1");
+    await page.getByTestId("harness-refresh").click();
+    await expect(page.getByLabel("Recipient")).toContainText("Unavailable");
+    await input.press("Enter");
+    await expect(page.getByRole("alert")).toContainText("no longer on the floor");
+    await expect(input).toHaveValue("Hold this task");
+    expect(feed.posts).toEqual([]);
+  });
+
+  test("overlapping couriers land independently and mark incoming messages", async ({page}) => {
+    const feed = chatStub();
+    await stub(page);
+    await stubChat(page, feed);
+    await page.goto(HARNESS);
+    await expect(page.locator(".station")).toHaveCount(12);
+    feed.polls.push([chatItem(1), chatItem(2, {from: "agent-w2", to: "agent-w3"})]);
+    await expect(page.locator(".fx-packet")).toHaveCount(2);
+    await expect(page.locator(".cd-line")).toHaveCount(2);
+    await expect(page.locator(".legend")).toContainText("2 new");
+    await page.getByText("Expand", {exact: true}).click();
+    await expect(page.locator(".legend")).not.toContainText("2 new");
+  });
+
+  test("mobile attention removes unrelated desks and exposes a touch menu", async ({page}) => {
+    await openNeon(page, {width:390, height:844});
+    await page.locator('[data-filter="attention"]').click();
+    await expect(page.locator(".station:visible")).toHaveCount(2);
+    await expect(page.locator(".station:visible").last()).toBeInViewport({ratio:1});
+    const actions = page.getByRole("button", {name:"Actions for Elin"});
+    await actions.click();
+    await expect(page.getByRole("menu")).toBeVisible();
+    await expect(page.locator('[data-act="delete"]')).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await page.locator('[data-id="agent-a2"].station').click();
+    await page.getByRole("button", {name:"Message", exact:true}).click();
+    await expect(page.getByLabel("Recipient")).toHaveValue("agent-a2");
+    await expect(page.getByLabel("Agent inspector")).toHaveCount(0);
+  });
+
+  for (const size of [1, 12, 30, 60, 200]) {
+    test(`pinned composer and reachable desks with ${size} agents`, async ({page}) => {
+      const errors: string[] = [];
+      page.on("pageerror", e => errors.push(e.message));
+      page.on("console", m => { if (m.type() === "error") errors.push(m.text()); });
+      const seed = studioAgents();
+      const roster = Array.from({length:size}, (_,i) => ({...seed[i % seed.length], id: "agent-" + i}));
+      await stub(page, snapshotOf(roster));
+      await page.goto(HARNESS);
+      await expect(page.locator(".station")).toHaveCount(size);
+      for (const [width,height] of [[1280,900],[390,844]]) {
+        await page.setViewportSize({width,height});
+        const dock = page.getByTestId("wf-dock-composer");
+        await expect(dock).toBeInViewport({ratio:1});
+        if (width === 1280 && size === 12) {
+          const bottom = await page.locator(".wf-console-dock").evaluate(el => el.getBoundingClientRect().top);
+          expect(await page.locator(".room").evaluateAll(rs =>
+            Math.max(...rs.map(r => r.getBoundingClientRect().bottom)))).toBeLessThanOrEqual(bottom);
+        }
+        const section = page.locator(".workfloor");
+        await section.evaluate(n => n.scrollTop = n.scrollHeight);
+        await expect(page.locator(".station").last()).toBeInViewport();
+        await expect(dock).toBeInViewport({ratio:1});
+        expect(await section.evaluate(n => n.scrollWidth - n.clientWidth)).toBeLessThanOrEqual(1);
+      }
+      expect(errors).toEqual([]);
+    });
+  }
+
   test("neon HUD, subbar, room decor, legend and rooms come from the real roster",
     async ({page}) => {
       await openNeon(page);
@@ -618,9 +757,9 @@ test.describe("workfloor (isolated harness)", () => {
         await expect(page.locator(`.fbtn[data-filter="${state}"] .sw`)).toHaveCount(1);
       }
 
-      await expect(page.locator(".wf-neon .subbar .tag")).toHaveText("STUDIO FLOOR · NEON NIGHT");
-      await expect(page.locator(".wf-neon .subbar")).toContainText("4 ROOMS · 12 AGENTS · 1 SHIFT");
-      await expect(page.locator(".wf-neon .subbar .hint")).toContainText("CLICK AN AGENT TO OPEN");
+      await expect(page.locator(".wf-neon .subbar .tag")).toHaveText("NEON NIGHT");
+      await expect(page.locator(".wf-neon .subbar")).toContainText("4 ROOMS · 12 AGENTS");
+      await expect(page.getByRole("button", {name: "Find on floor"})).toBeVisible();
 
       const rooms = page.locator(".wf-neon .map > .room");
       await expect(rooms).toHaveCount(4);
@@ -628,7 +767,7 @@ test.describe("workfloor (isolated harness)", () => {
         [0, "Build", "BUILD", "3", "#5be7ff"],
         [1, "Coordination", "COORDINATION", "2", "#f2cc8f"],
         [2, "Review", "REVIEW", "3", "#ff8ae0"],
-        [3, "Research", "RESEARCH", "4", "#7ff0a8"],
+        [3, "Research", "RESEARCH", "4", "#ba9bff"],
       ] as const) {
         await expect(rooms.nth(index)).toHaveAttribute("data-zone", zone);
         await expect(rooms.nth(index).locator(".sign")).toContainText(label);
@@ -655,12 +794,8 @@ test.describe("workfloor (isolated harness)", () => {
 
       // Legend: state key incl. the real fifth Unknown state, and the freshness stamp.
       const legend = page.locator(".wf-neon .legend");
-      await expect(legend.locator(".lg")).toHaveCount(5);
-      await expect(legend).toContainText("STATE KEY");
-      await expect(legend).toContainText("Working 4");
-      await expect(legend).toContainText("Unknown 2");
-      await expect(legend.locator(".stamp")).toContainText("ROOM CAM 1");
-      await expect(legend.locator(".stamp")).toContainText("UPDATED");
+      await expect(legend).toContainText("COMMS");
+      await expect(legend.locator(".stamp")).toContainText("Updated");
     });
 
   test("neon stations are state-sorted inside each room, Build first", async ({page}) => {
@@ -692,7 +827,7 @@ test.describe("workfloor (isolated harness)", () => {
     await expect(page.locator(".wf-neon")).toBeVisible();
     await expect(page.locator(".station")).toHaveCount(12);
 
-    await expect(page.locator(".wf-neon .subbar")).toContainText("2 ROOMS · 12 AGENTS · 1 SHIFT");
+    await expect(page.locator(".wf-neon .subbar")).toContainText("2 ROOMS · 12 AGENTS");
     const rooms = page.locator(".wf-neon .map > .room");
     await expect(rooms).toHaveCount(2);
     await expect(rooms.nth(0)).toHaveAttribute("data-zone", "Coordination");
@@ -715,17 +850,16 @@ test.describe("workfloor (isolated harness)", () => {
 
       const known = page.locator('.station[data-id="agent-w1"]');
       await expect(known.locator(".bubble.b-work")).toBeVisible();
-      await expect(known.locator(".bprog")).toHaveCount(1);
-      await expect(known.locator(".pbar i")).toHaveCount(1);
-      expect(await known.locator(".pbar i").evaluate(el => (el as HTMLElement).style.width)).toBe("40%");
-      await expect(known.locator(".bprog")).toContainText("40%");
-      await expect(known.locator(".bprog")).toContainText("self-reported");
+      await expect(known.locator(".sbar i")).toHaveCount(1);
+      await expect(known.locator(".bubble")).not.toContainText("40%");
+      await expect(known.locator(".plate")).toContainText("40%");
+      await expect(known.locator(".plate")).toContainText("self-reported");
       await expect(known).toContainText("Token rotation");
 
       const unknown = page.locator('.station[data-id="agent-nexus"]');
       await expect(unknown.locator(".bubble.b-work")).toBeVisible();
       await expect(unknown).toContainText("Coordinate fleet");
-      await expect(unknown).toContainText("Progress unknown");
+      await expect(unknown).toContainText("PROGRESS UNKNOWN");
       await expect(unknown.locator(".bprog")).toHaveCount(0);
       await expect(unknown.locator(".pbar")).toHaveCount(0);
       await expect(unknown.locator(".bubble")).not.toContainText("0%");
@@ -749,22 +883,28 @@ test.describe("workfloor (isolated harness)", () => {
     expect(label).toContain("Working");
     expect(label).toContain("Token rotation");
     await station.click();
+    const inspect = page.getByLabel("Agent inspector");
+    await expect(inspect).toContainText("Token rotation");
+    await inspect.getByText("Open agent").click();
     await expect(page.getByTestId("harness-opened-agent")).toHaveText("agent-w1");
 
     const attention = page.locator('.station[data-id="agent-a2"]');
     expect(await attention.getAttribute("aria-label")).toContain("Attention");
     await attention.click();
+    await expect(inspect).toContainText("Heartbeat stale");
+    await inspect.getByText("Open agent").click();
     await expect(page.getByTestId("harness-opened-agent")).toHaveText("agent-a2");
 
     // Keyboard: a station is a real button and opens with Enter.
     await station.focus();
     await page.keyboard.press("Enter");
+    await inspect.getByText("Open agent").click();
     await expect(page.getByTestId("harness-opened-agent")).toHaveText("agent-w1");
     await page.keyboard.press("Space");
     await expect(page.getByTestId("harness-opened-agent")).toHaveText("agent-w1");
   });
 
-  test("neon filters dim stations, mark non-matching rooms and toggle back to all",
+  test("neon filters hide unrelated stations, mark non-matching rooms and toggle back to all",
     async ({page}) => {
       await openNeon(page);
 
@@ -773,7 +913,8 @@ test.describe("workfloor (isolated harness)", () => {
       await expect(page.locator('.room[data-zone="Coordination"]')).toHaveClass(/no-match/);
       await expect(page.locator('.room[data-zone="Review"]')).not.toHaveClass(/no-match/);
       await expect(page.locator('.fbtn[data-filter="attention"]')).toHaveAttribute("aria-pressed", "true");
-      // Dimmed stations are inert to the pointer and skipped by keyboard Tab.
+      await expect(page.locator(".station.dim").first()).toBeHidden();
+      // Hidden stations are inert to the pointer and skipped by keyboard Tab.
       expect(await page.locator(".station.dim").first().evaluate(el =>
         getComputedStyle(el).pointerEvents)).toBe("none");
       await expect(page.locator(".station.dim").first()).toHaveAttribute("tabindex", "-1");
@@ -809,8 +950,9 @@ test.describe("workfloor (isolated harness)", () => {
     await expect(unknown).toHaveAttribute("data-state", "unknown");
     await expect(unknown.locator(".bubble")).toHaveCount(0);
     await expect(unknown.locator(".dot")).toHaveCount(1);
+    await expect(unknown.locator(".wf-question")).toHaveText("?");
     expect(await unknown.locator(".pxav").evaluate(el => getComputedStyle(el).filter))
-      .toContain("grayscale");
+      .not.toContain("grayscale");
   });
 
   test("neon stations show 'ON TASK' only when history contains the current task", async ({page}) => {
@@ -854,7 +996,7 @@ test.describe("workfloor (isolated harness)", () => {
       await expect(roleOf("agent-nexus")).toHaveText("COORDINATOR");
       await expect(roleOf("agent-i1")).toHaveText("AGENT");
       expect(await roleOf("agent-w1").evaluate(el => getComputedStyle(el).color))
-        .toBe("rgb(143, 163, 177)");
+        .toBe("rgb(162, 184, 214)");
       expect(await page.locator('.station[data-id="agent-w1"]').getAttribute("aria-label"))
         .toContain("Ops Analyst");
     });
@@ -893,7 +1035,7 @@ test.describe("workfloor (isolated harness)", () => {
       await expect(plateOf("agent-i2").locator(".stext")).toHaveText("COMPLETE");
       await expect(plateOf("agent-w3").locator(".stext")).toHaveText("COMPLETE");
       await expect(plateOf("agent-i1").locator(".stext")).toHaveText("IDLE");
-      await expect(plateOf("agent-a1").locator(".stext")).toHaveText("ATTENTION");
+      await expect(plateOf("agent-a1").locator(".stext")).toHaveText("Run failed");
       await expect(plateOf("agent-o1").locator(".stext")).toHaveText("OFFLINE");
       await expect(plateOf("agent-u1").locator(".stext")).toHaveText("UNKNOWN");
     });
@@ -1874,7 +2016,7 @@ test.describe("workfloor (isolated harness)", () => {
       await page.goto(HARNESS);
       await expect(page.locator(".station")).toHaveCount(12);
       await expect(page.locator(".cd-empty"))
-        .toHaveText("NO MESSAGES YET · RIGHT-CLICK AN AGENT TO SEND ONE");
+        .toHaveText("No messages yet");
       await watchStationFx(page);
 
       state.polls.push([chatItem(1, {kind: "agent_message", from: "agent-w1", to: "agent-w2",
@@ -1951,7 +2093,7 @@ test.describe("workfloor (isolated harness)", () => {
       await expect(line.locator(".msg")).toContainText("Quick note from Ada");
     });
 
-  test("comms dock sits after the legend, CLEAR outside bottom-right, history scrollable, no overflow",
+  test("comms dock sits after the legend, visible CLEAR, history scrollable, no overflow",
     async ({page}) => {
       const initial = Array.from({length: 15}, (_, index) => chatItem(index + 1, {
         kind: "agent_message", from: "agent-w1", to: "agent-w2",
@@ -1995,6 +2137,7 @@ test.describe("workfloor (isolated harness)", () => {
       expect(dockBox).not.toBeNull();
       expect(dockBox!.y).toBeGreaterThanOrEqual(legendBox!.y + legendBox!.height - 1);
 
+      await page.getByText("Expand", {exact: true}).click();
       // History is scrollable, has a honey scrollbar and auto-followed to the newest line.
       const metrics = await page.locator(".comms-dock .cd-lines").evaluate(el => ({
         scrollHeight: el.scrollHeight,
@@ -2011,26 +2154,12 @@ test.describe("workfloor (isolated harness)", () => {
       await expect(page.locator(".comms-dock .cd-line").last()).toContainText("History line 15");
       await expect(page.locator(".cd-jump")).toBeHidden();
 
-      // CLEAR sits right-aligned just outside (below) the dock; the tooltip is below it too.
-      const clearBox = await page.locator(".cd-clear").boundingBox();
-      const tipBox = await page.locator(".comms-tip").boundingBox();
-      expect(clearBox).not.toBeNull();
-      expect(tipBox).not.toBeNull();
-      expect(Math.abs((clearBox!.x + clearBox!.width) - (dockBox!.x + dockBox!.width)))
-        .toBeLessThanOrEqual(5);
-      expect(clearBox!.y).toBeGreaterThanOrEqual(dockBox!.y + dockBox!.height);
-      expect(tipBox!.y).toBeGreaterThanOrEqual(dockBox!.y + dockBox!.height);
-      const overlap = !(tipBox!.x + tipBox!.width <= clearBox!.x
-        || clearBox!.x + clearBox!.width <= tipBox!.x
-        || tipBox!.y + tipBox!.height <= clearBox!.y
-        || clearBox!.y + clearBox!.height <= tipBox!.y);
-      expect(overlap).toBe(false);
-
+      await expect(page.locator(".cd-clear")).toBeInViewport();
       // CLEAR clears the local dock only: the feed history is not re-fetched.
       await page.locator(".cd-clear").click();
       await expect(page.locator(".comms-dock .cd-line")).toHaveCount(0);
       await expect(page.locator(".cd-empty"))
-        .toHaveText("NO MESSAGES YET · RIGHT-CLICK AN AGENT TO SEND ONE");
+        .toHaveText("No messages yet");
       await page.waitForTimeout(700);
       await expect(page.locator(".comms-dock .cd-line")).toHaveCount(0);
 
@@ -2044,7 +2173,7 @@ test.describe("workfloor (isolated harness)", () => {
         const dockRight = await page.locator(".comms-dock")
           .evaluate(el => el.getBoundingClientRect().right);
         expect(dockRight, `dock right edge at ${width}`).toBeLessThanOrEqual(width + 1);
-        const tipRight = await page.locator(".comms-tip")
+        const tipRight = await page.locator(".cd-clear")
           .evaluate(el => el.getBoundingClientRect().right);
         expect(tipRight, `tooltip right edge at ${width}`).toBeLessThanOrEqual(width + 1);
         const linkRight = await page.locator(".wf-standalone-link")

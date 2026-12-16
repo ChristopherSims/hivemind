@@ -209,6 +209,32 @@ thresholds (`online` under 15s, `stale` 15..30s, `offline` at 30s or more), and 
 non-numeric timestamp yields `unknown`; without a run, presence is `offline` if the roster context
 presence is `offline` and `unknown` otherwise.
 
+### Operating the Neon Workfloor
+
+The same controls work in the shell and standalone page. The layout menu remembers
+Balanced, Compact or Immersive in browser storage. Zoom adjusts station size. Fit floor
+resets focus and selects a denser layout for more than 12 agents. Large rosters still
+scroll. Select a room sign to fold it or its focus icon to isolate it. State filters hide
+unrelated desks and return to the top. Select All to restore the floor.
+
+Select a station to inspect its current task, agent reports, edits, screenshots and recent
+state changes. Use **Open agent** or **View task** for the full view. The activity panel
+lists failures first in its attention section and merges dated studio reports, history
+transitions and messages for visible roster members in time order. It displays up to 60
+entries from the bounded feeds. A missing event does not imply inactivity. Recent
+connections draw links to visible peers from the last 30 local messages.
+
+| Shortcut | Action |
+| --- | --- |
+| Ctrl+K, Cmd+K or / | Search rooms, agents and tasks |
+| M | Focus the dock composer |
+| A | Toggle attention |
+| F | Toggle Immersive |
+| Escape | Dismiss the active overlay |
+
+Shortcuts yield to text entry. Use the station's three-dot menu, right-click or Shift+F10
+for quick messaging and agent actions. On narrow screens the inspector is a bottom sheet.
+
 ### Transitions only
 
 `hivemind/workfloor_state.py` records **transitions**, not samples. A row is written to the
@@ -246,7 +272,7 @@ when the description is absent it falls back to `Coordinator` for the nexus hold
 otherwise). Row 2 is the status line (`plateStatus`): `working` with finite self-reported
 progress shows a pixel progress bar and the percentage; `working` with no report shows a
 striped indeterminate bar and `PROGRESS UNKNOWN` (never 0%); a completed task shows `COMPLETE`;
-remaining states show `IDLE`, `ATTENTION`, `OFFLINE` or `UNKNOWN`. When history contains the
+remaining states show `IDLE`, an attention reason, `OFFLINE` or `UNKNOWN`. When history contains the
 current `task_id`, the earliest observed row for that task yields a `ON TASK <age>` elapsed
 label (`taskStartAt` / `taskElapsed`); when no such row exists the duration is omitted rather
 than guessed. The newest state-history row still feeds `in state since <age>` in the station's
@@ -291,6 +317,19 @@ open with the error text for retry or cancel.
 
 ## Workfloor chat
 
+The sticky dock has collapsed, expanded and full conversation sizes. Drag the height slider
+in the expanded desktop view to adjust the space for history. Expand the dock to
+search the latest 120 loaded messages by text or participant and filter by mentions,
+direct messages or agent. Reply selects the sender, or the original destination for an
+operator message. These controls do not change who may read the feed. Clear removes local
+history only. The new count tracks incoming messages while collapsed or filtering.
+
+The recipient selector takes precedence over mentions. Without an explicit recipient,
+the first selected mention is the target, otherwise the message goes to the floor.
+Text, mention chips and pending uploads are held in memory by recipient and composer.
+Leaving the view or changing project or permission scope resets drafts. The server
+still validates the target and claims attachments at send time.
+
 `GET /v1/projects/{id}/workfloor-messages` serves the merged chat feed consumed by the Workfloor
 comms history. `POST /v1/projects/{id}/workfloor-messages` accepts
 `{to?, text?, mentions?, attachments?}`:
@@ -333,7 +372,7 @@ peers, or sign in with a bootstrap credential injected at page load (the
 `window.__HIVEMIND_BOOTSTRAP_TOKEN__` global) without storing it. It loads `GET /v1/projects` to
 verify the requested project id is accessible and shows an "Unknown workspace" error instead of an
 empty floor when it is not. The Workfloor receives a `refreshVersion` counter bumped every 4
-seconds (cleared on unmount), so the floor refreshes without opening a stream. Clicking a station
+seconds (cleared on unmount), so the floor refreshes without opening a stream. Selecting **Open agent** in the inspector
 navigates to `/projects/{project_id}/agents/{agent_id}` in the full shell.
 
 `scripts/serve_ui.py` includes `workfloor.html` in its source staleness check and passes

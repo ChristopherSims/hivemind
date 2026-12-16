@@ -11,13 +11,13 @@ function Harness() {
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [openedAgent, setOpenedAgent] = useState("");
   const [error, setError] = useState("");
-  return <main style={{padding: 12, fontFamily: "system-ui", color: "#e8eef7",
-    background: "#12151c", minHeight: "100vh"}}>
-    <p data-testid="harness-opened-agent">{openedAgent}</p>
+  return <main style={{padding: 0, fontFamily: "system-ui", color: "#e8eef7",
+    background: "#12151c", height: "calc(100dvh - 16px)", display: "flex", flexDirection: "column"}}>
+    <p style={{margin: 0}} data-testid="harness-opened-agent">{openedAgent}</p>
     {error && <p role="alert">{error}</p>}
     <button type="button" data-testid="harness-refresh"
       onClick={() => setRefreshVersion(v => v + 1)}>Refresh</button>
-    <Workfloor project="proj-1" role={harnessRole} refreshVersion={refreshVersion}
+    <Workfloor project="proj-1" projectTitle="Example workspace" role={harnessRole} refreshVersion={refreshVersion}
       permissionKey="perm-1" chatPollMs={150} onError={setError} onOpenAgent={setOpenedAgent}
       overviewHref={window.location.search.includes("overview") ? "/projects/proj-1/board" : undefined} />
   </main>;
