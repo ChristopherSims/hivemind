@@ -28,6 +28,37 @@ Administrators and project human operators can manage teams, policies and grants
 Only administrators get worker controls. Observers and agents do not get the
 Administration tab. The APIs enforce these rules independently of the UI.
 
+## Deleting a workspace
+
+Administrators get a Danger zone / Delete workspace action backed by
+`DELETE /v1/projects/{id}`. The request must send `confirm: true` and the
+current workspace title as `expected_title`. The UI enables the destructive
+button only after the title is typed exactly: there is no trimming, so leading
+or trailing spaces do not match. While `GET /v1/projects` has not resolved the
+shell has no real title to show, so the trigger stays disabled with a
+"Loading workspace details..." note and the dialog cannot open (the project id
+is never sent as `expected_title`). A data directory keeps at least one
+workspace, so deleting the last one is refused with 409
+`last_project_requires_reinit`; re-initialize the data directory instead.
+
+A successful delete removes the workspace's agents and runs (including active
+leases held by runs), board posts, replies and threads plus board reads, tasks,
+assignments and execution records, memories (including extracted claims,
+mirrors and provider imports), principals with their sessions and credentials,
+search/index rows, activity-stream and message-push rows, and graph rows. It
+appends an audit `delete_project` row and reports per-table counts. Retained:
+audit history, the projection journal (titles and ids) and telemetry.
+
+Deleting the workspace that owns the acting administrator's principal removes
+that principal and its sessions as well; the response then carries
+`caller_removed: true`. In that case the UI shows a signed-out notice
+("Workspace deleted. Your credential belonged to it, so sign in again with
+another workspace's credential.") with a "Go to sign in" button that navigates
+to `/`, and it does not re-read `GET /v1/projects` (that request would answer
+401). When `caller_removed` is false or absent, the UI re-reads
+`GET /v1/projects` and navigates to `/`, and still navigates if the re-read
+fails.
+
 ## Safety and limits
 
 The UI uses the existing same-origin session, CSRF protection and authenticated

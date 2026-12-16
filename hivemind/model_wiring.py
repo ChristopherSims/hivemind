@@ -149,7 +149,8 @@ def integration_options(filename):
                       "telemetry", "coordination_policy", "control_capture", "memory_lifecycle",
                       "message_push", "goal_orchestration", "structured_handoffs", "capability_routing",
                       "artifact_contracts", "task_budgets", "activity_stream", "memory_event_bridge",
-                      "blocked_tasks", "worker_provisioning", "native_artifact_verifiers"}:
+                      "blocked_tasks", "worker_provisioning", "native_artifact_verifiers",
+                      "workfloor_state"}:
         raise ValueError("Unknown integration configuration section")
     options = {}
     if "native_artifact_verifiers" in config:
@@ -371,6 +372,13 @@ def integration_options(filename):
     if "review_automation" in config:
         from .review_automation import ReviewPolicy
         options["review_automation"] = {"policy": ReviewPolicy(**config["review_automation"])}
+    if "workfloor_state" in config:
+        item = config["workfloor_state"]
+        allowed = {"enabled", "interval_seconds", "stale_run_after_seconds",
+                   "retention_seconds", "record_history", "reap_stale_runs"}
+        if not isinstance(item, dict) or set(item) - allowed:
+            raise ValueError("Invalid workfloor state configuration")
+        options["workfloor_state"] = dict(item)
     if "verification" in config:
         from .verification import TrustedVerifier
         options["verification"] = {"verifier": TrustedVerifier(**config["verification"])}

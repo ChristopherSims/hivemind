@@ -12,7 +12,7 @@ from typing import Callable
 
 from .storage import Problem
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 
 
 @dataclass(frozen=True)
@@ -131,6 +131,23 @@ def _m9_chat_media_bytes(db) -> None:
     """)
 
 
+def _m10_agent_state_history(db) -> None:
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS agent_state_history(
+          id INTEGER PRIMARY KEY AUTOINCREMENT, project TEXT NOT NULL, agent TEXT NOT NULL,
+          state TEXT NOT NULL, reason TEXT NOT NULL, run_id TEXT, run_status TEXT, presence TEXT,
+          task_id TEXT, progress INTEGER, observed_at REAL NOT NULL)
+    """)
+    db.execute("""
+        CREATE INDEX IF NOT EXISTS agent_state_history_agent
+        ON agent_state_history(project, agent, observed_at)
+    """)
+    db.execute("""
+        CREATE INDEX IF NOT EXISTS agent_state_history_project
+        ON agent_state_history(project, observed_at)
+    """)
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "base_schema", _m1_base_schema),
     Migration(2, "project_case_sensitivity", _m2_project_case_sensitivity),
@@ -141,6 +158,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(7, "chat_image_bytes", _m7_chat_image_bytes),
     Migration(8, "chat_file_bytes", _m8_chat_file_bytes),
     Migration(9, "chat_media_bytes", _m9_chat_media_bytes),
+    Migration(10, "agent_state_history", _m10_agent_state_history),
 )
 
 

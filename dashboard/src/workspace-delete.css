@@ -1,0 +1,173 @@
+/* Danger zone + typed-confirm delete dialog. Every rule is scoped under .wf-del so
+   nothing leaks into the rest of Administration. Tokens come from tokens.css. */
+.wf-del {
+  margin-top: 20px;
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  border-color: var(--danger-border);
+}
+.wf-del-eyebrow {
+  margin: 0;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 1.4px;
+  color: var(--danger);
+}
+.wf-del h2 {
+  margin: 0;
+  font-size: 17px;
+  letter-spacing: -.3px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.wf-del-copy {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.wf-del-inventory,
+.wf-del-wiped {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.wf-del-inventory li + li,
+.wf-del-wiped li + li { margin-top: 2px; }
+.wf-del-guard {
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--warning-border);
+  border-radius: var(--radius-control);
+  background: var(--warning-surface);
+  color: var(--warning);
+  font-size: 12px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.wf-del-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
+}
+.wf-del-trigger,
+.wf-del-confirm {
+  min-height: var(--control-height);
+  padding: 10px 18px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--danger-border);
+  background: var(--danger-surface);
+  color: var(--danger);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: normal;
+}
+.wf-del-trigger:hover:not(:disabled),
+.wf-del-confirm:hover:not(:disabled) {
+  background: var(--danger-border);
+  color: var(--text);
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-card);
+}
+.wf-del-cancel {
+  min-height: var(--control-height);
+  padding: 10px 18px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--raised) 34%, var(--surface));
+  color: var(--text);
+  font-size: 12px;
+  white-space: normal;
+}
+.wf-del-cancel:hover:not(:disabled) {
+  background: var(--raised);
+  border-color: var(--border-strong);
+}
+
+/* Modal */
+.wf-del-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: var(--overlay);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.wf-del-dialog {
+  width: min(560px, 100%);
+  min-width: 0;
+  max-height: calc(100dvh - 40px);
+  overflow-y: auto;
+  display: grid;
+  gap: 12px;
+  padding: 24px;
+  border: 1px solid var(--danger-border);
+  border-radius: var(--radius-tile);
+  background: var(--surface);
+  background-image: var(--grad-panel);
+  box-shadow: var(--shadow-popover);
+  color: var(--text);
+}
+.wf-del-field {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.wf-del-expected-line { margin: 0; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.wf-del-expected {
+  display: inline-block;
+  max-width: 100%;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--raised);
+  color: var(--text);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.wf-del-field input {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  padding: 11px 13px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--raised) 38%, var(--surface));
+  color: var(--text);
+}
+.wf-del-field input:focus { border-color: var(--danger-border); }
+.wf-del-hint { font-size: 11px; color: var(--muted); line-height: 1.6; }
+.wf-del-alert {
+  border: 1px solid var(--danger-border);
+  border-radius: var(--radius-control);
+  background: var(--danger-surface);
+  color: var(--danger);
+  padding: 12px;
+  font-size: 12px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 800px) {
+  .wf-del-backdrop { padding: 12px; align-items: start; }
+  .wf-del-dialog { padding: 18px; max-height: calc(100dvh - 24px); }
+}
+@media (max-width: 560px) {
+  .wf-del-actions { flex-direction: column-reverse; align-items: stretch; }
+  .wf-del-trigger, .wf-del-confirm, .wf-del-cancel { width: 100%; }
+}

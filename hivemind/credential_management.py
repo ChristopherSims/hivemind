@@ -55,6 +55,7 @@ from fastapi import Depends, Header, Query, Request
 from pydantic import Field
 
 from . import models as m
+from .agent_activity import last_seen_at
 from .storage import Problem, canonical, digest, now, uid
 
 # Roles that exist in the canonical ``principals`` table.
@@ -309,11 +310,14 @@ class CredentialManagement:
             body = json.loads(row["body"])
             if body.get("status") != "running":
                 continue
-            gap = stamp - body.get("last_seen_at", 0)
+            seen = last_seen_at(body)
+            gap = None if seen is None else stamp - seen
             runs.append({
                 "run_id": body["id"],
-                "presence": "offline" if gap >= OFFLINE_AFTER else "stale" if gap >= STALE_AFTER else "online",
-                "last_seen_at": body.get("last_seen_at"),
+                "presence": ("unknown" if gap is None else
+                             "offline" if gap >= OFFLINE_AFTER else
+                             "stale" if gap >= STALE_AFTER else "online"),
+                "last_seen_at": seen,
             })
         return runs[:MAX_IMPACT_RUNS], len(runs) > MAX_IMPACT_RUNS
 

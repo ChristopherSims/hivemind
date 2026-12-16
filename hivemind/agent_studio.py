@@ -421,6 +421,7 @@ def studio_snapshot(app, service, principal, project_id, now=None):
             "display_name": agent.get("display_name"),
             "base_color_token": agent.get("base_color_token"),
             "effective_role": "nexus" if coordinator == agent_id else "worker",
+            "zone": agent.get("zone"),
             "description": agent.get("description"),
             "status": agent.get("status", "idle"),
             "presence": _presence((run or {}).get("last_seen_at"), stamp) if run else

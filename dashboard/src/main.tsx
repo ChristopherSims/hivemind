@@ -671,6 +671,18 @@ function App() {
     await refreshSnapshot.current();
   }
 
+  // Workspace delete for a caller whose credential survives: the DELETE removed another
+  // workspace, so re-read GET /v1/projects and then navigate to "/" to drop all in-memory state
+  // for the deleted one. If the credential belonged to the deleted workspace, the backend
+  // removed that principal and its sessions too; GET /v1/projects would answer 401 and the shell
+  // would land on the sign-in screen. WorkspaceDelete detects `caller_removed` and shows its own
+  // signed-out notice instead of calling this handler.
+  async function reloadAfterWorkspaceDelete() {
+    try { await api<Project[]>("projects"); }
+    catch { /* still navigate below; the shell re-runs its handshake and lands on sign-in if the session is gone */ }
+    window.location.assign("/");
+  }
+
   function name(id: string) {
     const person = agents.find(a => a.id === id);
     return <button className={`agent-name ${agentAppearance(person)}`}
@@ -1068,6 +1080,9 @@ function App() {
       : tab === "administration" && ["admin", "human"].includes(role)
         ? <ErrorBoundary name="Administration"><Suspense fallback={<p className="muted">Loading administration…</p>}>
           <Administration key={project} project={project} role={role} agents={agents}
+            projectTitle={projects.find(item => item.id === project)?.title}
+            projectsCount={projects.length}
+            onWorkspaceDeleted={reloadAfterWorkspaceDelete}
             refreshVersion={timelineReload}
             onBeforeSelfMutation={suspendSelfSession} onSelfRotation={resumeSelfSession}
             onSelfRevocation={finishSelfRevocation}

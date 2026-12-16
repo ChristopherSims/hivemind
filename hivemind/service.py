@@ -4,6 +4,7 @@ import random
 import time
 
 from . import models as m
+from .agent_activity import last_seen_at
 from .models import CHAT_FILE_MAX_BYTES, CHAT_IMAGE_MAX_BYTES
 from .storage import Problem, canonical, digest, now, searchable, uid
 
@@ -163,8 +164,9 @@ class Service:
             old = self.store.get(prior["run_id"], principal, "run")
             if old["agent_id"] != run["agent_id"]:
                 raise Problem("task_assigned_elsewhere", 403)
+            seen = last_seen_at(old)
             if not request.recover or (old["id"] != run["id"] and old["status"] not in TERMINAL
-                                      and old["last_seen_at"] > time.time() - 30):
+                                      and (seen is None or seen > time.time() - 30)):
                 raise Problem("task_execution_active")
         elif request.recover:
             raise Problem("no_execution_to_recover")
@@ -1613,7 +1615,7 @@ class Service:
         all_agents = self.store.list("agent", project, principal, 1000)
         runs = self.store.list("run", project, principal, 1000)
         active = {r["agent_id"] for r in runs if r["status"] not in TERMINAL and
-                  time.time() - r["last_seen_at"] <= 30}
+                  (seen := last_seen_at(r)) is not None and time.time() - seen <= 30}
         eligible = {a["id"]: a for a in all_agents if not selector.active_only or a["id"] in active}
         explicit = [a for a in selector.agent_ids or [] if a in eligible]
         semantic = []

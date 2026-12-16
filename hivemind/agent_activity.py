@@ -1,11 +1,29 @@
 """Current, authorized activity roster; reported status is not process attestation."""
 import json
+import math
 import time
 
 from .storage import Problem
 
 MAX_RUNS_PER_AGENT = 32
 TERMINAL = {"completed", "failed", "cancelled"}
+
+
+def last_seen_at(run) -> float | None:
+    """Safe ``last_seen_at`` accessor for a run body.
+
+    Returns the timestamp only when it is a finite numeric value (never a bool);
+    a missing, non-numeric or non-finite value yields ``None`` so presence is
+    ``unknown`` rather than an exception or a fabricated age.
+    """
+    if not isinstance(run, dict):
+        return None
+    value = run.get("last_seen_at")
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    if not math.isfinite(value):
+        return None
+    return value
 
 
 def activity_roster(service, principal, project_id):
@@ -54,10 +72,12 @@ def activity_roster(service, principal, project_id):
             if summary is None and (task is not None or not task_id):
                 reported = run.get("summary") or {}
                 summary, origin = reported.get("text"), reported.get("origin")
-            gap = now - run.get("last_seen_at", 0)
+            seen = last_seen_at(run)
+            gap = None if seen is None else now - seen
             runs.append({"run_id": run["id"], "status": run["status"],
-                         "presence": "offline" if gap >= 30 else "stale" if gap >= 15 else "online",
-                         "last_seen_at": run.get("last_seen_at"), "current_task": task,
+                         "presence": ("unknown" if gap is None else
+                                      "offline" if gap >= 30 else "stale" if gap >= 15 else "online"),
+                         "last_seen_at": seen, "current_task": task,
                          "summary": summary, "summary_origin": origin})
         # Prefer a task-bearing live run, then another live run, then latest terminal.
         current = next((r for r in runs if r["current_task"]), None)

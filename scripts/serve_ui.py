@@ -197,6 +197,37 @@ def npm_command(*args: str) -> list[str] | None:
     return [npm, *args]
 
 
+def seed_example_workspace(directory: Path) -> None:
+    """Seed the example workspace on a fresh dev store unless ``HIVEMIND_EXAMPLE=0``.
+
+    Runs before the server starts. Only a fresh store (freshly initialized: one project, no
+    agents or other non-board rows, no demo marker) is seeded, so an existing dev store with
+    real agents is never modified. The seed is idempotent, so a second start adds nothing. Any
+    failure is reported as a warning and never blocks serving.
+    """
+    if os.environ.get("HIVEMIND_EXAMPLE", "1") == "0":
+        return
+    try:
+        from hivemind.example_workspace import is_fresh_store, seed_example
+        from hivemind.storage import Store
+        store = Store(directory)
+        try:
+            if not is_fresh_store(store):
+                print("Workspace is not a fresh dev store; leaving it unchanged.", flush=True)
+                return
+        finally:
+            store.close()
+        summary = seed_example(directory)
+        if summary.get("seeded"):
+            print(f"Seeded the example workspace ({summary.get('agents', 0)} demo agents). "
+                  "Every seeded row is marked demo: true.", flush=True)
+        else:
+            print("Example workspace already seeded; leaving it unchanged.", flush=True)
+    except Exception as error:
+        print(f"Could not seed the example workspace "
+              f"({type(error).__name__}: {error}); continuing without it.", file=sys.stderr)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Build the dashboard when it is stale, then serve it with the UI enabled.")
@@ -260,6 +291,10 @@ def main(argv: list[str] | None = None) -> int:
     if str(ROOT) not in sys.path:
         sys.path.insert(0, str(ROOT))
     os.environ.setdefault("HF_HOME", str(directory / "models"))
+
+    # The dev dashboard looks alive out of the box: a clearly-labelled demo roster is seeded
+    # into the workspace unless HIVEMIND_EXAMPLE=0 (see seed_example_workspace above).
+    seed_example_workspace(directory)
 
     from hivemind.api import create_app
     from hivemind.indexes import Gemma

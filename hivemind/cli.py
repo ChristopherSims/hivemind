@@ -87,6 +87,11 @@ def main():
     issue.add_argument("--capture-authority", action="store_true")
     issue.add_argument("--out", required=True)
     sub.add_parser("download-model")
+    seed_parser = sub.add_parser(
+        "seed-example", help="seed a clearly-labelled example workspace into the data dir")
+    seed_parser.add_argument(
+        "--force", action="store_true",
+        help="seed even when the store already contains agents or other real rows")
     sub.add_parser("backup")
     sub.add_parser("rebuild-indexes")
     projections = sub.add_parser("rebuild-projections", help="Offline event-only SQL projection maintenance")
@@ -600,6 +605,16 @@ def main():
                 webbrowser.open(f"http://127.0.0.1:{args.port}/")
             from .serving import serve
             serve(app, host=args.host, port=args.port)
+        elif args.command == "seed-example":
+            from .example_workspace import seed_example
+            if not (directory / "owner.json").exists():
+                raise ValueError("Initialize the data directory first")
+            store = Store(directory)
+            try:
+                summary = seed_example(store, force=args.force)
+            finally:
+                store.close()
+            print(json.dumps(summary))
         elif args.command == "backup":
             import sqlite3
             store = Store(directory)

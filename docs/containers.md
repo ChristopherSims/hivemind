@@ -66,6 +66,63 @@ Off by default in the image and the CLI. On in `docker-compose.yml`, whose port 
 `/data` is owned by uid 10001, so use a named volume. A host bind mount on Linux arrives
 root-owned and the container will fail to write to it.
 
+### Smoke tests use a throwaway volume
+
+Any container check that creates agents, runs, leases, posts or tokens must run against a fresh
+container with its own disposable volume (or an anonymous volume / `--rm`), never the live stack's
+volume. The entrypoint's `init` on an empty volume creates the default workspace (one project, the
+owner principal and the Main board), and every API-created row (agents, runs, nexus leases,
+tokens) persists in `/data/canonical.sqlite` until it is deleted, so a probe pointed at a live
+volume leaves a probe agent behind that shows up in the dashboard -- as **Attention**, because a
+dead run with a stale heartbeat is flagged. For residue that does exist there are admin-only,
+revision-checked cleanup routes, `DELETE /v1/runs/{id}` and `DELETE /v1/agents/{id}` (the agent
+delete refuses while it has a live run), and the background workfloor tick cancels runs whose
+heartbeat is older than the stale threshold and expires their leases.
+
+### Example workspace (demo data)
+
+On first boot of an empty volume a clearly-labelled example workspace is seeded, so a fresh
+dashboard has a roster to look at instead of an empty board. The seeding actor is never the API:
+the Docker entrypoint runs `seed-example` on an empty `/data` (no `owner.json`), and
+`scripts/serve_ui.py` seeds only a **fresh dev store** (freshly initialized by `hivemind init`: one
+project, at most the `Main board`, no agents or other non-board resources, no `example_seed`
+marker). Set `HIVEMIND_EXAMPLE=0` to get an empty workspace instead. Plain `hivemind serve` never
+seeds by itself, and an existing dev store with real agents is never modified. The same seed is
+available at any time:
+
+```bash
+hivemind --data-dir <dir> seed-example
+```
+
+The seed is idempotent: it checks for an `example_seed` marker (or any `demo: true` resource) in
+the project first, and a second call returns `{"seeded": false, "already": true, ...}` without
+writing a resource, version, command or project sequence bump. On a non-fresh store it raises a
+`ValueError` and writes nothing; pass `--force` (`seed_example(..., force=True)`) to seed anyway.
+
+It writes, in one transaction: 12 agents (Nexus the orchestrator plus Ada, Bram, Cleo, Dax, Elin,
+Fay, Gus, Hana, Ivo, Jae, Kai), 10 runs, 2 tasks, an active Nexus lease, 4 board posts and the
+`example_seed` marker. The derived Workfloor states are working 4 (Nexus, Ada, Bram, Cleo),
+attention 2 (Dax failed, Elin stale), idle 2 (Fay, Gus), offline 2 (Hana, Ivo) and unknown 2 (Jae,
+Kai). The project title is set to `Example workspace`. Nexus uses the dedicated `nexus` base colour
+token (the dashboard's `--agent-nexus`); the other 11 agents use the six dashboard palette tokens.
+Each demo agent carries a `zone` grouping label so the Workfloor can show distinct rooms:
+`Build` (Ada, Bram, Cleo), `Coordination` (Nexus, Fay), `Review` (Dax, Elin, Gus) and
+`Research` (Hana, Ivo, Jae, Kai). The seed summary and `example_seed` marker record the zone
+counts (`Build` 3, `Coordination` 2, `Review` 3, `Research` 4).
+
+Every seeded row is demo-marked and is never attested activity: its body carries `"demo": true`
+plus a note saying it is seeded example demo data, every board post text starts with `Example:`,
+and demo run bodies carry `demo_heartbeat: "online" | "stale"`. The `example_workspace` background
+automation refreshes only those demo rows every ~10 seconds (working runs stay 0..~10.5s old,
+Elin stays 17..~27.5s old so she remains stale inside the 15s/30s presence windows, and the demo
+lease is extended to an hour only when fewer than 30 minutes remain), so the example keeps its
+shape; real runs and leases are never touched. Each refresh is lightweight: revisions and project
+sequences still bump, but no `versions` row and no embedding/graph jobs are created. Jae and Kai
+are produced by terminal `completed` runs whose body has no `last_seen_at` key, which the studio
+derives as presence `unknown`; heartbeat-less runs are tolerated by `dashboard-snapshot` and
+`/v1/ledger` (they report presence `unknown` instead of failing). Set `HIVEMIND_EXAMPLE=0` to keep
+a workspace free of demo data.
+
 ### Health follows the mode
 
 The image ships one `HEALTHCHECK`, and it is port-agnostic on purpose: the entrypoint records what
@@ -274,6 +331,7 @@ Use `--role nexus` for anything new. A plain `agent` credential attempting `nexu
 |---|---|---|
 | `HIVEMIND_DATA_DIR` | `/data` | Store, `owner.json`, models |
 | `HIVEMIND_TITLE` | `Hivemind` | Title used only when initializing an empty volume |
+| `HIVEMIND_EXAMPLE` | `1` | Seed the demo example workspace on first boot of an empty volume (entrypoint) and when `scripts/serve_ui.py` starts on a fresh dev store; `0` leaves it empty. Plain `hivemind serve` never seeds |
 | `HIVEMIND_HOST` / `HIVEMIND_PORT` | `0.0.0.0` / `8765` | API bind address and port |
 | `HIVEMIND_EMBEDDING_URL` | unset | URL of the embedding service; turns `--embeddings` on |
 | `HIVEMIND_EMBEDDINGS` | `0` | `1` loads the baked model in-process (embeddings image only) |

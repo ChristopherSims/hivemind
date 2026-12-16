@@ -1,12 +1,13 @@
-import {expect, test, type Page} from "@playwright/test";
+import {expect, test, type ElementHandle, type Page, type Route} from "@playwright/test";
 import {readFileSync} from "node:fs";
 import {resolve} from "node:path";
 import {
-  buildRooms, filterMatches, pixelSprite, readWorkfloorTheme, roomName, ringFraction,
-  sortCards, stateCounts, workfloorCard, workfloorState, writeWorkfloorTheme,
-  WORKFLOOR_STATES, WORKFLOOR_THEME_KEY,
+  buildRooms, deskSprite, filterMatches, NEON_WINDOW_DEFAULT, NEON_WINDOW_PLAN, pixelSprite,
+  readWorkfloorTheme, roomName, ringFraction, sortCards, spriteRects, stateCounts, stateSince,
+  windowPlan, workfloorCard, workfloorState, writeWorkfloorTheme,
+  WORKFLOOR_STATES, WORKFLOOR_THEME_KEY, type WorkfloorHistoryRow,
 } from "../src/workfloor-model";
-import type {StudioAgent} from "../src/agent-studio";
+import type {StudioAgent, StudioSnapshot} from "../src/agent-studio";
 
 function agent(over: Partial<StudioAgent>): StudioAgent {
   return {
@@ -45,7 +46,7 @@ test("cards never invent progress, ETA or tokens", () => {
   expect("eta" in known).toBe(false);
 });
 
-test("rooms: coordination first, studio second, generic when empty", () => {
+test("rooms: zoneless fallback keeps coordination then studio", () => {
   const workers = [agent({id: "w1"}), agent({id: "w2"})];
   const nexus = agent({id: "n1", effective_role: "nexus", presence: "offline"});
   expect(roomName(nexus)).toBe("Coordination");
@@ -55,6 +56,75 @@ test("rooms: coordination first, studio second, generic when empty", () => {
   const counts = stateCounts(buildRooms([...workers, nexus]));
   expect(counts.idle).toBe(2);
   expect(counts.offline).toBe(1);
+});
+
+test("roomName: an explicit zone wins over role, blank zone falls back", () => {
+  // An explicit zone wins even for the nexus holder.
+  expect(roomName(agent({effective_role: "nexus", zone: "Coordination"}))).toBe("Coordination");
+  expect(roomName(agent({effective_role: "nexus", zone: "Build"}))).toBe("Build");
+  expect(roomName(agent({zone: "Platform"}))).toBe("Platform");
+  // Zone is trimmed; whitespace-only or empty zones fall back to the role rule.
+  expect(roomName(agent({zone: "  Research  "}))).toBe("Research");
+  expect(roomName(agent({effective_role: "nexus", zone: "   "}))).toBe("Coordination");
+  expect(roomName(agent({zone: "   "}))).toBe("Studio");
+  expect(roomName(agent({zone: ""}))).toBe("Studio");
+  expect(roomName(agent({zone: null}))).toBe("Studio");
+});
+
+test("buildRooms: zoned roster orders Build, Coordination, Review, Research with counts 3/2/3/4", () => {
+  const roster = [
+    agent({id: "ada", zone: "Build", run_id: "r", run_status: "running", presence: "online"}),
+    agent({id: "bram", zone: "Build", run_id: "r", run_status: "running", presence: "online"}),
+    agent({id: "cleo", zone: "Build", run_id: "r", run_status: "running", presence: "online"}),
+    agent({id: "nexus", effective_role: "nexus", zone: "Coordination", run_id: "r", run_status: "running", presence: "online"}),
+    agent({id: "fay", zone: "Coordination"}),
+    agent({id: "dax", zone: "Review", status: "failed", presence: "offline"}),
+    agent({id: "elin", zone: "Review", run_id: "r", run_status: "running", presence: "stale"}),
+    agent({id: "gus", zone: "Review"}),
+    agent({id: "hana", zone: "Research", presence: "offline"}),
+    agent({id: "ivo", zone: "Research", presence: "offline"}),
+    agent({id: "jae", zone: "Research", presence: "unknown"}),
+    agent({id: "kai", zone: "Research", presence: "unknown"}),
+  ];
+  const rooms = buildRooms(roster);
+  expect(rooms.map(r => r.name)).toEqual(["Build", "Coordination", "Review", "Research"]);
+  expect(rooms.map(r => r.cards.length)).toEqual([3, 2, 3, 4]);
+  // Cards are state-sorted inside each room: working -> attention -> idle -> offline -> unknown.
+  expect(rooms[0].cards.map(c => c.state)).toEqual(["working", "working", "working"]);
+  expect(rooms[1].cards.map(c => c.state)).toEqual(["working", "idle"]);
+  expect(rooms[2].cards.map(c => c.state)).toEqual(["attention", "attention", "idle"]);
+  expect(rooms[3].cards.map(c => c.state)).toEqual(["offline", "offline", "unknown", "unknown"]);
+  const counts = stateCounts(rooms);
+  expect(counts).toEqual({working: 4, attention: 2, idle: 2, offline: 2, unknown: 2});
+});
+
+test("buildRooms: custom zones sort alphabetically after the known rooms", () => {
+  const rooms = buildRooms([
+    agent({id: "z1", zone: "Zeta"}),
+    agent({id: "s1", zone: "Studio"}),
+    agent({id: "a1", zone: "Alpha"}),
+    agent({id: "b1", zone: "Build"}),
+    agent({id: "r1", zone: "Review"}),
+  ]);
+  expect(rooms.map(r => r.name)).toEqual(["Build", "Review", "Studio", "Alpha", "Zeta"]);
+});
+
+test("buildRooms: unknown or blank zones fall back to Coordination/Studio", () => {
+  const nexus = agent({id: "n1", effective_role: "nexus", zone: "  "});
+  const worker = agent({id: "w1", zone: ""});
+  const rooms = buildRooms([worker, nexus]);
+  expect(rooms.map(r => r.name)).toEqual(["Coordination", "Studio"]);
+  expect(rooms[0].cards.map(c => c.id)).toEqual(["n1"]);
+  expect(rooms[1].cards.map(c => c.id)).toEqual(["w1"]);
+});
+
+test("workfloorCard maps zone: trimmed non-empty string else null", () => {
+  expect(workfloorCard(agent({zone: " Build "})).zone).toBe("Build");
+  expect(workfloorCard(agent({zone: "Research"})).zone).toBe("Research");
+  expect(workfloorCard(agent({zone: "   "})).zone).toBeNull();
+  expect(workfloorCard(agent({zone: ""})).zone).toBeNull();
+  expect(workfloorCard(agent({zone: null})).zone).toBeNull();
+  expect(workfloorCard(agent({})).zone).toBeNull();
 });
 
 test("cards sort working -> attention -> idle -> offline -> unknown inside a room", () => {
@@ -89,11 +159,102 @@ test("workfloor theme defaults to studio and round-trips through storage", () =>
   expect(() => writeWorkfloorTheme(throwing, "neon")).not.toThrow();
 });
 
-test("pixel sprites are deterministic per agent id and 8x8", () => {
+test("stateSince keeps the newest finite observed_at per agent in any row order", () => {
+  expect(stateSince([])).toEqual({});
+
+  const row = (agent_id: string, observed_at: number): WorkfloorHistoryRow => ({
+    agent_id, state: "working", reason: "run_running", run_id: "run-x", run_status: "running",
+    presence: "online", task_id: "task-x", progress: 40, observed_at,
+  });
+
+  expect(stateSince([row("a", 100), row("a", 300), row("a", 200)])).toEqual({a: 300});
+  expect(stateSince([row("a", 200), row("b", 50), row("a", 150), row("b", 250)]))
+    .toEqual({a: 200, b: 250});
+  // A single row per agent is kept as-is.
+  expect(stateSince([row("a", 12.5)])).toEqual({a: 12.5});
+  // Non-finite observed_at values are ignored, even when they are the only row for an agent.
+  expect(stateSince([
+    row("a", 100),
+    row("a", Number.NaN),
+    row("a", Number.POSITIVE_INFINITY),
+    row("b", Number.NEGATIVE_INFINITY),
+  ])).toEqual({a: 100});
+});
+
+test("pixel people sprites are deterministic per agent id, 10x11 mockup sprites, varied across a roster", () => {
   const a = pixelSprite("agent-1");
   expect(a).toEqual(pixelSprite("agent-1"));
-  expect(a).toHaveLength(8);
-  for (const row of a) expect(row).toHaveLength(8);
+  expect(a.rows).toHaveLength(11);
+  for (const row of a.rows) expect(row).toHaveLength(10);
+
+  const allowed = new Set([".", "h", "H", "b", "s", "e", "g", "m", "c"]);
+  for (const row of a.rows) for (const ch of row) expect(allowed.has(ch)).toBe(true);
+
+  // Every person has hair, skin, a mouth and a shirt; eyes or glasses cover the face.
+  const chars = new Set(a.rows.join(""));
+  for (const ch of ["h", "s", "m", "c"]) expect(chars.has(ch)).toBe(true);
+  expect(chars.has("e") || chars.has("g")).toBe(true);
+
+  // Palette mirrors the mockup's avatarPal: hair takes the card's --wf-agent colour,
+  // light/dark shades are color-mixes of it, and skin/shirt are solid hexes.
+  expect(a.palette.h).toContain("var(--wf-agent");
+  expect(a.palette.H).toContain("color-mix");
+  expect(a.palette.b).toContain("color-mix");
+  expect(a.palette.s).toMatch(/^#[0-9a-f]{6}$/);
+  expect(a.palette.c).toMatch(/^#[0-9a-f]{6}$/);
+  expect(["#3f5bd0", "#237a68", "#6a4bb4", "#b54a47", "#4a7a30", "#9c4580"]).toContain(a.palette.c);
+
+  // A 12-agent roster must not be clones: more than one head variant, skin and shirt appear.
+  const roster = Array.from({length: 12}, (_, index) => pixelSprite(`agent-w${index + 1}`));
+  const variants = new Set(roster.map(sprite => sprite.rows.slice(0, 8).join("\n")));
+  const skins = new Set(roster.map(sprite => sprite.palette.s));
+  const shirts = new Set(roster.map(sprite => sprite.palette.c));
+  expect(variants.size).toBeGreaterThan(1);
+  expect(skins.size).toBeGreaterThan(1);
+  expect(shirts.size).toBeGreaterThan(1);
+});
+
+test("the neon desk sprite is the mockup 14x6 monitor and keyboard in the agent colour", () => {
+  const desk = deskSprite();
+  expect(desk.rows).toHaveLength(6);
+  for (const row of desk.rows) expect(row).toHaveLength(14);
+  expect(desk.palette.l).toBe("#e6b878");
+  expect(desk.palette.D).toBe("#7a5442");
+  expect(desk.palette.k).toBe("#0a0e1e");
+  expect(desk.palette.g).toContain("var(--wf-agent");
+  // The screen glyph is present on the desk row and takes the agent colour.
+  expect(desk.rows[4]).toContain("gg");
+});
+
+test("spriteRects run-length merges rows and never renders dots", () => {
+  expect(spriteRects(["..hh..", "s.ss.s"], {h: "#111111", s: "#222222"})).toEqual([
+    {x: 2, y: 0, w: 2, fill: "#111111"},
+    {x: 0, y: 1, w: 1, fill: "#222222"},
+    {x: 2, y: 1, w: 2, fill: "#222222"},
+    {x: 5, y: 1, w: 1, fill: "#222222"},
+  ]);
+  // A glyph missing from the palette falls back to the mockup's magenta, never omitted.
+  expect(spriteRects(["x"], {})).toEqual([{x: 0, y: 0, w: 1, fill: "#ff00ff"}]);
+  // Merging matches the mockup sprite(): one rect per horizontal run.
+  const desk = spriteRects(deskSprite().rows, deskSprite().palette);
+  expect(desk.length).toBeGreaterThan(0);
+  expect(desk.length).toBeLessThan(6 * 14);
+});
+
+test("window plans are data-driven per zone with Research mapped to Discovery and a default", () => {
+  for (const zone of ["Build", "Coordination", "Review", "Research", "Discovery"]) {
+    expect(windowPlan(zone)).toHaveLength(4);
+    expect(windowPlan(zone)).toBe(NEON_WINDOW_PLAN[zone]);
+  }
+  // Build's right-far window is the only dark one; Coordination has three lit windows.
+  expect(windowPlan("Build").filter(win => win.lit)).toHaveLength(3);
+  expect(windowPlan("Build").find(win => win.side === "right" && win.offset === 64)?.lit).toBe(false);
+  expect(windowPlan("Coordination").filter(win => win.lit)).toHaveLength(3);
+  // Research has no mockup zone of its own: it uses the Discovery plan.
+  expect(windowPlan("Research")).toEqual(windowPlan("Discovery"));
+  // Studio and any unknown room name fall back to the default plan instead of throwing.
+  expect(windowPlan("Studio")).toBe(NEON_WINDOW_DEFAULT);
+  expect(windowPlan("Some Future Zone")).toBe(NEON_WINDOW_DEFAULT);
 });
 
 /**
@@ -144,4 +305,193 @@ test("the theme choice persists across reload and the URL reload boots the shell
 
   await page.locator(".wf-theme button", {hasText: "Studio"}).click();
   await expect(page.locator(".workfloor")).toHaveAttribute("data-wf-theme", "studio");
+});
+
+/* ---------------------------------------------------------------------------------------
+ * Vertical scrolling regression.
+ *
+ * The Workfloor renders straight into the shell's fixed-height flex column (`.workspace`),
+ * which does not scroll on desktop. Every other view owns its vertical scroller
+ * (`.timeline`, `.memory-workspace`, `.admin-workspace` use flex:1/min-height:0/overflow:auto).
+ * `.workfloor { overflow: hidden }` instead clipped tall rosters and, because an overflow
+ * scroll container's automatic minimum size is 0, shrank the section to the pane so neither
+ * the section, `.workspace` nor the document could scroll. The fixture has 3 agents, so this
+ * stubs a 24-agent roster to make the overflow unambiguous at every test viewport.
+ *
+ * The test does not hard-code which element scrolls: on the desktop shell that is the
+ * Workfloor section (flex:1/min-height:0/overflow-y:auto, like .admin-workspace), while at
+ * <=800px the shell's auto-height grid makes the document the scroller (like every other
+ * tab). It resolves the nearest real scroll container and drives the wheel and PageDown
+ * against it, so a fix that moves the scroller still satisfies the contract and the old
+ * `overflow: hidden` CSS fails it.
+ * ------------------------------------------------------------------------------------- */
+
+const STUDIO_ROUTE = "**/v1/projects/*/agent-studio*";
+const HISTORY_ROUTE = "**/v1/projects/*/workfloor-state-history*";
+
+function snapshot(agents: StudioAgent[]): StudioSnapshot {
+  return {
+    project_id: "proj-1",
+    generated_at: Math.floor(Date.now() / 1000),
+    scope: "project",
+    authority: "server",
+    presence_basis: "heartbeat_last_seen_at",
+    presence_thresholds_seconds: {online_within: 60, stale_within: 300},
+    limits: {agents: 200, assignments: 200, activity: 50, edits: 50},
+    truncated: {agents: false, assignments: false, activity: false, edits: false},
+    counts: {
+      agents: agents.length,
+      online_agents: agents.filter(item => item.presence === "online").length,
+      active_runs: agents.filter(item => item.run_id !== null && item.run_status === "running").length,
+      assignments: 0,
+      tasks_by_status: {},
+    },
+    agents,
+    assignments: [],
+    recent_activity: [],
+    recent_edits: [],
+    recent_screenshots: [],
+    preview: {mode: "operator_configured", authority: "client", note: "stubbed for scroll test"},
+    honesty: {},
+    snapshot_cursor: "cursor-1",
+  };
+}
+
+/** One coordinator (Coordination room) plus 23 workers (Studio room): taller than any viewport. */
+function tallRoster(): StudioAgent[] {
+  const nexus = agent({
+    id: "agent-nexus", display_name: "Nexus", effective_role: "nexus",
+    status: "active", presence: "online", run_id: "run-x", run_status: "running",
+    current_task: {id: "task-nexus", title: "Coordinate fleet", status: "running",
+      progress: null, summary: null},
+  });
+  const workers = Array.from({length: 23}, (_, index) => agent({
+    id: `agent-w${index + 1}`, display_name: `Worker ${index + 1}`,
+    status: "active", presence: "online", run_id: "run-x", run_status: "running",
+    current_task: {id: `task-w${index + 1}`, title: `Token rotation ${index + 1}`,
+      status: "running", progress: 40, summary: null},
+    current_tool: {name: "pytest", state: "active"},
+  }));
+  return [nexus, ...workers];
+}
+
+async function stubRoster(page: Page, project: string) {
+  await page.route(STUDIO_ROUTE, (route: Route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({data: snapshot(tallRoster())}),
+  }));
+  await page.route(HISTORY_ROUTE, (route: Route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({data: {
+      project_id: project, generated_at: Math.floor(Date.now() / 1000), states: [],
+    }}),
+  }));
+}
+
+/**
+ * The nearest vertically scrollable element at or above the Workfloor, or the page's
+ * scrolling element if the view itself is not a scroller (the old behaviour).
+ */
+async function workfloorScroller(page: Page): Promise<ElementHandle<HTMLElement>> {
+  const handle = await page.evaluateHandle(() => {
+    let node: HTMLElement | null = document.querySelector(".workfloor");
+    while (node) {
+      const style = getComputedStyle(node);
+      if (/(auto|scroll)/.test(style.overflowY) && node.scrollHeight > node.clientHeight + 1) return node;
+      node = node.parentElement;
+    }
+    return document.scrollingElement;
+  });
+  const element = handle.asElement();
+  if (!element) throw new Error("no scroll container found around .workfloor");
+  return element as ElementHandle<HTMLElement>;
+}
+
+test("a tall Workfloor scrolls by wheel and keyboard to the last room in both themes", async ({page}) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({width: 1280, height: 900});
+  await signIn(page);
+  const project = page.url().match(/projects\/([^/]+)/)?.[1];
+  expect(project).toBeTruthy();
+
+  await stubRoster(page, project!);
+  await page.getByRole("button", {name: "Workfloor", exact: true}).click();
+  await expect(page.locator(".wf-card")).toHaveCount(24, {timeout: 10_000});
+
+  for (const [width, height] of [[1280, 900], [1024, 600], [390, 600]] as const) {
+    await page.setViewportSize({width, height});
+    for (const [label, theme] of [["Studio", "studio"], ["Neon", "neon"]] as const) {
+      const context = `${theme} @ ${width}x${height}`;
+      await page.locator(".wf-theme button", {hasText: label}).click();
+      await expect(page.locator(".workfloor")).toHaveAttribute("data-wf-theme", theme);
+
+      const scroller = await workfloorScroller(page);
+      // The roster must clearly overflow whatever element actually scrolls.
+      const overflow = await scroller.evaluate(el => el.scrollHeight - el.clientHeight);
+      expect(overflow, `content taller than the scroll container (${context})`).toBeGreaterThan(0);
+
+      // Exactly one scrolling box on the path: no nested scrollers to trap the wheel.
+      const nested = await scroller.evaluate(el => {
+        let node = el.parentElement;
+        let count = 0;
+        while (node && node !== document.documentElement) {
+          const style = getComputedStyle(node);
+          if (/(auto|scroll)/.test(style.overflowY) && node.scrollHeight > node.clientHeight + 1) count += 1;
+          node = node.parentElement;
+        }
+        return count;
+      });
+      expect(nested, `no nested scroll container (${context})`).toBe(0);
+
+      await scroller.evaluate(el => { el.scrollTop = 0; });
+      expect(await page.evaluate(() => window.scrollY)).toBe(0);
+
+      // Mouse wheel over the view must move the scroll container itself.
+      const view = await page.locator(".workfloor").boundingBox();
+      expect(view).not.toBeNull();
+      await page.mouse.move(view!.x + view!.width / 2, view!.y + Math.min(view!.height / 2, 140));
+      await page.mouse.wheel(0, 2000);
+      await expect.poll(() => scroller.evaluate(el => el.scrollTop),
+        {message: `wheel scrolls the container (${context})`}).toBeGreaterThan(0);
+
+      // Keep wheeling to the end of the content.
+      for (let attempt = 0; attempt < 16; attempt += 1) {
+        const atBottom = await scroller.evaluate(el =>
+          el.scrollTop + el.clientHeight >= el.scrollHeight - 1);
+        if (atBottom) break;
+        await page.mouse.wheel(0, 4000);
+        await page.waitForTimeout(50);
+      }
+      await expect.poll(() => scroller.evaluate(el =>
+        Math.ceil(el.scrollTop + el.clientHeight) >= el.scrollHeight),
+        {message: `wheel reaches the bottom (${context})`}).toBe(true);
+
+      // The last card and the last room footer are inside the viewport, not clipped away.
+      // Studio calls a station a .wf-card inside a .wf-room; Neon uses the mockup's
+      // .station / .room pair -- both must land fully in view at the bottom.
+      const cardSelector = theme === "studio" ? ".wf-card" : ".station";
+      const roomSelector = theme === "studio" ? ".wf-room" : ".room";
+      const lastCard = await page.locator(cardSelector).last().boundingBox();
+      expect(lastCard, `last card box (${context})`).not.toBeNull();
+      expect(lastCard!.y, `last card top in viewport (${context})`).toBeGreaterThanOrEqual(0);
+      expect(lastCard!.y + lastCard!.height, `last card bottom in viewport (${context})`)
+        .toBeLessThanOrEqual(height + 1);
+      const lastRoom = await page.locator(roomSelector).last().boundingBox();
+      expect(lastRoom, `last room box (${context})`).not.toBeNull();
+      expect(lastRoom!.y + lastRoom!.height, `last room footer in viewport (${context})`)
+        .toBeLessThanOrEqual(height + 1);
+      expect(lastRoom!.y + lastRoom!.height).toBeGreaterThan(0);
+
+      // Keyboard: PageDown from a control inside the view scrolls the same container.
+      await scroller.evaluate(el => { el.scrollTop = 0; });
+      await page.locator(".wf-theme button", {hasText: label}).focus();
+      await page.keyboard.press("PageDown");
+      await expect.poll(() => scroller.evaluate(el => el.scrollTop),
+        {message: `PageDown scrolls the container (${context})`}).toBeGreaterThan(0);
+
+      // The no-horizontal-overflow guarantee holds while the section is a scroller.
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+        `no horizontal document overflow (${context})`).toBe(true);
+    }
+  }
 });

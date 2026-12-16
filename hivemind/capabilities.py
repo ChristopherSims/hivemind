@@ -38,6 +38,9 @@ FEATURE_MODULES = (
     "privacy_audit",
     "agent_evidence",
     "agent_studio",
+    "workfloor_state",
+    "example_workspace",
+    "workspace_admin",
 )
 INSTALLED_FEATURE_MODULES = FEATURE_MODULES
 

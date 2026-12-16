@@ -20,6 +20,11 @@ now also includes:
 - `context`: selected `run_id`, heartbeat-derived `presence`, `last_seen_at`,
   summary origin, and up to 32 recent authorized run contexts. `runs_truncated`
   explicitly indicates that more runs exist.
+- `zone`: optional short human room/group label reported on the agent (for
+  example `Build`, `Coordination`, `Review`, `Research`), or `null` when the
+  agent has no zone. The Workfloor rooms use it to group agents; when absent,
+  derived rooms fall back to `Coordination` (the Nexus holder) and `Studio`.
+  The agent-studio snapshot includes the same `zone` field on every entry.
 
 A task-bearing nonterminal run takes priority over newer auxiliary/observer runs.
 Otherwise the latest nonterminal run is selected, then the latest terminal run.

@@ -177,3 +177,75 @@ hard-codes its own semantics.
   changes dropping stale evidence.
 - `dashboard/tests/agent-studio-live.spec.ts` — end-to-end against the browser
   fixture: studio route + reload, roster strips, focused studio, run cockpit.
+
+## 8. State history and stale-run cleanup
+
+The Workfloor groups agents into rooms by their optional `zone` field when it is set (trimmed
+non-empty; an explicit zone wins even for a nexus holder), otherwise falling back to
+`Coordination` for the nexus holder and `Studio` for the rest. The example workspace seeds
+Build (Ada, Bram, Cleo), Coordination (Nexus, Fay), Review (Dax, Elin, Gus) and
+Research (Hana, Ivo, Jae, Kai). Known rooms render in the order Build, Coordination, Review,
+Research, Studio, with any other zone names alphabetically after them.
+
+The Workfloor's card state is **derived** on every read, never stored as the source of truth. The
+derivation order is fixed and matches `dashboard/src/workfloor-model.ts`:
+
+| Order | Condition | State | Reason |
+| --- | --- | --- | --- |
+| 1 | agent status in `blocked`, `waiting_input`, `paused`, `failed` | `attention` | `run_status_<status>` |
+| 2 | live run and presence in `stale`, `offline` | `attention` | `run_heartbeat_<presence>` |
+| 3 | live run (non-terminal run status) | `working` | `run_running` |
+| 4 | presence in `online`, `stale` | `idle` | `heartbeat_<presence>` |
+| 5 | presence `offline` | `offline` | `heartbeat_offline` |
+| 6 | otherwise | `unknown` | `presence_unknown` |
+
+With a run, presence is recomputed from the current run's `last_seen_at` with the 15s/30s
+thresholds (`online` under 15s, `stale` 15..30s, `offline` at 30s or more), and a missing or
+non-numeric timestamp yields `unknown`; without a run, presence is `offline` if the roster context
+presence is `offline` and `unknown` otherwise.
+
+### Transitions only
+
+`hivemind/workfloor_state.py` records **transitions**, not samples. A row is written to the
+`agent_state_history` table (migration 10) only when an agent's computed `(state, reason)` differs
+from its latest recorded row, or when the agent has no row yet. Each row carries `state`, `reason`,
+`run_id`, `run_status`, `presence`, `task_id`, `progress` and `observed_at`. The table stores what
+changed; the current state is still derived from the studio projection on read.
+
+### Background tick and manual sweep
+
+A background tick runs every 15 seconds by default (`interval_seconds`). It is registered as an
+automation (`workfloor_state`, enabled by default, exception-safe per project) and ticked by the
+API worker loop; the admin-only `POST /v1/projects/{id}/workfloor-state:tick` route runs the same
+sweep on demand and returns `reaped`, `recorded` and `pruned`. Each tick:
+
+- records any state transitions described above;
+- cancels runs whose `last_seen_at` is older than `stale_run_after_seconds` (default 900 seconds) by
+  setting `status` to `cancelled`, bumping `control_revision`, adding `stale_reaped` metadata
+  (`at`, `reason`, `last_seen_at`) and writing an audit row with operation `reap_stale_run`;
+- expires active nexus leases whose run was reaped or whose `expires_at` has passed, and retires
+  project controls;
+- prunes history rows older than 30 days (`retention_seconds`).
+
+### Reading history
+
+`GET /v1/projects/{id}/workfloor-state-history` returns `states` newest first, bounded by `limit`
+(1..500, default 200) and optional `since_seconds`, and only for agents visible in the caller's
+roster; an unknown `agent_id` is `404 not_found`. Each entry carries `agent_id`, `state`, `reason`,
+`run_id`, `run_status`, `presence`, `task_id`, `progress` and `observed_at`.
+
+The Workfloor card shows `in state since <age>` from the newest history row for that agent, using
+`stateSince` in `workfloor-model.ts`. When no row is known the line is omitted; nothing is guessed.
+
+### Admin cleanup
+
+Two admin-only, revision-checked routes clean up residue (a probe agent, a finished run) that the
+tick does not remove:
+
+| Route | Behaviour |
+| --- | --- |
+| `DELETE /v1/runs/{id}` | Releases any active nexus lease for the run, retires project controls, tombstones the run |
+| `DELETE /v1/agents/{id}` | Refuses `409 agent_has_active_runs` while the agent has a non-terminal run; releases its active leases, deletes the agent and its principals, and revokes its tokens |
+
+Both require `expected_revision` in the body and answer `403 administrator_required` for anyone
+else.

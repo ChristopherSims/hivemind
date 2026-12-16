@@ -33,6 +33,12 @@ case "${1:-serve}" in
         if [ ! -f "$DATA_DIR/owner.json" ]; then
             echo "hivemind: initializing $DATA_DIR" >&2
             python -m hivemind --data-dir "$DATA_DIR" init --title "${HIVEMIND_TITLE:-Hivemind}"
+            # Seed the clearly-labelled example workspace on first boot of an empty /data;
+            # HIVEMIND_EXAMPLE=0 leaves the workspace empty. A seed failure never blocks serving.
+            if [ "${HIVEMIND_EXAMPLE:-1}" != "0" ]; then
+                python -m hivemind --data-dir "$DATA_DIR" seed-example || \
+                    echo "hivemind: example workspace seed failed; continuing" >&2
+            fi
         fi
         # Embeddings are on only when there is something to embed with: a service URL, or the
         # model baked into this image and explicitly requested.

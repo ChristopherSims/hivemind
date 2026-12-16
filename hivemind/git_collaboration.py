@@ -13,6 +13,7 @@ from fastapi import Depends, Header, Query
 from pydantic import Field
 
 from . import models as m
+from .agent_activity import last_seen_at
 from .process_boundary import run_bounded
 from .recovery import Journal
 from .sdk import excluded
@@ -546,7 +547,9 @@ class GitCollaboration:
             raise Problem("current_nexus_required", 403)
         run = self.service.run(principal, request.run_id)
         self.service.permits(principal, request.run_id, SimpleNamespace(scope_ids=[], paths=[]))
-        if run["status"] not in ("running", "idle") or run["last_seen_at"] < time.time() - 30:
+        seen = last_seen_at(run)
+        if (run["status"] not in ("running", "idle") or seen is None
+                or seen < time.time() - 30):
             raise Problem("nexus_run_not_live", 409)
         if lease["expires_at"] < time.time() + 6:
             raise Problem("nexus_lease_too_short", 409)

@@ -422,14 +422,26 @@ class Store:
                     results.append(body)
         return results
 
-    def save(self, kind, project, owner, body, private=None, expected=None, seq=None):
+    def save(self, kind, project, owner, body, private=None, expected=None, seq=None,
+             history=True, index=True):
+        """Persist a resource revision.
+
+        ``history=False`` skips the ``versions`` audit row and ``index=False``
+        skips lexical rows plus embedding/graph jobs. The canonical resource body,
+        revision bump and project ``seq`` bump still happen, so CAS and cache
+        invalidation see the change. Defaults preserve full history/indexing for
+        every existing caller; lightweight heartbeat refreshes opt out.
+        """
         with self.lock:
             if self.db.in_transaction:
-                return self._save(kind, project, owner, body, private, expected, seq)
+                return self._save(kind, project, owner, body, private, expected, seq,
+                                  history, index)
         with self.transaction():
-            return self._save(kind, project, owner, body, private, expected, seq)
+            return self._save(kind, project, owner, body, private, expected, seq,
+                              history, index)
 
-    def _save(self, kind, project, owner, body, private=None, expected=None, seq=None):
+    def _save(self, kind, project, owner, body, private=None, expected=None, seq=None,
+              history=True, index=True):
         if self._changed_projects is not None:
             self._changed_projects.add(project)
         resource_id = body["id"]
@@ -474,14 +486,16 @@ class Store:
             ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,seq=excluded.seq,body=excluded.body""",
             (resource_id, kind, project, owner, private, revision, seq, encoded),
         )
-        self.db.execute("INSERT INTO versions VALUES(?,?,?)", (resource_id, revision, encoded))
-        self.db.execute("DELETE FROM lexical WHERE id=?", (resource_id,))
-        text = searchable(body)
-        if kind in ("agent", "board_post", "memory", "task", "work_claim", "artifact"):
-            self.db.execute("INSERT INTO lexical VALUES(?,?,?)", (resource_id, project, text))
-        for job in ("embedding", "graph"):
-            self.db.execute("INSERT INTO jobs(project,seq,resource,revision,kind) VALUES(?,?,?,?,?)",
-                            (project, seq, resource_id, revision, job))
+        if history:
+            self.db.execute("INSERT INTO versions VALUES(?,?,?)", (resource_id, revision, encoded))
+        if index:
+            self.db.execute("DELETE FROM lexical WHERE id=?", (resource_id,))
+            text = searchable(body)
+            if kind in ("agent", "board_post", "memory", "task", "work_claim", "artifact"):
+                self.db.execute("INSERT INTO lexical VALUES(?,?,?)", (resource_id, project, text))
+            for job in ("embedding", "graph"):
+                self.db.execute("INSERT INTO jobs(project,seq,resource,revision,kind) VALUES(?,?,?,?,?)",
+                                (project, seq, resource_id, revision, job))
         return body
 
     def delete(self, resource_id, principal, expected):

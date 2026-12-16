@@ -1,0 +1,26 @@
+{
+  "additionalProperties": false,
+  "description": "Confirmation body for deleting one workspace.",
+  "properties": {
+    "confirm": {
+      "default": false,
+      "title": "Confirm",
+      "type": "boolean"
+    },
+    "expected_title": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Expected Title"
+    }
+  },
+  "title": "ProjectDelete",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

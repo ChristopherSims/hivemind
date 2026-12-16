@@ -319,6 +319,8 @@ aside { padding: 24px 16px; border-right: 1px solid var(--hairline); overflow: a
   .timeline { padding: 0 16px 16px; min-height: 230px; }
   .message { padding: 16px; }
   .composer { margin: 0 16px 16px; padding: 14px; }
+  /* Narrow viewports: the send pill is a touch target (44px), not a 36px desktop control. */
+  .composer-send { min-height: 44px; }
   .composer-label span { display: block; margin: 0; }
   .composer-footer small { display: none; }
   .reply-button, .roster-details-button { min-height: var(--control-height); padding: 8px; }

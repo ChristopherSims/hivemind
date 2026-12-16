@@ -1,6 +1,7 @@
 import React, {useEffect, useRef, useState} from "react";
 import {api, ApiError} from "./api";
 import {CredentialManagement, type CredentialManagementProps} from "./CredentialManagement";
+import WorkspaceDelete from "./WorkspaceDelete";
 
 type Person = {id: string; display_name: string; effective_role: string};
 type Team = {id: string; revision: number; display_name: string; member_agent_ids: string[]; active: boolean};
@@ -30,9 +31,12 @@ function Choices({label, items, value, change, max = 128}: {label: string;
   </fieldset>;
 }
 
-export function Administration({project, role, agents, refreshVersion = 0, onBeforeSelfMutation, onSelfRotation,
+export function Administration({project, role, agents, refreshVersion = 0, projectTitle, projectsCount = 1,
+  onWorkspaceDeleted, onBeforeSelfMutation, onSelfRotation,
   onSelfRevocation, onSelfMutationUnchanged, onCredentialError}: {project: string; role: string; agents: Person[];
-    refreshVersion?: number; onCredentialError?: (message: string) => void} &
+    refreshVersion?: number; projectTitle?: string; projectsCount?: number;
+    onWorkspaceDeleted?: () => void | Promise<void>;
+    onCredentialError?: (message: string) => void} &
     Pick<CredentialManagementProps, "onBeforeSelfMutation" | "onSelfRotation" | "onSelfRevocation" | "onSelfMutationUnchanged">) {
   const [section, setSection] = useState("teams");
   const [teams, setTeams] = useState<Team[]>([]);
@@ -326,5 +330,7 @@ export function Administration({project, role, agents, refreshVersion = 0, onBef
       </article>)}
     </div>}
     </fieldset>
+    <WorkspaceDelete projectId={project} title={projectTitle} role={role}
+      projectsCount={projectsCount} onDeleted={onWorkspaceDeleted}/>
   </section>;
 }

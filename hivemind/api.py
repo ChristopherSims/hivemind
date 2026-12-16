@@ -22,6 +22,7 @@ from starlette.routing import Match
 
 from . import live_state, models as m
 from . import __version__
+from .agent_activity import last_seen_at
 from .indexes import Indexes
 from .service import Service
 from .storage import Problem, Store, canonical, uid
@@ -155,7 +156,8 @@ def create_app(directory=".hivemind-data", encoder=None, workers=True, capabilit
         while True:
             await threaded(indexes.drain, 100)
             for name in ("review_automation", "nexus_git_automation", "memory_lifecycle",
-                         "coordination_runner", "goal_runner"):
+                         "coordination_runner", "goal_runner", "workfloor_state",
+                         "example_workspace"):
                 automation = getattr(app.state, name, None)
                 if automation:
                     try:
@@ -682,6 +684,8 @@ def create_app(directory=".hivemind-data", encoder=None, workers=True, capabilit
             service.represent(p, agent_id)
             agent = store.get(agent_id, p, "agent")
             agent.update(display_name=body.display_name, description=body.description)
+            if "zone" in body.model_fields_set:
+                agent["zone"] = body.zone or None
             row = store.raw(agent_id)
             return store.save("agent", row["project"], row["owner"], agent, expected=body.expected_revision)
         return command(p, "agent-edit:" + agent_id, idempotency_key, body, update)
@@ -744,8 +748,13 @@ def create_app(directory=".hivemind-data", encoder=None, workers=True, capabilit
         service.project_access(p, project_id)
         result = []
         for run in store.list("run", project_id, p):
-            gap = time.time() - run["last_seen_at"]
-            result.append({**run, "presence": "offline" if gap >= 30 else "stale" if gap >= 15 else "online"})
+            seen = last_seen_at(run)
+            if seen is None:
+                presence = "unknown"
+            else:
+                gap = time.time() - seen
+                presence = "offline" if gap >= 30 else "stale" if gap >= 15 else "online"
+            result.append({**run, "presence": presence})
         return envelope({"runs": result, "freshness": store.freshness(project_id)})
 
     @app.post("/v1/scopes")
@@ -972,8 +981,13 @@ def create_app(directory=".hivemind-data", encoder=None, workers=True, capabilit
             p = authenticate(request)
             service.project_access(p, project_id)
             stamp = time.time()
-            runs = [{**run, "presence": "offline" if stamp - run["last_seen_at"] >= 30 else
-                     "stale" if stamp - run["last_seen_at"] >= 15 else "online"}
+            def _run_presence(run):
+                seen = last_seen_at(run)
+                if seen is None:
+                    return "unknown"
+                gap = stamp - seen
+                return "offline" if gap >= 30 else "stale" if gap >= 15 else "online"
+            runs = [{**run, "presence": _run_presence(run)}
                     for run in store.list("run", project_id, p)]
             from .board_reads import project_unread_summary
             return envelope({

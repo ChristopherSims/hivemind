@@ -51,6 +51,8 @@ export type StudioAgent = {
   display_name: string;
   base_color_token?: string;
   effective_role?: string;
+  /** Optional human room/group label; the Workfloor groups rooms by it when set. */
+  zone?: string | null;
   description?: string | null;
   status: string;
   presence: "online" | "stale" | "offline" | "unknown";

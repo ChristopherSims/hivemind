@@ -119,12 +119,29 @@ class AgentCreate(Model):
     capabilities: list[Annotated[str, Field(min_length=1, max_length=128)]] | None = Field(default=None, max_length=32)
     supported_actions: list[Literal["steer", "pause", "resume", "cancel", "assign_task"]] = []
     scope_permit_enforcement: bool = False
+    zone: Annotated[str, Field(min_length=1, max_length=64)] | None = None
+
+    @field_validator("zone")
+    @classmethod
+    def normalize_zone(cls, value):
+        if value is None:
+            return None
+        value = value.strip()
+        return value or None
 
 
 class AgentUpdate(Model):
     expected_revision: int = Field(ge=1)
     display_name: str = Field(min_length=1, max_length=120)
     description: str = Field(default="", max_length=4096)
+    zone: str | None = Field(default=None, max_length=64)
+
+    @field_validator("zone")
+    @classmethod
+    def normalize_zone(cls, value):
+        if value is None:
+            return None
+        return value.strip()
 
 
 class RunCreate(Model):

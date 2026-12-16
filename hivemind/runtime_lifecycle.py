@@ -38,6 +38,7 @@ from fastapi import Depends
 from pydantic import Field, ValidationError
 
 from . import models as m
+from .agent_activity import last_seen_at
 from .sdk import Capture, ControlledAdapter, excluded
 from .service import TERMINAL
 from .storage import Problem, canonical, now, uid
@@ -917,8 +918,13 @@ class ServiceTransport:
         project = (query.get("project_id") or [""])[0]
         result = []
         for run in self.store.list("run", project, self.principal, 1000):
-            gap = time.time() - run["last_seen_at"]
-            result.append({**run, "presence": "offline" if gap >= 30 else "stale" if gap >= 15 else "online"})
+            seen = last_seen_at(run)
+            if seen is None:
+                presence = "unknown"
+            else:
+                gap = time.time() - seen
+                presence = "offline" if gap >= 30 else "stale" if gap >= 15 else "online"
+            result.append({**run, "presence": presence})
         return {"runs": result}
 
     def _heartbeat(self, run_id, body):

@@ -9,19 +9,71 @@ describes the request/response contract, not this release.
 
 ### Added
 
+- **Delete workspace.** Administrator-only `DELETE /v1/projects/{id}`
+  (`hivemind/workspace_admin.py`) with a two-step confirmation body
+  (`confirm: true`, optional `expected_title` checked against the current
+  title). The last remaining workspace is refused with 409
+  `last_project_requires_reinit` because a data directory always keeps one
+  workspace; re-initialize the data directory instead. One transaction cascades
+  the project's resources, versions, relations, run/task access, events, jobs,
+  lexical and vector rows, principals with sessions/credentials/commands/board
+  reads, memory pipeline/lifecycle/bridge tables, memory mirrors and provider
+  imports, chat attachment bytes, agent state history, projection shadow rows
+  and the project row itself; any failing statement rolls the whole wipe back
+  and answers 500 `project_delete_failed` instead of reporting partial success.
+  After commit it purges the LadybugDB graph projection when available, the
+  activity-stream and message-push sidecar rows for the project, and enabled
+  local telemetry spans, then appends an audit `delete_project` row. The
+  response reports per-table wiped counts plus `caller_removed` (so the
+  dashboard can show a sign-in-again state when the acting administrator's own
+  principal was part of the wipe) and `sidecar_errors`; historical audit rows,
+  projection journal rows and exported telemetry are retained.
+- **Example workspace seed.** `hivemind seed-example` (backed by `hivemind/example_workspace.py`)
+  seeds a clearly-labelled demo roster into the data directory's single project: 12 agents, 10
+  runs, 2 tasks, an active Nexus lease, 4 board posts and an `example_seed` marker, so the
+  Workfloor view shows all five derived states (4 working, 2 attention, 2 idle, 2 offline, 2
+  unknown) and the studio shows tasks at 40% and 70%. Nexus uses the `nexus` base colour token and
+  the other 11 agents use the dashboard palette tokens. Seeded agents carry optional `zone`
+  grouping labels so the Workfloor groups them into four rooms: Build (Ada, Bram, Cleo),
+  Coordination (Nexus, Fay), Review (Dax, Elin, Gus) and Research (Hana, Ivo, Jae, Kai); the
+  seed summary and `example_seed` marker record the zone counts. Every seeded row carries
+  `demo: true` plus
+  a note saying it is demo data, board posts start with `Example:`, and the project title becomes
+  `Example workspace`. The seed is idempotent (a second call writes nothing). It runs from the
+  Docker entrypoint on an empty `/data` and from `scripts/serve_ui.py` only on a fresh dev store
+  (freshly initialized: one project, no agents or other non-board rows); an existing store with
+  real agents is refused unless `--force` / `force=True` is passed, and the API and plain
+  `hivemind serve` never seed. `HIVEMIND_EXAMPLE=0` turns it off. A new `example_workspace`
+  automation refreshes only demo run heartbeats and the demo lease every ~10s (lightweight saves
+  with no versions row or embedding/graph jobs; the lease is extended only when under 30 minutes
+  remain) so demo presence stays inside the 15s/30s windows, and never touches real rows.
 - **Workfloor view.** A new dashboard tab at `/projects/{id}/workfloor` shows the live agent roster
   as rooms of state-sorted cards (working, attention, idle, offline, unknown), built from the
   existing studio projection (`GET /v1/projects/{id}/agent-studio`) with no new API surface. Each
   card reuses the studio's measured state rules (`needsAttention` / `isLive`) and never invents
   data: unknown progress renders as "Progress unknown" with an empty ring, never 0%, and ETA/token
-  figures that the projection does not carry are absent. Rooms group the current coordinator
-  (`effective_role: "nexus"`) under Coordination and everyone else under Studio. A state-count
+  figures that the projection does not carry are absent. Rooms group agents by their optional `zone` label when set (the example workspace seeds Build, Coordination, Review and Research); a zoneless roster falls back to Coordination for the nexus holder and Studio for the rest. A state-count
   strip and an attention callout filter or open agents; clicking a card or chip opens the real
   agent tab. The view has two themes that switch with one toggle and persist per browser in
   `localStorage` (`hivemind.workfloor.theme`): **Studio** (soft-dark state-first tiles with
   circular progress rings, follows the app light theme) and **Neon** (8-bit pixel studio at night
   with self-hosted Press Start 2P / VT323 pixel fonts, glowing room signs, speech bubbles and
   pixel sprites). Registered in `PROJECT_VIEWS` and the SPA routes so reloads boot into it.
+- **Workfloor state history.** Derived agent states stay derived: `hivemind/workfloor_state.py`
+  records only transitions (state, reason, run_id, run_status, presence, task_id, progress,
+  observed_at) into a new `agent_state_history` table (migration 10) when the computed
+  `(state, reason)` changes for an agent. Recording runs on a background tick every 15 seconds,
+  registered as an automation and ticked by the API worker, and can be triggered with the
+  admin-only `POST /v1/projects/{id}/workfloor-state:tick` route. The
+  `GET /v1/projects/{id}/workfloor-state-history` route returns rows newest first, bounded by
+  `limit` and `since_seconds` and limited to agents the caller can see. Each Workfloor card now
+  shows an `in state since <age>` line from the newest row.
+- **Stale-run reaping and admin cleanup.** A run whose heartbeat is older than 900 seconds is
+  cancelled by the background tick: status `cancelled`, `control_revision` bumped, `stale_reaped`
+  metadata added and an audit row `reap_stale_run` written; its active nexus leases are expired and
+  history rows older than 30 days pruned. New admin-only, revision-checked routes
+  `DELETE /v1/runs/{id}` and `DELETE /v1/agents/{id}` remove residue: the agent route refuses with
+  `409 agent_has_active_runs` while a run is live and revokes the agent's tokens.
 
 ## [0.1.3] - 2026-12-14
 

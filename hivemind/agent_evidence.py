@@ -20,6 +20,7 @@ import time
 
 from fastapi import Depends, Query, Request
 
+from .agent_activity import last_seen_at
 from .storage import Problem
 
 DEFAULT_SECTION_LIMIT = 20
@@ -116,7 +117,8 @@ def _ledger(store, principal, project, agent_id, before, limit):
     now = time.time()
 
     def shape(row, run):
-        gap = now - run.get("last_seen_at", 0)
+        seen = last_seen_at(run)
+        gap = None if seen is None else now - seen
         task_id = run.get("task_id")
         if task_id:
             try:
@@ -127,9 +129,10 @@ def _ledger(store, principal, project, agent_id, before, limit):
                 task_id = None
         return {
             "id": run["id"], "revision": row["revision"], "status": run.get("status"),
-            "presence": "offline" if gap >= TERMINAL_PRESENCE[0] else
-                        "stale" if gap >= TERMINAL_PRESENCE[1] else "online",
-            "task_id": task_id, "last_seen_at": run.get("last_seen_at"),
+            "presence": ("unknown" if gap is None else
+                         "offline" if gap >= TERMINAL_PRESENCE[0] else
+                         "stale" if gap >= TERMINAL_PRESENCE[1] else "online"),
+            "task_id": task_id, "last_seen_at": seen,
             "started_at": run.get("started_at"), "capture_health": run.get("capture_health"),
             "summary": run.get("summary"), "control_revision": run.get("control_revision"),
         }

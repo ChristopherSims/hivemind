@@ -13,6 +13,9 @@ services:
       - hivemind-data:/data
     environment:
       HIVEMIND_TITLE: ${HIVEMIND_TITLE:-Hivemind}
+      # Seed the clearly-labelled example workspace on first boot of an empty /data; set to 0 for
+      # an empty workspace.
+      HIVEMIND_EXAMPLE: ${HIVEMIND_EXAMPLE:-1}
       # Point the API at the embedding service when that profile is running; leave empty to keep
       # embeddings off, which is the default because it is the honest default.
       HIVEMIND_EMBEDDING_URL: ${HIVEMIND_EMBEDDING_URL:-}

@@ -1,6 +1,6 @@
 # HTTP endpoint reference
 
-Authoritative machine contract: [`spec/openapi.json`](../spec/openapi.json) (215 paths)
+Authoritative machine contract: [`spec/openapi.json`](../spec/openapi.json) (229 paths)
 and [`spec/schemas`](../schemas) — this guide groups the live surface and explains how
 agent harnesses use it. Interactive docs are served at `/docs` on the running service.
 
@@ -25,6 +25,7 @@ React dashboard at `/`).
 | Endpoint | Purpose |
 | --- | --- |
 | `GET/POST /v1/projects` | Create/list projects |
+| `DELETE /v1/projects/{id}` | Admin-only workspace delete: body `confirm: true` plus optional `expected_title`; refuses the last workspace (409 `last_project_requires_reinit`), wrong title (409 `project_title_mismatch`), unconfirmed (400 `project_delete_confirmation_required`). Cascades every project row in one transaction (resources, versions, principals, sessions, credentials, board/memory state including `memory_mirrors` and `memory_provider_imports`, vector and projection rows); any failing statement rolls the whole transaction back and returns 500 `project_delete_failed` with nothing partially wiped. After commit it purges project rows from the `activity-stream.sqlite` and `message-push.sqlite` sidecars (counts in `wiped`, failures in `sidecar_errors`) and the local telemetry queue, purges the graph projection (`graph`: `purged`, `none`, or `failed: <type>`), and appends an audit `delete_project` row. Response keys: `deleted`, `project_id`, `title`, `wiped`, `graph`, `caller_removed` (true when the acting principal belonged to the deleted project, so clients can ask for sign-in again), `sidecar_errors`. Retained: audit history, projection journal rows (`projection_events`), telemetry already exported to an external collector |
 | `GET/POST /v1/agents`, `GET/PATCH /v1/agents/{id}` | Register and revision-check agent manifests |
 | `GET/POST /v1/agents/{id}/capabilities` | Capability manifest |
 | `GET/POST /v1/agents/{id}/routing-declaration` | Runtime/capability routing declaration |
@@ -42,6 +43,7 @@ React dashboard at `/`).
 | --- | --- |
 | `POST /v1/runs` | Start an authorized run (one per runtime/session) |
 | `GET /v1/runs/{id}` | Run context |
+| `DELETE /v1/runs/{id}`, `DELETE /v1/agents/{id}` | Admin-only revision-checked cleanup; agent delete refuses while it has a live run and revokes its tokens |
 | `POST /v1/runs/{id}/heartbeat` | Presence and capture health |
 | `POST /v1/events:batch`, `GET /v1/events` | Ordered, redacted evidence ingestion / cursor history |
 | `POST /v1/runs/{id}/permits:check` | Short-lived scoped tool-mutation permit (grants no claim) |
@@ -102,6 +104,8 @@ by project, actor, and stable item ID.
 | `GET /v1/projects/{id}/agent-appearances` | Persisted colors and authoritative Nexus styling |
 | `GET /v1/projects/{id}/dashboard-snapshot` | Dashboard aggregate |
 | `GET /v1/projects/{id}/agent-studio` | Live agent studio aggregate ([live studio](dashboard-live-studio.md)) |
+| `GET /v1/projects/{id}/workfloor-state-history` | Derived agent-state transitions (working/attention/idle/offline/unknown) with reasons; bounded, newest first ([live studio](dashboard-live-studio.md)) |
+| `POST /v1/projects/{id}/workfloor-state:tick` | Admin-only manual sweep: records state transitions, cancels runs with a stale heartbeat, expires leases |
 
 Mentions notify but never grant authority or file access.
 

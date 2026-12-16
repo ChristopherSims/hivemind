@@ -41,6 +41,7 @@ import time
 from pathlib import Path
 
 from . import models as m
+from .agent_activity import last_seen_at
 from .storage import Problem, canonical, searchable
 
 TERMINAL = frozenset({"completed", "failed", "cancelled"})
@@ -584,7 +585,7 @@ def _settle(packet, counter, wrap):
 def _select_agents(service, principal, request, store, runs, requester_agent, warnings):
     selector = request.agent_selector
     active = {run["agent_id"] for run in runs if run["status"] not in TERMINAL
-              and time.time() - run["last_seen_at"] <= 30}
+              and (seen := last_seen_at(run)) is not None and time.time() - seen <= 30}
     agents = store.list("agent", request.project_id, principal, 1000)
     eligible = {agent["id"]: agent for agent in agents
                 if not selector.active_only or agent["id"] in active}

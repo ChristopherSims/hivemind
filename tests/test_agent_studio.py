@@ -202,3 +202,52 @@ def test_capture_tally_counts_only_agents_with_a_run(world):
     unknown_with_run = sum(1 for item in with_run
                            if item["capture_health"]["state"] == "unknown")
     assert studio["capture_counts"]["unknown"] == unknown_with_run
+
+
+def _zone_of(world, agent_id):
+    snapshot = _studio(world)
+    return next(item for item in snapshot["agents"] if item["id"] == agent_id)
+
+
+def test_studio_reports_agent_zone_and_absent_zone_is_none(world):
+    zoned = world.call("POST", "agents", {
+        "project_id": world.project, "display_name": "Zoned worker", "zone": "  Build  "})
+    plain = world.agent("Plain worker")
+    assert _zone_of(world, zoned["id"])["zone"] == "Build"
+    assert _zone_of(world, plain["id"])["zone"] is None
+
+    blank = world.call("POST", "agents", {
+        "project_id": world.project, "display_name": "Blank zone", "zone": "   "})
+    assert _zone_of(world, blank["id"])["zone"] is None
+
+
+def test_agent_update_preserves_or_changes_zone_only_when_sent(world):
+    agent = world.call("POST", "agents", {
+        "project_id": world.project, "display_name": "Zoned worker", "zone": "Build"})
+    updated = world.call("PATCH", "agents/" + agent["id"], {
+        "expected_revision": agent["revision"], "display_name": "Renamed worker",
+        "description": "No zone field in body"})
+    assert updated["display_name"] == "Renamed worker"
+    assert updated["zone"] == "Build"
+    assert _zone_of(world, agent["id"])["zone"] == "Build"
+
+    moved = world.call("PATCH", "agents/" + agent["id"], {
+        "expected_revision": updated["revision"], "display_name": "Renamed worker",
+        "description": "Moved", "zone": " Review "})
+    assert moved["zone"] == "Review"
+    assert _zone_of(world, agent["id"])["zone"] == "Review"
+
+    cleared = world.call("PATCH", "agents/" + agent["id"], {
+        "expected_revision": moved["revision"], "display_name": "Renamed worker",
+        "description": "Cleared", "zone": ""})
+    assert cleared["zone"] is None
+    assert _zone_of(world, agent["id"])["zone"] is None
+
+
+def test_agent_zone_is_bounded_and_strict(world):
+    world.call("POST", "agents", {
+        "project_id": world.project, "display_name": "Too long", "zone": "x" * 65}, status=422)
+    agent = world.agent("Boundary")
+    world.call("PATCH", "agents/" + agent["id"], {
+        "expected_revision": agent["revision"], "display_name": "Boundary",
+        "description": "", "zone": "x" * 65}, status=422)

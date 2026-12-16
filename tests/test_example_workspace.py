@@ -1,0 +1,531 @@
+"""The example workspace seed: demo-marked roster, Workfloor states, refresher, CLI and guards."""
+
+import json
+import sys
+import time
+from collections import Counter
+
+import pytest
+from fastapi.testclient import TestClient
+
+from hivemind import cli
+from hivemind import workfloor_state as ws
+from hivemind.api import create_app
+from hivemind.cli import initialize
+from hivemind.example_workspace import (
+    DEMO_NOTE,
+    HEARTBEAT_INTERVAL_SECONDS,
+    PROJECT_TITLE,
+    ROSTER,
+    STALE_HEARTBEAT_AGE_SECONDS,
+    ExampleWorkspaceAutomation,
+    is_fresh_store,
+    refresh_demo_heartbeats,
+    seed_example,
+)
+from hivemind.storage import Store, now, uid
+
+TERMINAL = {"completed", "failed", "cancelled"}
+PALETTE = {"blue", "teal", "violet", "coral", "green", "magenta"}
+EXPECTED_STATES = {
+    "Nexus": "working", "Ada": "working", "Bram": "working", "Cleo": "working",
+    "Dax": "attention", "Elin": "attention",
+    "Fay": "idle", "Gus": "idle",
+    "Hana": "offline", "Ivo": "offline",
+    "Jae": "unknown", "Kai": "unknown",
+}
+EXPECTED_ZONES = {
+    "Nexus": "Coordination", "Fay": "Coordination",
+    "Ada": "Build", "Bram": "Build", "Cleo": "Build",
+    "Dax": "Review", "Elin": "Review", "Gus": "Review",
+    "Hana": "Research", "Ivo": "Research", "Jae": "Research", "Kai": "Research",
+}
+EXPECTED_ZONE_COUNTS = {"Build": 3, "Coordination": 2, "Review": 3, "Research": 4}
+
+
+def _call(client, config, method, path, body=None, key=None):
+    response = client.request(method, "/v1/" + path, json=body, headers={
+        "Authorization": "Bearer " + config["token"],
+        "Idempotency-Key": key or ("example-" + path.replace("/", "-"))})
+    assert response.status_code == 200, response.text
+    return response.json().get("data", response.json())
+
+
+def _studio(client, config):
+    return _call(client, config, "GET", f"projects/{config['project_id']}/agent-studio")
+
+
+def _get(client, config, path):
+    response = client.get("/v1/" + path,
+                          headers={"Authorization": "Bearer " + config["token"]})
+    assert response.status_code == 200, response.text
+    return response.json().get("data", response.json())
+
+
+def _workfloor_state(agent):
+    """The dashboard's Workfloor derivation (workfloor-model.ts / agent-studio.ts)."""
+    live = bool(agent["run_id"]) and agent["run_status"] not in TERMINAL
+    attention = agent["status"] in {"blocked", "waiting_input", "paused", "failed"} or (
+        live and agent["presence"] in {"stale", "offline"})
+    if attention:
+        return "attention"
+    if live:
+        return "working"
+    if agent["presence"] in {"online", "stale"}:
+        return "idle"
+    if agent["presence"] == "offline":
+        return "offline"
+    return "unknown"
+
+
+@pytest.fixture
+def seeded(tmp_path):
+    config = json.loads(initialize(tmp_path).read_text())
+    stamp = time.time()
+    seed_example(tmp_path, now=stamp)
+    app = create_app(tmp_path, workers=False)
+    with TestClient(app) as client:
+        yield app, client, config, stamp
+
+
+def _add_real_agent(store, config):
+    admin_id = store.db.execute(
+        "SELECT id FROM principals WHERE role='admin' ORDER BY rowid LIMIT 1").fetchone()[0]
+    return store.save("agent", config["project_id"], admin_id, {
+        "id": uid("agent"), "project_id": config["project_id"],
+        "display_name": "Real Worker", "description": "A real agent", "created_at": now(),
+    })
+
+
+def _table_counts(store):
+    return {table: store.db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            for table in ("resources", "versions", "commands")}
+
+
+def test_seed_populates_marked_roster_and_is_idempotent(tmp_path):
+    config = json.loads(initialize(tmp_path).read_text())
+    store = Store(tmp_path)
+    try:
+        assert is_fresh_store(store) is True
+        first = seed_example(store)
+        assert first["seeded"] is True and first["already"] is False
+        assert first["project_id"] == config["project_id"]
+        assert first["agents"] == 12
+        assert first["zones"] == EXPECTED_ZONE_COUNTS
+        assert is_fresh_store(store) is False
+        project = store.db.execute(
+            "SELECT title FROM projects WHERE id=?", (config["project_id"],)).fetchone()
+        assert project["title"] == PROJECT_TITLE == "Example workspace"
+
+        agents = [json.loads(row["body"]) for row in store.db.execute(
+            "SELECT body FROM resources WHERE kind='agent' AND deleted=0").fetchall()]
+        assert len(agents) == 12
+        assert {agent["display_name"] for agent in agents} == {entry["name"] for entry in ROSTER}
+        by_name = {agent["display_name"]: agent for agent in agents}
+        assert by_name["Nexus"]["base_color_token"] == "nexus"
+        others = {agent["base_color_token"] for agent in agents
+                  if agent["display_name"] != "Nexus"}
+        assert others == PALETTE
+        for agent in agents:
+            assert agent["demo"] is True
+            assert agent["demo_note"] == DEMO_NOTE
+            assert "seeded demo data, not attested activity" in agent["description"]
+            assert agent["zone"] == EXPECTED_ZONES[agent["display_name"]]
+        marker_body = json.loads(store.db.execute(
+            "SELECT body FROM resources WHERE kind='example_seed' AND deleted=0").fetchone()["body"])
+        assert marker_body["zones"] == EXPECTED_ZONE_COUNTS
+
+        kinds = {}
+        for row in store.db.execute(
+                "SELECT kind, body FROM resources WHERE deleted=0 AND kind != 'board'"):
+            body = json.loads(row["body"])
+            assert body.get("demo") is True, (row["kind"], body.get("id"))
+            assert body.get("demo_note") == DEMO_NOTE, (row["kind"], body.get("id"))
+            kinds[row["kind"]] = kinds.get(row["kind"], 0) + 1
+        assert kinds == {"agent": 12, "run": 10, "task": 2, "board_post": 4,
+                         "nexus_lease": 1, "example_seed": 1}
+        posts = [json.loads(row["body"]) for row in store.db.execute(
+            "SELECT body FROM resources WHERE kind='board_post' AND deleted=0").fetchall()]
+        assert all(post["content"]["text"].startswith("Example:") for post in posts)
+
+        def snapshot():
+            seq = store.db.execute(
+                "SELECT seq FROM projects WHERE id=?", (config["project_id"],)).fetchone()[0]
+            return _table_counts(store), seq
+
+        before = snapshot()
+        second = seed_example(store)
+        assert second == {"seeded": False, "already": True,
+                          "project_id": config["project_id"]}
+        assert snapshot() == before
+    finally:
+        store.close()
+
+
+def test_seed_requires_an_initialized_data_dir(tmp_path):
+    with pytest.raises(ValueError, match="init"):
+        seed_example(tmp_path / "missing")
+
+
+def test_seed_refuses_non_fresh_store_without_force_and_force_seeds(tmp_path):
+    config = json.loads(initialize(tmp_path).read_text())
+    store = Store(tmp_path)
+    try:
+        real = _add_real_agent(store, config)
+        assert is_fresh_store(store) is False
+
+        def snapshot():
+            return (_table_counts(store),
+                    store.db.execute("SELECT title FROM projects WHERE id=?",
+                                     (config["project_id"],)).fetchone()[0],
+                    store.db.execute("SELECT seq FROM projects WHERE id=?",
+                                     (config["project_id"],)).fetchone()[0])
+
+        before = snapshot()
+        with pytest.raises(ValueError, match="force"):
+            seed_example(store)
+        assert snapshot() == before
+        assert store.db.execute(
+            "SELECT COUNT(*) FROM resources WHERE kind='agent' AND deleted=0").fetchone()[0] == 1
+
+        summary = seed_example(store, force=True)
+        assert summary["seeded"] is True and summary["agents"] == 12
+        assert store.db.execute("SELECT title FROM projects WHERE id=?",
+                                (config["project_id"],)).fetchone()[0] == PROJECT_TITLE
+        agent_ids = {json.loads(row["body"])["id"] for row in store.db.execute(
+            "SELECT body FROM resources WHERE kind='agent' AND deleted=0")}
+        assert real["id"] in agent_ids and len(agent_ids) == 13
+    finally:
+        store.close()
+
+
+def test_workfloor_states_from_studio_snapshot_are_exactly_the_planned_five(seeded):
+    app, client, config, _stamp = seeded
+    snapshot = _studio(client, config)
+    agents = snapshot["agents"]
+    assert len(agents) == 12
+    states = {agent["display_name"]: _workfloor_state(agent) for agent in agents}
+    assert states == EXPECTED_STATES
+    assert Counter(states.values()) == {"working": 4, "attention": 2, "idle": 2,
+                                        "offline": 2, "unknown": 2}
+    zones = {agent["display_name"]: agent["zone"] for agent in agents}
+    assert zones == EXPECTED_ZONES
+    assert all(isinstance(zone, str) and zone.strip() for zone in zones.values())
+    assert Counter(zones.values()) == EXPECTED_ZONE_COUNTS
+    assert set(zones.values()) == {"Build", "Coordination", "Review", "Research"}
+    nexus = next(agent for agent in agents if agent["display_name"] == "Nexus")
+    assert nexus["effective_role"] == "nexus"
+    assert nexus["zone"] == "Coordination"
+    assert nexus["base_color_token"] == "nexus"
+    assert all(agent["effective_role"] == "worker"
+               for agent in agents if agent["id"] != nexus["id"])
+    assert {agent["base_color_token"] for agent in agents if agent["id"] != nexus["id"]} == PALETTE
+
+    by_name = {agent["display_name"]: agent for agent in agents}
+    assert by_name["Ada"]["current_task"]["title"] == "Token rotation endpoint"
+    assert by_name["Ada"]["current_task"]["progress"] == 40
+    assert by_name["Bram"]["current_task"]["title"] == "Workfloor tab layout"
+    assert by_name["Bram"]["current_task"]["progress"] == 70
+    assert by_name["Cleo"]["summary"] == "Watching CI"
+
+    automation = app.state.example_workspace
+    assert isinstance(automation, ExampleWorkspaceAutomation)
+    assert automation.enabled is True
+    assert automation.interval_seconds == HEARTBEAT_INTERVAL_SECONDS == 10
+
+
+def test_presence_windows_are_deterministic_against_the_seed_clock(seeded):
+    app, client, config, stamp = seeded
+    snapshot = _studio(client, config)
+    store = app.state.store
+    runs = {}
+    for row in store.db.execute("SELECT body FROM resources WHERE kind='run' AND deleted=0"):
+        body = json.loads(row["body"])
+        runs[body["agent_id"]] = body
+    entries = {agent["display_name"]: agent for agent in snapshot["agents"]}
+
+    for name in ("Nexus", "Ada", "Bram", "Cleo"):
+        entry = entries[name]
+        assert entry["presence"] == "online", name
+        body = runs[entry["id"]]
+        gap = stamp - body["last_seen_at"]
+        assert gap == 0, (name, gap)
+        assert 0 <= gap < 15, (name, gap)
+        assert ws.presence_at(body["last_seen_at"], stamp) == "online"
+
+    elin = entries["Elin"]
+    assert elin["presence"] == "stale"
+    elin_body = runs[elin["id"]]
+    gap = stamp - elin_body["last_seen_at"]
+    assert gap == STALE_HEARTBEAT_AGE_SECONDS == 17
+    assert 15 <= gap < 30, gap
+    assert ws.presence_at(elin_body["last_seen_at"], stamp) == "stale"
+
+    assert entries["Dax"]["status"] == "failed"
+
+    for name in ("Jae", "Kai"):
+        entry = entries[name]
+        assert entry["presence"] == "unknown", name
+        assert "last_seen_at" not in runs[entry["id"]]
+        assert ws.presence_at(runs[entry["id"]].get("last_seen_at"), stamp) == "unknown"
+
+    for name in ("Hana", "Ivo"):
+        entry = entries[name]
+        assert entry["presence"] == "offline", name
+        assert entry["run_id"] is None
+        assert entry["id"] not in runs
+
+    for name in ("Fay", "Gus"):
+        entry = entries[name]
+        assert entry["status"] == "completed", name
+        assert entry["presence"] == "online", name
+        body = runs[entry["id"]]
+        gap = stamp - body["last_seen_at"]
+        assert gap == 0, (name, gap)
+        assert 0 <= gap < 15, (name, gap)
+        assert ws.presence_at(body["last_seen_at"], stamp) == "online"
+
+
+def test_unknown_agents_do_not_break_studio_snapshot_ledger_or_dashboard_snapshot(seeded):
+    app, client, config, _stamp = seeded
+    studio = _studio(client, config)
+    unknown_ids = {agent["id"] for agent in studio["agents"]
+                   if agent["display_name"] in ("Jae", "Kai")}
+    assert len(unknown_ids) == 2
+    assert all(agent["presence"] == "unknown"
+               for agent in studio["agents"] if agent["id"] in unknown_ids)
+
+    dashboard = _get(client, config, f"projects/{config['project_id']}/dashboard-snapshot")
+    dashboard_runs = {run["agent_id"]: run for run in dashboard["runs"]}
+    for agent_id in unknown_ids:
+        assert dashboard_runs[agent_id]["presence"] == "unknown"
+
+    ledger = _get(client, config, f"ledger?project_id={config['project_id']}")
+    ledger_runs = {run["agent_id"]: run for run in ledger["runs"]}
+    for agent_id in unknown_ids:
+        assert ledger_runs[agent_id]["presence"] == "unknown"
+    assert {"runs", "freshness"} <= set(ledger)
+
+
+def test_refresher_only_touches_demo_rows_and_keeps_windows(seeded):
+    app, client, config, stamp = seeded
+    real_agent = _call(client, config, "POST", "agents", {
+        "project_id": config["project_id"], "display_name": "Real Worker"})
+    _call(client, config, "POST", "runs", {
+        "project_id": config["project_id"], "agent_id": real_agent["id"]})
+    store = app.state.store
+
+    def run_bodies():
+        out = {}
+        for row in store.db.execute("SELECT body FROM resources WHERE kind='run' AND deleted=0"):
+            body = json.loads(row["body"])
+            out[body["agent_id"]] = body
+        return out
+
+    def lease_rows():
+        return [json.loads(row["body"]) for row in store.db.execute(
+            "SELECT body FROM resources WHERE kind='nexus_lease' AND deleted=0").fetchall()]
+
+    entries = {agent["display_name"]: agent["id"]
+               for agent in _studio(client, config)["agents"]}
+    before = run_bodies()
+    assert before[real_agent["id"]].get("demo") is not True
+    real_before = before[real_agent["id"]]["last_seen_at"]
+
+    lease_before = lease_rows()[0]
+    fake = stamp + 120
+    report = refresh_demo_heartbeats(store, now=fake)
+    assert report["errors"] == {}
+    # The seeded lease still has more than 30 minutes left: untouched.
+    assert report["leases"] == 0
+    after = run_bodies()
+
+    for name in ("Nexus", "Ada", "Bram", "Cleo", "Fay", "Gus", "Dax"):
+        assert after[entries[name]]["last_seen_at"] == fake, name
+    assert after[entries["Elin"]]["last_seen_at"] == fake - 17
+    gap = fake - after[entries["Elin"]]["last_seen_at"]
+    assert 15 <= gap < 30
+    for name in ("Jae", "Kai"):
+        assert "last_seen_at" not in after[entries[name]], name
+    assert after[real_agent["id"]]["last_seen_at"] == real_before
+
+    lease_after = lease_rows()[0]
+    assert lease_after["revision"] == lease_before["revision"]
+    assert lease_after["expires_at"] == lease_before["expires_at"]
+    assert lease_after["expires_at"] - fake >= 1800
+
+    # The service form is accepted too, and only the eight demo runs with a numeric
+    # heartbeat move; a fresh lease is still left alone.
+    second = refresh_demo_heartbeats(app.state.service, now=fake + 5)
+    assert second["errors"] == {}
+    assert second["runs"] == 8
+    assert second["leases"] == 0
+
+    # Once less than 30 minutes remain, the lease is extended to an hour.
+    near_expiry = lease_after["expires_at"] - 1799
+    third = refresh_demo_heartbeats(store, now=near_expiry)
+    assert third["errors"] == {} and third["leases"] == 1
+    extended = lease_rows()[0]
+    assert extended["revision"] == lease_after["revision"] + 1
+    assert extended["expires_at"] == near_expiry + 3600
+    assert extended["demo"] is True
+
+
+def test_refresh_tick_is_lightweight_for_versions_and_jobs(seeded):
+    app, client, config, stamp = seeded
+    store = app.state.store
+    entries = {agent["display_name"]: agent["id"]
+               for agent in _studio(client, config)["agents"]}
+    nexus_run_before = None
+    for row in store.db.execute("SELECT id, body FROM resources WHERE kind='run' AND deleted=0"):
+        if json.loads(row["body"])["agent_id"] == entries["Nexus"]:
+            nexus_run_before = store.raw(row["id"], "run")
+            break
+    assert nexus_run_before is not None
+
+    def counts():
+        return {table: store.db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+                for table in ("versions", "jobs")}
+
+    jobs_before = counts()
+    fake = stamp + 5
+    report = refresh_demo_heartbeats(store, now=fake)
+    assert report["errors"] == {} and report["runs"] == 8 and report["leases"] == 0
+
+    # No durable history/index churn for the heartbeat save...
+    assert counts() == jobs_before
+    # ...but the body, revision and project seq still advance.
+    nexus_run_after = store.raw(nexus_run_before["id"], "run")
+    assert nexus_run_after["revision"] == nexus_run_before["revision"] + 1
+    assert json.loads(nexus_run_after["body"])["last_seen_at"] == fake
+    assert store.db.execute("SELECT seq FROM projects WHERE id=?",
+                            (config["project_id"],)).fetchone()[0] > 0
+
+    snapshot = _studio(client, config)
+    entries_after = {agent["display_name"]: agent for agent in snapshot["agents"]}
+    for name in ("Nexus", "Ada", "Bram", "Cleo"):
+        assert entries_after[name]["presence"] == "online", name
+
+
+def test_cli_seed_example_is_idempotent(tmp_path, monkeypatch, capsys):
+    initialize(tmp_path)
+    argv = ["hivemind", "--data-dir", str(tmp_path), "seed-example"]
+    monkeypatch.setattr(sys, "argv", argv)
+    assert cli.main() == 0
+    first = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert first["seeded"] is True and first["agents"] == 12
+
+    store = Store(tmp_path)
+    try:
+        before = _table_counts(store)
+        seq = store.db.execute("SELECT seq FROM projects").fetchone()[0]
+        title = store.db.execute("SELECT title FROM projects").fetchone()[0]
+    finally:
+        store.close()
+    assert title == "Example workspace"
+
+    monkeypatch.setattr(sys, "argv", argv)
+    assert cli.main() == 0
+    second = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert second["seeded"] is False and second["already"] is True
+
+    store = Store(tmp_path)
+    try:
+        after = _table_counts(store)
+        assert after == before
+        assert store.db.execute("SELECT seq FROM projects").fetchone()[0] == seq
+    finally:
+        store.close()
+
+
+def test_cli_seed_example_refuses_non_fresh_store_without_force(tmp_path, monkeypatch, capsys):
+    config = json.loads(initialize(tmp_path).read_text())
+    store = Store(tmp_path)
+    try:
+        _add_real_agent(store, config)
+    finally:
+        store.close()
+    argv = ["hivemind", "--data-dir", str(tmp_path), "seed-example"]
+    monkeypatch.setattr(sys, "argv", argv)
+    assert cli.main() == 1
+    err = capsys.readouterr().err
+    assert "force" in err
+
+    monkeypatch.setattr(sys, "argv", argv + ["--force"])
+    assert cli.main() == 0
+    summary = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert summary["seeded"] is True and summary["agents"] == 12
+
+
+def test_cli_seed_example_requires_initialized_dir(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["hivemind", "--data-dir", str(tmp_path), "seed-example"])
+    assert cli.main() == 1
+    assert "Initialize" in capsys.readouterr().err
+
+
+def _serve_ui_module():
+    import importlib.util
+    from pathlib import Path
+
+    script = Path(__file__).resolve().parent.parent / "scripts" / "serve_ui.py"
+    spec = importlib.util.spec_from_file_location("serve_ui_example_under_test", script)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_serve_ui_seeds_example_unless_disabled(tmp_path, monkeypatch):
+    module = _serve_ui_module()
+    initialize(tmp_path)
+
+    def resource_count(kind=None):
+        store = Store(tmp_path)
+        try:
+            if kind:
+                return store.db.execute(
+                    "SELECT COUNT(*) FROM resources WHERE kind=? AND deleted=0",
+                    (kind,)).fetchone()[0]
+            return store.db.execute("SELECT COUNT(*) FROM resources").fetchone()[0]
+        finally:
+            store.close()
+
+    assert resource_count() == 1  # only the board init created
+    monkeypatch.setenv("HIVEMIND_EXAMPLE", "0")
+    module.seed_example_workspace(tmp_path)
+    assert resource_count() == 1
+    monkeypatch.setenv("HIVEMIND_EXAMPLE", "1")
+    module.seed_example_workspace(tmp_path)
+    assert resource_count("agent") == 12
+    module.seed_example_workspace(tmp_path)  # a second start adds nothing
+    assert resource_count("agent") == 12
+
+
+def test_serve_ui_leaves_a_non_fresh_dev_store_unchanged(tmp_path, monkeypatch):
+    module = _serve_ui_module()
+    config = json.loads(initialize(tmp_path).read_text())
+    store = Store(tmp_path)
+    try:
+        _add_real_agent(store, config)
+    finally:
+        store.close()
+    monkeypatch.setenv("HIVEMIND_EXAMPLE", "1")
+    module.seed_example_workspace(tmp_path)
+    store = Store(tmp_path)
+    try:
+        assert store.db.execute(
+            "SELECT COUNT(*) FROM resources WHERE kind='agent' AND deleted=0").fetchone()[0] == 1
+        assert store.db.execute("SELECT title FROM projects WHERE id=?",
+                                (config["project_id"],)).fetchone()[0] == "Local project"
+    finally:
+        store.close()
+
+
+def test_container_entrypoint_and_compose_wire_the_example_toggle():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    entrypoint = (root / "docker" / "entrypoint.sh").read_text(encoding="utf-8")
+    assert "seed-example" in entrypoint
+    assert "${HIVEMIND_EXAMPLE:-1}" in entrypoint
+    compose = (root / "docker-compose.yml").read_text(encoding="utf-8")
+    assert "HIVEMIND_EXAMPLE: ${HIVEMIND_EXAMPLE:-1}" in compose

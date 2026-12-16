@@ -17,6 +17,19 @@
       "maxLength": 4096,
       "title": "Description",
       "type": "string"
+    },
+    "zone": {
+      "anyOf": [
+        {
+          "maxLength": 64,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Zone"
     }
   },
   "required": [
