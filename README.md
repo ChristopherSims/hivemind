@@ -287,6 +287,11 @@ returns `{"seeded": false, "already": true, ...}`. A non-fresh store with real a
 unless `--force` is passed. Container boot details, the `example_seed` marker and the background
 refresh automation are in [containers](docs/containers.md).
 
+The demo automation also cycles an ephemeral demo agent every ~8 seconds: a demo visitor (Nova /
+Tess / Pip / Wren, rotating roles and rooms) is added, held long enough for the Workfloor to show
+its spawn animation, then deleted through the real admin delete path so its despawn animation
+plays; only example-seeded projects are touched and old ephemeral cycle artifacts are pruned.
+
 When the demo workspace is no longer wanted, an administrator can delete it from
 **Administration -> Danger zone** (see
 [dashboard administration](docs/dashboard-administration.md)).

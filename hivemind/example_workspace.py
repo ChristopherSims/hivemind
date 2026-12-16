@@ -22,6 +22,13 @@ body says ``demo_heartbeat: "stale"``), and active demo nexus leases are extende
 only when less than 30 minutes of their hour remain. Refreshes are lightweight
 (no versions row, no embedding/graph jobs) and only rows marked ``demo: true``
 are ever touched; real runs and leases are left exactly as they are.
+
+``step_demo_roster`` alternates adding and deleting one ephemeral demo agent per
+example-seeded project (~8s) so the Workfloor spawn/despawn animations run for
+demos. The ephemeral agent carries ``demo_ephemeral: true`` and only a terminal
+completed demo run (honest idle/online state), is removed through the real
+administrator deletion path, and its superseded rows/history/audit are pruned to
+a bounded two-cycle window.
 """
 from __future__ import annotations
 
@@ -86,6 +93,21 @@ CHATTER_SCRIPT = (
     ("bram", None, "Example: Thanks, keeping the station grid tidy."),
 )
 CHATTER_INTERVAL_SECONDS = 12
+
+# Ephemeral demo-agent loop: alternate one add tick and one delete tick so the
+# Workfloor spawn/despawn animations run continuously. The 8s hold is long
+# enough for a 4s roster snapshot poller to see the agent at least once, and
+# the live resource rows in the store are the only loop state.
+ROSTER_INTERVAL_SECONDS = 8
+ROSTER_PERSONAS = (
+    {"name": "Nova", "role": "Demo Scout", "zone": "Build", "color": "blue"},
+    {"name": "Tess", "role": "Demo Courier", "zone": "Coordination", "color": "teal"},
+    {"name": "Pip", "role": "Demo Intern", "zone": "Review", "color": "violet"},
+    {"name": "Wren", "role": "Demo Tester", "zone": "Research", "color": "coral"},
+)
+# Keep at most this many loop cycles (completed demo run + tombstoned demo agent)
+# so a demo running for days cannot grow the store without bound.
+MAX_EPHEMERAL_CYCLES = 2
 
 # The 12-agent demo roster. ``state`` is the Workfloor state the plan expects
 # the real studio projection to derive from the seeded rows; it is not stored
@@ -464,20 +486,255 @@ def append_demo_chatter(store_or_service, *, script_index=0, now=None) -> dict:
     return report
 
 
+def _admin_principal(store, project_id):
+    """Return the example workspace admin principal (project-local, then global)."""
+    row = store.db.execute(
+        "SELECT * FROM principals WHERE role='admin' AND project=? ORDER BY rowid LIMIT 1",
+        (project_id,)).fetchone()
+    if row is None:
+        row = store.db.execute(
+            "SELECT * FROM principals WHERE role='admin' ORDER BY rowid LIMIT 1").fetchone()
+    return dict(row) if row is not None else None
+
+
+def _ephemeral_agents(store, project_id):
+    """Live loop-created demo agents in one project, newest first."""
+    rows = store.db.execute(
+        "SELECT * FROM resources WHERE kind='agent' AND project=? AND deleted=0 "
+        "AND json_valid(body) AND json_extract(body,'$.demo')=1 "
+        "AND json_extract(body,'$.demo_ephemeral')=1 "
+        "ORDER BY seq DESC, id DESC", (project_id,)).fetchall()
+    return [dict(row) for row in rows]
+
+
+def _next_persona_index(store, project_id):
+    """Rotate personas from the newest live or tombstoned ephemeral run row."""
+    row = store.db.execute(
+        "SELECT body FROM resources WHERE kind='run' AND project=? AND deleted=0 "
+        "AND json_valid(body) AND json_extract(body,'$.demo')=1 "
+        "AND json_extract(body,'$.demo_ephemeral')=1 "
+        "ORDER BY seq DESC, rowid DESC LIMIT 1", (project_id,)).fetchone()
+    if row is not None:
+        try:
+            body = json.loads(row["body"])
+        except ValueError:
+            body = {}
+        index = body.get("demo_persona_index")
+        if isinstance(index, int) and not isinstance(index, bool) and index >= 0:
+            return (index + 1) % len(ROSTER_PERSONAS)
+    return 0
+
+
+def _prune_ephemeral_demo(store, project_id):
+    """Remove loop-created rows older than the bounded recent-cycle window.
+
+    Caller holds a store transaction. Only ids reachable from ephemeral demo run
+    rows (the run itself and its agent, state history, audit, deletion marker,
+    principals/sessions, jobs and versions) are ever touched.
+    """
+    runs = store.db.execute(
+        "SELECT id, body FROM resources WHERE kind='run' AND project=? AND deleted=0 "
+        "AND json_valid(body) AND json_extract(body,'$.demo')=1 "
+        "AND json_extract(body,'$.demo_ephemeral')=1 "
+        "ORDER BY seq DESC, rowid DESC", (project_id,)).fetchall()
+    live_ids = {row["id"] for row in _ephemeral_agents(store, project_id)}
+    kept = 0
+    dropped_runs = []
+    agent_ids: set[str] = set()
+    for row in runs:
+        try:
+            body = json.loads(row["body"])
+        except ValueError:
+            body = {}
+        raw_agent_id = body.get("agent_id")
+        agent_id = raw_agent_id if isinstance(raw_agent_id, str) else None
+        agent_row = store.db.execute(
+            "SELECT deleted, body FROM resources WHERE id=? AND kind='agent'",
+            (agent_id,)).fetchone() if agent_id else None
+        if agent_id in live_ids:
+            kept += 1
+            continue
+        if agent_id is None or agent_row is None:
+            # Orphan ephemeral run with no agent row at all: always clean it up.
+            dropped_runs.append(row["id"])
+            continue
+        if kept < MAX_EPHEMERAL_CYCLES:
+            kept += 1
+            continue
+        dropped_runs.append(row["id"])
+        if agent_row["deleted"] == 1:
+            agent_ids.add(agent_id)
+        else:
+            try:
+                agent_body = json.loads(agent_row["body"])
+            except ValueError:
+                agent_body = {}
+            if (agent_body.get("demo") is True
+                    and agent_body.get("demo_ephemeral") is True):
+                agent_ids.add(agent_id)
+    if not dropped_runs:
+        return 0
+    run_ids = set(dropped_runs)
+    ids = sorted(run_ids | agent_ids)
+    if ids:
+        marks = ",".join("?" * len(ids))
+        params = tuple(ids)
+        store.db.execute(f"DELETE FROM versions WHERE id IN ({marks})", params)
+        store.db.execute(f"DELETE FROM lexical WHERE id IN ({marks})", params)
+        store.db.execute(f"DELETE FROM jobs WHERE resource IN ({marks})", params)
+        store.db.execute(f"DELETE FROM audit WHERE resource IN ({marks})", params)
+        store.db.execute(
+            f"DELETE FROM relations WHERE source IN ({marks}) OR target IN ({marks})",
+            params + params)
+        store.db.execute(f"DELETE FROM run_task_access WHERE run IN ({marks})", params)
+        store.db.execute(f"DELETE FROM conversation_reads WHERE message IN ({marks})", params)
+        store.db.execute(f"DELETE FROM resources WHERE id IN ({marks})", params)
+    if agent_ids:
+        agent_list = sorted(agent_ids)
+        marks = ",".join("?" * len(agent_list))
+        store.db.execute(
+            f"DELETE FROM agent_state_history WHERE project=? AND agent IN ({marks})",
+            (project_id, *agent_list))
+        marker_ids = sorted({"agentdeletion-" + agent_id for agent_id in agent_list})
+        marker_marks = ",".join("?" * len(marker_ids))
+        store.db.execute(
+            f"DELETE FROM resources WHERE kind='agent_deletion' AND project=? "
+            f"AND id IN ({marker_marks})", (project_id, *marker_ids))
+        store.db.execute(
+            f"DELETE FROM resources WHERE kind='agent_deletion' AND project=? "
+            f"AND json_valid(body) AND json_extract(body,'$.agent_id') IN ({marks})",
+            (project_id, *agent_list))
+        principals = [row["id"] for row in store.db.execute(
+            f"SELECT id FROM principals WHERE agent IN ({marks})",
+            tuple(agent_list)).fetchall()]
+        if principals:
+            pmarks = ",".join("?" * len(principals))
+            store.db.execute(f"DELETE FROM sessions WHERE principal IN ({pmarks})",
+                             tuple(principals))
+            has_credentials = store.db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND "
+                "name='credential_records'").fetchone() is not None
+            if has_credentials:
+                store.db.execute(
+                    f"DELETE FROM credential_records WHERE principal IN ({pmarks})",
+                    tuple(principals))
+            store.db.execute(f"DELETE FROM commands WHERE principal IN ({pmarks})",
+                             tuple(principals))
+            store.db.execute(f"DELETE FROM principals WHERE id IN ({pmarks})",
+                             tuple(principals))
+    return len(dropped_runs)
+
+
+def step_demo_roster(store_or_service, *, now=None) -> dict:
+    """Run one add-or-delete roster tick for each example-seeded project.
+
+    The decision is derived from live ephemeral agent rows (``demo_ephemeral``)
+    rather than an in-memory counter: any live ephemeral agent is deleted through
+    the administrator deletion path, otherwise a new persona is added. Failures
+    are recorded per project; nothing raises out of this function.
+    """
+    from .workfloor_state import request_agent_delete
+
+    store = _store_of(store_or_service)
+    service = store_or_service if isinstance(store_or_service, Service) else Service(store)
+    stamp = time.time() if now is None else now
+    report = {"at": stamp, "projects": 0, "added": 0, "deleted": 0,
+              "action": "none", "agent_id": None, "agent_name": None, "errors": {}}
+    with store.lock:
+        projects = [row[0] for row in store.db.execute(
+            "SELECT DISTINCT project FROM resources WHERE kind='example_seed' AND deleted=0"
+        ).fetchall()]
+    actions = []
+    for project_id in projects:
+        try:
+            with store.lock:
+                admin = _admin_principal(store, project_id)
+                live = _ephemeral_agents(store, project_id)
+            if admin is None:
+                raise RuntimeError("no administrator principal found")
+            if live:
+                last = None
+                for row in live:
+                    try:
+                        body = json.loads(row["body"])
+                    except ValueError:
+                        body = {}
+                    payload, status = request_agent_delete(
+                        service, admin, row["id"], row["revision"])
+                    if status != 200 or not payload.get("deleted") or payload.get("pending"):
+                        raise RuntimeError(
+                            "demo agent deletion was not immediate: "
+                            f"status={status} result={payload.get('status')}")
+                    last = (row["id"], body.get("display_name"))
+                with store.transaction():
+                    _prune_ephemeral_demo(store, project_id)
+                report["deleted"] += len(live)
+                report["projects"] += 1
+                if last is not None:
+                    report["agent_id"], report["agent_name"] = last
+                actions.append("deleted")
+                continue
+            with store.transaction():
+                if _ephemeral_agents(store, project_id):
+                    continue
+                index = _next_persona_index(store, project_id)
+                persona = ROSTER_PERSONAS[index % len(ROSTER_PERSONAS)]
+                saved = store.save("agent", project_id, admin["id"], {
+                    "id": uid("agent"), "project_id": project_id,
+                    "display_name": persona["name"],
+                    "description": (f"{persona['role']} -- example demo visitor "
+                                    "(seeded demo data, not attested activity)"),
+                    "runtime": "generic", "capabilities": None,
+                    "supported_actions": [], "scope_permit_enforcement": False,
+                    "zone": persona["zone"], "base_color_token": persona["color"],
+                    "created_at": _iso(stamp),
+                    "demo": True, "demo_note": DEMO_NOTE,
+                    "demo_ephemeral": True, "demo_persona_index": index,
+                }, history=False, index=False)
+                store.save("run", project_id, admin["id"], {
+                    "id": uid("run"), "project_id": project_id,
+                    "agent_id": saved["id"], "workspace_id": None, "task_id": None,
+                    "purpose": None, "runtime": None, "status": "completed",
+                    "last_seen_at": stamp,
+                    "capture_health": {"state": "unknown"}, "tools": {}, "files": {},
+                    "summary": None, "source_highwater": {}, "control_revision": 1,
+                    "created_at": _iso(stamp),
+                    "demo": True, "demo_note": DEMO_NOTE,
+                    "demo_ephemeral": True, "demo_persona_index": index,
+                }, history=False, index=False)
+                _prune_ephemeral_demo(store, project_id)
+            report["added"] += 1
+            report["projects"] += 1
+            report["agent_id"] = saved["id"]
+            report["agent_name"] = persona["name"]
+            actions.append("added")
+        except Exception as error:
+            report["errors"][project_id] = f"{type(error).__name__}: {error}"
+            continue
+    if actions:
+        report["action"] = actions[-1]
+    return report
+
+
 class ExampleWorkspaceAutomation:
-    """Periodic demo heartbeat refresher (~10s) plus scripted demo chat (~12s)."""
+    """Periodic demo heartbeat refresher (~10s), chat (~12s) and roster loop (~8s)."""
 
     def __init__(self, app, service, *, enabled=True,
-                 interval_seconds=HEARTBEAT_INTERVAL_SECONDS):
-        if isinstance(interval_seconds, bool) or not isinstance(interval_seconds, (int, float)):
-            raise ValueError("interval_seconds must be a finite number")
-        if not 1 <= interval_seconds <= 3600:
-            raise ValueError("interval_seconds must be within 1..3600")
+                 interval_seconds=HEARTBEAT_INTERVAL_SECONDS,
+                 roster_interval_seconds=ROSTER_INTERVAL_SECONDS):
+        for name, value in (("interval_seconds", interval_seconds),
+                            ("roster_interval_seconds", roster_interval_seconds)):
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ValueError(f"{name} must be a finite number")
+            if not 1 <= value <= 3600:
+                raise ValueError(f"{name} must be within 1..3600")
         self.app, self.service, self.store = app, service, service.store
         self.enabled = bool(enabled)
         self.interval_seconds = interval_seconds
+        self.roster_interval_seconds = roster_interval_seconds
         self._next_tick = 0.0
         self._next_chatter = 0.0
+        self._next_roster = time.monotonic() + roster_interval_seconds
         self._chatter_index = 0
         self._chatter_total = 0
         self.last_run = None
@@ -489,13 +746,27 @@ class ExampleWorkspaceAutomation:
         moment = time.monotonic()
         heartbeat_due = moment >= self._next_tick
         chatter_due = moment >= self._next_chatter
-        if not heartbeat_due and not chatter_due:
+        roster_due = moment >= self._next_roster
+        if not heartbeat_due and not chatter_due and not roster_due:
             return None
         try:
             report = (refresh_demo_heartbeats(self.service) if heartbeat_due else {
                 "at": time.time(), "projects": 0, "runs": 0, "leases": 0, "errors": {}})
+            report["roster_action"] = "none"
+            report["roster_agent_id"] = None
+            report["roster_agent_name"] = None
             if heartbeat_due:
                 self._next_tick = moment + self.interval_seconds
+            if roster_due:
+                roster = step_demo_roster(self.service)
+                report["errors"].update(roster["errors"])
+                report["roster_action"] = roster["action"]
+                report["roster_agent_id"] = roster["agent_id"]
+                report["roster_agent_name"] = roster["agent_name"]
+                report["roster_projects"] = roster["projects"]
+                report["roster_added"] = roster["added"]
+                report["roster_deleted"] = roster["deleted"]
+                self._next_roster = moment + self.roster_interval_seconds
             appended = 0
             if chatter_due:
                 chatter = append_demo_chatter(self.service, script_index=self._chatter_index)

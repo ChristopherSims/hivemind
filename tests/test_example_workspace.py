@@ -18,14 +18,18 @@ from hivemind.example_workspace import (
     CHATTER_SCRIPT,
     DEMO_NOTE,
     HEARTBEAT_INTERVAL_SECONDS,
+    MAX_EPHEMERAL_CYCLES,
     PROJECT_TITLE,
     ROSTER,
+    ROSTER_INTERVAL_SECONDS,
+    ROSTER_PERSONAS,
     STALE_HEARTBEAT_AGE_SECONDS,
     ExampleWorkspaceAutomation,
     append_demo_chatter,
     is_fresh_store,
     refresh_demo_heartbeats,
     seed_example,
+    step_demo_roster,
 )
 from hivemind.storage import Store, now, uid
 
@@ -684,3 +688,264 @@ def test_container_entrypoint_and_compose_wire_the_example_toggle():
     assert "${HIVEMIND_EXAMPLE:-1}" in entrypoint
     compose = (root / "docker-compose.yml").read_text(encoding="utf-8")
     assert "HIVEMIND_EXAMPLE: ${HIVEMIND_EXAMPLE:-1}" in compose
+
+
+def _fake_clock(monkeypatch, start):
+    """Patch only example_workspace's time reference; other modules keep real time."""
+    import hivemind.example_workspace as example_workspace
+
+    real_time = time.time
+
+    class Clock:
+        def __init__(self, value):
+            self.value = value
+
+        def monotonic(self):
+            return self.value
+
+        def time(self):
+            return real_time()
+
+    clock = Clock(start)
+    monkeypatch.setattr(example_workspace, "time", clock)
+    return clock
+
+
+def test_roster_loop_adds_then_deletes_ephemeral_demo_agent(seeded, monkeypatch):
+    app, client, config, _stamp = seeded
+    store = app.state.store
+    automation = app.state.example_workspace
+    initial_names = {entry["name"] for entry in ROSTER}
+    assert ROSTER_INTERVAL_SECONDS == 8
+    assert automation.roster_interval_seconds == ROSTER_INTERVAL_SECONDS
+    assert automation.interval_seconds == HEARTBEAT_INTERVAL_SECONDS == 10
+    assert {agent["display_name"] for agent in _studio(client, config)["agents"]} == initial_names
+
+    clock = _fake_clock(monkeypatch, automation._next_roster - 1)
+    early = automation.scheduled_tick()
+    assert early["roster_action"] == "none" and early["errors"] == {}
+    assert len(_studio(client, config)["agents"]) == 12
+    assert store.db.execute(
+        "SELECT COUNT(*) FROM resources WHERE kind='agent' AND deleted=0 "
+        "AND json_extract(body,'$.demo_ephemeral')=1").fetchone()[0] == 0
+
+    clock.value = automation._next_roster
+    added = automation.scheduled_tick()
+    assert added["errors"] == {}
+    assert added["roster_action"] == "added"
+    assert added["roster_agent_name"] == ROSTER_PERSONAS[0]["name"] == "Nova"
+    agent_id = added["roster_agent_id"]
+    assert agent_id
+    for key in ("chatter_appended", "chatter_total", "runs", "leases"):
+        assert key in added
+
+    persona = ROSTER_PERSONAS[0]
+    studio = _studio(client, config)
+    assert len(studio["agents"]) == 13
+    ephemeral = next(agent for agent in studio["agents"] if agent["id"] == agent_id)
+    assert ephemeral["display_name"] == persona["name"]
+    assert ephemeral["zone"] == persona["zone"]
+    assert ephemeral["effective_role"] == "worker"
+    assert ephemeral["base_color_token"] == persona["color"]
+    assert ephemeral["description"].startswith(persona["role"] + " -- example demo visitor")
+    assert "seeded demo data, not attested activity" in ephemeral["description"]
+    assert ephemeral["presence"] == "online"
+    assert ephemeral["status"] == "completed" and ephemeral["run_status"] == "completed"
+    assert _workfloor_state(ephemeral) == "idle"
+    body = json.loads(store.raw(agent_id, "agent")["body"])
+    assert body["demo"] is True and body["demo_note"] == DEMO_NOTE
+    assert body["demo_ephemeral"] is True
+    demo_runs = [json.loads(row["body"]) for row in store.db.execute(
+        "SELECT body FROM resources WHERE kind='run' AND deleted=0 AND "
+        "json_extract(body,'$.agent_id')=?", (agent_id,)).fetchall()]
+    assert len(demo_runs) == 1 and demo_runs[0]["status"] in TERMINAL
+    assert demo_runs[0]["demo"] is True and demo_runs[0]["demo_note"] == DEMO_NOTE
+
+    # Give the demo agent a derived credential/session so the real delete path
+    # has authority to revoke, then delete it on the next roster interval.
+    principal_id = uid("principal")
+    session_hash = uid("session")
+    with store.transaction():
+        store.db.execute("INSERT INTO principals VALUES(?,?,?,?,?,?,?)",
+                         (principal_id, uid("token"), "agent", config["project_id"],
+                          agent_id, 0, 1))
+        store.db.execute("INSERT INTO sessions VALUES(?,?,?,?)",
+                         (session_hash, principal_id, None, time.time() + 3600))
+
+    clock.value += ROSTER_INTERVAL_SECONDS
+    deleted = automation.scheduled_tick()
+    assert deleted["errors"] == {}
+    assert deleted["roster_action"] == "deleted"
+    assert deleted["roster_agent_id"] == agent_id
+    assert deleted["roster_agent_name"] == "Nova"
+    studio = _studio(client, config)
+    assert {agent["display_name"] for agent in studio["agents"]} == initial_names
+    assert agent_id not in {agent["id"] for agent in studio["agents"]}
+    assert store.db.execute("SELECT deleted FROM resources WHERE id=?",
+                            (agent_id,)).fetchone()[0] == 1
+    assert store.db.execute("SELECT COUNT(*) FROM principals WHERE agent=?",
+                            (agent_id,)).fetchone()[0] == 0
+    assert store.db.execute("SELECT COUNT(*) FROM principals WHERE id=?",
+                            (principal_id,)).fetchone()[0] == 0
+    assert store.db.execute("SELECT COUNT(*) FROM sessions WHERE hash=?",
+                            (session_hash,)).fetchone()[0] == 0
+    assert store.db.execute(
+        "SELECT COUNT(*) FROM resources WHERE kind='agent_deletion' AND deleted=0"
+    ).fetchone()[0] == 0
+    assert store.db.execute(
+        "SELECT COUNT(*) FROM resources WHERE kind='agent_deletion'").fetchone()[0] == 0
+
+    # The next tick adds a new persona in a different room, never the stale one.
+    clock.value += ROSTER_INTERVAL_SECONDS
+    next_added = automation.scheduled_tick()
+    assert next_added["errors"] == {}
+    assert next_added["roster_action"] == "added"
+    assert next_added["roster_agent_id"] != agent_id
+    assert next_added["roster_agent_name"] == ROSTER_PERSONAS[1]["name"] == "Tess"
+    next_entry = next(agent for agent in _studio(client, config)["agents"]
+                      if agent["id"] == next_added["roster_agent_id"])
+    assert next_entry["zone"] == "Coordination"
+    assert next_entry["description"].startswith("Demo Courier -- example demo visitor")
+    assert next_entry["effective_role"] == "worker"
+
+
+def test_roster_loop_resume_deletes_live_row_and_cleans_orphan(seeded, monkeypatch):
+    app, client, config, _stamp = seeded
+    store = app.state.store
+    initial_names = {entry["name"] for entry in ROSTER}
+
+    first = step_demo_roster(app.state.service)
+    assert first["action"] == "added" and first["agent_name"] == "Nova"
+    live_id = first["agent_id"]
+    assert len(_studio(client, config)["agents"]) == 13
+
+    restarted = ExampleWorkspaceAutomation(app, app.state.service)
+    clock = _fake_clock(monkeypatch, restarted._next_roster)
+    resumed = restarted.scheduled_tick()
+    assert resumed["errors"] == {}
+    assert resumed["roster_action"] == "deleted"
+    assert resumed["roster_agent_id"] == live_id
+    assert resumed["roster_agent_name"] == "Nova"
+    assert {agent["display_name"] for agent in _studio(client, config)["agents"]} == initial_names
+    assert store.db.execute(
+        "SELECT COUNT(*) FROM resources WHERE kind='agent' AND deleted=0 "
+        "AND json_extract(body,'$.demo_ephemeral')=1").fetchone()[0] == 0
+    assert store.db.execute(
+        "SELECT COUNT(*) FROM resources WHERE kind='agent' AND deleted=0"
+    ).fetchone()[0] == 12
+
+    admin_id = store.db.execute(
+        "SELECT id FROM principals WHERE role='admin' ORDER BY rowid LIMIT 1").fetchone()[0]
+    orphan_id = uid("run")
+    with store.transaction():
+        store.save("run", config["project_id"], admin_id, {
+            "id": orphan_id, "project_id": config["project_id"],
+            "agent_id": "agent_missing_orphan", "status": "completed",
+            "created_at": now(), "demo": True, "demo_note": DEMO_NOTE,
+            "demo_ephemeral": True, "demo_persona_index": 0,
+        }, history=False, index=False)
+    clock.value += ROSTER_INTERVAL_SECONDS
+    next_tick = restarted.scheduled_tick()
+    assert next_tick["errors"] == {}
+    assert next_tick["roster_action"] == "added"
+    assert store.db.execute("SELECT COUNT(*) FROM resources WHERE id=?",
+                            (orphan_id,)).fetchone()[0] == 0
+
+
+def test_roster_loop_bounds_artifacts_and_leaves_seeded_and_other_projects_alone(seeded):
+    app, client, config, _stamp = seeded
+    store = app.state.store
+    service = app.state.service
+    project_id = config["project_id"]
+    admin = dict(store.db.execute(
+        "SELECT * FROM principals WHERE role='admin' ORDER BY rowid LIMIT 1").fetchone())
+
+    other_id = uid("project")
+    decoy_id = uid("agent")
+    with store.transaction():
+        store.db.execute("INSERT INTO projects(id,title) VALUES(?,?)", (other_id, "Other"))
+        store.save("agent", other_id, admin["id"], {
+            "id": decoy_id, "project_id": other_id, "display_name": "Other Demo",
+            "description": "not an example project", "created_at": now(),
+            "demo": True, "demo_note": DEMO_NOTE, "demo_ephemeral": True,
+        }, history=False, index=False)
+    other_before = store.db.execute(
+        "SELECT COUNT(*) FROM resources WHERE project=?", (other_id,)).fetchone()[0]
+    seeded_rows = store.db.execute(
+        "SELECT id, revision, body FROM resources WHERE kind='agent' AND project=? "
+        "AND deleted=0", (project_id,)).fetchall()
+    seeded_ids = {row["id"] for row in seeded_rows}
+    seeded_snapshot = {(row["id"], row["revision"], row["body"]) for row in seeded_rows}
+    assert len(seeded_ids) == 12
+
+    for _ in range(6):
+        added = step_demo_roster(service)
+        assert added["action"] == "added" and added["errors"] == {}
+        ws.record_states(service, admin, project_id)
+        assert len(_studio(client, config)["agents"]) == 13
+        deleted = step_demo_roster(service)
+        assert deleted["action"] == "deleted" and deleted["errors"] == {}
+
+    def counts():
+        return {
+            "runs": store.db.execute(
+                "SELECT COUNT(*) FROM resources WHERE kind='run' AND project=? "
+                "AND json_extract(body,'$.demo_ephemeral')=1", (project_id,)).fetchone()[0],
+            "tombstones": store.db.execute(
+                "SELECT COUNT(*) FROM resources WHERE kind='agent' AND project=? "
+                "AND deleted=1", (project_id,)).fetchone()[0],
+            "resources": store.db.execute(
+                "SELECT COUNT(*) FROM resources WHERE project=?", (project_id,)).fetchone()[0],
+            "history": store.db.execute(
+                "SELECT COUNT(*) FROM agent_state_history WHERE project=?",
+                (project_id,)).fetchone()[0],
+            "audit": store.db.execute("SELECT COUNT(*) FROM audit").fetchone()[0],
+        }
+
+    first = counts()
+    assert first["runs"] <= MAX_EPHEMERAL_CYCLES == 2
+    assert first["tombstones"] <= MAX_EPHEMERAL_CYCLES
+    assert first["audit"] <= MAX_EPHEMERAL_CYCLES
+    assert {agent["display_name"] for agent in _studio(client, config)["agents"]} == {
+        entry["name"] for entry in ROSTER}
+
+    for _ in range(4):
+        assert step_demo_roster(service)["action"] == "added"
+        ws.record_states(service, admin, project_id)
+        assert step_demo_roster(service)["action"] == "deleted"
+    assert counts() == first
+
+    live_rows = store.db.execute(
+        "SELECT id, revision, body FROM resources WHERE kind='agent' AND project=? "
+        "AND deleted=0", (project_id,)).fetchall()
+    assert {row["id"] for row in live_rows} == seeded_ids
+    assert {(row["id"], row["revision"], row["body"]) for row in live_rows} == seeded_snapshot
+    assert store.db.execute(
+        "SELECT COUNT(*) FROM resources WHERE project=?", (other_id,)).fetchone()[0] == other_before
+    decoy = store.db.execute("SELECT deleted FROM resources WHERE id=?",
+                             (decoy_id,)).fetchone()
+    assert decoy["deleted"] == 0
+
+
+def test_roster_loop_records_errors_per_project_without_raising(seeded, monkeypatch):
+    app, client, config, _stamp = seeded
+    service = app.state.service
+    first = step_demo_roster(service)
+    assert first["action"] == "added"
+
+    import hivemind.workfloor_state as workfloor_state
+
+    def boom(*_args, **_kwargs):
+        raise RuntimeError("delete unavailable")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(workfloor_state, "request_agent_delete", boom)
+        report = step_demo_roster(service)
+    assert report["action"] == "none"
+    assert "delete unavailable" in report["errors"][config["project_id"]]
+    assert len(_studio(client, config)["agents"]) == 13
+
+    recovered = step_demo_roster(service)
+    assert recovered["errors"] == {}
+    assert recovered["action"] == "deleted"
+    assert len(_studio(client, config)["agents"]) == 12

@@ -289,6 +289,35 @@ confirming fetches the current revision, calls `DELETE /v1/agents/{id}`, shows `
 despawn animation plays. A 403/409/network failure keeps the station and leaves the confirmation
 open with the error text for retry or cancel.
 
+## Workfloor chat
+
+`GET /v1/projects/{id}/workfloor-messages` serves the merged chat feed consumed by the Workfloor
+comms history. `POST /v1/projects/{id}/workfloor-messages` accepts
+`{to?, text?, mentions?, attachments?}`:
+
+- `to` omitted or null sends a floor broadcast (`kind: "operator"`, `from: "operator"`,
+  `to: null`); when present it must be a live agent in the project (404 otherwise).
+- `text` is normalized to one line and capped at 280 characters; it may be empty only when at
+  least one attachment is present, and a message with neither text nor attachments is
+  `422 invalid_request`. Text-only messages keep the 1..280 rules.
+- `mentions` is an optional list of up to 10 agent ids in the same project (deduplicated
+  preserving order; unknown, foreign or deleted ids answer `404 not_found`). Mentions are feed
+  metadata for the UI for now.
+- `attachments` is an optional list of up to 10 image/file/media segment shapes
+  (`{"kind": "image"|"file"|"media", "image_id"|"file_id"|"media_id", "alt"?}`) referencing the
+  caller's unattached uploads created through `POST /v1/chat-images`, `/v1/chat-files`, or
+  `/v1/chat-media`. Each upload must match the segment kind and belong to the caller in the
+  project; it is claimed onto the new `workfloor_message` parent inside the same command
+  transaction via `Service.claim_images`, so its bytes become readable to readers who can see the
+  message and stay unreadable from other projects. Already-attached, foreign, other-project, or
+  wrong-kind ids are refused with `422` (`image_unavailable`, `file_unavailable`,
+  `media_unavailable`).
+
+Feed items keep the original key set `{id, seq, kind, from, to, text, created_at, demo}` for plain
+rows and add `mentions` and/or `attachments` only when non-empty. Real `message` rows may also
+expose mention/attachment segments extracted from `content.segments`. The agent route
+`POST /v1/agents/{id}/workfloor-messages` remains text-only.
+
 ## Standalone Workfloor page
 
 `GET /workfloor/{project_id}` serves a standalone page (`dashboard/workfloor.html`, built by

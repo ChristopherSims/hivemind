@@ -46,7 +46,19 @@ describes the request/response contract, not this release.
   `hivemind serve` never seed. `HIVEMIND_EXAMPLE=0` turns it off. A new `example_workspace`
   automation refreshes only demo run heartbeats and the demo lease every ~10s (lightweight saves
   with no versions row or embedding/graph jobs; the lease is extended only when under 30 minutes
-  remain) so demo presence stays inside the 15s/30s windows, and never touches real rows.
+  remains) so demo presence stays inside the 15s/30s windows, and never touches real rows.
+- **Example workspace demo roster loop.** `ExampleWorkspaceAutomation` now also alternates an
+  ephemeral demo-agent spawn/despawn every 8 seconds per example-seeded project:
+  `step_demo_roster` adds one clearly demo-marked visitor (rotating Nova / Tess / Pip / Wren,
+  roles Demo Scout / Demo Courier / Demo Intern / Demo Tester across Build, Coordination, Review
+  and Research, with one terminal completed demo run so the Workfloor card reads idle/online),
+  holds it for one interval so the 4s Workfloor poll shows the spawn animation, then deletes it
+  through the real admin delete path (`200 deleted`, no pending marker) so the despawn animation
+  plays. Loop state is derived from live `demo_ephemeral` rows (restart-safe, no double add),
+  non-example projects and non-demo rows are never touched, and old ephemeral cycle artifacts are
+  pruned to the two newest cycles so long-running demos stay bounded. The automation report adds
+  `roster_action`, `roster_agent_id`, `roster_agent_name`, `roster_projects`, `roster_added` and
+  `roster_deleted`.
 - **Workfloor view.** A new dashboard tab at `/projects/{id}/workfloor` shows the live agent roster
   as rooms of state-sorted cards (working, attention, idle, offline, unknown), built from the
   existing studio projection (`GET /v1/projects/{id}/agent-studio`) with no new API surface. Each
@@ -88,6 +100,19 @@ describes the request/response contract, not this release.
   `CHAT` bubbles; and a scrollable comms history bar sits in flow under the floor window
   (newest last, auto-follow, `LATEST` / `NEW MESSAGE` jump pill, `CLEAR` just outside the
   bottom-right corner, tooltip below).
+- **Workfloor floor broadcasts, @mentions, and attachments.** `POST /v1/projects/{id}/workfloor-messages`
+  now accepts `to` omitted/null as a floor broadcast (`kind: "operator"`, `to: null`), optional
+  `mentions` (up to 10 deduplicated agent ids in the same project; unknown/foreign/deleted -> 404),
+  and optional `attachments` (up to 10 image/file/media `Segment` references with optional `alt`).
+  Text may be empty when attachments are present, but a message with neither text nor attachments
+  is `422 invalid_request`; text-only messages keep the 1..280 single-line rules. Attachments must
+  be the caller's unattached uploads in the project (`POST /v1/chat-images`, `/v1/chat-files`,
+  `/v1/chat-media`) and are claimed onto the new `workfloor_message` parent inside the command
+  transaction via `Service.claim_images`; already-attached, foreign, other-project, or wrong-kind
+  ids fail with `422` (`image_unavailable`/`file_unavailable`/`media_unavailable`). Feed items keep
+  the original eight keys for plain rows and add `mentions`/`attachments` only when non-empty; real
+  `message` rows can surface attachment/mention segments too. The agent quick-say route stays
+  text-only.
 - **Agents sidebar removed.** The left `#agent-roster` aside (and its mobile drawer, backdrop and
   Agents button) is gone; the workspace spans the shell. `AgentDetailsDrawer` stays on disk but
   is unmounted (the evidence API is unchanged). Agents are reached from the Workfloor, agent

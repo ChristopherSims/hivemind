@@ -5,7 +5,9 @@ import {
   CHAT_HISTORY_MAX,
   chatLineParts,
   chatStamp,
+  mentionLabels,
   mergeChatHistory,
+  messageTextWithMentions,
   normalizeChatText,
   type WorkfloorChatItem,
 } from "../src/workfloor-chat";
@@ -13,6 +15,9 @@ import {
 const DASHBOARD = fileURLToPath(new URL("..", import.meta.url));
 const HARNESS_PORT = 5229;
 const HARNESS = `http://127.0.0.1:${HARNESS_PORT}/tests/harness/workfloor-chat.html`;
+const PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+  "base64");
 
 type HarnessWindow = {
   __wfChat?: {
@@ -166,6 +171,31 @@ test.describe("workfloor chat (isolated harness)", () => {
     expect(await last.locator(".tdot").evaluate(el => getComputedStyle(el).backgroundColor))
       .toBe("rgb(242, 204, 143)");
     await expect(last.locator(".stamp")).toHaveText("03:04:15");
+  });
+
+  test("CommsBar shows FLOOR for floor messages and @NAME chips for mentions", async ({page}) => {
+    await openView(page, "comms");
+    await setItems(page, [
+      chatItem(1, {kind: "operator", from: "operator", to: null, text: "Floor ping"}),
+      chatItem(2, {kind: "operator", from: "operator", to: "agent-ada", text: "Ask both",
+        mentions: ["agent-ada", "agent-bram"]}),
+    ]);
+
+    const lines = page.locator(".cd-lines .cd-line");
+    await expect(lines).toHaveCount(2);
+    const floorLine = lines.nth(0);
+    await expect(floorLine.locator(".fromto")).toContainText("YOU");
+    await expect(floorLine.locator(".fromto")).toContainText("FLOOR");
+    await expect(floorLine.locator(".fromto .arr")).toHaveCount(1);
+    await expect(floorLine.locator(".mentions")).toHaveCount(0);
+
+    const mentionLine = lines.nth(1);
+    await expect(mentionLine.locator(".fromto")).toContainText("YOU");
+    await expect(mentionLine.locator(".fromto")).toContainText("ADA");
+    await expect(mentionLine.locator(".mentions .mn")).toHaveCount(2);
+    await expect(mentionLine.locator(".mentions")).toContainText("@ADA");
+    await expect(mentionLine.locator(".mentions")).toContainText("@BRAM");
+    await expect(mentionLine.locator(".msg")).toContainText("Ask both");
   });
 
   test("CommsBar auto-follows new items while at the bottom", async ({page}) => {
@@ -496,6 +526,101 @@ test.describe("workfloor chat (isolated harness)", () => {
     });
 
   /* ---------------------------------------------------------------------------------
+   * Attachments: CommsBar lines, live bubbles, and the ChatComposer `+` control
+   * ------------------------------------------------------------------------------- */
+
+  async function stubAttachmentFiles(page: Page) {
+    await page.route("**/v1/chat-images/chat_image_*", route => route.fulfill({
+      status: 200, contentType: "image/png", body: PNG,
+    }));
+    await page.route("**/v1/chat-media/chat_media_*", route => {
+      if (route.request().method() === "HEAD") {
+        return route.fulfill({status: 200, headers: {"content-type": "audio/wav"}, body: ""});
+      }
+      return route.fulfill({status: 200, contentType: "audio/wav", body: Buffer.alloc(0)});
+    });
+  }
+
+  test("CommsBar renders mentions plus attachments and attachment-only lines cleanly", async ({page}) => {
+    await stubAttachmentFiles(page);
+    await openView(page, "comms");
+    await setItems(page, [
+      chatItem(1, {kind: "operator", from: "operator", to: "agent-ada", text: "See attached",
+        mentions: ["agent-ada", "agent-bram"],
+        attachments: [
+          {kind: "image", image_id: "chat_image_harness-0001", alt: "screenshot"},
+          {kind: "file", file_id: "chat_file_harness-0001", alt: "notes.txt"},
+          {kind: "media", media_id: "chat_media_harness-0001", alt: "voice.wav"},
+        ]}),
+      chatItem(2, {kind: "operator", from: "operator", to: null, text: "",
+        attachments: [{kind: "file", file_id: "chat_file_harness-0001", alt: "only.txt"}]}),
+    ]);
+    const lines = page.locator(".cd-lines .cd-line");
+    await expect(lines).toHaveCount(2);
+    const first = lines.nth(0);
+    await expect(first.locator(".mentions .mn")).toHaveCount(2);
+    await expect(first.getByTestId("chat-image")).toHaveCount(1);
+    await expect(first.getByTestId("chat-image")).toBeVisible();
+    await expect(first.getByTestId("chat-file")).toContainText("notes.txt");
+    await expect(first.getByTestId("chat-media")).toHaveCount(1);
+    const second = lines.nth(1);
+    await expect(second.locator(".msg")).toHaveText("(attachment)");
+    await expect(second.getByTestId("chat-file")).toContainText("only.txt");
+  });
+
+  test("ChatBubble renders attachment-only and mixed bubbles with the shared attachment viewers",
+    async ({page}) => {
+      await stubAttachmentFiles(page);
+      await openView(page, "attachments");
+      const bubbles = page.locator(".fx-inc");
+      await expect(bubbles).toHaveCount(2);
+      const you = bubbles.nth(0);
+      await expect(you).toHaveClass(/you/);
+      await expect(you.locator(".itext")).toHaveCount(0);
+      await expect(you.getByTestId("chat-image")).toHaveCount(1);
+      await expect(you.getByTestId("chat-file")).toContainText("notes.txt");
+      await expect(you.getByTestId("chat-media")).toHaveCount(1);
+      const incoming = bubbles.nth(1);
+      await expect(incoming.locator(".itext")).toHaveText("With attachment");
+      await expect(incoming.getByTestId("chat-image")).toHaveCount(1);
+    });
+
+  test("ChatComposer `+` menu uploads an attachment and sends with empty text", async ({page}) => {
+    await page.route("**/v1/chat-images", route => route.fulfill({
+      status: 201, contentType: "application/json",
+      body: JSON.stringify({data: {
+        id: "chat_image_test0001", project_id: "proj-1", media_type: "image/png",
+        width: 16, height: 16, size_bytes: PNG.length, alt_text: "shot.png",
+      }}),
+    }));
+    await stubAttachmentFiles(page);
+    await openView(page, "composer");
+    const dialog = page.getByRole("dialog", {name: "Message Ada"});
+    const add = dialog.locator(".composer-add");
+    await expect(add).toHaveCount(1);
+    await add.click();
+    const items = dialog.locator(".composer-attach-menu [role=menuitem]");
+    await expect(items).toHaveCount(3);
+    await expect(items.nth(0)).toContainText("Image");
+    await expect(items.nth(1)).toContainText("Clip");
+    await expect(items.nth(2)).toContainText("File");
+    // Escape closes the menu but not the honey bubble.
+    await page.keyboard.press("Escape");
+    await expect(dialog.locator(".composer-attach-menu")).toHaveCount(0);
+    await expect(dialog).toBeVisible();
+
+    await dialog.locator('input[aria-label="Attach image"]').setInputFiles({
+      name: "shot.png", mimeType: "image/png", buffer: PNG});
+    await expect(dialog.getByTestId("chat-image-pending")).toHaveCount(1);
+    const send = dialog.locator(".csend");
+    await expect(send).toBeEnabled();
+    await send.click();
+    await expect(page.getByTestId("harness-sent")).toHaveText("1");
+    await expect(dialog.getByTestId("chat-image-pending")).toHaveCount(0);
+    await expect(send).toBeDisabled();
+  });
+
+  /* ---------------------------------------------------------------------------------
    * ChatBubble + CourierPacket
    * ------------------------------------------------------------------------------- */
 
@@ -562,10 +687,36 @@ test.describe("workfloor chat helpers", () => {
     const nameOf = (id: string) => names[id] ?? id;
     expect(chatLineParts(chatItem(1, {kind: "operator", from: "operator", to: "ada", text: "Go"}), nameOf))
       .toEqual({fromLabel: "YOU", toLabel: "Ada", text: "Go"});
+    expect(chatLineParts(chatItem(4, {kind: "operator", from: "operator", to: null, text: "Floor"}), nameOf))
+      .toEqual({fromLabel: "YOU", toLabel: "FLOOR", text: "Floor"});
     expect(chatLineParts(chatItem(2, {kind: "agent_message", from: "ada", to: "bram", text: "Hi"}), nameOf))
       .toEqual({fromLabel: "Ada", toLabel: "Bram", text: "Hi"});
     expect(chatLineParts(chatItem(3, {kind: "agent_chat", from: "ada", to: null, text: "Note"}), nameOf))
       .toEqual({fromLabel: "Ada", toLabel: "CHAT", text: "Note"});
+  });
+
+  test("mentionLabels and messageTextWithMentions resolve @NAME through nameOf", () => {
+    const names: Record<string, string> = {ada: "Ada", bram: "Bram"};
+    const nameOf = (id: string) => names[id] ?? id;
+    expect(mentionLabels(undefined, nameOf)).toEqual([]);
+    expect(mentionLabels([], nameOf)).toEqual([]);
+    expect(mentionLabels(["ada", "bram"], nameOf)).toEqual(["@Ada", "@Bram"]);
+    expect(mentionLabels(["ada", "", "ghost"], nameOf)).toEqual(["@Ada", "@ghost"]);
+    expect(messageTextWithMentions("Go", undefined, nameOf)).toBe("Go");
+    expect(messageTextWithMentions("Go", ["ada"], nameOf)).toBe("@Ada Go");
+    expect(messageTextWithMentions("Go", ["ada", "bram"], nameOf)).toBe("@Ada @Bram Go");
+    expect(messageTextWithMentions("", ["ada"], nameOf)).toBe("@Ada");
+  });
+
+  test("mergeChatHistory preserves optional mentions and attachments", () => {
+    const item = chatItem(1, {
+      mentions: ["agent-ada", "agent-bram"],
+      attachments: [{kind: "image", image_id: "img-1", alt: "screenshot"}],
+    });
+    const merged = mergeChatHistory([], [item]);
+    expect(merged).toHaveLength(1);
+    expect(merged[0].mentions).toEqual(["agent-ada", "agent-bram"]);
+    expect(merged[0].attachments).toEqual([{kind: "image", image_id: "img-1", alt: "screenshot"}]);
   });
 
   test("mergeChatHistory dedupes by id, sorts by seq and keeps the newest 120", () => {

@@ -23,10 +23,15 @@ import {ageLabel} from "./agent-studio";
 import {api} from "./api";
 import {useStudio} from "./useStudio";
 import {fetchWorkfloorHistory} from "./workfloor-history";
-import {ChatBubble, ChatComposer, CommsBar, CourierPacket, StationMenu} from "./WorkfloorChat";
+import {ChatBubble, ChatComposer, CommsBar, CourierPacket, StationMenu, WorkfloorAttachmentChips, WorkfloorDockComposer} from "./WorkfloorChat";
+import {ComposerAttach} from "./ComposerAttach";
+import type {MentionSelection} from "./MentionComposer";
+import type {ChatFile, ChatImage} from "./chat-images";
+import type {ChatMediaRecord} from "./ChatMediaAttach";
 import {
-  mergeChatHistory, normalizeChatText, sendWorkfloorOperatorMessage, useWorkfloorChatFeed,
-  type WorkfloorChatItem,
+  mergeChatHistory, messageTextWithMentions, normalizeChatText, sendWorkfloorOperatorMessage,
+  useWorkfloorChatFeed,
+  type WorkfloorAttachment, type WorkfloorChatItem,
 } from "./workfloor-chat";
 import {
   buildRooms, deskSprite, filterMatches, pixelSprite, plateStatus, roomName, spriteRects,
@@ -80,6 +85,7 @@ type WorkfloorBubble = {
   color?: string;
   left: number;
   top: number;
+  attachments?: WorkfloorAttachment[];
 };
 
 type WorkfloorPacket = {
@@ -99,6 +105,22 @@ function agentStyle(card: WorkfloorCard): React.CSSProperties | undefined {
   if (!token) return undefined;
   if (!/^[a-z0-9_-]+$/i.test(token)) return undefined;
   return {"--wf-agent": `var(--agent-${token})`} as React.CSSProperties;
+}
+
+/** Map pending composer uploads to the segment-shaped attachments the message route takes. */
+function attachmentSegments(images: readonly ChatImage[], files: readonly ChatFile[],
+  clips: readonly ChatMediaRecord[]): WorkfloorAttachment[] {
+  const segments: WorkfloorAttachment[] = [];
+  for (const image of images) {
+    segments.push({kind: "image", image_id: image.id, alt: image.alt_text || undefined});
+  }
+  for (const file of files) {
+    segments.push({kind: "file", file_id: file.id, alt: file.alt_text || file.filename || undefined});
+  }
+  for (const clip of clips) {
+    segments.push({kind: "media", media_id: clip.id, alt: clip.alt_text || clip.filename || undefined});
+  }
+  return segments;
 }
 
 /* =====================================================================================
@@ -347,6 +369,17 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
   const [composerText, setComposerText] = useState("");
   const [composerBusy, setComposerBusy] = useState(false);
   const [composerError, setComposerError] = useState<string | null>(null);
+  const [composerImages, setComposerImages] = useState<ChatImage[]>([]);
+  const [composerFiles, setComposerFiles] = useState<ChatFile[]>([]);
+  const [composerClips, setComposerClips] = useState<ChatMediaRecord[]>([]);
+  /* Persistent dock composer: always-visible floor/agent message input. */
+  const [dockText, setDockText] = useState("");
+  const [dockMentions, setDockMentions] = useState<MentionSelection[]>([]);
+  const [dockBusy, setDockBusy] = useState(false);
+  const [dockError, setDockError] = useState<string | null>(null);
+  const [dockImages, setDockImages] = useState<ChatImage[]>([]);
+  const [dockFiles, setDockFiles] = useState<ChatFile[]>([]);
+  const [dockClips, setDockClips] = useState<ChatMediaRecord[]>([]);
   const [packet, setPacket] = useState<WorkfloorPacket | null>(null);
   const [bubbles, setBubbles] = useState<WorkfloorBubble[]>([]);
   const [stationFx, setStationFx] = useState<Record<string, string>>({});
@@ -469,6 +502,16 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
     setComposerText("");
     setComposerError(null);
     setComposerBusy(false);
+    setComposerImages([]);
+    setComposerFiles([]);
+    setComposerClips([]);
+    setDockText("");
+    setDockMentions([]);
+    setDockError(null);
+    setDockBusy(false);
+    setDockImages([]);
+    setDockFiles([]);
+    setDockClips([]);
     return () => {
       genRef.current += 1;
       for (const timer of timersRef.current) clearTimeout(timer);
@@ -590,7 +633,8 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
 
   /** Float a quick chat bubble above one station for `ms` milliseconds. */
   const showBubble = useCallback((agentId: string, variant: WorkfloorBubble["variant"],
-    tag: string, text: string, color: string | undefined, ms: number) => {
+    tag: string, text: string, color: string | undefined, ms: number,
+    attachments?: readonly WorkfloorAttachment[]) => {
     const map = mapRef.current;
     if (!map) return;
     const station = stationNode(agentId);
@@ -602,7 +646,10 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
     const top = Math.max(4, rect.top - mapRect.top - 52);
     const key = keyRef.current + 1;
     keyRef.current = key;
-    setBubbles(current => [...current, {key, agentId, variant, tag, text, color, left, top}]);
+    setBubbles(current => [...current, {
+      key, agentId, variant, tag, text, color, left, top,
+      attachments: attachments && attachments.length > 0 ? [...attachments] : undefined,
+    }]);
     later(() => {
       setBubbles(current => current.filter(bubble => bubble.key !== key));
     }, ms);
@@ -660,7 +707,8 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
       if (gen !== genRef.current) return;
       setPacket(current => (current && current.key === key ? null : current));
       flashStation(to, "fx-flash", 1900);
-      showBubble(to, "incoming", `FROM ${fromLabel}`, item.text, fromColor, BUBBLE_MS.incoming);
+      showBubble(to, "incoming", `FROM ${fromLabel}`, item.text, fromColor, BUBBLE_MS.incoming,
+        item.attachments);
       appendDock(item);
     };
     flashStation(from, "fx-send", 800);
@@ -712,12 +760,14 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
         appendDock(item);
         const target = item.to;
         if (target) {
-          showBubble(target, "you", `YOU → ${nameOf(target).toUpperCase()}`, item.text,
-            undefined, BUBBLE_MS.you);
+          showBubble(target, "you", `YOU → ${nameOf(target).toUpperCase()}`,
+            messageTextWithMentions(item.text, item.mentions, nameOf),
+            undefined, BUBBLE_MS.you, item.attachments);
         }
       } else if (item.kind === "agent_chat") {
         appendDock(item);
-        showBubble(item.from, "chat", "CHAT", item.text, colorOf(item.from), BUBBLE_MS.chat);
+        showBubble(item.from, "chat", "CHAT", item.text, colorOf(item.from), BUBBLE_MS.chat,
+          item.attachments);
       } else {
         const target = item.to;
         const valid = !!target && item.from !== target
@@ -747,6 +797,9 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
     setComposerText("");
     setComposerError(null);
     setComposerBusy(false);
+    setComposerImages([]);
+    setComposerFiles([]);
+    setComposerClips([]);
   }, []);
 
   const openComposerFor = (agentId: string) => {
@@ -776,24 +829,35 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
     setComposerText("");
     setComposerError(null);
     setComposerBusy(false);
+    setComposerImages([]);
+    setComposerFiles([]);
+    setComposerClips([]);
   };
 
   const sendComposer = async () => {
     if (!composer || composerBusy) return;
     const text = normalizeChatText(composerText);
-    if (!text) return;
+    const attachments = attachmentSegments(composerImages, composerFiles, composerClips);
+    if (!text && attachments.length === 0) return;
     const targetId = composer.agentId;
     const gen = genRef.current;
     setComposerBusy(true);
     setComposerError(null);
     try {
-      const item = await sendWorkfloorOperatorMessage(project, targetId, text);
+      const item = await sendWorkfloorOperatorMessage(project, {
+        to: targetId, text,
+        attachments: attachments.length > 0 ? attachments : undefined,
+      });
       if (gen !== genRef.current) return;
       // The next poll repeats this row until the cursor passes it: skip it by id.
       seenIdsRef.current.add(item.id);
-      appendDock(item);
+      const stored: WorkfloorChatItem = {
+        ...item,
+        attachments: item.attachments?.length ? item.attachments : (attachments.length ? attachments : undefined),
+      };
+      appendDock(stored);
       showBubble(targetId, "you", `YOU → ${nameOf(targetId).toUpperCase()}`,
-        item.text || text, undefined, BUBBLE_MS.you);
+        item.text || text, undefined, BUBBLE_MS.you, stored.attachments);
       closeComposer();
     } catch (error) {
       if (gen !== genRef.current) return;
@@ -803,6 +867,69 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
       setComposerBusy(false);
     }
   };
+
+  /** Add one selected mention chip (dedupe by agent id, selection order preserved). */
+  const addDockMention = useCallback((agent: MentionSelection) => {
+    setDockMentions(current => (current.some(item => item.id === agent.id)
+      ? current : [...current, agent]));
+  }, []);
+
+  const removeDockMention = useCallback((agentId: string) => {
+    setDockMentions(current => current.filter(item => item.id !== agentId));
+  }, []);
+
+  /**
+   * Send from the persistent dock composer. The first selected mention is the message
+   * target; with no mentions the message goes to the floor (to: null). Success clears the
+   * draft and chips; failure keeps both so the operator can retry.
+   */
+  const sendDock = useCallback(async () => {
+    if (dockBusy) return;
+    const text = normalizeChatText(dockText);
+    const attachments = attachmentSegments(dockImages, dockFiles, dockClips);
+    if (!text && attachments.length === 0) return;
+    const mentionIds = dockMentions.map(agent => agent.id);
+    const targetId = mentionIds.length > 0 ? mentionIds[0] : null;
+    const gen = genRef.current;
+    setDockBusy(true);
+    setDockError(null);
+    try {
+      const item = await sendWorkfloorOperatorMessage(project, {
+        to: targetId, text, mentions: mentionIds,
+        attachments: attachments.length > 0 ? attachments : undefined,
+      });
+      if (gen !== genRef.current) return;
+      const stored: WorkfloorChatItem = {
+        ...item,
+        to: item.to ?? null,
+        mentions: item.mentions?.length ? item.mentions : (mentionIds.length ? mentionIds : undefined),
+        attachments: item.attachments?.length
+          ? item.attachments : (attachments.length ? attachments : undefined),
+      };
+      if (stored.id) seenIdsRef.current.add(stored.id);
+      appendDock(stored);
+      const bubbleTarget = stored.to;
+      if (bubbleTarget) {
+        showBubble(bubbleTarget, "you", `YOU → ${nameOf(bubbleTarget).toUpperCase()}`,
+          messageTextWithMentions(stored.text || text, stored.mentions, nameOf),
+          undefined, BUBBLE_MS.you, stored.attachments);
+      }
+      setDockText("");
+      setDockMentions([]);
+      setDockImages([]);
+      setDockFiles([]);
+      setDockClips([]);
+      setDockError(null);
+      setDockBusy(false);
+    } catch (error) {
+      if (gen !== genRef.current) return;
+      const raw = error instanceof Error ? error.message : String(error);
+      const message = raw.length > 160 ? `${raw.slice(0, 157)}...` : raw;
+      setDockError(message || "Send failed");
+      setDockBusy(false);
+    }
+  }, [appendDock, dockBusy, dockClips, dockFiles, dockImages, dockMentions, dockText,
+    nameOf, project, showBubble]);
 
   const bubbleAgentIds = useMemo(
     () => new Set(bubbles.map(bubble => bubble.agentId)), [bubbles]);
@@ -908,6 +1035,7 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
                   {bubbles.map(bubble => (
                     <ChatBubble key={bubble.key} variant={bubble.variant} tag={bubble.tag}
                       text={bubble.text} color={bubble.color}
+                      attachments={bubble.attachments}
                       style={{left: bubble.left, top: bubble.top}} />
                   ))}
                 </div>
@@ -921,6 +1049,19 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
                     onClose={closeComposer}
                     busy={composerBusy}
                     error={composerError}
+                    project={project}
+                    attachments={{
+                      images: composerImages,
+                      files: composerFiles,
+                      clips: composerClips,
+                      onImage: image => { setComposerImages(current => [...current, image]); setComposerError(null); },
+                      onImageRemove: id => setComposerImages(current => current.filter(image => image.id !== id)),
+                      onFile: file => { setComposerFiles(current => [...current, file]); setComposerError(null); },
+                      onFileRemove: id => setComposerFiles(current => current.filter(file => file.id !== id)),
+                      onClip: clip => { setComposerClips(current => [...current, clip]); setComposerError(null); },
+                      onClipRemove: id => setComposerClips(current => current.filter(clip => clip.id !== id)),
+                      onError: message => setComposerError(message),
+                    }}
                     style={{left: composer.left, top: composer.top}} />
                 )}
               </main>
@@ -936,6 +1077,38 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
               </footer>
               <CommsBar items={dockHistory} names={nameOf} colors={colorOf}
                 flashKey={dockFlashKey} onClear={() => setDockHistory([])} />
+              <WorkfloorDockComposer
+                project={project}
+                permissionKey={permissionKey}
+                value={dockText}
+                onChange={setDockText}
+                mentions={dockMentions}
+                onMention={addDockMention}
+                onRemoveMention={removeDockMention}
+                onSend={() => { void sendDock(); }}
+                busy={dockBusy}
+                error={dockError}
+                hasAttachments={dockImages.length + dockFiles.length + dockClips.length > 0}
+                colorOf={colorOf}
+                leading={(
+                  // Pending chips render in the `below` slot; the shared control stays list-free.
+                  <ComposerAttach project={project} disabled={dockBusy}
+                    images={[]} files={[]} clips={[]}
+                    onImage={image => { setDockImages(current => [...current, image]); setDockError(null); }}
+                    onImageRemove={id => setDockImages(current => current.filter(image => image.id !== id))}
+                    onFile={file => { setDockFiles(current => [...current, file]); setDockError(null); }}
+                    onFileRemove={id => setDockFiles(current => current.filter(file => file.id !== id))}
+                    onClip={clip => { setDockClips(current => [...current, clip]); setDockError(null); }}
+                    onClipRemove={id => setDockClips(current => current.filter(clip => clip.id !== id))}
+                    onError={message => setDockError(message)} />
+                )}
+                below={(
+                  <WorkfloorAttachmentChips images={dockImages} files={dockFiles} clips={dockClips}
+                    disabled={dockBusy}
+                    onRemoveImage={id => setDockImages(current => current.filter(image => image.id !== id))}
+                    onRemoveFile={id => setDockFiles(current => current.filter(file => file.id !== id))}
+                    onRemoveClip={id => setDockClips(current => current.filter(clip => clip.id !== id))} />
+                )} />
               {menu && (
                 <StationMenu x={menu.x} y={menu.y} name={nameOf(menu.agentId)}
                   canDelete={role === "admin"}

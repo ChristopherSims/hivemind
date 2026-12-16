@@ -10,6 +10,8 @@ import "../../src/tokens.css";
 import {
   ChatBubble, ChatComposer, CommsBar, CourierPacket, StationMenu,
 } from "../../src/WorkfloorChat";
+import type {ChatFile, ChatImage} from "../../src/chat-images";
+import type {ChatMediaRecord} from "../../src/ChatMediaAttach";
 import {mergeChatHistory, type WorkfloorChatItem} from "../../src/workfloor-chat";
 
 const VIEW = new URLSearchParams(location.search).get("view") ?? "all";
@@ -48,6 +50,9 @@ function Harness() {
   const [composerValue, setComposerValue] = useState("");
   const [composerBusy, setComposerBusy] = useState(false);
   const [composerError, setComposerError] = useState<string | null>(null);
+  const [composerImages, setComposerImages] = useState<ChatImage[]>([]);
+  const [composerFiles, setComposerFiles] = useState<ChatFile[]>([]);
+  const [composerClips, setComposerClips] = useState<ChatMediaRecord[]>([]);
   const [sent, setSent] = useState(0);
   const [closed, setClosed] = useState(0);
 
@@ -80,7 +85,7 @@ function Harness() {
 
   const showComms = VIEW === "all" || VIEW === "comms";
   const showComposer = VIEW === "all" || VIEW === "composer";
-  const showBubbles = VIEW === "all" || VIEW === "bubbles";
+  const showBubbles = VIEW === "all" || VIEW === "bubbles" || VIEW === "attachments";
 
   return (
     <main style={{background: "#070d18", color: "#f2ead8", minHeight: "100vh", padding: 12,
@@ -101,25 +106,62 @@ function Harness() {
             <div className="map" style={{position: "relative", minHeight: 240, padding: 12}}>
               <ChatComposer toName="Ada" color="#7aa2ff" value={composerValue}
                 onChange={setComposerValue}
-                onSend={() => { setSent(value => value + 1); setComposerValue(""); }}
+                onSend={() => {
+                  setSent(value => value + 1);
+                  setComposerValue("");
+                  setComposerImages([]);
+                  setComposerFiles([]);
+                  setComposerClips([]);
+                }}
                 onClose={() => setClosed(value => value + 1)}
-                busy={composerBusy} error={composerError} style={{left: 12, top: 12}} />
+                busy={composerBusy} error={composerError} style={{left: 12, top: 12}}
+                project="proj-1"
+                attachments={{
+                  images: composerImages,
+                  files: composerFiles,
+                  clips: composerClips,
+                  onImage: image => { setComposerImages(current => [...current, image]); setComposerError(null); },
+                  onImageRemove: id => setComposerImages(current => current.filter(image => image.id !== id)),
+                  onFile: file => { setComposerFiles(current => [...current, file]); setComposerError(null); },
+                  onFileRemove: id => setComposerFiles(current => current.filter(file => file.id !== id)),
+                  onClip: clip => { setComposerClips(current => [...current, clip]); setComposerError(null); },
+                  onClipRemove: id => setComposerClips(current => current.filter(clip => clip.id !== id)),
+                  onError: message => setComposerError(message),
+                }} />
             </div>
           )}
           {showBubbles && (
             <div className="map" style={{position: "relative", minHeight: 340, padding: 0}}>
               <div className="wf-fx-layer">
-                <ChatBubble variant="incoming" tag="FROM ADA"
-                  text="Token endpoint is green." color="#7aa2ff"
-                  style={{left: 8, top: 8}} />
-                <ChatBubble variant="you" tag="YOU → ADA"
-                  text="Can you take the review?" color="#f2cc8f"
-                  style={{left: 8, top: 110}} />
-                <ChatBubble variant="chat" tag="ADA · CHAT"
-                  text="On it." color="#7ff0a8"
-                  style={{left: 8, top: 212}} />
-                <CourierPacket fromLabel="ADA" toLabel="BRAM"
-                  style={{left: 300, top: 40, transform: "translate(-50%, -50%)"}} />
+                {VIEW !== "attachments" && (
+                  <>
+                    <ChatBubble variant="incoming" tag="FROM ADA"
+                      text="Token endpoint is green." color="#7aa2ff"
+                      style={{left: 8, top: 8}} />
+                    <ChatBubble variant="you" tag="YOU → ADA"
+                      text="Can you take the review?" color="#f2cc8f"
+                      style={{left: 8, top: 110}} />
+                    <ChatBubble variant="chat" tag="ADA · CHAT"
+                      text="On it." color="#7ff0a8"
+                      style={{left: 8, top: 212}} />
+                    <CourierPacket fromLabel="ADA" toLabel="BRAM"
+                      style={{left: 300, top: 40, transform: "translate(-50%, -50%)"}} />
+                  </>
+                )}
+                {VIEW === "attachments" && (
+                  <>
+                    <ChatBubble variant="you" tag="YOU → ADA" text="" color="#f2cc8f"
+                      attachments={[
+                        {kind: "image", image_id: "chat_image_harness-0001", alt: "screenshot"},
+                        {kind: "file", file_id: "chat_file_harness-0001", alt: "notes.txt"},
+                        {kind: "media", media_id: "chat_media_harness-0001", alt: "voice.wav"},
+                      ]}
+                      style={{left: 8, top: 8}} />
+                    <ChatBubble variant="incoming" tag="FROM ADA" text="With attachment" color="#7aa2ff"
+                      attachments={[{kind: "image", image_id: "chat_image_harness-0001", alt: "screenshot"}]}
+                      style={{left: 8, top: 150}} />
+                  </>
+                )}
               </div>
             </div>
           )}

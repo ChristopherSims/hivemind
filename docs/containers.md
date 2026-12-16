@@ -135,6 +135,19 @@ derives as presence `unknown`; heartbeat-less runs are tolerated by `dashboard-s
 `/v1/ledger` (they report presence `unknown` instead of failing). Set `HIVEMIND_EXAMPLE=0` to keep
 a workspace free of demo data.
 
+The `example_workspace` automation also runs a looping demo roster (every 8 seconds, derived from
+live `demo_ephemeral` rows so it survives restarts): it creates a clearly demo-marked ephemeral
+agent (rotating personas Nova / Tess / Pip / Wren with roles Demo Scout / Demo Courier / Demo
+Intern / Demo Tester across Build, Coordination, Review and Research, plus one terminal completed
+demo run so the card reads as idle/online), holds it for one interval so the Workfloor's 4s poll
+sees it, then deletes it through the real admin delete path (`200 deleted`, no pending marker)
+so the despawn animation plays; the next tick adds the next persona. Only example-seeded projects
+are touched, seeded and non-demo rows are never modified, and superseded ephemeral artifacts
+(agent tombstone, run, state history, audit, principals, sessions) are pruned to the two newest
+cycles so a long-running demo stays bounded. The automation report adds `roster_action`
+(`added`/`deleted`/`none`), `roster_agent_id`, `roster_agent_name`, `roster_projects`,
+`roster_added` and `roster_deleted`.
+
 ### Health follows the mode
 
 The image ships one `HEALTHCHECK`, and it is port-agnostic on purpose: the entrypoint records what

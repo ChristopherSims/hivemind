@@ -16,10 +16,15 @@
  * never touch the rest of the dashboard.
  */
 import React, {useEffect, useLayoutEffect, useRef, useState} from "react";
+import {MentionComposer, type MentionSelection} from "./MentionComposer";
+import {ComposerAttach} from "./ComposerAttach";
+import {SegmentList} from "./SegmentList";
+import {imageUrl, type ChatFile, type ChatImage} from "./chat-images";
+import type {ChatMediaRecord} from "./ChatMediaAttach";
 import "./workfloor-chat.css";
 import {
-  chatLineParts, chatStamp, normalizeChatText,
-  type WorkfloorChatItem,
+  chatLineParts, chatStamp, mentionLabels, normalizeChatText,
+  type WorkfloorAttachment, type WorkfloorChatItem,
 } from "./workfloor-chat";
 
 const EMPTY_TEXT = "NO MESSAGES YET · RIGHT-CLICK AN AGENT TO SEND ONE";
@@ -27,6 +32,70 @@ const HONEY = "var(--wf-honey)";
 const NEAR_BOTTOM_PX = 24;
 const FRESH_MS = 1200;
 const FLASH_MS = 1400;
+
+/** Shared state/handlers for the composer `+` attachment controls on the Workfloor. */
+export type WorkfloorAttachmentDraft = {
+  images: ChatImage[];
+  files: ChatFile[];
+  clips: ChatMediaRecord[];
+  onImage: (image: ChatImage) => void;
+  onImageRemove: (imageId: string) => void;
+  onFile: (file: ChatFile) => void;
+  onFileRemove: (fileId: string) => void;
+  onClip: (clip: ChatMediaRecord) => void;
+  onClipRemove: (mediaId: string) => void;
+  onError?: (message: string) => void;
+};
+
+/** Compact pending-attachment chips for the neon composer and honey bubble. */
+export function WorkfloorAttachmentChips({images, files, clips, disabled = false,
+  onRemoveImage, onRemoveFile, onRemoveClip}: {
+  images: readonly ChatImage[];
+  files: readonly ChatFile[];
+  clips: readonly ChatMediaRecord[];
+  disabled?: boolean;
+  onRemoveImage: (imageId: string) => void;
+  onRemoveFile: (fileId: string) => void;
+  onRemoveClip: (mediaId: string) => void;
+}) {
+  if (images.length === 0 && files.length === 0 && clips.length === 0) return null;
+  return (
+    <div className="wf-attach-chips" data-testid="wf-attach-chips" aria-label="Pending attachments">
+      {images.map(image => (
+        <span key={`image:${image.id}`} className="wf-attach-chip"
+          data-testid="chat-image-pending" data-image-id={image.id}>
+          <img src={imageUrl(image.id)} alt="" width={22} height={22} />
+          <span className="wf-attach-name">
+            {image.alt_text || `${image.media_type.replace("image/", "").toUpperCase()} image`}
+          </span>
+          <button type="button" className="wf-attach-x" disabled={disabled}
+            aria-label={`Remove attached image ${image.alt_text || image.id}`}
+            onClick={() => onRemoveImage(image.id)}>×</button>
+        </span>
+      ))}
+      {files.map(file => (
+        <span key={`file:${file.id}`} className="wf-attach-chip"
+          data-testid="chat-file-pending" data-file-id={file.id}>
+          <span className="wf-attach-kind">FILE</span>
+          <span className="wf-attach-name">{file.filename}</span>
+          <button type="button" className="wf-attach-x" disabled={disabled}
+            aria-label={`Remove attached file ${file.filename}`}
+            onClick={() => onRemoveFile(file.id)}>×</button>
+        </span>
+      ))}
+      {clips.map(clip => (
+        <span key={`media:${clip.id}`} className="wf-attach-chip"
+          data-testid="chat-media-pending" data-media-id={clip.id}>
+          <span className="wf-attach-kind">CLIP</span>
+          <span className="wf-attach-name">{clip.filename}</span>
+          <button type="button" className="wf-attach-x" disabled={disabled}
+            aria-label={`Remove attached clip ${clip.filename}`}
+            onClick={() => onRemoveClip(clip.id)}>×</button>
+        </span>
+      ))}
+    </div>
+  );
+}
 
 /* =====================================================================================
    CommsBar: comms history dock + CLEAR pill + hint tooltip
@@ -174,6 +243,7 @@ export function CommsBar({items, names, colors, flashKey, onClear}: {
               const dot = item.kind === "operator" ? HONEY : (colors(item.from) ?? HONEY);
               const fromLabel = parts.fromLabel.toUpperCase();
               const toLabel = parts.toLabel.toUpperCase();
+              const mentions = mentionLabels(item.mentions, names);
               return (
                 <div key={item.id}
                   className={`cd-line${latest ? " latest" : ""}${fresh ? " new" : ""}`}>
@@ -186,7 +256,25 @@ export function CommsBar({items, names, colors, flashKey, onClear}: {
                       <><span className="arr">→</span>{toLabel}</>
                     )}
                   </span>
-                  <span className="msg">{`\u201C${parts.text}\u201D`}</span>
+                  {mentions.length > 0 && (
+                    <span className="mentions" aria-label="Mentions">
+                      {mentions.map(label => (
+                        <span key={label} className="mn">{label.toUpperCase()}</span>
+                      ))}
+                    </span>
+                  )}
+                  {parts.text.length > 0 ? (
+                    <span className="msg">{`\u201C${parts.text}\u201D`}</span>
+                  ) : (item.attachments?.length ?? 0) > 0 ? (
+                    <span className="msg attach-only">(attachment)</span>
+                  ) : (
+                    <span className="msg">{`\u201C\u201D`}</span>
+                  )}
+                  {(item.attachments?.length ?? 0) > 0 && (
+                    <span className="wf-attachments" aria-label="Attachments">
+                      <SegmentList segments={item.attachments} />
+                    </span>
+                  )}
                   <span className="stamp">{chatStamp(item.created_at)}</span>
                 </div>
               );
@@ -362,7 +450,8 @@ export function StationMenu({x, y, name, onSend, onOpen, onCopy, onClose, canDel
    ChatComposer: honey composer bubble anchored beside a station
    ===================================================================================== */
 
-export function ChatComposer({toName, color, value, onChange, onSend, onClose, busy, error, style}: {
+export function ChatComposer({toName, color, value, onChange, onSend, onClose, busy, error, style,
+  project, attachments}: {
   toName: string;
   color?: string;
   value: string;
@@ -372,9 +461,15 @@ export function ChatComposer({toName, color, value, onChange, onSend, onClose, b
   busy?: boolean;
   error?: string | null;
   style?: React.CSSProperties;
+  /** Project id for uploading the `+` attachment controls. */
+  project?: string;
+  /** Pending attachments and upload handlers; omit to render a text-only composer. */
+  attachments?: WorkfloorAttachmentDraft;
 }) {
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const canSend = !busy && normalizeChatText(value).length > 0;
+  const pendingCount = (attachments?.images.length ?? 0)
+    + (attachments?.files.length ?? 0) + (attachments?.clips.length ?? 0);
+  const canSend = !busy && (normalizeChatText(value).length > 0 || pendingCount > 0);
 
   useEffect(() => {
     // preventScroll: the composer is anchored inside the floor; focusing it must not scroll
@@ -387,6 +482,8 @@ export function ChatComposer({toName, color, value, onChange, onSend, onClose, b
       aria-label={`Message ${toName}`} style={style}
       onKeyDown={event => {
         if (event.key === "Escape") {
+          // The attachment menu owns Escape while it is open; do not close the bubble too.
+          if (event.currentTarget.querySelector(".composer-attach-menu")) return;
           event.preventDefault();
           event.stopPropagation();
           onClose();
@@ -400,14 +497,122 @@ export function ChatComposer({toName, color, value, onChange, onSend, onClose, b
         MESSAGE TO {toName.toUpperCase()}
       </div>
       <div className="crow">
+        {attachments && (
+          // Pending chips are drawn by WorkfloorAttachmentChips below; keep the shared
+          // controls' own lists empty so the single-row composer never grows a second list.
+          <ComposerAttach project={project ?? ""} disabled={busy}
+            images={[]} files={[]} clips={[]}
+            onImage={attachments.onImage} onImageRemove={attachments.onImageRemove}
+            onFile={attachments.onFile} onFileRemove={attachments.onFileRemove}
+            onClip={attachments.onClip} onClipRemove={attachments.onClipRemove}
+            onError={attachments.onError}/>
+        )}
         <input ref={inputRef} type="text" aria-label="Message text" maxLength={280}
           placeholder="Type a one-line message…" value={value}
           onChange={event => onChange(event.target.value)} />
         <button type="button" className="csend" disabled={!canSend}
           onClick={() => { if (canSend) onSend(); }}>SEND</button>
       </div>
+      {attachments && (
+        <WorkfloorAttachmentChips images={attachments.images} files={attachments.files}
+          clips={attachments.clips} disabled={busy}
+          onRemoveImage={attachments.onImageRemove} onRemoveFile={attachments.onFileRemove}
+          onRemoveClip={attachments.onClipRemove}/>
+      )}
       <div className="chint">ENTER SENDS · ESC CANCELS</div>
       {error ? <p className="cerror" role="alert">{error}</p> : null}
+    </div>
+  );
+}
+
+/* =====================================================================================
+   WorkfloorDockComposer: persistent in-window composer below the comms dock
+   ===================================================================================== */
+
+export type WorkfloorDockComposerProps = {
+  project: string;
+  permissionKey?: string;
+  value: string;
+  onChange: (text: string) => void;
+  /** Selected mention chips in selection order; the first one is the message target. */
+  mentions: MentionSelection[];
+  onMention: (agent: MentionSelection) => void;
+  onRemoveMention: (agentId: string) => void;
+  onSend: () => void;
+  busy?: boolean;
+  error?: string | null;
+  disabled?: boolean;
+  /** True when attachments make an otherwise empty text draft sendable. */
+  hasAttachments?: boolean;
+  /** Resolves an agent's card colour for chip styling (falls back to base_color_token). */
+  colorOf?: (agentId: string) => string | undefined;
+  /** Slot rendered before the text field, for a future attach button. */
+  leading?: React.ReactNode;
+  /** Slot rendered under the input row, for a future attachment chips row. */
+  below?: React.ReactNode;
+};
+
+export function WorkfloorDockComposer({
+  project, permissionKey, value, onChange, mentions, onMention, onRemoveMention,
+  onSend, busy = false, error, disabled = false, hasAttachments = false, colorOf,
+  leading, below,
+}: WorkfloorDockComposerProps) {
+  const canSend = !busy && !disabled
+    && (hasAttachments || normalizeChatText(value).length > 0);
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "Enter") return;
+    const target = event.target;
+    if (!(target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement)) return;
+    // MentionComposer stops propagation while its option list is open, so Enter there
+    // selects a mention; otherwise Enter sends the single-line message.
+    event.preventDefault();
+    if (canSend) onSend();
+  };
+  return (
+    <div className={`wf-dock-composer${busy ? " busy" : ""}`} data-testid="wf-dock-composer"
+      role="group" aria-label="Workfloor message composer"
+      data-busy={busy ? "true" : undefined} onKeyDown={handleKeyDown}>
+      <div className="wfd-head">
+        <span className="wfd-label">MESSAGE FLOOR</span>
+        {error ? <p className="cerror wfd-error" role="alert">{error}</p> : null}
+      </div>
+      {mentions.length > 0 && (
+        <div className="wfd-chips" aria-label="Mentioned agents">
+          {mentions.map(agent => {
+            const token = agent.base_color_token;
+            const color = colorOf?.(agent.id)
+              ?? (token && /^[a-z0-9_-]+$/i.test(token) ? `var(--agent-${token})` : undefined);
+            return (
+              <button key={agent.id} type="button" className="wfd-chip"
+                data-testid="wf-dock-mention-chip" data-agent-id={agent.id}
+                style={color ? {"--wfd-chip": color} as React.CSSProperties : undefined}
+                aria-label={`Remove mention ${agent.display_name}`}
+                disabled={busy}
+                onClick={() => onRemoveMention(agent.id)}>
+                <span className="wfd-chip-name">@{agent.display_name}</span>
+                <span className="wfd-chip-x" aria-hidden="true">×</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+      <div className="wfd-row">
+        {leading}
+        <div className="wfd-field">
+          <MentionComposer
+            value={value} onChange={onChange} onMention={onMention}
+            project={project} permissionKey={permissionKey}
+            disabled={disabled || busy}
+            placeholder="Message the floor, or type @ to mention an agent…"
+            ariaLabel="Workfloor message" maxLength={280}
+            selections={mentions} showUnresolvedWarning={false} />
+        </div>
+        <button type="button" className="csend wfd-send" disabled={!canSend}
+          aria-busy={busy ? "true" : undefined}
+          onClick={() => { if (canSend) onSend(); }}>SEND</button>
+      </div>
+      {below}
+      <div className="wfd-hint">ENTER SENDS · TYPE @ TO MENTION AN AGENT</div>
     </div>
   );
 }
@@ -416,22 +621,29 @@ export function ChatComposer({toName, color, value, onChange, onSend, onClose, b
    ChatBubble + CourierPacket: FX layer children
    ===================================================================================== */
 
-export function ChatBubble({variant, tag, text, color, style}: {
+export function ChatBubble({variant, tag, text, color, style, attachments}: {
   variant: "incoming" | "you" | "chat";
   tag: string;
   text: string;
   color?: string;
   style?: React.CSSProperties;
+  attachments?: readonly WorkfloorAttachment[];
 }) {
   const variantClass = variant === "you" ? " you" : variant === "chat" ? " chat" : "";
   const merged = {...style, ...(color ? {"--pc": color} : {})} as React.CSSProperties;
+  const hasAttachments = Array.isArray(attachments) && attachments.length > 0;
   return (
     <div className={`fx-inc${variantClass}`} role="status" style={merged}>
       <span className="ifrom">
         <i style={color ? {background: color} : undefined} aria-hidden="true" />
         {tag}
       </span>
-      <span className="itext">{text}</span>
+      {text.length > 0 && <span className="itext">{text}</span>}
+      {hasAttachments && (
+        <span className="wf-attachments iatt" aria-label="Attachments">
+          <SegmentList segments={attachments} />
+        </span>
+      )}
     </div>
   );
 }

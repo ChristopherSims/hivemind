@@ -2,7 +2,7 @@ import {expect, test, type Page, type Route} from "@playwright/test";
 import {spawn, type ChildProcess} from "node:child_process";
 import {fileURLToPath} from "node:url";
 import type {StudioAgent, StudioSnapshot} from "../src/agent-studio";
-import type {WorkfloorChatItem} from "../src/workfloor-chat";
+import type {WorkfloorAttachment, WorkfloorChatItem} from "../src/workfloor-chat";
 
 const DASHBOARD = fileURLToPath(new URL("..", import.meta.url));
 const HARNESS_PORT = 5217;
@@ -10,6 +10,7 @@ const HARNESS = `http://127.0.0.1:${HARNESS_PORT}/tests/harness/workfloor.html`;
 const STUDIO_ROUTE = "**/v1/projects/*/agent-studio*";
 const HISTORY_ROUTE = "**/v1/projects/*/workfloor-state-history*";
 const CHAT_ROUTE = "**/v1/projects/*/workfloor-messages*";
+const MENTION_ROUTE = "**/v1/projects/*/mention-options*";
 const STATE_ORDER = ["working", "attention", "idle", "offline", "unknown"];
 
 let harness: ChildProcess | null = null;
@@ -169,18 +170,38 @@ async function stub(page: Page, body: unknown = snapshot()) {
       states: historyRows(),
     }}),
   }));
+  // Mention-options endpoint used by the dock composer's @ autocomplete.
+  await page.route(MENTION_ROUTE, (route: Route) => {
+    const url = new URL(route.request().url());
+    const query = (url.searchParams.get("query") ?? "").trim().toLowerCase();
+    const options = mentionOptionsFor(body);
+    const filtered = query.length === 0
+      ? options
+      : options.filter(option => option.display_name.toLowerCase().includes(query)
+          || option.id.toLowerCase().includes(query));
+    return route.fulfill({
+      status: 200, contentType: "application/json",
+      body: JSON.stringify({data: filtered}),
+    });
+  });
   // Default message feed: empty history, POST echoes the created operator item. Messaging
   // tests register their own handler for CHAT_ROUTE after stub(), which wins.
   await page.route(CHAT_ROUTE, async (route: Route) => {
     if (route.request().method() === "POST") {
-      const body = JSON.parse(route.request().postData() ?? "{}") as {to?: string; text?: string};
+      const body = JSON.parse(route.request().postData() ?? "{}") as {
+        to?: string | null; text?: string; mentions?: string[];
+        attachments?: WorkfloorAttachment[];
+      };
+      const created: Record<string, unknown> = {
+        id: "wfmsg-post", seq: 1, kind: "operator", from: "operator",
+        to: body.to ?? null, text: body.text ?? "",
+        created_at: new Date().toISOString(),
+      };
+      if (body.mentions && body.mentions.length > 0) created.mentions = body.mentions;
+      if (body.attachments && body.attachments.length > 0) created.attachments = body.attachments;
       return route.fulfill({
         status: 200, contentType: "application/json",
-        body: JSON.stringify({data: {
-          id: "wfmsg-post", seq: 1, kind: "operator", from: "operator",
-          to: body.to ?? null, text: body.text ?? "",
-          created_at: new Date().toISOString(),
-        }}),
+        body: JSON.stringify({data: created}),
       });
     }
     return route.fulfill({
@@ -190,16 +211,142 @@ async function stub(page: Page, body: unknown = snapshot()) {
   });
 }
 
+type MentionOptionStub = {
+  id: string;
+  display_name: string;
+  base_color_token?: string;
+  description?: string;
+  effective_role?: string;
+};
+
+/** Agent-shaped mention options derived from the same roster the studio stub serves. */
+function mentionOptionsFor(body: unknown): MentionOptionStub[] {
+  const agents = (body as {agents?: Array<{
+    id?: unknown; display_name?: unknown; base_color_token?: string;
+    effective_role?: string; description?: string | null;
+  }>} | null)?.agents;
+  if (!Array.isArray(agents)) return [];
+  const options: MentionOptionStub[] = [];
+  for (const agent of agents) {
+    if (typeof agent?.id !== "string" || typeof agent?.display_name !== "string") continue;
+    options.push({
+      id: agent.id,
+      display_name: agent.display_name,
+      base_color_token: agent.base_color_token,
+      description: agent.description ?? undefined,
+      effective_role: agent.effective_role,
+    });
+  }
+  return options;
+}
+
+type ChatPost = {
+  to: string | null;
+  text: string;
+  mentions?: string[];
+  attachments?: WorkfloorAttachment[];
+};
+
 type ChatStub = {
   initial: WorkfloorChatItem[];
   /** Queued poll batches: one batch is served per incremental (after=...) request. */
   polls: WorkfloorChatItem[][];
-  posts: Array<{to: string; text: string}>;
+  posts: ChatPost[];
   postStatus: number;
 };
 
 function chatStub(initial: WorkfloorChatItem[] = []): ChatStub {
   return {initial, polls: [], posts: [], postStatus: 200};
+}
+
+/** A real 1x1 PNG so ChatImage loads instead of flipping to its failed placeholder. */
+const PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+  "base64");
+
+type UploadStubState = {
+  failImage: boolean;
+  failFile: boolean;
+  failMedia: boolean;
+  imageCount: number;
+  fileCount: number;
+  clipCount: number;
+};
+
+function uploadStub(): UploadStubState {
+  return {failImage: false, failFile: false, failMedia: false, imageCount: 0, fileCount: 0, clipCount: 0};
+}
+
+/** Stub the three chat upload routes plus readable image/media bytes. */
+async function stubUploads(page: Page, state: UploadStubState) {
+  await page.route("**/v1/chat-images", async (route: Route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    if (state.failImage) {
+      return route.fulfill({
+        status: 500, contentType: "application/json",
+        body: JSON.stringify({error: {message: "image upload failed"}}),
+      });
+    }
+    state.imageCount += 1;
+    const body = JSON.parse(route.request().postData() ?? "{}") as Record<string, unknown>;
+    return route.fulfill({
+      status: 201, contentType: "application/json",
+      body: JSON.stringify({data: {
+        id: `chat_image_test${String(state.imageCount).padStart(4, "0")}`,
+        project_id: "proj-1", media_type: body.media_type ?? "image/png",
+        width: 16, height: 16, size_bytes: PNG.length,
+        alt_text: body.alt_text,
+      }}),
+    });
+  });
+  await page.route("**/v1/chat-images/chat_image_*", (route: Route) => route.fulfill({
+    status: 200, contentType: "image/png", body: PNG,
+  }));
+  await page.route("**/v1/chat-files", async (route: Route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    if (state.failFile) {
+      return route.fulfill({
+        status: 500, contentType: "application/json",
+        body: JSON.stringify({error: {message: "file upload failed"}}),
+      });
+    }
+    state.fileCount += 1;
+    const body = JSON.parse(route.request().postData() ?? "{}") as Record<string, unknown>;
+    return route.fulfill({
+      status: 201, contentType: "application/json",
+      body: JSON.stringify({data: {
+        id: `chat_file_test${String(state.fileCount).padStart(4, "0")}`,
+        project_id: "proj-1", media_type: body.media_type ?? "text/plain",
+        filename: body.filename ?? "file.txt", size_bytes: 16, alt_text: body.alt_text,
+      }}),
+    });
+  });
+  await page.route("**/v1/chat-media?*", async (route: Route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    if (state.failMedia) {
+      return route.fulfill({
+        status: 500, contentType: "application/json",
+        body: JSON.stringify({error: {message: "media upload failed"}}),
+      });
+    }
+    state.clipCount += 1;
+    const query = new URL(route.request().url()).searchParams;
+    return route.fulfill({
+      status: 201, contentType: "application/json",
+      body: JSON.stringify({data: {
+        id: `chat_media_test${String(state.clipCount).padStart(4, "0")}`,
+        project_id: "proj-1", media_type: query.get("media_type") ?? "audio/wav",
+        filename: query.get("filename") ?? "clip.wav", size_bytes: 16,
+        alt_text: query.get("alt_text"),
+      }}),
+    });
+  });
+  await page.route("**/v1/chat-media/chat_media_*", (route: Route) => {
+    if (route.request().method() === "HEAD") {
+      return route.fulfill({status: 200, headers: {"content-type": "audio/wav"}, body: ""});
+    }
+    return route.fulfill({status: 200, contentType: "audio/wav", body: Buffer.alloc(0)});
+  });
 }
 
 function chatItem(seq: number, over: Partial<WorkfloorChatItem> = {}): WorkfloorChatItem {
@@ -226,15 +373,26 @@ async function stubChat(page: Page, state: ChatStub) {
           body: JSON.stringify({error: {message: "send failed"}}),
         });
       }
-      const body = JSON.parse(request.postData() ?? "{}") as {to: string; text: string};
-      state.posts.push(body);
+      const body = JSON.parse(request.postData() ?? "{}") as {
+        to?: string | null; text?: string; mentions?: string[];
+        attachments?: WorkfloorAttachment[];
+      };
+      const posted: ChatPost = {
+        to: body.to ?? null, text: body.text ?? "",
+      };
+      if (body.mentions && body.mentions.length > 0) posted.mentions = body.mentions;
+      if (body.attachments && body.attachments.length > 0) posted.attachments = body.attachments;
+      state.posts.push(posted);
+      const created: WorkfloorChatItem = {
+        id: `wfmsg-post-${state.posts.length}`, seq: 900 + state.posts.length,
+        kind: "operator", from: "operator", to: posted.to, text: posted.text,
+        created_at: new Date().toISOString(),
+        ...(posted.mentions ? {mentions: posted.mentions} : {}),
+        ...(posted.attachments ? {attachments: posted.attachments} : {}),
+      };
       return route.fulfill({
         status: 200, contentType: "application/json",
-        body: JSON.stringify({data: {
-          id: `wfmsg-post-${state.posts.length}`, seq: 900 + state.posts.length,
-          kind: "operator", from: "operator", to: body.to, text: body.text,
-          created_at: new Date().toISOString(),
-        }}),
+        body: JSON.stringify({data: created}),
       });
     }
     const after = new URL(request.url()).searchParams.get("after");
@@ -960,6 +1118,582 @@ test.describe("workfloor (isolated harness)", () => {
       await expect(composer.locator(".csend")).toBeEnabled();
       await expect(page.locator(".comms-dock .cd-line")).toHaveCount(0);
       await expect(page.locator(".fx-inc")).toHaveCount(0);
+    });
+
+  /* -------------------------------------------------------------------------------------
+   * Persistent dock composer: always-visible floor composer with @ mentions.
+   * ----------------------------------------------------------------------------------- */
+
+  test("the dock composer is visible with the ready floor, gates empty drafts and sends floor messages to to:null",
+    async ({page}) => {
+      const state = chatStub();
+      await page.setViewportSize({width: 1280, height: 900});
+      await stub(page);
+      await stubChat(page, state);
+      await page.goto(HARNESS);
+      await expect(page.locator(".station")).toHaveCount(12);
+
+      const composer = page.getByTestId("wf-dock-composer");
+      await expect(composer).toBeVisible();
+      await expect(composer).toHaveAttribute("role", "group");
+      await expect(composer).toHaveAttribute("aria-label", "Workfloor message composer");
+      // It sits in the Workfloor wrap right after the comms bar, no right-click needed.
+      const order = await page.evaluate(() => {
+        const bar = document.querySelector('[data-testid="wf-comms-bar"]')!;
+        const dock = document.querySelector('[data-testid="wf-dock-composer"]')!;
+        return {
+          afterBar: !!(bar.compareDocumentPosition(dock) & Node.DOCUMENT_POSITION_FOLLOWING),
+          sameWrap: bar.parentElement === dock.parentElement,
+          inNeon: !!dock.closest(".wf-neon"),
+        };
+      });
+      expect(order).toEqual({afterBar: true, sameWrap: true, inNeon: true});
+
+      const input = composer.getByLabel("Workfloor message");
+      const send = composer.locator(".wfd-send");
+      await expect(input).toHaveAttribute("maxlength", "280");
+      await expect(input).toHaveAttribute("placeholder", /@/);
+      await expect(send).toHaveText("SEND");
+      await expect(send).toBeDisabled();
+
+      // Empty and whitespace-only drafts keep SEND disabled; Enter does nothing.
+      await input.fill("   ");
+      await expect(send).toBeDisabled();
+      await input.press("Enter");
+      await expect.poll(() => state.posts.length).toBe(0);
+
+      await input.fill("  All hands stand-up  ");
+      await expect(send).toBeEnabled();
+      await input.press("Enter");
+
+      await expect.poll(() => state.posts.length, {timeout: 5000}).toBe(1);
+      // No mentions: to is null (floor message) and the empty mentions array is omitted.
+      expect(state.posts[0]).toEqual({to: null, text: "All hands stand-up"});
+      await expect(input).toHaveValue("");
+      await expect(send).toBeDisabled();
+
+      const line = page.locator(".comms-dock .cd-line");
+      await expect(line).toHaveCount(1);
+      await expect(line.locator(".fromto")).toContainText("YOU");
+      await expect(line.locator(".fromto")).toContainText("FLOOR");
+      await expect(line.locator(".fromto .arr")).toHaveCount(1);
+      await expect(line.locator(".msg")).toContainText("All hands stand-up");
+      await expect(line.locator(".mentions")).toHaveCount(0);
+      // A floor message never pops a station bubble.
+      await expect(page.locator(".fx-inc")).toHaveCount(0);
+      await expect(page.locator(".station.fx-incoming")).toHaveCount(0);
+    });
+
+  test("@ opens mention options; selecting agents adds removable chips and sends to the first mention",
+    async ({page}) => {
+      const state = chatStub();
+      await page.setViewportSize({width: 1280, height: 900});
+      await stub(page);
+      await stubChat(page, state);
+      await page.goto(HARNESS);
+      await expect(page.locator(".station")).toHaveCount(12);
+
+      const composer = page.getByTestId("wf-dock-composer");
+      const input = composer.getByLabel("Workfloor message");
+      const send = composer.locator(".wfd-send");
+      const chips = composer.getByTestId("wf-dock-mention-chip");
+      const listbox = page.getByRole("listbox", {name: "Agent mentions"});
+
+      // Typing @ opens the option list from the mention-options route; Enter selects
+      // instead of sending while the list is open.
+      await input.fill("@ad");
+      await expect(listbox).toBeVisible();
+      await expect(listbox.getByRole("option")).toHaveCount(1);
+      await expect(listbox.getByRole("option")).toContainText("Ada");
+      await input.press("Enter");
+      await expect(listbox).toHaveCount(0);
+      expect(state.posts.length).toBe(0);
+      await expect(input).toHaveValue("");
+      await expect(chips).toHaveCount(1);
+      await expect(chips.first()).toContainText("@Ada");
+      await expect(chips.first()).toContainText("×");
+      expect(await chips.first().evaluate(el =>
+        (el as HTMLElement).style.getPropertyValue("--wfd-chip").trim()))
+        .toBe("var(--agent-blue)");
+
+      // A second mention is appended in selection order (click path).
+      await input.fill("@br");
+      await expect(listbox.getByRole("option")).toContainText("Bram");
+      await listbox.getByRole("option").first().click();
+      await expect(chips).toHaveCount(2);
+      await expect(chips.nth(0)).toContainText("@Ada");
+      await expect(chips.nth(1)).toContainText("@Bram");
+
+      await input.fill("  Token rotation review  ");
+      await expect(send).toBeEnabled();
+      await input.press("Enter");
+
+      await expect.poll(() => state.posts.length, {timeout: 5000}).toBe(1);
+      expect(state.posts[0]).toEqual({
+        to: "agent-w1", text: "Token rotation review", mentions: ["agent-w1", "agent-w2"],
+      });
+      await expect(input).toHaveValue("");
+      await expect(chips).toHaveCount(0);
+      await expect(send).toBeDisabled();
+
+      const line = page.locator(".comms-dock .cd-line");
+      await expect(line).toHaveCount(1);
+      await expect(line.locator(".fromto")).toContainText("YOU");
+      await expect(line.locator(".fromto")).toContainText("ADA");
+      await expect(line.locator(".mentions .mn")).toHaveCount(2);
+      await expect(line.locator(".mentions")).toContainText("@ADA");
+      await expect(line.locator(".mentions")).toContainText("@BRAM");
+      await expect(line.locator(".msg")).toContainText("Token rotation review");
+
+      const bubble = page.locator(".fx-inc.you");
+      await expect(bubble).toHaveCount(1);
+      await expect(bubble).toContainText("YOU → ADA");
+      await expect(bubble).toContainText("@Ada @Bram Token rotation review");
+
+      // Removing the first chip promotes the next mention to the message target.
+      await input.fill("@ad");
+      await expect(listbox.getByRole("option")).toContainText("Ada");
+      await input.press("Enter");
+      await input.fill("@br");
+      await expect(listbox.getByRole("option")).toContainText("Bram");
+      await input.press("Enter");
+      await expect(chips).toHaveCount(2);
+      await composer.getByRole("button", {name: "Remove mention Ada"}).click();
+      await expect(chips).toHaveCount(1);
+      await expect(chips.first()).toContainText("@Bram");
+      await input.fill("Only Bram now");
+      await input.press("Enter");
+
+      await expect.poll(() => state.posts.length, {timeout: 5000}).toBe(2);
+      expect(state.posts[1]).toEqual({
+        to: "agent-w2", text: "Only Bram now", mentions: ["agent-w2"],
+      });
+      const lastLine = page.locator(".comms-dock .cd-line").last();
+      await expect(lastLine.locator(".fromto")).toContainText("YOU");
+      await expect(lastLine.locator(".fromto")).toContainText("BRAM");
+      await expect(lastLine.locator(".mentions")).toContainText("@BRAM");
+      await expect(lastLine.locator(".mentions .mn")).toHaveCount(1);
+    });
+
+  test("a failed dock send keeps the draft and chips with an inline error and can retry",
+    async ({page}) => {
+      const state = chatStub();
+      state.postStatus = 500;
+      await page.setViewportSize({width: 1280, height: 900});
+      await stub(page);
+      await stubChat(page, state);
+      await page.goto(HARNESS);
+      await expect(page.locator(".station")).toHaveCount(12);
+
+      const composer = page.getByTestId("wf-dock-composer");
+      const input = composer.getByLabel("Workfloor message");
+      const chips = composer.getByTestId("wf-dock-mention-chip");
+      const listbox = page.getByRole("listbox", {name: "Agent mentions"});
+
+      await input.fill("@ad");
+      await expect(listbox.getByRole("option")).toContainText("Ada");
+      await listbox.getByRole("option").first().click();
+      await expect(chips).toHaveCount(1);
+      await input.fill("Will fail");
+      await input.press("Enter");
+
+      const alert = composer.getByRole("alert");
+      await expect(alert).toBeVisible();
+      await expect(alert).toContainText("500");
+      await expect(input).toHaveValue("Will fail");
+      await expect(chips).toHaveCount(1);
+      await expect(chips.first()).toContainText("@Ada");
+      await expect(composer.locator(".wfd-send")).toBeEnabled();
+      await expect(page.locator(".comms-dock .cd-line")).toHaveCount(0);
+      await expect(page.locator(".fx-inc")).toHaveCount(0);
+      expect(state.posts.length).toBe(0);
+
+      // Retrying with the kept draft and chip succeeds and clears both.
+      state.postStatus = 200;
+      await input.press("Enter");
+      await expect.poll(() => state.posts.length, {timeout: 5000}).toBe(1);
+      expect(state.posts[0]).toEqual({
+        to: "agent-w1", text: "Will fail", mentions: ["agent-w1"],
+      });
+      await expect(input).toHaveValue("");
+      await expect(chips).toHaveCount(0);
+      await expect(composer.getByRole("alert")).toHaveCount(0);
+      await expect(page.locator(".comms-dock .cd-line")).toHaveCount(1);
+      await expect(page.locator(".fx-inc.you")).toHaveCount(1);
+    });
+
+  test("dock composer stays compact and overflow-free with chips at desktop and phone widths",
+    async ({page}) => {
+      const state = chatStub();
+      await page.setViewportSize({width: 1280, height: 900});
+      await stub(page);
+      await stubChat(page, state);
+      await page.goto(HARNESS);
+      await expect(page.locator(".station")).toHaveCount(12);
+
+      const composer = page.getByTestId("wf-dock-composer");
+      const input = composer.getByLabel("Workfloor message");
+      await input.fill("@ad");
+      const listbox = page.getByRole("listbox", {name: "Agent mentions"});
+      await expect(listbox.getByRole("option")).toContainText("Ada");
+      await input.press("Enter");
+      await expect(composer.getByTestId("wf-dock-mention-chip")).toHaveCount(1);
+
+      for (const [width, height] of [[1280, 900], [390, 844]] as const) {
+        await page.setViewportSize({width, height});
+        await expect(composer).toBeVisible();
+        const overflow = await page.evaluate(() =>
+          document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        expect(overflow, `document overflow at ${width}`).toBeLessThanOrEqual(0);
+        const box = await composer.boundingBox();
+        expect(box).not.toBeNull();
+        expect(box!.x, `composer left at ${width}`).toBeGreaterThanOrEqual(0);
+        expect(box!.x + box!.width, `composer right at ${width}`).toBeLessThanOrEqual(width + 1);
+        const inputBox = await input.boundingBox();
+        const sendBox = await composer.locator(".wfd-send").boundingBox();
+        expect(inputBox).not.toBeNull();
+        expect(sendBox).not.toBeNull();
+        // SEND stays beside the text field in one compact row.
+        expect(sendBox!.x).toBeGreaterThanOrEqual(inputBox!.x + inputBox!.width - 1);
+        expect(Math.abs(sendBox!.y - inputBox!.y)).toBeLessThanOrEqual(2);
+      }
+    });
+
+  test("the dock composer + menu uploads image/file/clip chips and sends an attachment-only payload",
+    async ({page}) => {
+      const state = chatStub();
+      const uploads = uploadStub();
+      await page.setViewportSize({width: 1280, height: 900});
+      await stub(page);
+      await stubChat(page, state);
+      await stubUploads(page, uploads);
+      await page.goto(HARNESS);
+      await expect(page.locator(".station")).toHaveCount(12);
+
+      const composer = page.getByTestId("wf-dock-composer");
+      const send = composer.locator(".wfd-send");
+      const add = composer.locator(".composer-add");
+      await expect(add).toBeVisible();
+      await add.click();
+      const items = composer.locator(".composer-attach-menu [role=menuitem]");
+      await expect(items).toHaveCount(3);
+      await expect(items.nth(0)).toContainText("Image");
+      await expect(items.nth(1)).toContainText("Clip");
+      await expect(items.nth(2)).toContainText("File");
+      await page.keyboard.press("Escape");
+      await expect(composer.locator(".composer-attach-menu")).toHaveCount(0);
+
+      await composer.locator('input[aria-label="Attach image"]').setInputFiles({
+        name: "shot.png", mimeType: "image/png", buffer: PNG});
+      await expect(composer.getByTestId("chat-image-pending")).toHaveCount(1);
+      await composer.locator('input[aria-label="Attach file"]').setInputFiles({
+        name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hello\n")});
+      await expect(composer.getByTestId("chat-file-pending")).toHaveCount(1);
+      await composer.locator('input[aria-label="Attach clip"]').setInputFiles({
+        name: "clip.wav", mimeType: "audio/wav", buffer: Buffer.from("RIFF0000WAVEfmt ")});
+      await expect(composer.getByTestId("chat-media-pending")).toHaveCount(1);
+
+      // Attachment-only drafts are sendable; empty text is allowed with attachments.
+      await expect(send).toBeEnabled();
+      await expect(composer.getByLabel("Workfloor message")).toHaveValue("");
+      await send.click();
+
+      await expect.poll(() => state.posts.length, {timeout: 5000}).toBe(1);
+      expect(state.posts[0]).toEqual({
+        to: null, text: "",
+        attachments: [
+          {kind: "image", image_id: "chat_image_test0001", alt: "shot.png"},
+          {kind: "file", file_id: "chat_file_test0001", alt: "notes.txt"},
+          {kind: "media", media_id: "chat_media_test0001", alt: "clip.wav"},
+        ],
+      });
+      await expect(composer.getByTestId("chat-image-pending")).toHaveCount(0);
+      await expect(composer.getByTestId("chat-file-pending")).toHaveCount(0);
+      await expect(composer.getByTestId("chat-media-pending")).toHaveCount(0);
+      await expect(send).toBeDisabled();
+
+      const line = page.locator(".comms-dock .cd-line");
+      await expect(line).toHaveCount(1);
+      await expect(line.locator(".msg")).toContainText("(attachment)");
+      await expect(line.getByTestId("chat-image")).toHaveCount(1);
+      await expect(line.getByTestId("chat-file")).toHaveCount(1);
+      await expect(line.getByTestId("chat-media")).toHaveCount(1);
+      await expect(line.getByTestId("chat-file")).toContainText("notes.txt");
+      await expect(line.getByTestId("chat-file").getByRole("link"))
+        .toHaveAttribute("href", "/v1/chat-files/chat_file_test0001");
+    });
+
+  test("right-click composer uploads attachments, removes a chip, sends attachment-only and renders in bubble and dock",
+    async ({page}) => {
+      const state = chatStub();
+      const uploads = uploadStub();
+      await page.setViewportSize({width: 1280, height: 900});
+      await stub(page);
+      await stubChat(page, state);
+      await stubUploads(page, uploads);
+      await page.goto(HARNESS);
+      await expect(page.locator(".station")).toHaveCount(12);
+
+      await page.locator('.station[data-id="agent-w1"]').click({button: "right"});
+      await page.getByRole("menu", {name: "Actions for Ada"}).locator('[data-act="message"]').click();
+      const composer = page.getByTestId("wf-chat-composer");
+      await expect(composer).toBeVisible();
+      const add = composer.locator(".composer-add");
+      await expect(add).toBeVisible();
+      await add.click();
+      const items = composer.locator(".composer-attach-menu [role=menuitem]");
+      await expect(items).toHaveCount(3);
+      await expect(items.nth(0)).toContainText("Image");
+      await expect(items.nth(1)).toContainText("Clip");
+      await expect(items.nth(2)).toContainText("File");
+      // Escape closes the menu first, not the honey bubble.
+      await page.keyboard.press("Escape");
+      await expect(composer.locator(".composer-attach-menu")).toHaveCount(0);
+      await expect(composer).toBeVisible();
+
+      await composer.locator('input[aria-label="Attach image"]').setInputFiles({
+        name: "shot.png", mimeType: "image/png", buffer: PNG});
+      await expect(composer.getByTestId("chat-image-pending")).toHaveCount(1);
+      await composer.locator('input[aria-label="Attach file"]').setInputFiles({
+        name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hello\n")});
+      await expect(composer.getByTestId("chat-file-pending")).toHaveCount(1);
+      await composer.getByRole("button", {name: "Remove attached file notes.txt"}).click();
+      await expect(composer.getByTestId("chat-file-pending")).toHaveCount(0);
+      await expect(composer.getByTestId("chat-image-pending")).toHaveCount(1);
+
+      const input = composer.getByLabel("Message text");
+      await expect(composer.locator(".csend")).toBeEnabled();
+      await input.press("Enter");
+
+      await expect.poll(() => state.posts.length, {timeout: 5000}).toBe(1);
+      expect(state.posts[0]).toEqual({
+        to: "agent-w1", text: "",
+        attachments: [{kind: "image", image_id: "chat_image_test0001", alt: "shot.png"}],
+      });
+      await expect(composer).toHaveCount(0);
+      const bubble = page.locator(".fx-inc.you");
+      await expect(bubble).toHaveCount(1);
+      await expect(bubble).toContainText("YOU → ADA");
+      await expect(bubble.getByTestId("chat-image")).toHaveCount(1);
+      const line = page.locator(".comms-dock .cd-line");
+      await expect(line).toHaveCount(1);
+      await expect(line.getByTestId("chat-image")).toHaveCount(1);
+      await expect(line.getByTestId("chat-image")).toBeVisible();
+    });
+
+  test("mixed text + mention + attachment posts mentions and attachments and shows both in the dock",
+    async ({page}) => {
+      const state = chatStub();
+      const uploads = uploadStub();
+      await page.setViewportSize({width: 1280, height: 900});
+      await stub(page);
+      await stubChat(page, state);
+      await stubUploads(page, uploads);
+      await page.goto(HARNESS);
+      await expect(page.locator(".station")).toHaveCount(12);
+
+      const composer = page.getByTestId("wf-dock-composer");
+      const input = composer.getByLabel("Workfloor message");
+      const send = composer.locator(".wfd-send");
+      const listbox = page.getByRole("listbox", {name: "Agent mentions"});
+
+      await composer.locator('input[aria-label="Attach image"]').setInputFiles({
+        name: "shot.png", mimeType: "image/png", buffer: PNG});
+      await expect(composer.getByTestId("chat-image-pending")).toHaveCount(1);
+      await input.fill("@ad");
+      await expect(listbox.getByRole("option")).toContainText("Ada");
+      await listbox.getByRole("option").first().click();
+      await expect(composer.getByTestId("wf-dock-mention-chip")).toHaveCount(1);
+      await input.fill("See attached");
+      await expect(send).toBeEnabled();
+      await input.press("Enter");
+
+      await expect.poll(() => state.posts.length, {timeout: 5000}).toBe(1);
+      expect(state.posts[0]).toEqual({
+        to: "agent-w1", text: "See attached", mentions: ["agent-w1"],
+        attachments: [{kind: "image", image_id: "chat_image_test0001", alt: "shot.png"}],
+      });
+      const firstLine = page.locator(".comms-dock .cd-line").first();
+      await expect(firstLine.locator(".mentions .mn")).toHaveCount(1);
+      await expect(firstLine.locator(".mentions")).toContainText("@ADA");
+      await expect(firstLine.getByTestId("chat-image")).toHaveCount(1);
+      await expect(composer.getByTestId("chat-image-pending")).toHaveCount(0);
+      await expect(composer.getByTestId("wf-dock-mention-chip")).toHaveCount(0);
+
+      // Removing a pending chip keeps it out of the next payload.
+      await composer.locator('input[aria-label="Attach file"]').setInputFiles({
+        name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hello\n")});
+      await composer.locator('input[aria-label="Attach image"]').setInputFiles({
+        name: "second.png", mimeType: "image/png", buffer: PNG});
+      await expect(composer.getByTestId("chat-file-pending")).toHaveCount(1);
+      await expect(composer.getByTestId("chat-image-pending")).toHaveCount(1);
+      await composer.getByRole("button", {name: "Remove attached image second.png"}).click();
+      await expect(composer.getByTestId("chat-image-pending")).toHaveCount(0);
+      await expect(send).toBeEnabled();
+      await send.click();
+
+      await expect.poll(() => state.posts.length, {timeout: 5000}).toBe(2);
+      expect(state.posts[1]).toEqual({
+        to: null, text: "",
+        attachments: [{kind: "file", file_id: "chat_file_test0001", alt: "notes.txt"}],
+      });
+    });
+
+  test("failed upload and failed send keep the draft and pending attachments for retry in both composers",
+    async ({page}) => {
+      const state = chatStub();
+      const uploads = uploadStub();
+      uploads.failImage = true;
+      await page.setViewportSize({width: 1280, height: 900});
+      await stub(page);
+      await stubChat(page, state);
+      await stubUploads(page, uploads);
+      await page.goto(HARNESS);
+      await expect(page.locator(".station")).toHaveCount(12);
+
+      const composer = page.getByTestId("wf-dock-composer");
+      const input = composer.getByLabel("Workfloor message");
+      const send = composer.locator(".wfd-send");
+
+      await composer.locator('input[aria-label="Attach image"]').setInputFiles({
+        name: "shot.png", mimeType: "image/png", buffer: PNG});
+      await expect(composer.getByRole("alert")).toContainText("Upload failed");
+      await expect(composer.getByTestId("chat-image-pending")).toHaveCount(0);
+      await expect(send).toBeDisabled();
+
+      uploads.failImage = false;
+      await composer.locator('input[aria-label="Attach image"]').setInputFiles({
+        name: "shot.png", mimeType: "image/png", buffer: PNG});
+      await expect(composer.getByTestId("chat-image-pending")).toHaveCount(1);
+      await expect(composer.getByRole("alert")).toHaveCount(0);
+      await input.fill("Retry me");
+      state.postStatus = 500;
+      await input.press("Enter");
+      await expect(composer.getByRole("alert")).toContainText("500");
+      await expect(input).toHaveValue("Retry me");
+      await expect(composer.getByTestId("chat-image-pending")).toHaveCount(1);
+      await expect(send).toBeEnabled();
+      expect(state.posts.length).toBe(0);
+
+      state.postStatus = 200;
+      await input.press("Enter");
+      await expect.poll(() => state.posts.length, {timeout: 5000}).toBe(1);
+      expect(state.posts[0]).toEqual({
+        to: null, text: "Retry me",
+        attachments: [{kind: "image", image_id: "chat_image_test0001", alt: "shot.png"}],
+      });
+      await expect(input).toHaveValue("");
+      await expect(composer.getByTestId("chat-image-pending")).toHaveCount(0);
+      await expect(composer.getByRole("alert")).toHaveCount(0);
+
+      // The right-click bubble also keeps its text and pending file when sending fails.
+      await page.locator('.station[data-id="agent-w2"]').click({button: "right"});
+      await page.getByRole("menu", {name: "Actions for Bram"}).locator('[data-act="message"]').click();
+      const dialog = page.getByTestId("wf-chat-composer");
+      await dialog.locator('input[aria-label="Attach file"]').setInputFiles({
+        name: "plan.txt", mimeType: "text/plain", buffer: Buffer.from("plan\n")});
+      await expect(dialog.getByTestId("chat-file-pending")).toHaveCount(1);
+      const dialogInput = dialog.getByLabel("Message text");
+      await dialogInput.fill("Will fail with file");
+      state.postStatus = 500;
+      await dialogInput.press("Enter");
+      await expect(dialog.getByRole("alert")).toContainText("500");
+      await expect(dialogInput).toHaveValue("Will fail with file");
+      await expect(dialog.getByTestId("chat-file-pending")).toHaveCount(1);
+      await expect(dialog.locator(".csend")).toBeEnabled();
+      state.postStatus = 200;
+      await dialogInput.press("Enter");
+      await expect.poll(() => state.posts.length, {timeout: 5000}).toBe(2);
+      expect(state.posts[1]).toEqual({
+        to: "agent-w2", text: "Will fail with file",
+        attachments: [{kind: "file", file_id: "chat_file_test0001", alt: "plan.txt"}],
+      });
+      await expect(dialog).toHaveCount(0);
+    });
+
+  test("attachment chips, dock lines and bubbles stay overflow-free at desktop and phone widths",
+    async ({page}) => {
+      const state = chatStub();
+      const uploads = uploadStub();
+      await page.setViewportSize({width: 1280, height: 900});
+      await stub(page);
+      await stubChat(page, state);
+      await stubUploads(page, uploads);
+      await page.goto(HARNESS);
+      await expect(page.locator(".station")).toHaveCount(12);
+
+      // A sent attachment appears in both the dock line and the live bubble.
+      await page.locator('.station[data-id="agent-w1"]').click({button: "right"});
+      await page.getByRole("menu", {name: "Actions for Ada"}).locator('[data-act="message"]').click();
+      const dialog = page.getByTestId("wf-chat-composer");
+      await dialog.locator('input[aria-label="Attach image"]').setInputFiles({
+        name: "shot.png", mimeType: "image/png", buffer: PNG});
+      const dialogInput = dialog.getByLabel("Message text");
+      await dialogInput.fill("See shot");
+      await dialogInput.press("Enter");
+      await expect.poll(() => state.posts.length, {timeout: 5000}).toBe(1);
+      await expect(page.locator(".fx-inc.you").getByTestId("chat-image")).toHaveCount(1);
+      const line = page.locator(".comms-dock .cd-line");
+      await expect(line.getByTestId("chat-image")).toHaveCount(1);
+
+      // Pending dock attachments stay inside the composer.
+      const dock = page.getByTestId("wf-dock-composer");
+      await dock.locator('input[aria-label="Attach file"]').setInputFiles({
+        name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hello\n")});
+      await expect(dock.getByTestId("chat-file-pending")).toHaveCount(1);
+
+      for (const [width, height] of [[1280, 900], [390, 844]] as const) {
+        await page.setViewportSize({width, height});
+        await expect(dock).toBeVisible();
+        const overflow = await page.evaluate(() =>
+          document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        expect(overflow, `document overflow at ${width}`).toBeLessThanOrEqual(0);
+        const dockBox = await dock.boundingBox();
+        expect(dockBox).not.toBeNull();
+        expect(dockBox!.x, `dock composer left at ${width}`).toBeGreaterThanOrEqual(0);
+        expect(dockBox!.x + dockBox!.width, `dock composer right at ${width}`)
+          .toBeLessThanOrEqual(width + 1);
+        const barBox = await page.getByTestId("wf-comms-bar").boundingBox();
+        expect(barBox).not.toBeNull();
+        expect(barBox!.x + barBox!.width, `comms bar right at ${width}`)
+          .toBeLessThanOrEqual(width + 1);
+        const lineBox = await line.boundingBox();
+        expect(lineBox).not.toBeNull();
+        expect(lineBox!.x + lineBox!.width, `dock line right at ${width}`)
+          .toBeLessThanOrEqual(width + 1);
+        const chipsBox = await dock.getByTestId("wf-attach-chips").boundingBox();
+        expect(chipsBox).not.toBeNull();
+        expect(chipsBox!.x + chipsBox!.width, `dock chips right at ${width}`)
+          .toBeLessThanOrEqual(width + 1);
+        const scroller = await page.locator(".comms-dock .cd-lines").evaluate(el => ({
+          overflowY: getComputedStyle(el).overflowY,
+          overflowX: getComputedStyle(el).overflowX,
+        }));
+        expect(scroller.overflowY).toBe("auto");
+        expect(scroller.overflowX).toBe("hidden");
+      }
+
+      // The honey bubble with a pending chip and its menu fits the phone viewport.
+      await page.setViewportSize({width: 390, height: 844});
+      await page.locator('.station[data-id="agent-w2"]').click({button: "right"});
+      await page.getByRole("menu", {name: "Actions for Bram"}).locator('[data-act="message"]').click();
+      const bubble = page.getByTestId("wf-chat-composer");
+      await expect(bubble).toBeVisible();
+      await bubble.locator('input[aria-label="Attach file"]').setInputFiles({
+        name: "plan.txt", mimeType: "text/plain", buffer: Buffer.from("plan\n")});
+      await expect(bubble.getByTestId("chat-file-pending")).toHaveCount(1);
+      const phoneOverflow = await page.evaluate(() =>
+        document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expect(phoneOverflow).toBeLessThanOrEqual(0);
+      const bubbleBox = await bubble.boundingBox();
+      expect(bubbleBox).not.toBeNull();
+      expect(bubbleBox!.x).toBeGreaterThanOrEqual(0);
+      expect(bubbleBox!.x + bubbleBox!.width).toBeLessThanOrEqual(391);
+      await bubble.locator(".composer-add").click();
+      const menuBox = await bubble.locator(".composer-attach-menu").boundingBox();
+      expect(menuBox).not.toBeNull();
+      expect(menuBox!.x).toBeGreaterThanOrEqual(0);
+      expect(menuBox!.x + menuBox!.width).toBeLessThanOrEqual(391);
     });
 
   test("Shift+F10 opens the station menu, Escape dismisses menu and composer without sending",

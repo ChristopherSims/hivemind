@@ -60,8 +60,8 @@ flush immediately.
 | Endpoint | Purpose |
 | --- | --- |
 | `POST /v1/messages`, `GET /v1/messages/{id}` | Durable agent-addressed envelope |
-| `GET /v1/projects/{id}/workfloor-messages` | Workfloor chat feed (operator, agent chat, agent-to-agent and real messages), cursor paginated |
-| `POST /v1/projects/{id}/workfloor-messages`, `POST /v1/agents/{id}/workfloor-messages` | Operator-to-agent chat and agent quick say / agent-to-agent chat |
+| `GET /v1/projects/{id}/workfloor-messages` | Workfloor chat feed (operator floor/agent chat, agent-to-agent and real messages), cursor paginated; rows with `@mentions` or image/file/media attachments add optional `mentions`/`attachments` fields |
+| `POST /v1/projects/{id}/workfloor-messages`, `POST /v1/agents/{id}/workfloor-messages` | Operator floor broadcast (`to` omitted/null) or agent-targeted chat with optional `mentions` (max 10, same project) and image/file/media `attachments` claimed from the caller's unattached uploads; agent route remains text-only quick say / agent-to-agent chat |
 | `POST /v1/messages/{id}:claim / :renew / :ack / :fail / :requeue` | 30 s delivery lease lifecycle; ack only after processing |
 | `GET /v1/agents/{id}/inbox` | Deliverable inbox (read, no claim implied) |
 | `GET /v1/agents/{id}/notifications`, `POST /v1/notifications/{id}:ack` | Durable mention/review notifications |

@@ -19,17 +19,36 @@ import {api} from "./api";
 
 export type WorkfloorChatKind = "operator" | "agent_chat" | "agent_message";
 
+/** One attachment segment on a workfloor message (same shape as board segments). */
+export type WorkfloorAttachment =
+  | {kind: "image"; image_id: string; alt?: string}
+  | {kind: "file"; file_id: string; alt?: string}
+  | {kind: "media"; media_id: string; alt?: string};
+
 export type WorkfloorChatItem = {
   id: string;
   seq: number;
   kind: WorkfloorChatKind;
   /** "operator" or an agent id. */
   from: string;
-  /** Target agent id, or null for agent chat. */
+  /** Target agent id, or null for agent chat / floor messages. */
   to: string | null;
   text: string;
   created_at: string;
   demo?: boolean;
+  /** Mentioned agent ids (present only when non-empty). */
+  mentions?: string[];
+  /** Attachment segments (present only when non-empty). */
+  attachments?: WorkfloorAttachment[];
+};
+
+/** Payload for `POST /v1/projects/{id}/workfloor-messages`. */
+export type WorkfloorOperatorMessagePayload = {
+  /** Target agent id; omitted/null sends a floor message. */
+  to?: string | null;
+  text: string;
+  mentions?: string[];
+  attachments?: WorkfloorAttachment[];
 };
 
 export type WorkfloorChatPage = {
@@ -83,12 +102,36 @@ export function chatLineParts(
   nameOf: (agentId: string) => string,
 ): {fromLabel: string; toLabel: string; text: string} {
   if (item.kind === "operator") {
-    return {fromLabel: "YOU", toLabel: nameOf(item.to ?? ""), text: item.text};
+    // No target agent means the message went to the whole floor.
+    return {fromLabel: "YOU", toLabel: item.to ? nameOf(item.to) : "FLOOR", text: item.text};
   }
   if (item.kind === "agent_chat") {
     return {fromLabel: nameOf(item.from), toLabel: "CHAT", text: item.text};
   }
   return {fromLabel: nameOf(item.from), toLabel: nameOf(item.to ?? ""), text: item.text};
+}
+
+/** Mention labels as `@Display Name`, resolved through the roster's nameOf. */
+export function mentionLabels(
+  mentions: readonly string[] | undefined,
+  nameOf: (agentId: string) => string,
+): string[] {
+  if (!Array.isArray(mentions)) return [];
+  return mentions
+    .filter((id): id is string => typeof id === "string" && id.length > 0)
+    .map(id => `@${nameOf(id)}`);
+}
+
+/** Bubble text with mentioned agent names made explicit before the message text. */
+export function messageTextWithMentions(
+  text: string,
+  mentions: readonly string[] | undefined,
+  nameOf: (agentId: string) => string,
+): string {
+  const labels = mentionLabels(mentions, nameOf);
+  const body = typeof text === "string" ? text : "";
+  if (labels.length === 0) return body;
+  return [labels.join(" "), body].filter(part => part.length > 0).join(" ");
 }
 
 /** Fetch one page of the workfloor message feed. */
@@ -112,17 +155,32 @@ export async function fetchWorkfloorMessages(
   return {items, cursor};
 }
 
-/** Send an operator message to one agent. Returns the created operator feed item. */
+/**
+ * Send an operator message. Returns the created operator feed item.
+ *
+ * `to` null/omitted posts a floor message; `mentions` lists every mentioned agent id
+ * (the first one is the recipient); `attachments` carries optional segment objects.
+ * Empty optional arrays are omitted from the request body and text is normalized to
+ * a single trimmed line.
+ */
 export async function sendWorkfloorOperatorMessage(
   project: string,
-  to: string,
-  text: string,
+  payload: WorkfloorOperatorMessagePayload,
   idempotencyKey?: string,
 ): Promise<WorkfloorChatItem> {
   const path = `projects/${encodeURIComponent(project)}/workfloor-messages`;
-  return api<WorkfloorChatItem>(
-    path, "POST", {to, text: normalizeChatText(text)}, undefined, idempotencyKey,
-  );
+  const body: Record<string, unknown> = {
+    to: payload.to ?? null,
+    text: normalizeChatText(payload.text),
+  };
+  const mentions = Array.isArray(payload.mentions)
+    ? payload.mentions.filter((id): id is string => typeof id === "string" && id.length > 0)
+    : [];
+  if (mentions.length > 0) body.mentions = mentions;
+  if (Array.isArray(payload.attachments) && payload.attachments.length > 0) {
+    body.attachments = payload.attachments;
+  }
+  return api<WorkfloorChatItem>(path, "POST", body, undefined, idempotencyKey);
 }
 
 /**
