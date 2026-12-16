@@ -70,6 +70,8 @@ const NEON_STATE_COLOR: Record<WorkfloorState, string> = {
 
 /** Duration the courier packet spends in flight from sender station to receiver. */
 const COURIER_MS = 1250;
+/** Duration an operator message packet spends in flight from the composer to its target. */
+const OPERATOR_FLIGHT_MS = 600;
 /** Stagger between couriers when one poll batch carries several agent->agent messages. */
 const COURIER_STAGGER_MS = 250;
 const BUBBLE_MS: Record<"incoming" | "you" | "chat", number> = {
@@ -381,6 +383,7 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
   const [dockFiles, setDockFiles] = useState<ChatFile[]>([]);
   const [dockClips, setDockClips] = useState<ChatMediaRecord[]>([]);
   const [packet, setPacket] = useState<WorkfloorPacket | null>(null);
+  const [opPacket, setOpPacket] = useState<WorkfloorPacket | null>(null);
   const [bubbles, setBubbles] = useState<WorkfloorBubble[]>([]);
   const [stationFx, setStationFx] = useState<Record<string, string>>({});
   const [addedFx, setAddedFx] = useState<Record<string, WorkfloorAnim>>({});
@@ -397,6 +400,10 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
   const genRef = useRef(0);
   const timersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
   const rafRef = useRef<number | null>(null);
+  const opRafRef = useRef<number | null>(null);
+  /** Landing for the operator packet currently in flight, so a rapid second send flushes it
+   * rather than cancelling it and losing the first message after its id was marked seen. */
+  const opLandRef = useRef<(() => void) | null>(null);
   const keyRef = useRef(0);
   const noticeSeqRef = useRef(0);
   const sinceRef = useRef(since);
@@ -486,12 +493,18 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
     }
+    if (opRafRef.current !== null) {
+      cancelAnimationFrame(opRafRef.current);
+      opRafRef.current = null;
+    }
+    opLandRef.current = null;
     fxTokenRef.current = {};
     seenIdsRef.current = new Set();
     setDockHistory([]);
     setDockFlashKey(0);
     setBubbles([]);
     setPacket(null);
+    setOpPacket(null);
     setStationFx({});
     setAddedFx({});
     setGhosts([]);
@@ -520,6 +533,11 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
         cancelAnimationFrame(rafRef.current);
         rafRef.current = null;
       }
+      if (opRafRef.current !== null) {
+        cancelAnimationFrame(opRafRef.current);
+        opRafRef.current = null;
+      }
+      opLandRef.current = null;
     };
   }, [project]);
 
@@ -739,6 +757,89 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
     rafRef.current = requestAnimationFrame(step);
   }, [appendDock, colorOf, flashStation, nameOf, showBubble, stationNode]);
 
+  /**
+   * Fly an operator message packet from the composer SEND button (dock or right-click bubble)
+   * to the target station, then land the YOU bubble and comms dock line at the target.
+   * Falls back to an immediate landing when the target is missing or motion is reduced.
+   */
+  const flyOperator = useCallback((item: WorkfloorChatItem, targetId: string,
+    anchor: "dock" | "composer") => {
+    // A send can arrive while the previous packet is still flying (dock and station
+    // composers have independent busy flags). Flush the pending landing first so its
+    // bubble and dock line are not lost: its feed id is already in seenIdsRef.
+    const pendingLand = opLandRef.current;
+    if (pendingLand) {
+      opLandRef.current = null;
+      if (opRafRef.current !== null) {
+        cancelAnimationFrame(opRafRef.current);
+        opRafRef.current = null;
+      }
+      setOpPacket(null);
+      pendingLand();
+    }
+    const gen = genRef.current;
+    const land = () => {
+      if (gen !== genRef.current) return;
+      appendDock(item);
+      showBubble(targetId, "you", `YOU → ${nameOf(targetId).toUpperCase()}`,
+        messageTextWithMentions(item.text, item.mentions, nameOf),
+        undefined, BUBBLE_MS.you, item.attachments);
+    };
+    const map = mapRef.current;
+    const toNode = stationNode(targetId);
+    if (!map || !toNode || prefersReducedMotion()) {
+      land();
+      return;
+    }
+    const section = sectionRef.current;
+    const anchorSelector = anchor === "dock"
+      ? '[data-testid="wf-dock-composer"] .wfd-send'
+      : '[data-testid="wf-chat-composer"] .csend';
+    const fallbackSelector = anchor === "dock"
+      ? '[data-testid="wf-dock-composer"]'
+      : '[data-testid="wf-chat-composer"]';
+    const anchorEl = section?.querySelector<HTMLElement>(anchorSelector)
+      ?? section?.querySelector<HTMLElement>(fallbackSelector);
+    const mapRect = map.getBoundingClientRect();
+    const toRect = toNode.getBoundingClientRect();
+    let startX = mapRect.width / 2;
+    let startY = mapRect.height + 40;
+    if (anchorEl) {
+      const anchorRect = anchorEl.getBoundingClientRect();
+      startX = anchorRect.left - mapRect.left + anchorRect.width / 2;
+      startY = anchorRect.top - mapRect.top + anchorRect.height / 2;
+    }
+    const endX = toRect.left - mapRect.left + toRect.width / 2;
+    const endY = toRect.top - mapRect.top + toRect.height / 2;
+    const toLabel = nameOf(targetId).toUpperCase();
+    const key = keyRef.current + 1;
+    keyRef.current = key;
+    opLandRef.current = land;
+    setOpPacket({key, fromId: "operator", toId: targetId, fromLabel: "YOU", toLabel,
+      x: startX, y: startY, rotate: 0, scale: 1});
+    const arc = Math.min(90, Math.max(34, Math.hypot(endX - startX, endY - startY) * 0.09));
+    const started = performance.now();
+    const step = (now: number) => {
+      if (gen !== genRef.current) return;
+      const t = Math.min(1, (now - started) / OPERATOR_FLIGHT_MS);
+      if (t >= 1) {
+        opRafRef.current = null;
+        if (opLandRef.current === land) opLandRef.current = null;
+        setOpPacket(current => (current && current.key === key ? null : current));
+        land();
+        return;
+      }
+      const x = startX + (endX - startX) * t;
+      const y = startY + (endY - startY) * t - arc * Math.sin(Math.PI * t);
+      const rotate = Math.sin(t * Math.PI) * 16 * 0.25;
+      const scale = 1 + Math.sin(t * Math.PI) * 0.12;
+      setOpPacket(current => (current && current.key === key
+        ? {...current, x, y, rotate, scale} : current));
+      opRafRef.current = requestAnimationFrame(step);
+    };
+    opRafRef.current = requestAnimationFrame(step);
+  }, [appendDock, nameOf, showBubble, stationNode]);
+
   const handleBatch = useCallback((items: WorkfloorChatItem[], initial: boolean) => {
     const seen = seenIdsRef.current;
     if (initial) {
@@ -853,11 +954,10 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
       seenIdsRef.current.add(item.id);
       const stored: WorkfloorChatItem = {
         ...item,
+        text: item.text || text,
         attachments: item.attachments?.length ? item.attachments : (attachments.length ? attachments : undefined),
       };
-      appendDock(stored);
-      showBubble(targetId, "you", `YOU → ${nameOf(targetId).toUpperCase()}`,
-        item.text || text, undefined, BUBBLE_MS.you, stored.attachments);
+      flyOperator(stored, targetId, "composer");
       closeComposer();
     } catch (error) {
       if (gen !== genRef.current) return;
@@ -902,17 +1002,17 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
       const stored: WorkfloorChatItem = {
         ...item,
         to: item.to ?? null,
+        text: item.text || text,
         mentions: item.mentions?.length ? item.mentions : (mentionIds.length ? mentionIds : undefined),
         attachments: item.attachments?.length
           ? item.attachments : (attachments.length ? attachments : undefined),
       };
       if (stored.id) seenIdsRef.current.add(stored.id);
-      appendDock(stored);
       const bubbleTarget = stored.to;
       if (bubbleTarget) {
-        showBubble(bubbleTarget, "you", `YOU → ${nameOf(bubbleTarget).toUpperCase()}`,
-          messageTextWithMentions(stored.text || text, stored.mentions, nameOf),
-          undefined, BUBBLE_MS.you, stored.attachments);
+        flyOperator(stored, bubbleTarget, "dock");
+      } else {
+        appendDock(stored);
       }
       setDockText("");
       setDockMentions([]);
@@ -929,7 +1029,7 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
       setDockBusy(false);
     }
   }, [appendDock, dockBusy, dockClips, dockFiles, dockImages, dockMentions, dockText,
-    nameOf, project, showBubble]);
+    flyOperator, project, showBubble]);
 
   const bubbleAgentIds = useMemo(
     () => new Set(bubbles.map(bubble => bubble.agentId)), [bubbles]);
@@ -1031,6 +1131,12 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
                       toLabel={packet.toLabel}
                       style={{left: packet.x, top: packet.y,
                         rotate: `${packet.rotate ?? 0}deg`, scale: String(packet.scale ?? 1)}} />
+                  )}
+                  {opPacket && (
+                    <CourierPacket key={opPacket.key} kind="operator"
+                      fromLabel={opPacket.fromLabel} toLabel={opPacket.toLabel}
+                      style={{left: opPacket.x, top: opPacket.y,
+                        rotate: `${opPacket.rotate ?? 0}deg`, scale: String(opPacket.scale ?? 1)}} />
                   )}
                   {bubbles.map(bubble => (
                     <ChatBubble key={bubble.key} variant={bubble.variant} tag={bubble.tag}

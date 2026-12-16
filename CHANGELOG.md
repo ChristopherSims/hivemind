@@ -113,6 +113,14 @@ describes the request/response contract, not this release.
   the original eight keys for plain rows and add `mentions`/`attachments` only when non-empty; real
   `message` rows can surface attachment/mention segments too. The agent quick-say route stays
   text-only.
+- **Workfloor operator packet flight and README GIFs.** Sending from the bottom dock composer or
+  the right-click station composer to an agent now flies an operator packet from the composer's
+  SEND button to the target station (`OPERATOR_FLIGHT_MS = 600`) before the `YOU -> <NAME>` bubble
+  and comms dock line land; reduced-motion lands immediately and a rapid second send flushes the
+  previous pending landing so no message is lost. The README Workfloor section embeds three
+  captured GIFs: message send with the virtual camera following the in-flight packet, the example
+  workspace demo visitor being added (whole window zooming into its spawn animation) and being
+  deleted (whole window zooming into its despawn animation).
 - **Agents sidebar removed.** The left `#agent-roster` aside (and its mobile drawer, backdrop and
   Agents button) is gone; the workspace spans the shell. `AgentDetailsDrawer` stays on disk but
   is unmounted (the evidence API is unchanged). Agents are reached from the Workfloor, agent

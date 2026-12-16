@@ -1322,6 +1322,138 @@ test.describe("workfloor (isolated harness)", () => {
       await expect(page.locator(".fx-inc.you")).toHaveCount(1);
     });
 
+  test("dock send with a mention flies an operator packet from the composer then lands the bubble and dock line",
+    async ({page}) => {
+      const state = chatStub();
+      await page.setViewportSize({width: 1280, height: 900});
+      await stub(page);
+      await stubChat(page, state);
+      await page.goto(HARNESS);
+      await expect(page.locator(".station")).toHaveCount(12);
+
+      const composer = page.getByTestId("wf-dock-composer");
+      const input = composer.getByLabel("Workfloor message");
+      const send = composer.locator(".wfd-send");
+      await input.fill("@ad");
+      const listbox = page.getByRole("listbox", {name: "Agent mentions"});
+      await expect(listbox.getByRole("option")).toContainText("Ada");
+      await input.press("Enter");
+      await expect(composer.getByTestId("wf-dock-mention-chip")).toHaveCount(1);
+      await input.fill("Flight test");
+      await send.click();
+
+      const packet = page.locator('.wf-fx-layer .fx-packet[data-packet-kind="operator"]');
+      await expect(packet).toBeVisible({timeout: 5000});
+      await expect(packet).toHaveAttribute("aria-hidden", "true");
+      await expect(packet.locator(".pkv")).toHaveText("YOU → ADA");
+      // While the operator packet is still in flight the dock line and bubble wait for landing.
+      const early = await page.evaluate(() => ({
+        packet: !!document.querySelector('.wf-fx-layer .fx-packet[data-packet-kind="operator"]'),
+        lines: document.querySelectorAll(".comms-dock .cd-line").length,
+        bubbles: document.querySelectorAll(".fx-inc").length,
+      }));
+      // While the operator packet is still in flight the dock line and bubble wait for landing.
+      expect(early.packet, "operator packet should be in flight after SEND").toBe(true);
+      expect(early.lines, "dock line lands with the operator packet").toBe(0);
+      expect(early.bubbles, "YOU bubble lands with the operator packet").toBe(0);
+
+      await expect(page.locator(".comms-dock .cd-line")).toHaveCount(1, {timeout: 5000});
+      await expect(page.locator(".fx-packet")).toHaveCount(0);
+      const bubble = page.locator(".fx-inc.you");
+      await expect(bubble).toHaveCount(1);
+      await expect(bubble).toContainText("YOU → ADA");
+      await expect(bubble).toContainText("Flight test");
+      const line = page.locator(".comms-dock .cd-line").first();
+      await expect(line).toHaveClass(/latest/);
+      await expect(line.locator(".fromto")).toContainText("YOU");
+      await expect(line.locator(".fromto")).toContainText("ADA");
+      await expect(line.locator(".msg")).toContainText("Flight test");
+      await expect(input).toHaveValue("");
+      await expect(composer.getByTestId("wf-dock-mention-chip")).toHaveCount(0);
+    });
+
+  test("reduced motion skips the operator packet and lands the bubble and dock line immediately",
+    async ({page}) => {
+      const state = chatStub();
+      await page.emulateMedia({reducedMotion: "reduce"});
+      await page.setViewportSize({width: 1280, height: 900});
+      await stub(page);
+      await stubChat(page, state);
+      await page.goto(HARNESS);
+      await expect(page.locator(".station")).toHaveCount(12);
+
+      const composer = page.getByTestId("wf-dock-composer");
+      const input = composer.getByLabel("Workfloor message");
+      await input.fill("@ad");
+      const listbox = page.getByRole("listbox", {name: "Agent mentions"});
+      await expect(listbox.getByRole("option")).toContainText("Ada");
+      await input.press("Enter");
+      await expect(composer.getByTestId("wf-dock-mention-chip")).toHaveCount(1);
+      await input.fill("No motion");
+      await page.evaluate(() => {
+        (window as unknown as {__opPacketSeen?: boolean}).__opPacketSeen = false;
+        const observer = new MutationObserver(() => {
+          if (document.querySelector('.fx-packet[data-packet-kind="operator"]')) {
+            (window as unknown as {__opPacketSeen?: boolean}).__opPacketSeen = true;
+          }
+        });
+        observer.observe(document.body, {childList: true, subtree: true, attributes: true});
+      });
+      const started = Date.now();
+      await composer.locator(".wfd-send").click();
+
+      // The flight is 600ms: a reduced-motion landing must arrive well before that and never
+      // create an operator packet at any point.
+      await expect(page.locator(".comms-dock .cd-line")).toHaveCount(1, {timeout: 480});
+      const elapsed = Date.now() - started;
+      expect(elapsed, "reduced motion lands immediately").toBeLessThan(520);
+      expect(await page.evaluate(
+        () => (window as unknown as {__opPacketSeen?: boolean}).__opPacketSeen)).toBe(false);
+      await expect(page.locator(".fx-inc.you")).toHaveCount(1);
+      await expect(page.locator(".fx-packet")).toHaveCount(0);
+    });
+
+  test("rapid back-to-back operator sends flush the first pending landing instead of losing it",
+    async ({page}) => {
+      const state = chatStub();
+      await page.setViewportSize({width: 1280, height: 900});
+      await stub(page);
+      await stubChat(page, state);
+      await page.goto(HARNESS);
+      await expect(page.locator(".station")).toHaveCount(12);
+
+      // Prepare a dock send to Ada (queued, not sent yet).
+      const dock = page.getByTestId("wf-dock-composer");
+      const dockInput = dock.getByLabel("Workfloor message");
+      const listbox = page.getByRole("listbox", {name: "Agent mentions"});
+      await dockInput.fill("@ad");
+      await expect(listbox.getByRole("option")).toContainText("Ada");
+      await dockInput.press("Enter");
+      await expect(dock.getByTestId("wf-dock-mention-chip")).toHaveCount(1);
+      await dockInput.fill("Second dock message");
+
+      // Prepare a right-click station send to Ada.
+      await page.locator('.station[data-id="agent-w1"]').click({button: "right"});
+      await page.getByRole("menu", {name: "Actions for Ada"}).locator('[data-act="message"]').click();
+      const composer = page.getByTestId("wf-chat-composer");
+      await expect(composer).toBeVisible();
+      await composer.getByLabel("Message text").fill("First station message");
+
+      // Fire both sends in the same tick: both packets try to fly within 600ms of each other.
+      await page.evaluate(() => {
+        (document.querySelector('[data-testid="wf-chat-composer"] .csend') as HTMLElement | null)?.click();
+        (document.querySelector('[data-testid="wf-dock-composer"] .wfd-send') as HTMLElement | null)?.click();
+      });
+      await expect.poll(() => state.posts.length, {timeout: 5000}).toBe(2);
+      await expect(page.locator(".comms-dock .cd-line")).toHaveCount(2, {timeout: 5000});
+      await expect(page.locator(".comms-dock")).toContainText("First station message");
+      await expect(page.locator(".comms-dock")).toContainText("Second dock message");
+      await expect(page.locator(".fx-inc.you")).toHaveCount(2, {timeout: 5000});
+      await expect(page.locator(".fx-inc.you").filter({hasText: "First station message"})).toHaveCount(1);
+      await expect(page.locator(".fx-inc.you").filter({hasText: "Second dock message"})).toHaveCount(1);
+      await expect(page.locator(".fx-packet")).toHaveCount(0, {timeout: 5000});
+    });
+
   test("dock composer stays compact and overflow-free with chips at desktop and phone widths",
     async ({page}) => {
       const state = chatStub();

@@ -677,13 +677,16 @@ function envelopeRects(): {x: number; y: number; w: number; fill: string}[] {
 
 const ENVELOPE_RECTS = envelopeRects();
 
-export function CourierPacket({fromLabel, toLabel, style}: {
+export function CourierPacket({fromLabel, toLabel, style, kind = "courier"}: {
   fromLabel: string;
   toLabel: string;
   style?: React.CSSProperties;
+  /** "operator" marks an operator message packet flying from the composer to its target. */
+  kind?: "courier" | "operator";
 }) {
   return (
-    <div className="fx-packet" aria-hidden="true" style={style}>
+    <div className={`fx-packet${kind === "operator" ? " operator" : ""}`}
+      data-packet-kind={kind} aria-hidden="true" style={style}>
       <svg className="pxenv" viewBox="0 0 10 7" shapeRendering="crispEdges"
         aria-hidden="true" focusable="false">
         {ENVELOPE_RECTS.map((rect, index) => (

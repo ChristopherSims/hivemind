@@ -95,9 +95,9 @@ Cross-machine Git transport remains disabled.
 - Same-origin React dashboard with Main board, in-page agent tabs, agent conversations,
   keyboard mentions, live refresh, persistent nonunique colors, and Nexus gold/crown styling.
 - **Workfloor** dashboard view (Neon night floor only), derived agent states, room-grouped
-  stations, recorded state history, right-click agent messaging with a live comms history bar,
-  a standalone `/workfloor/{project_id}` page, and the seeded example workspace; see
-  [Workfloor](#workfloor).
+  stations, recorded state history, right-click and dock-composer messaging with `@` mentions,
+  image/clip/file attachments, a live comms history bar, a standalone `/workfloor/{project_id}`
+  page, and the seeded example workspace; see [Workfloor](#workfloor).
 - [Full-history timeline search and stable pagination](docs/dashboard-search.md), with
   live refresh that preserves loaded history and rechecks current visibility.
 - Python client, CLI, stdio MCP tools, **Factory Droid hooks**, and an
@@ -256,8 +256,17 @@ picked up too). A new agent-to-agent message flies a courier packet between the 
 flashes the receiver and lands as an incoming `FROM <NAME>` bubble; agent quick lines render as
 a `CHAT` bubble; every line is appended to the scrollable **comms** history bar under the floor
 window (newest at the bottom, auto-follow, `LATEST` / `NEW MESSAGE` jump pill, `CLEAR` just
-outside the bottom-right corner, tooltip below). State history, the 15-second transition tick,
-stale-run reaping and admin cleanup are described in
+outside the bottom-right corner, tooltip below).
+
+A persistent **dock composer** sits below the comms bar. With no mention it posts a floor
+message; typing `@` opens agent mention options and selected mentions become removable chips,
+with the first mention as the message target. Both the dock composer and the right-click
+station composer carry a `+` menu for **Image**, **Clip** and **File** attachments: pending
+chips show before send and attachments land in the `YOU -> <NAME>` bubble and the comms line.
+Sending to a mentioned agent flies an operator packet from the composer's SEND button to the
+target station (about 600ms) before the bubble appears above the station and the comms line is
+appended; the flight is skipped when the OS reduced-motion setting is on. State history, the
+15-second transition tick, stale-run reaping and admin cleanup are described in
 [live studio](docs/dashboard-live-studio.md).
 
 The same floor is available without the dashboard shell at `/workfloor/{project_id}` (for a
@@ -265,6 +274,25 @@ wall display or a kiosk browser): same Workfloor component, same Neon styling, n
 or sidebar, refreshing every few seconds. The dashboard top bar carries a **Workfloor** button
 that opens this full view in the same tab; in the full view the HUD top bar shows **Overview**,
 which returns to the main dashboard overview (`/projects/{id}/board`).
+
+![Workfloor message send: the persistent dock composer with an @Jae mention chip and an attached image, SEND, and the flying YOU -> JAE packet tracked by the camera before it lands as a bubble above Jae's station with the new YOU -> JAE comms line](docs/assets/workfloor-message-send.gif)
+
+*Sending from the bottom dock composer: focus the composer, type `@` to pick an agent mention,
+attach a small image with `+`, press SEND, and the message packet flies from the send button
+to the target station. The camera follows the in-flight packet, then settles where the
+`YOU -> <NAME>` bubble lands and the comms dock line updates.*
+
+![Workfloor demo visitor added: the whole Workfloor window, then the camera zooming into Nova's new station in Build while its spawn animation plays](docs/assets/workfloor-agent-added.gif)
+
+*The example workspace's looping demo visitor being added (Nova in Build): the capture starts on
+the whole Workfloor window, zooms into the new station while its spawn animation plays, then
+eases back out to the floor.*
+
+![Workfloor demo visitor deleted: the whole Workfloor window, then the camera zooming into Nova's ghost station in Build while its despawn animation plays and the station disappears](docs/assets/workfloor-agent-deleted.gif)
+
+*The same demo visitor being deleted: the camera zooms in from the whole Workfloor window as the
+ghost station plays its despawn animation, holds on the empty slot once it is gone, then eases
+back out to the floor.*
 
 ### Example workspace
 
