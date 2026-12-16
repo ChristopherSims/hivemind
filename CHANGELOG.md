@@ -5,88 +5,155 @@ All notable changes to Hivemind. The release version lives in `VERSION` and is r
 protocol version (`0.1.0`, in `/v1` envelopes and `/v1/well-known`) is deliberately separate: it
 describes the request/response contract, not this release.
 
-## [0.1.4] - 2026-12-16
+## [0.1.5] - 2026-12-16
 
-The Workfloor release: the Neon redesign with activity feed and station inspector, Workfloor
-chat with mentions, attachments and courier animations, state history and the demo workspace,
-self-describing API metadata, plus the Android preview, default Compose mobile HTTPS with
-phone pairing, and shared workspace editing.
+The mobile and shared-workspace release: Android private-IP HTTPS without a CA, default Compose
+mobile HTTPS with one-time phone pairing and individual revocation, concurrent dashboard profiles
+with server-derived attribution and shared agent settings, plus ten new agent-harness adapters
+and a compact README banner.
 
 ### Added
 
-- **Ten-harness adapter batch and shared harness kernel.** `hivemind/harness/` introduces the
-  shared adapter kernel: `registry.py` (canonical `snake_case` harness ids, aliases, explicit
-  legacy `runtime` aliases and fail-closed conflict resolution), `dialects.py` (native hook
-  payload normalization per harness), `tools.py` (canonical tool normalization and bounded
-  mutation-path/patch extraction) and `templates.py` (adapter template lookup and placeholder
-  rendering). New cooperative hook guard/capture adapters ship under `adapters/` for Claude Code
-  (`claude_code`), OpenAI Codex CLI (`codex`), Pi (`pi`), OpenCode (`opencode`), DeepSeek Harness
-  (`deepseek_harness`), Hermes Agent (`hermes`), Cursor / Grok Build (`cursor`), GitHub Copilot
-  CLI (`copilot_cli`), Cline (`cline`) and Antigravity CLI (`antigravity`), each with templates,
-  `config.example.json` and a `README.md`. Factory Droid (`droid`) and Oh my Pi (`oh_my_pi`) moved
-  onto the same registry: configs select `harness`, legacy `runtime` values resolve through the
-  explicit alias table, and conflicting selectors fail closed. `docs/adapters.md` expands to cover
-  adapter categories, a support matrix with honest verification status, and per-harness setup,
-  coverage, output/deny contract, limits and VERIFY items. Adapter assets are included in the
-  wheel (`hivemind/adapters_assets`) and copied into the Docker image (`adapters/`). Tests cover
-  registry/aliases, dialects, tool normalization, templates, hooks and extension/plugin assets
-  with native payload fixtures.
-- **Adapter validation status.** Factory Droid (`0.233.0`) and Oh my Pi (`18.3.2`) remain the
-  previously validated hosts; no new live host sessions were launched for this batch (live Oh my
-  Pi sessions were not launched in the earlier validation either). The ten new adapters are
-  contract-level or docs-checked only, with no live host session launched. They are hook
-  guard/capture bridges only: not worker runtimes, not registered in `RUNTIME_FACTORIES`, and
-  they make no OS sandbox or execution claim. Each harness section and `adapters/<id>/README.md`
-  records its VERIFY caveats, including Antigravity failing open on non-zero exit and requiring
-  `normalize_hook.py`, Codex requiring `/hooks` trust, Hermes shell-hook consent and fail-open
-  defaults unless `fail_closed` is set, DeepSeek Harness being a developer preview, and Cursor /
-  Grok Build and Copilot CLI being proprietary with host-specific assumptions.
-- **Android dashboard preview and private-IP connection.** `android/` adds a signed preview APK
-  for Android 11+ (WebView shell; the server supplies the UI and no workspace or login
-  credential is bundled). The app connects by private IPv4 address (10/8, 172.16/12 or
-  192.168/16) to HTTPS port 8443 without installing a CA. It accepts the internal
-  `hivemind.home.arpa` certificate or a legacy exact-IP certificate, remembers the first
-  matching public key separately for each private IP, and blocks an unexpected key change;
-  reset only after verifying the host by clearing app storage. It no longer uses
-  user-installed CA certificates. `android/README.md` covers trusted-LAN and firewall rules,
-  upgrading a saved key, installing/connecting the APK, and building/verifying it; the APK is
-  linked from the README.
+- **Android private-IP connection and first-key trust.** The signed preview APK for Android 11+
+  connects to the Docker host by private IPv4 address (10/8, 172.16/12 or 192.168/16) over
+  HTTPS port 8443 without installing a CA. It accepts the internal `hivemind.home.arpa`
+  certificate or a legacy exact-IP certificate, remembers the first matching public key
+  separately for each private IP, and blocks an unexpected key change; reset only after
+  verifying the host by clearing app storage. User-installed CA certificates are no longer used.
+  The APK and build details remain linked from the README and `android/README.md`.
 - **Phone pairing by one-time code and QR.** From a local desktop admin session, **Pair phone**
-  generates the QR and eight-digit pairing code immediately when opened (and **Replace code**
-  / **Generate code** rotates them). The code is valid for 120 seconds or five guesses and
-  redeems once over HTTPS for a Secure, HttpOnly owner session lasting up to 365 days; the
-  issuing desktop session must still be active. The QR carries the code, host hints
-  (browser-gathered local addresses, the Compose host hint, and a manual LAN IP option) and
-  the mobile proxy certificate SHA-256 fingerprint. Android verifies that proxy fingerprint
-  before sending the code, reconnects automatically on launch, and returns to address entry on
-  Back without signing out. The eight-digit code remains available for manual pairing through
-  the dashboard login screen.
-- **Paired phone list, individual revocation and dialog completion.** The desktop **Pair
-  phone** dialog lists unexpired paired sessions with a short ID and local pairing time,
-  newest first, and disconnects one phone after confirmation (other phones and pending codes
-  stay valid); **Disconnect all phones** revokes all paired sessions and cancels pending codes.
-  The dialog polls pairing status, closes, and shows **Phone paired successfully** only after
-  the server commits the phone session.
+  generates the QR and eight-digit pairing code immediately when opened, and **Replace code** /
+  **Generate code** rotates them. The code is valid for 120 seconds or five guesses and redeems
+  once over HTTPS for a Secure, HttpOnly owner session lasting up to 365 days; the issuing
+  desktop session must still be active. The QR carries the code, host hints (browser-gathered
+  local addresses, the Compose host hint and a manual LAN IP option) and the mobile proxy
+  certificate SHA-256 fingerprint. Android verifies that fingerprint before sending the code,
+  reconnects automatically on launch, and returns to address entry on Back without signing out.
+  The eight-digit code remains available for manual pairing through the dashboard login screen.
+- **Paired phone list, individual revocation and dialog completion.** The desktop **Pair phone**
+  dialog lists unexpired paired sessions with a short ID and local pairing time, newest first,
+  and disconnects one phone after confirmation while other phones and pending codes stay valid.
+  **Disconnect all phones** revokes all paired sessions and cancels pending codes, and is enabled
+  even when only a pending code exists. The dialog polls pairing status, closes and shows
+  **Phone paired successfully** only after the server commits the phone session.
 - **Concurrent dashboard profiles and instance CSRF.** `hivemind/dashboard_identity.py` and the
   session routes derive a display-only `user_hash` from an HttpOnly profile cookie (up to 365
   days) and the authenticated principal, plus a per-page `instance_hash` from the
-  `X-Hivemind-Instance` header (32 lowercase hex characters). Dashboard CSRF tokens are bound
-  to the session and page instance so concurrent tabs send independently; clients without the
+  `X-Hivemind-Instance` header (32 lowercase hex characters). Dashboard CSRF tokens are bound to
+  the session and page instance so concurrent tabs send independently; clients without the
   instance header keep the legacy rotating CSRF token. The shell and standalone Workfloor
-  coordinate session cookie bootstrap with Web Locks when available.
-- **Attributed Workfloor chat, board and thread labels.** Workfloor operator messages and
-  board posts carry server-derived sender hashes. Comms, activity, station bubbles, board and
-  thread labels distinguish senders; Workfloor **Layout settings** show the short IDs, and
-  older rows without attribution render as Operator. These IDs are for attribution only, not
-  permissions or private conversations.
+  coordinate session cookie bootstrap with Web Locks, with a bounded localStorage lease fallback
+  and a session GET reconciliation when Web Locks are unavailable.
+- **Attributed Workfloor chat, board and thread labels.** Workfloor operator messages and board
+  posts carry server-derived sender hashes. Comms, activity, station bubbles, board and thread
+  labels distinguish senders; Workfloor **Layout settings** show the short IDs, and older rows
+  without attribution render as Operator. These IDs are for attribution only, not permissions or
+  private conversations. Unread counts include legacy operator messages, and the layout
+  preference migrates from the global key to the per-profile key without resetting existing
+  users.
 - **Shared agent settings and browser-local notes.** In a station inspector, admins expand
   **Settings & notes** and **Edit shared settings** to change only the shared display name,
   description and room (zone) through the existing agent GET/PATCH endpoints; competing edits
   merge when they touch different fields, overlapping fields prompt **Keep mine** or
   **Use shared**, and a final PATCH revision race returns 412 while preserving the draft.
-  Runtime permissions and instructions are unchanged. Personal notes live in localStorage
-  keyed by profile hash and agent, stay on that browser or phone, are not encrypted, and warn
-  when another tab changed the same note.
+  **Keep mine** persists a local note immediately, and a no-op save reports **No changes to
+  save** instead of claiming a write. Runtime permissions and instructions are unchanged.
+  Personal notes live in localStorage keyed by profile hash and agent, stay on that browser or
+  phone, are not encrypted, and warn when another tab changed the same note.
+- **Ten-harness adapter batch and shared harness kernel.** `hivemind/harness/` introduces the
+  shared adapter kernel: `registry.py` (canonical `snake_case` harness ids, aliases, explicit
+  legacy `runtime` aliases and fail-closed conflict resolution), `dialects.py` (native hook
+  payload normalization per harness), `tools.py` (canonical tool normalization and bounded
+  mutation-path/patch extraction) and `templates.py` (adapter template lookup and placeholder
+  rendering). Cooperative hook guard/capture adapters ship under `adapters/` for Claude Code
+  (`claude_code`), OpenAI Codex CLI (`codex`), Pi (`pi`), OpenCode (`opencode`), DeepSeek
+  Harness (`deepseek_harness`), Hermes Agent (`hermes`), Cursor / Grok Build (`cursor`), GitHub
+  Copilot CLI (`copilot_cli`), Cline (`cline`) and Antigravity CLI (`antigravity`), each with
+  templates, `config.example.json` and a `README.md`. Factory Droid (`droid`) and Oh my Pi
+  (`oh_my_pi`) moved onto the same registry: configs select `harness`, legacy `runtime` values
+  resolve through the explicit alias table, and conflicting selectors fail closed.
+  `docs/adapters.md` expands to cover adapter categories, a support matrix with honest
+  verification status, and per-harness setup, coverage, output/deny contract, limits and VERIFY
+  items. Adapter assets are included in the wheel (`hivemind/adapters_assets`) and copied into
+  the Docker image (`adapters/`).
+- **Adapter validation status.** Factory Droid (`0.233.0`) and Oh my Pi (`18.3.2`) remain the
+  previously validated hosts; no new live host sessions were launched for this batch. The ten
+  new adapters are contract-level or docs-checked only, with no live host session launched. They
+  are hook guard/capture bridges only: not worker runtimes, not registered in
+  `RUNTIME_FACTORIES`, and they make no OS sandbox or execution claim. Each harness section and
+  `adapters/<id>/README.md` records its VERIFY caveats, including Antigravity failing open on a
+  non-zero exit and requiring `normalize_hook.py`, Codex requiring `/hooks` trust, Hermes
+  shell-hook consent and fail-open defaults unless `fail_closed` is set, DeepSeek Harness being a
+  developer preview, and Cursor / Grok Build and Copilot CLI being proprietary with host-specific
+  assumptions.
+
+### Changed
+
+- **Mobile HTTPS and required phone login are on by default in Compose.** Default
+  `docker compose up -d --build` starts Caddy on all IPv4 interfaces on port 8443 beside
+  Hivemind, while desktop local-trust auto-login stays on loopback `127.0.0.1:8765`. Mobile
+  traffic is proxied outside local trust and anonymous `/v1/session` creation is refused, so a
+  phone gets an owner session only by redeeming a one-time pairing code from the desktop. Set
+  `HIVEMIND_MOBILE_BIND=127.0.0.1` for loopback-only publishing; keep the mobile port on a
+  trusted LAN and never forward it from the internet. `android/compose.yaml` remains a
+  compatibility override for existing `HIVEMIND_LAN_IP`-pinned certificates. `android/README.md`,
+  `docs/containers.md`, `docs/endpoints.md` and `SECURITY.md` describe the boundary, and
+  `docs/adapters.md` now documents Droid, Oh my Pi and all ten new harnesses.
+- **README updates.** The tall code-rain banner was replaced with a compact 1720x456 dark
+  honeycomb banner built from the app `BrandMark`, palette, Inter font and login-hero copy
+  (README width 880, about 233px tall; mobile width 358, about 95px tall). The adapters badge
+  now links the 12-adapter support matrix, and release/security/container docs report 0.1.5.
+
+### Fixed
+
+- **Phone pairing lifecycle and concurrency.** Pending and completed pairing state is keyed by
+  the issuing desktop session hash so concurrent desktop sessions pair independently; redeem
+  publishes completion atomically under the store lock tied to the pairing id and phone session;
+  `GET /v1/phone-pairing` reports paired only while the bound phone session is live; individual
+  disconnect clears its completed status; disconnect-all counts only unexpired phones and clears
+  the caller's pending code. Pairing state is process-local and requires a single API worker or
+  sticky routing, documented in the module. Phone-pairing operation catalog entries now carry
+  explicit side-effect and retry metadata (no `Idempotency-Key`), and `spec/openapi.json` has
+  236 paths / 270 `/v1` operations with descriptions.
+- **Dashboard consistency fixes.** Web Locks fallback prevents racing tabs from overwriting each
+  other's session cookie and CSRF binding; legacy board/thread rows use Operator consistently;
+  local-note conflict Keep mine persists before reload; Save/no-op messaging reports accurately;
+  pending pairing codes can be cancelled with no paired phones; layout preference migrates per
+  profile.
+- **Test stability and docs reconciliation.** Worker-capture watcher and memory-event-bridge
+  background scans no longer race deterministic assertions; README, SECURITY, Android, container,
+  endpoint and usage docs were reconciled to the 0.1.5 behavior (including native Android not
+  sending the web dashboard's instance header on pairing redemption).
+
+### Tests
+
+- Backend: full tracked suite passed (2086 passed, 35 skipped); post-fix targeted suites passed
+  (509 and 27 tests), including new pairing concurrency/status/metadata and harness tests; ruff
+  clean. Dashboard: TypeScript, production build and full isolated Playwright suite passed (563
+  tests). Adapter harness suite: 379 passed, 0 skipped, with golden fixtures for 12 harness ids.
+  Two-device simulation passed distinct profile/instance IDs, simultaneous attributed sends,
+  reload/new-tab behavior, shared settings merge/conflict/412, independent notes, pairing/QR and
+  individual revocation. Android Java validation tests, Compose config checks, Caddy validation
+  and a `hivemind:dev` Docker image build passed; no physical Android or live container
+  replacement was performed.
+
+## [0.1.4] - 2026-12-16
+
+The Workfloor release: the Neon redesign with activity feed and station inspector, Workfloor
+chat with mentions, attachments and courier animations, state history and the demo workspace,
+self-describing API metadata, plus an Android preview and opt-in LAN HTTPS access.
+
+### Added
+
+- **Android dashboard preview and opt-in LAN HTTPS.** `android/` adds a signed preview APK for
+  Android 11+ (WebView shell; the server supplies the UI and no workspace or login credential is
+  bundled), plus an opt-in Compose override (`android/compose.yaml` layered on
+  `docker-compose.yml`) that runs Caddy beside Hivemind, publishes only an HTTPS listener on
+  `${HIVEMIND_LAN_IP}:8443`, and disables trust-local automatic owner login for both desktop and
+  mobile so the dashboard token prompt is required. `android/README.md` covers private-network
+  firewall rules, exporting the local root CA for phone trust, installing/connecting the APK and
+  disabling the override; the APK is linked from the README. Keep port 8765 on loopback and
+  never forward the LAN port from the internet.
 - The Workfloor header and comms dock now share the Activity panel's pixel controls and cyan trim.
 - **Neon Workfloor** now has three layouts (Balanced, Immersive, Compact), room focus and
   collapse, searchable agents and tasks (Ctrl+K, Cmd+K or /), an activity feed with failure-first
@@ -104,9 +171,9 @@ phone pairing, and shared workspace editing.
   (principles, workflow, environment/commands, API conventions, rules, common tasks, docs
   and a canonical `content_digest`); `/.well-known/hivemind` advertises it when the
   capability is installed. `hivemind/operation_catalog.py` now provides explicit
-  summary/description/context entries for all 270 `/v1` operations (read-only
+  summary/description/context entries for all 264 `/v1` operations (read-only
   classification, body schema names, family guidance), surfaced in `/v1/tool-context`
-  and regenerated `spec/openapi.json` (270 `/v1` schema operations, every one with non-empty
+  and regenerated `spec/openapi.json` (263 schema operations, every one with non-empty
   description). Fixes catalog accuracy for `GET /v1/session` (CSRF token rotation side
   effect) and `POST /v1/memory-events:trigger` (no Idempotency-Key accepted), with
   consistency tests and updated agent tool-context docs.
@@ -297,16 +364,6 @@ phone pairing, and shared workspace editing.
   `docker-compose.yml` keeps its default-1 wiring, and `scripts/serve_ui.py` now passes
   `trust_local=True` directly (no owner credential embedded in the page; `--no-auto-login` sets
   `trust_local=False`).
-- **Mobile HTTPS and required phone login are on by default in Compose.** Default
-  `docker compose up -d --build` starts Caddy on all IPv4 interfaces on port 8443 beside
-  Hivemind, while desktop local-trust auto-login stays on loopback `127.0.0.1:8765`. Mobile
-  traffic is proxied outside local trust and anonymous `/v1/session` creation is refused, so
-  a phone gets an owner session only by redeeming a one-time pairing code from the desktop.
-  Set `HIVEMIND_MOBILE_BIND=127.0.0.1` for loopback-only publishing; keep the mobile port on
-  a trusted LAN and never forward it from the internet. `android/compose.yaml` remains only
-  as a compatibility override for existing `HIVEMIND_LAN_IP`-pinned certificates. No CA
-  installation or server IP preconfiguration is required on Android. `android/README.md`,
-  `docs/containers.md`, `docs/endpoints.md` and `SECURITY.md` describe the new boundary.
 
 ## [0.1.3] - 2026-12-14
 

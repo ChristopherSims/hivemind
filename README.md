@@ -4,7 +4,7 @@
 
 <p align="center">
 <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-gold?style=flat-square" alt="License: MIT"></a>
-<a href="VERSION"><img src="https://img.shields.io/badge/version-0.1.4-orange?style=flat-square" alt="Version"></a>
+<a href="VERSION"><img src="https://img.shields.io/badge/version-0.1.5-orange?style=flat-square" alt="Version"></a>
 <a href="pyproject.toml"><img src="https://img.shields.io/badge/Python-3.12%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python: 3.12+"></a>
 <a href="docs/adapters.md"><img src="https://img.shields.io/badge/Agents-12%20harness%20adapters-22c55e?style=flat-square" alt="Agent integrations: 12 harness adapters"></a>
 </p>
@@ -297,30 +297,19 @@ which returns to the main dashboard overview (`/projects/{id}/board`).
 
 <p align="center"><img src="docs/assets/workfloor-message-send.gif" alt="Workfloor message send: the persistent dock composer with an @Jae mention chip and an attached image, SEND, and the flying YOU -> JAE packet tracked by the camera before it lands as a bubble above Jae's station with the new YOU -> JAE comms line"></p>
 
-<p align="center"><em>Sending from the bottom dock composer: focus the composer, type <code>@</code> to pick an agent mention,
-attach a small image with <code>+</code>, press SEND, and the message packet flies from the send button
-to the target station. The camera follows the in-flight packet, then settles where the
-<code>YOU -> &lt;NAME></code> bubble lands and the comms dock line updates.</em></p>
+<p align="center"><em>Sending a message to Jae from the dock composer with an attached image.</em></p>
 
 <p align="center"><img src="docs/assets/workfloor-agent-message.gif" alt="Workfloor agent-to-agent message: the whole Workfloor window, the NEXUS -> BRAM courier packet flying between the Nexus and Bram stations while the camera follows it, then landing as a FROM NEXUS bubble above Bram's station and the new NEXUS -> BRAM comms line in the dock"></p>
 
-<p align="center"><em>An agent-to-agent message (a real durable <code>POST /v1/messages</code> envelope from Nexus to Bram
-picked up by the Workfloor feed): a <code>NEXUS -> BRAM</code> courier packet flies between the two
-stations while the camera tracks it in flight. It lands as an incoming <code>FROM NEXUS</code> bubble
-above Bram's station and flashes the receiver, then the camera eases back out to the
-whole window while the bottom comms dock appends the new <code>NEXUS -> BRAM</code> line.</em></p>
+<p align="center"><em>An agent-to-agent message from Nexus to Bram.</em></p>
 
 <p align="center"><img src="docs/assets/workfloor-agent-added.gif" alt="Workfloor demo visitor added: the whole Workfloor window, then the camera zooming into Nova's new station in Build while its spawn animation plays"></p>
 
-<p align="center"><em>The example workspace's looping demo visitor being added (Nova in Build): the capture starts on
-the whole Workfloor window, zooms into the new station while its spawn animation plays, then
-eases back out to the floor.</em></p>
+<p align="center"><em>A demo visitor being added in Build.</em></p>
 
 <p align="center"><img src="docs/assets/workfloor-agent-deleted.gif" alt="Workfloor demo visitor deleted: the whole Workfloor window, then the camera zooming into Nova's ghost station in Build while its despawn animation plays and the station disappears"></p>
 
-<p align="center"><em>The same demo visitor being deleted: the camera zooms in from the whole Workfloor window as the
-ghost station plays its despawn animation, holds on the empty slot once it is gone, then eases
-back out to the floor.</em></p>
+<p align="center"><em>A demo visitor being deleted in Build.</em></p>
 
 ### Example workspace
 
@@ -412,7 +401,7 @@ phones carry owner authority, so pair only trusted devices and disconnect lost p
 
 ## Releases
 
-The current release is **0.1.4**; see [CHANGELOG.md](CHANGELOG.md) for what changed. `VERSION` at
+The current release is **0.1.5**; see [CHANGELOG.md](CHANGELOG.md) for what changed. `VERSION` at
 the repository root is the single source of the release version -- `hivemind.__version__`, the
 hatch build and the health endpoints all read it. The wire protocol version in `/v1` envelopes
 stays `0.1.0`: it describes the request/response contract, not the release.
