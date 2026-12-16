@@ -1,0 +1,22 @@
+# Use after docker-compose.yml. Only the TLS listener is published to the LAN.
+services:
+  hivemind:
+    environment:
+      HIVEMIND_TRUST_LOCAL: "0"
+      FORWARDED_ALLOW_IPS: "127.0.0.1"
+    ports:
+      - "${HIVEMIND_LAN_IP:?Set the Docker host private IPv4 address}:8443:8443"
+  mobile-https:
+    image: caddy:2-alpine
+    network_mode: "service:hivemind"
+    depends_on:
+      - hivemind
+    environment:
+      HIVEMIND_LAN_IP: "${HIVEMIND_LAN_IP:?Set the Docker host private IPv4 address}"
+    volumes:
+      - ./android/Caddyfile:/etc/caddy/Caddyfile:ro
+      - mobile-tls:/data
+    restart: unless-stopped
+
+volumes:
+  mobile-tls:

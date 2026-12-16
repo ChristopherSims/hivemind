@@ -227,6 +227,8 @@ is typed, and the last workspace in a data directory cannot be deleted (the API 
 
 ### Workfloor
 
+[Android preview APK](android/hivemind.apk) for Android 11+ connects to the Docker host on your private network. Follow the [HTTPS and phone setup](android/README.md) first.
+
 <p align="center"><img src="docs/assets/workfloor-neon.png" alt="Neon Workfloor with four pixel-art rooms, attention alerts, recent activity and the message dock"></p>
 
 **Select a station** to inspect a task, read state transitions or message the agent.

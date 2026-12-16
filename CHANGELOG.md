@@ -7,6 +7,8 @@ describes the request/response contract, not this release.
 
 ## [Unreleased]
 
+- Added a signed Android dashboard preview and an opt-in HTTPS Compose configuration for private Wi-Fi access with required login.
+
 ### Added
 
 - The Workfloor header and comms dock now share the Activity panel's pixel controls and cyan trim.

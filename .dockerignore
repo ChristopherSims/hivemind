@@ -24,3 +24,6 @@ dashboard/playwright-report
 dashboard/tests
 *.md
 !CHANGELOG.md
+
+android
+hivemind-ca.crt

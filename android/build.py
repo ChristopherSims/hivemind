@@ -1,0 +1,60 @@
+"""Build and verify the Hivemind Android client with SDK 35 and a JDK."""
+import os
+import secrets
+import subprocess
+import tempfile
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+SDK = Path(os.environ["ANDROID_HOME"])
+TOOLS = Path(os.environ.get("ANDROID_BUILD_TOOLS", SDK / "build-tools/35.0.0"))
+PLATFORM = SDK / "platforms/android-35/android.jar"
+VERSION = (ROOT.parent / "VERSION").read_text().strip()
+APK = ROOT / "hivemind.apk"
+
+
+def run(*args, **options):
+    subprocess.run([str(part) for part in args], check=True, **options)
+
+
+def build(tmp):
+    classes = tmp / "classes"
+    tests = tmp / "tests"
+    classes.mkdir()
+    tests.mkdir()
+    run("javac", "--release", "8", "-encoding", "UTF-8", "-cp", PLATFORM, "-d", classes,
+        *sorted((ROOT / "src").glob("*.java")))
+    run("javac", "--release", "8", "-cp", classes, "-d", tests, ROOT / "tests/ServerTest.java")
+    run("java", "-ea", "-cp", os.pathsep.join(map(str, [classes, tests])),
+        "org.hivemind.workfloor.ServerTest")
+    run("java", "-cp", TOOLS / "lib/d8.jar", "com.android.tools.r8.D8", "--release",
+        "--min-api", 30, "--lib", PLATFORM, "--output", tmp, *sorted(classes.rglob("*.class")))
+    aapt = TOOLS / ("aapt2.exe" if os.name == "nt" else "aapt2")
+    run(aapt, "compile", "--dir", ROOT / "res", "-o", tmp / "res.zip")
+    run(aapt, "link", "-I", PLATFORM, "--manifest", ROOT / "AndroidManifest.xml",
+        "--min-sdk-version", 30, "--target-sdk-version", 35, "--version-code", 1,
+        "--version-name", VERSION, "-o", tmp / "raw.apk", tmp / "res.zip")
+    with zipfile.ZipFile(tmp / "raw.apk", "a", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.write(tmp / "classes.dex", "classes.dex")
+    run(TOOLS / ("zipalign.exe" if os.name == "nt" else "zipalign"),
+        4, tmp / "raw.apk", tmp / "aligned.apk")
+    key = Path.home() / ".android/hivemind-preview.p12"
+    password = key.with_suffix(".pass")
+    key.parent.mkdir(mode=0o700, exist_ok=True)
+    if not key.exists() and not password.exists():
+        with os.fdopen(os.open(password, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as out:
+            out.write(secrets.token_urlsafe(32))
+        run("keytool", "-genkeypair", "-keystore", key, "-storetype", "PKCS12",
+            "-storepass:file", password, "-alias", "preview", "-keyalg", "RSA",
+            "-keysize", 3072, "-validity", 10000, "-dname", "CN=Hivemind Android Preview")
+    signer = ["java", "-jar", TOOLS / "lib/apksigner.jar"]
+    run(*signer, "sign", "--ks", key, "--ks-pass", f"file:{password}",
+        "--out", tmp / "signed.apk", tmp / "aligned.apk")
+    run(*signer, "verify", "--verbose", "--print-certs", tmp / "signed.apk")
+    (tmp / "signed.apk").replace(APK)
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(dir=ROOT) as directory:
+        build(Path(directory))

@@ -62,3 +62,6 @@ completed.md
 !/CHANGELOG.md
 # Agent guidance belongs in the repository.
 !/AGENTS.md
+
+/hivemind-ca.crt
+/android/tmp*/
