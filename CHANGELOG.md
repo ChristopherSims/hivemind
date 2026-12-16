@@ -5,17 +5,34 @@ All notable changes to Hivemind. The release version lives in `VERSION` and is r
 protocol version (`0.1.0`, in `/v1` envelopes and `/v1/well-known`) is deliberately separate: it
 describes the request/response contract, not this release.
 
-## [Unreleased]
+## [0.1.4] - 2026-12-16
 
-- Added a signed Android dashboard preview and an opt-in HTTPS Compose configuration for private Wi-Fi access with required login.
+The Workfloor release: the Neon redesign with activity feed and station inspector, Workfloor
+chat with mentions, attachments and courier animations, state history and the demo workspace,
+self-describing API metadata, plus an Android preview and opt-in LAN HTTPS access.
 
 ### Added
 
+- **Android dashboard preview and opt-in LAN HTTPS.** `android/` adds a signed preview APK for
+  Android 11+ (WebView shell; the server supplies the UI and no workspace or login credential is
+  bundled), plus an opt-in Compose override (`android/compose.yaml` layered on
+  `docker-compose.yml`) that runs Caddy beside Hivemind, publishes only an HTTPS listener on
+  `${HIVEMIND_LAN_IP}:8443`, and disables trust-local automatic owner login for both desktop and
+  mobile so the dashboard token prompt is required. `android/README.md` covers private-network
+  firewall rules, exporting the local root CA for phone trust, installing/connecting the APK and
+  disabling the override; the APK is linked from the README. Keep port 8765 on loopback and
+  never forward the LAN port from the internet.
 - The Workfloor header and comms dock now share the Activity panel's pixel controls and cyan trim.
-- **Neon Workfloor** now has three layouts, room focus and collapse, searchable agents
-  and tasks, an activity feed, attention reasons, and a station inspector. A sticky comms
-  dock supports message filters, replies and per-recipient drafts. Touch controls,
-  keyboard shortcuts and reduced-motion support apply in the shell and standalone view.
+- **Neon Workfloor** now has three layouts (Balanced, Immersive, Compact), room focus and
+  collapse, searchable agents and tasks (Ctrl+K, Cmd+K or /), an activity feed with failure-first
+  attention entries and recent connections, attention reasons, and a station inspector with
+  reports, edits, screenshots, state transitions and Open agent / View task actions. A persistent
+  comms dock supports collapsed, expanded and full sizes, height adjustment, search, filters by
+  mention/direct/agent, replies, local Clear and per-recipient drafts (the recipient selector
+  takes precedence over mentions). Touch controls, keyboard shortcuts (M, A, F, Escape) and
+  reduced-motion support apply in the shell and standalone view. `dashboard/src/FloorPanels.tsx`
+  and `FloorArt.tsx` hold the new pixel panels and artwork; the README screenshot and mobile
+  sheet captures were refreshed.
 
 - **Self-describing API: `GET /v1/usage` and curated operation catalog.** Authenticated
   read-only `GET /v1/usage` returns a structured how-to-use guide derived from `AGENTS.md`
@@ -28,6 +45,10 @@ describes the request/response contract, not this release.
   description). Fixes catalog accuracy for `GET /v1/session` (CSRF token rotation side
   effect) and `POST /v1/memory-events:trigger` (no Idempotency-Key accepted), with
   consistency tests and updated agent tool-context docs.
+- **Root `AGENTS.md` workflow guide.** Root `AGENTS.md` documents the repository workflow for
+  coding agents: environment and venv guards, test/build commands, one-writer and review
+  conventions, commit/verification rules and the descriptive-only note that it grants no
+  permissions. It is also the source content behind `GET /v1/usage`.
 - **Delete workspace.** Administrator-only `DELETE /v1/projects/{id}`
   (`hivemind/workspace_admin.py`) with a two-step confirmation body
   (`confirm: true`, optional `expected_title` checked against the current
@@ -136,10 +157,14 @@ describes the request/response contract, not this release.
   the right-click station composer to an agent now flies an operator packet from the composer's
   SEND button to the target station (`OPERATOR_FLIGHT_MS = 600`) before the `YOU -> <NAME>` bubble
   and comms dock line land; reduced-motion lands immediately and a rapid second send flushes the
-  previous pending landing so no message is lost. The README Workfloor section embeds three
-  captured GIFs: message send with the virtual camera following the in-flight packet, the example
+  previous pending landing so no message is lost. The README Workfloor section embeds four
+  real-capture GIFs with centered captions: message send from the dock composer (mention chip,
+  image attachment and the camera tracking the `YOU -> <NAME>` packet), an agent-to-agent
+  `NEXUS -> BRAM` message with its courier packet tracked by the camera, and the example
   workspace demo visitor being added (whole window zooming into its spawn animation) and being
-  deleted (whole window zooming into its despawn animation).
+  deleted (whole window zooming into its despawn animation). All four GIFs were refreshed for
+  the redesigned Neon Workfloor (1024x640, 20-25 fps, loop 0, under 8 MB each); README media
+  and captions use GitHub-compatible centered `<p align="center">` blocks.
 - **Agents sidebar removed.** The left `#agent-roster` aside (and its mobile drawer, backdrop and
   Agents button) is gone; the workspace spans the shell. `AgentDetailsDrawer` stays on disk but
   is unmounted (the evidence API is unchanged). Agents are reached from the Workfloor, agent
