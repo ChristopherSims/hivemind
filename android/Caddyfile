@@ -1,14 +1,35 @@
 {
     admin off
     # IP clients omit SNI. Docker delivers the connection to a bridge address.
-    default_sni {$HIVEMIND_LAN_IP}
+    default_sni {$HIVEMIND_LAN_IP:hivemind.home.arpa}
     auto_https disable_redirects
 }
 
-https://{$HIVEMIND_LAN_IP}:8443 {
+(mobile) {
+    @outside not remote_ip private_ranges
+    respond @outside 403
+    # A Docker bridge can make every mobile peer look like the trusted host.
+    # Never forward a mobile login without a bearer credential.
+    @anonymous {
+        method POST
+        path /v1/session /v1/session/
+        not header Authorization "Bearer *"
+    }
+    respond @anonymous 401
+    reverse_proxy 127.0.0.1:8765 {
+        # A reserved non-local peer keeps mobile traffic outside local trust.
+        header_up X-Forwarded-For 192.0.2.1
+    }
+}
+
+https://{$HIVEMIND_LAN_IP:hivemind.home.arpa}:8443 {
     tls {
         issuer internal
         reuse_private_keys
     }
-    reverse_proxy 127.0.0.1:8765
+    import mobile
+}
+
+https://:8443 {
+    import mobile
 }

@@ -5,30 +5,21 @@ the dashboard served by your Docker host in Android System WebView. Keep WebView
 updated. The server supplies the UI, projects, Workfloor and chat. No workspace
 or login credential is bundled. You need a live connection.
 
-## Enable mobile access
+## Start the server
 
-Use a private network you control. Reserve a stable private IPv4 address for
-the Docker host. Allow TCP 8443 only from your phone on that network. Keep
-port 8765 on loopback. Do not forward these ports from the internet.
+Run `docker compose up -d` from the repository root. Compose starts mobile
+HTTPS on TCP 8443 and keeps desktop auto-login on 127.0.0.1:8765. No override
+file, certificate installation or server IP setting is needed.
 
-From the repository root, substitute your host address in PowerShell.
+Use a trusted private network. The mobile port binds all IPv4 interfaces.
+Restrict access to your LAN in the host firewall and avoid internet forwarding.
+For local-only access set `HIVEMIND_MOBILE_BIND=127.0.0.1` before starting Compose.
+Plain `docker run` does not include this proxy.
 
-```powershell
-$env:HIVEMIND_LAN_IP = "192.168.1.20"
-docker compose -f docker-compose.yml -f android/compose.yaml up -d
-docker compose -f docker-compose.yml -f android/compose.yaml restart mobile-https
-```
-
-On Linux, use `export HIVEMIND_LAN_IP=192.168.1.20` before the Compose commands.
-The restart loads the updated Caddyfile on existing installations. Keep the
-`mobile-tls` volume so Caddy can reuse its server key across renewals.
-
-The override starts Caddy alongside Hivemind and disables automatic owner
-login for **both desktop and mobile**. It can recreate the Compose service
-and uses the same named data volume as the base project. Use your existing
-Compose project name and image settings. If your existing server was launched
-with `docker run`, check the data volume and port assignments before switching.
-To serve this checkout's UI, add `--build` to the Compose up command.
+Upgrading from the IP-specific preview? Keep using the previous Compose
+override and IP to preserve that key, or verify the host before resetting
+the app's saved key when switching to default Compose. Keep the `mobile-tls`
+volume across restarts.
 
 ## Connect the phone
 
@@ -38,7 +29,9 @@ To serve this checkout's UI, add `--build` to the Compose up command.
 3. Sign in at the dashboard prompt. See [container credentials](../docs/containers.md#run-the-api-and-dashboard).
    Back returns to address entry without signing out.
 
-The app trusts the first matching server key it sees for each private IP.
+The app accepts the internal service certificate for `hivemind.home.arpa`
+or the legacy certificate for the exact IP. It remembers the first matching
+public key separately for each private IP.
 Someone impersonating the host on that first connection could capture your
 login. Only connect initially on a network you control. Subsequent connections
 to the internal Caddy certificate check the saved key. The app no longer uses
@@ -49,11 +42,6 @@ If the key changes unexpectedly, stop and verify the Docker host. Only after
 confirming a deliberate key replacement, clear Hivemind's app storage in
 Android Settings to reset all saved keys and sessions. For connection errors,
 check the host IP, Wi-Fi isolation, device clock and firewall.
-
-To disable mobile
-access, run `docker compose -f docker-compose.yml -f android/compose.yaml rm -s -f mobile-https`
-with the same IP set, then `docker compose -f docker-compose.yml up -d hivemind`
-to restore the normal loopback login policy.
 
 ## Build and verify
 
@@ -66,7 +54,7 @@ Android updates require the original signing key. A different signer requires
 uninstalling the installed copy first. Increment versionCode for releases.
 
 Preview 0.1.4 APK SHA-256
-`a30848aa4072f17e1e275bc7f3f2ba25f755062a4fffcb3757fad11cc8ef4420`.
+`fbca71e596382ad3b4b4174487c6ef07cb7861f6de537b4c695eb4dd9b5e2d05`.
 
 Signing certificate SHA-256
 `c57af62aeb04e8086873d59300bada4c840906f830d2baa956d0cce73542927a`.

@@ -39,7 +39,7 @@ side-effect guidance from `GET /v1/tool-context`; see the
 - **Human oversight:** a local dashboard, explicit controls, audit trails, and
   fail-closed handling of stale permissions or uncertain effects.
 
-Automation is opt-in. This is a **single-owner, loopback-only reference
+Automation is opt-in. This is a **single-owner reference
 implementation**, not a production-ready multi-user service or an OS sandbox.
 See [limitations](docs/limitations.md) and [validation](docs/validation.md).
 
@@ -109,7 +109,7 @@ Cross-machine Git transport remains disabled.
 - Python client, CLI, stdio MCP tools, **Factory Droid hooks**, and an
   **Oh my Pi extension**. No hooks are installed into your existing runtime settings automatically.
 
-This is a **single-owner, loopback-only reference milestone**, not a production deployment
+This is a **single-owner reference milestone**, not a production deployment
 or a claim of full protocol conformance. See [limitations](docs/limitations.md).
 
 ## Install on a new host
@@ -227,7 +227,7 @@ is typed, and the last workspace in a data directory cannot be deleted (the API 
 
 ### Workfloor
 
-[Android preview APK](android/hivemind.apk) for Android 11+ connects to the Docker host on your private network. After [Docker setup](android/README.md), enter the host IP on trusted Wi-Fi. No certificate installation is required.
+[Android preview APK](android/hivemind.apk) for Android 11+ connects to the Docker host on your private network. Run `docker compose up -d`, enter the host IP on trusted Wi-Fi and sign in. [Mobile HTTPS](android/README.md) listens on port 8443 by default. No certificate installation is required.
 
 <p align="center"><img src="docs/assets/workfloor-neon.png" alt="Neon Workfloor with four pixel-art rooms, attention alerts, recent activity and the message dock"></p>
 

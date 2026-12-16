@@ -33,6 +33,15 @@ public class ServerTest {
             Identity.verify(new Server("192.168.1.21"), cert, null);
             throw new AssertionError("Accepted wrong IP");
         } catch (CertificateException expected) { }
+        try (java.io.InputStream input = new java.io.FileInputStream(args[1])) {
+            X509Certificate mobile = (X509Certificate) CertificateFactory.getInstance("X.509").generateCertificate(input);
+            String key = Identity.verify(host, mobile, null);
+            assert key.equals(Identity.verify(host, mobile, key));
+            try {
+                Identity.verify(host, mobile, saved);
+                throw new AssertionError("Service name bypassed saved key");
+            } catch (Identity.KeyChanged expected) { }
+        }
         System.out.println("Server validation and navigation tests passed");
     }
 }

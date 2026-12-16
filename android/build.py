@@ -33,14 +33,18 @@ def build(tmp):
     run("keytool", "-genkeypair", *test_key, "-keyalg", "EC", "-dname", "CN=Test",
         "-ext", "SAN=IP:192.168.1.20", "-validity", 1, env=env)
     run("keytool", "-exportcert", *test_key, "-file", cert, env=env)
+    service = tmp / "service.der"
+    run("keytool", "-genkeypair", *test_key[:-1], "mobile", "-keyalg", "EC", "-dname", "CN=Mobile",
+        "-ext", "SAN=DNS:hivemind.home.arpa", "-validity", 1, env=env)
+    run("keytool", "-exportcert", *test_key[:-1], "mobile", "-file", service, env=env)
     run("java", "-ea", "-cp", os.pathsep.join(map(str, [classes, tests])),
-        "org.hivemind.workfloor.ServerTest", cert)
+        "org.hivemind.workfloor.ServerTest", cert, service)
     run("java", "-cp", TOOLS / "lib/d8.jar", "com.android.tools.r8.D8", "--release",
         "--min-api", 30, "--lib", PLATFORM, "--output", tmp, *sorted(classes.rglob("*.class")))
     aapt = TOOLS / ("aapt2.exe" if os.name == "nt" else "aapt2")
     run(aapt, "compile", "--dir", ROOT / "res", "-o", tmp / "res.zip")
     run(aapt, "link", "-I", PLATFORM, "--manifest", ROOT / "AndroidManifest.xml",
-        "--min-sdk-version", 30, "--target-sdk-version", 35, "--version-code", 2,
+        "--min-sdk-version", 30, "--target-sdk-version", 35, "--version-code", 3,
         "--version-name", VERSION, "-o", tmp / "raw.apk", tmp / "res.zip")
     with zipfile.ZipFile(tmp / "raw.apk", "a", compression=zipfile.ZIP_DEFLATED) as archive:
         archive.write(tmp / "classes.dex", "classes.dex")

@@ -1,9 +1,15 @@
 # Security policy
 
-Hivemind is a **local-first, single-owner, loopback-only reference
+Hivemind is a **local-first, single-owner reference
 implementation** for the coordination of agents you control. It is not a
 production multi-user service, a hardened sandbox, or an OS-level isolation
 mechanism.
+
+Default Compose publishes authenticated mobile HTTPS on all IPv4 interfaces
+on port 8443. Local auto-login stays on loopback port 8765. Use a trusted LAN
+for first connection because the Android client saves the first server key.
+Docker may mask remote addresses. Restrict incoming traffic at the host or
+set `HIVEMIND_MOBILE_BIND=127.0.0.1` for loopback-only Compose access.
 
 ## Supported version
 

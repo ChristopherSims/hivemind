@@ -1,4 +1,4 @@
-# `docker compose up` runs the API + dashboard. Everything else is an opt-in profile because a
+# `docker compose up` runs the API, dashboard and mobile HTTPS. Other profiles are opt-in because a
 # stdio server has nothing to do until a client attaches to it, and the model image is large.
 name: hivemind
 
@@ -9,9 +9,12 @@ services:
       context: .
     ports:
       - "127.0.0.1:8765:8765"
+      # Only Caddy listens here. Use HIVEMIND_MOBILE_BIND=127.0.0.1 for local only.
+      - "${HIVEMIND_MOBILE_BIND:-0.0.0.0}:8443:8443"
     volumes:
       - hivemind-data:/data
     environment:
+      FORWARDED_ALLOW_IPS: "127.0.0.1"
       HIVEMIND_TITLE: ${HIVEMIND_TITLE:-Hivemind}
       # Seed the clearly-labelled example workspace on first boot of an empty /data; set to 0 for
       # an empty workspace.
@@ -19,7 +22,7 @@ services:
       # Point the API at the embedding service when that profile is running; leave empty to keep
       # embeddings off, which is the default because it is the honest default.
       HIVEMIND_EMBEDDING_URL: ${HIVEMIND_EMBEDDING_URL:-}
-      # No login screen: local trust is ON by default in the image and CLI, and the port below is
+      # No login screen: local trust is ON by default in the image and CLI, and the API port is
       # published to 127.0.0.1 only, so anything that can open a connection is already at this
       # keyboard, and the API treats that peer as the owner. Set to 0 to require the owner token
       # from /data/owner.json (or pass --no-trust-local when overriding the command).
@@ -28,6 +31,16 @@ services:
       # address, set this to 0 in the same edit -- otherwise everyone who can reach the port is the
       # owner. The server logs each session it opens this way.
       HIVEMIND_TRUST_LOCAL: ${HIVEMIND_TRUST_LOCAL:-1}
+    restart: unless-stopped
+
+  mobile-https:
+    image: caddy:2-alpine
+    network_mode: "service:hivemind"
+    depends_on:
+      - hivemind
+    volumes:
+      - ./android/Caddyfile:/etc/caddy/Caddyfile:ro
+      - mobile-tls:/data
     restart: unless-stopped
 
   embeddings:
@@ -66,5 +79,6 @@ services:
     restart: unless-stopped
 
 volumes:
+  mobile-tls:
   hivemind-data:
   embeddings-cache:

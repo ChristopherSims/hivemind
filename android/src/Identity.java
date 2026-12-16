@@ -21,8 +21,12 @@ final class Identity {
         Collection<List<?>> names = leaf.getSubjectAlternativeNames();
         if (names != null) {
             for (List<?> name : names) {
-                if (!Integer.valueOf(7).equals(name.get(0))
-                        || !server.origin.equals("https://" + name.get(1) + ":8443")) continue;
+                // Docker cannot infer the host LAN address from inside its bridge.
+                boolean service = Integer.valueOf(2).equals(name.get(0))
+                        && "hivemind.home.arpa".equals(name.get(1));
+                boolean exactIp = Integer.valueOf(7).equals(name.get(0))
+                        && server.origin.equals("https://" + name.get(1) + ":8443");
+                if (!service && !exactIp) continue;
                 byte[] digest = MessageDigest.getInstance("SHA-256").digest(leaf.getPublicKey().getEncoded());
                 String key = Base64.getEncoder().encodeToString(digest);
                 if (saved != null && !saved.equals(key)) throw new KeyChanged();

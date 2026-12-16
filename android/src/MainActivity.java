@@ -98,7 +98,8 @@ public final class MainActivity extends Activity {
                     android.net.http.SslError error) {
                 String problem = "Server identity check failed. Check the IP and device clock.";
                 if (view == page && server.allows(error.getUrl())
-                        && error.getPrimaryError() == android.net.http.SslError.SSL_UNTRUSTED
+                        && (error.getPrimaryError() == android.net.http.SslError.SSL_UNTRUSTED
+                            || error.getPrimaryError() == android.net.http.SslError.SSL_IDMISMATCH)
                         && error.getCertificate() != null) {
                     String id = "key:" + server.origin;
                     String saved = getPreferences(0).getString(id, null);
