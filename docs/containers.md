@@ -234,7 +234,7 @@ holder. Keep it on loopback.
 
 ## Compose
 
-Default Compose also starts [Android HTTPS](../android/README.md) on all IPv4 interfaces at port 8443. Mobile sessions require login. Desktop auto-login stays on loopback port 8765. Keep the mobile port on a trusted LAN. Set `HIVEMIND_MOBILE_BIND=127.0.0.1` for loopback-only publishing.
+Default Compose also starts [Android HTTPS](../android/README.md) on all IPv4 interfaces at port 8443. Use **Pair phone** on the desktop for one-time mobile authorization. Desktop auto-login stays on loopback port 8765. Keep the mobile port on a trusted LAN. Set `HIVEMIND_MOBILE_BIND=127.0.0.1` for loopback-only publishing.
 
 ```bash
 docker compose up -d                          # API + dashboard

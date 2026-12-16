@@ -2,7 +2,7 @@
 from importlib import import_module
 
 FEATURE_MODULES = (
-    "team_access",
+    "phone_pairing", "team_access",
     "nexus_delegation",
     "scheduling", "conversations", "verification", "context_assembly", "memory_pipeline",
     "runtime_lifecycle",

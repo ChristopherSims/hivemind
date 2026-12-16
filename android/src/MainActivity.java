@@ -23,6 +23,15 @@ public final class MainActivity extends Activity {
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
             return WindowInsets.CONSUMED;
         });
+        String address = getPreferences(0).getString("ip", "");
+        if (!address.isEmpty()) {
+            try {
+                open(new Server(address));
+                return;
+            } catch (IllegalArgumentException invalid) {
+                getPreferences(0).edit().remove("ip").apply();
+            }
+        }
         setup("Enter the Docker host's private IPv4 address. Use trusted Wi-Fi for the first connection. The app remembers the server key.");
     }
 
@@ -74,6 +83,7 @@ public final class MainActivity extends Activity {
     private void open(Server server) {
         page = new WebView(this);
         page.clearSslPreferences();
+        CookieManager.getInstance().setAcceptCookie(true);
         WebSettings settings = page.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -166,6 +176,11 @@ public final class MainActivity extends Activity {
         picker = null;
         if (page != null) page.destroy();
         page = null;
+    }
+
+    @Override protected void onStop() {
+        CookieManager.getInstance().flush();
+        super.onStop();
     }
 
     @Override protected void onDestroy() {

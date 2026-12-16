@@ -435,3 +435,16 @@ aside { padding: 24px 16px; border-right: 1px solid var(--hairline); overflow: a
 .app-viewer-empty, .new-items { border-color: var(--hairline); border-radius: var(--radius-tile); box-shadow: var(--shadow-card); }
 .palette-panel { box-shadow: var(--shadow-popover); }
 .graph-view-toolbar { border-bottom-color: var(--hairline); }
+
+.pair-phone {
+  max-width: min(430px, 92vw);
+  padding: 24px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-tile);
+}
+.pair-phone::backdrop { background: #030714a8; }
+.pair-phone p { margin: 14px 0; line-height: 1.5; }
+.pair-phone strong { display: block; font: bold 32px monospace; letter-spacing: .15em; }
+.pair-phone button { margin: 12px 6px 0 0; }

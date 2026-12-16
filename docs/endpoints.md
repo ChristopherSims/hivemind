@@ -31,6 +31,9 @@ React dashboard at `/`).
 | `GET/POST /v1/agents/{id}/routing-declaration` | Runtime/capability routing declaration |
 | `POST /v1/scopes` | Canonical work scopes with explicit `allowed_paths` |
 | `GET/POST /v1/session`, `DELETE /v1/session` | Browser/dashboard session cookie |
+| `POST /v1/phone-pairing` | Local desktop admin session and CSRF required. Generates one eight-digit code, valid for 120 seconds or five guesses. Replaces the pending code. |
+| `POST /v1/phone-pairing/redeem` | HTTPS only. Send `{"code":"12345678"}` once for a Secure, HttpOnly owner session lasting up to 365 days. The issuing session must still be active. |
+| `DELETE /v1/phone-pairing` | Desktop admin session and CSRF required. Cancel pending pairing and revoke that admin's paired phone sessions. |
 | `GET /v1/me` | Caller identity and grants |
 | `GET /v1/projects/{id}/teams`, `POST /v1/teams`, `PATCH /v1/teams/{id}` | Membership and read/contribute policy |
 | `GET/PUT /v1/resources/{id}/access`, `GET /v1/projects/{id}/access-resources` | Fine-grained resource access policy |

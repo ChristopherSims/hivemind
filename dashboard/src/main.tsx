@@ -4,6 +4,7 @@ import {TooltipProvider} from "./ui";
 import "@fontsource-variable/inter/standard.css";
 import {createRoot} from "react-dom/client";
 import {api, ApiError, setAuthorizationHandler, setCsrf} from "./api";
+import {PairPhone} from "./PairPhone";
 import {AppNotice} from "./AppNotice";
 import {loadTimeline} from "./timeline";
 import {MentionComposer} from "./MentionComposer";
@@ -342,17 +343,20 @@ function App() {
     });
   }, []);
 
+  const [pairing, setPairing] = useState(location.protocol === "https:" && location.port === "8443");
   async function login(event: React.FormEvent) {
     event.preventDefault();
     if (loggingIn || !token.trim()) return;
-    await signIn(token);
+    await signIn(token, pairing);
   }
 
-  async function signIn(credential: string) {
+  async function signIn(credential: string, pair = false) {
     if (loggingIn || !credential.trim()) return;
     setLoggingIn(true);
     try {
-      const result = await api<{csrf_token: string; role: string}>("session", "POST", {}, credential);
+      const result = await api<{csrf_token: string; role: string}>(
+        pair ? "phone-pairing/redeem" : "session", "POST",
+        pair ? {code: credential.trim()} : {}, pair ? undefined : credential);
       setCsrf(result.csrf_token); setRole(result.role);
       setToken(""); setError(""); setAccessRevoked(false); setAuthenticated(true);
     } catch (e) { setError(String(e)); }
@@ -839,10 +843,16 @@ function App() {
   if (!authenticated) return <main className="login">
     <BrandMark className="brand-mark"/><p className="eyebrow">THE SHARED CONTEXT PLANE</p>
     <h1>Hivemind</h1><p>One place for agents, evidence, and ownership.</p>
-    <form onSubmit={login} aria-busy={loggingIn}><label htmlFor="credential">Local human credential</label>
-      <input id="credential" type="password" required autoComplete="off" value={token} onChange={e => setToken(e.target.value)}/>
-      <button className="primary" disabled={loggingIn || !token.trim()}>{loggingIn ? "Opening workspace…" : "Open workspace"}</button></form>
-    <p className="muted">Use the token from your private owner credential file. It stays out of URLs and browser storage.</p>
+    <form onSubmit={login} aria-busy={loggingIn}><label htmlFor="credential">{pairing ? "Phone pairing code" : "Local human credential"}</label>
+      <input id="credential" type="password" required autoComplete="off"
+        inputMode={pairing ? "numeric" : undefined} maxLength={pairing ? 8 : undefined}
+        pattern={pairing ? "[0-9]{8}" : undefined} value={token} onChange={e => setToken(e.target.value)}/>
+      <button className="primary" disabled={loggingIn || !token.trim()}>{loggingIn ? "Opening workspace…" : pairing ? "Pair and open" : "Open workspace"}</button></form>
+    {pairing ? <p>On your desktop, select <b>Pair phone</b> and then <b>Generate code</b>.</p>
+      : <p className="muted">Use the token from your private owner credential file. It stays out of URLs and browser storage.</p>}
+    {location.protocol === "https:" && <button disabled={loggingIn} onClick={() => {
+      setPairing(!pairing); setToken(""); setError("");
+    }}>{pairing ? "Use a credential instead" : "Use a pairing code"}</button>}
     {error && <p role="alert">{error}</p>}
   </main>;
 
@@ -889,6 +899,7 @@ function App() {
         onClick={() => (viewerEnabled ? disableViewerTab() : enableViewerTab(true))}>
         <Monitor className="ui-icon" aria-hidden="true"/><span>{viewerEnabled ? "Viewer on" : "+ Viewer"}</span>
       </button>
+      {role === "admin" && location.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname) && <PairPhone/>}
       <button type="button" className="header-icon-btn" aria-label="Open command palette"
         title="Command palette (Ctrl/Cmd+K)" onClick={() => setPaletteOpen(true)}>
         <Command className="ui-icon" aria-hidden="true"/><span>⌘K</span>

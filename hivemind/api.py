@@ -34,6 +34,10 @@ def hash_token(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+def session_hash(cookie):
+    return ("phone:" if cookie.startswith("phone.") else "") + hash_token(cookie)
+
+
 def discovery_server_id(app) -> str:
     """Stable per-deployment server identity from the canonical store directory.
 
@@ -273,7 +277,7 @@ def create_app(directory=".hivemind-data", encoder=None, workers=True, capabilit
         elif request.cookies.get("hivemind_session"):
             session = store.db.execute(
                 "SELECT * FROM sessions WHERE hash=? AND expires>?",
-                (hash_token(request.cookies["hivemind_session"]), time.time())).fetchone()
+                (session_hash(request.cookies["hivemind_session"]), time.time())).fetchone()
             if session:
                 principal = store.db.execute("SELECT * FROM principals WHERE id=?", (session["principal"],)).fetchone()
                 if request.method not in ("GET", "HEAD", "OPTIONS"):
@@ -644,7 +648,7 @@ def create_app(directory=".hivemind-data", encoder=None, workers=True, capabilit
     async def logout(request: Request, p=Depends(principal)):
         with store.transaction():
             store.db.execute("DELETE FROM sessions WHERE hash=?",
-                             (hash_token(request.cookies.get("hivemind_session", "")),))
+                             (session_hash(request.cookies.get("hivemind_session", "")),))
         response = JSONResponse(envelope({"logged_out": True}))
         response.delete_cookie("hivemind_session")
         return response
@@ -656,7 +660,7 @@ def create_app(directory=".hivemind-data", encoder=None, workers=True, capabilit
         csrf = secrets.token_urlsafe(32)
         with store.transaction():
             store.db.execute("UPDATE sessions SET csrf_hash=? WHERE hash=?",
-                             (hash_token(csrf), hash_token(request.cookies["hivemind_session"])))
+                             (hash_token(csrf), session_hash(request.cookies["hivemind_session"])))
         return envelope({"csrf_token": csrf, "role": p["role"]})
 
     @app.get("/v1/me")

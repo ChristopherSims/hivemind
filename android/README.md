@@ -7,7 +7,7 @@ or login credential is bundled. You need a live connection.
 
 ## Start the server
 
-Run `docker compose up -d` from the repository root. Compose starts mobile
+Run `docker compose up -d --build` from the repository root. Compose starts mobile
 HTTPS on TCP 8443 and keeps desktop auto-login on 127.0.0.1:8765. No override
 file, certificate installation or server IP setting is needed.
 
@@ -26,8 +26,16 @@ volume across restarts.
 1. Install the APK and open Hivemind. No certificate installation is required.
 2. On trusted Wi-Fi, enter the host IP, such as `192.168.1.20`, and tap **Connect**.
    The app remembers the IP and uses HTTPS on port 8443.
-3. Sign in at the dashboard prompt. See [container credentials](../docs/containers.md#run-the-api-and-dashboard).
+3. Open http://127.0.0.1:8765 on the Docker host. Select **Pair phone**,
+   then **Generate code**. Enter the eight digits on your phone within two
+   minutes and tap **Pair and open**. Keep the code private. It grants owner access.
+4. Open the app again to reconnect automatically. The paired session lasts
+   up to one year. Signing out or clearing app data requires another pairing.
    Back returns to address entry without signing out.
+
+If you lose a phone, select **Pair phone** then **Disconnect all phones** on
+the desktop. This also cancels pending codes. Previously displayed data may
+remain on the device. Protect the phone with a screen lock.
 
 The app accepts the internal service certificate for `hivemind.home.arpa`
 or the legacy certificate for the exact IP. It remembers the first matching
@@ -54,7 +62,7 @@ Android updates require the original signing key. A different signer requires
 uninstalling the installed copy first. Increment versionCode for releases.
 
 Preview 0.1.4 APK SHA-256
-`fbca71e596382ad3b4b4174487c6ef07cb7861f6de537b4c695eb4dd9b5e2d05`.
+`3f2f0cf463870159f2b5f087a5b436dedd217761d65359d2a86c4a6f67ed23a5`.
 
 Signing certificate SHA-256
 `c57af62aeb04e8086873d59300bada4c840906f830d2baa956d0cce73542927a`.

@@ -1,0 +1,16 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "code": {
+      "pattern": "^[0-9]{8}$",
+      "title": "Code",
+      "type": "string"
+    }
+  },
+  "required": [
+    "code"
+  ],
+  "title": "PhoneCode",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

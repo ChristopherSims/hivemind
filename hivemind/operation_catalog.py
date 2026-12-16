@@ -251,6 +251,12 @@ GENERIC_GUIDANCE = (
 
 OPERATIONS = {
     # -- authentication, discovery and maintenance -------------------------
+    "POST /v1/phone-pairing": (
+        "Create a one-time pairing code", "A local desktop admin session can authorize one phone for two minutes."),
+    "POST /v1/phone-pairing/redeem": (
+        "Redeem a phone pairing code", "Over HTTPS, exchange a single-use code for a secure admin session cookie."),
+    "DELETE /v1/phone-pairing": (
+        "Disconnect paired phones", "A desktop admin can cancel pairing and end their paired phone sessions."),
     "GET /v1/session": {
         "summary": "Read a human session CSRF token",
         "description": (

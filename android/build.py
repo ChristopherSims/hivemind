@@ -44,7 +44,7 @@ def build(tmp):
     aapt = TOOLS / ("aapt2.exe" if os.name == "nt" else "aapt2")
     run(aapt, "compile", "--dir", ROOT / "res", "-o", tmp / "res.zip")
     run(aapt, "link", "-I", PLATFORM, "--manifest", ROOT / "AndroidManifest.xml",
-        "--min-sdk-version", 30, "--target-sdk-version", 35, "--version-code", 3,
+        "--min-sdk-version", 30, "--target-sdk-version", 35, "--version-code", 4,
         "--version-name", VERSION, "-o", tmp / "raw.apk", tmp / "res.zip")
     with zipfile.ZipFile(tmp / "raw.apk", "a", compression=zipfile.ZIP_DEFLATED) as archive:
         archive.write(tmp / "classes.dex", "classes.dex")
