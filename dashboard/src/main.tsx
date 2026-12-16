@@ -870,6 +870,12 @@ function App() {
       <span className="role-badge">{role}</span>
       {!mobile && authenticated && !accessRevoked && project && <AgentStatusBar snapshot={studio.snapshot}
         loading={studio.loading} error={studio.error} onOpenStudio={openStudio}/>}
+      {authenticated && !accessRevoked && project && <button type="button" className="header-icon-btn"
+        aria-label="Workfloor full view"
+        title="Open the Workfloor in full view (Overview there returns to the dashboard)"
+        onClick={() => { window.location.assign(`/workfloor/${encodeURIComponent(project)}`); }}>
+        <Hexagon className="ui-icon" aria-hidden="true"/><span>Workfloor</span>
+      </button>}
       <button type="button" className="header-icon-btn"
         aria-label={viewerEnabled ? "Hide app viewer tab" : "Enable app viewer tab"}
         aria-pressed={viewerEnabled}

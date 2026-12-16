@@ -97,7 +97,9 @@ describes the request/response contract, not this release.
   for wall-display/kiosk use; it bootstraps the same session (trust-local, injected dev
   credential, or a link back to `/`), refreshes every 4s, and links back into the shell when an
   agent is opened. The dev auto-login injector also covers `/workfloor/...` and the dashboard
-  build step watches the new HTML entry.
+  build step watches the new HTML entry. The dashboard header has a **Workfloor** button that
+  opens this full view in the same tab, and the full view's HUD top bar carries an **Overview**
+  link back to the project overview (`/projects/{id}/board`), so the two are a toggle.
 
 ## [0.1.3] - 2026-12-14
 

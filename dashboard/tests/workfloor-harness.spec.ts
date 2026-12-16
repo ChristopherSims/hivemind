@@ -1040,6 +1040,31 @@ test.describe("workfloor (isolated harness)", () => {
         expect(linkRight, `standalone link right edge at ${width}`).toBeLessThanOrEqual(width + 1);
       }
     });
+
+  test("the HUD Overview toggle appears only when overviewHref is provided", async ({page}) => {
+    await page.setViewportSize({width: 1280, height: 900});
+    await stub(page);
+    await page.goto(HARNESS);
+    await expect(page.locator(".workfloor")).toBeVisible();
+    await expect(page.getByRole("link", {name: "Overview"})).toHaveCount(0);
+    await expect(page.locator(".workfloor .hud .wf-overview-link")).toHaveCount(0);
+
+    await page.goto(`${HARNESS}?overview=1`);
+    await expect(page.locator(".workfloor")).toBeVisible();
+    const link = page.getByRole("link", {name: "Overview"});
+    await expect(link).toBeVisible();
+    await expect(link).toHaveAttribute("href", "/projects/proj-1/board");
+    const hud = await page.locator(".workfloor .hud").boundingBox();
+    const box = await link.boundingBox();
+    expect(hud && box && box.x >= hud.x && box.x + box.width <= hud.x + hud.width + 1).toBe(true);
+    for (const [width, height] of [[1280, 900], [390, 844]] as const) {
+      await page.setViewportSize({width, height});
+      await expect(link).toBeVisible();
+      const overflow = await page.evaluate(() =>
+        document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expect(overflow, `document overflow with Overview toggle at ${width}`).toBeLessThanOrEqual(0);
+    }
+  });
 });
 
 async function waitForHarness() {

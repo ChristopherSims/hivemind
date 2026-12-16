@@ -127,6 +127,7 @@ function StandaloneWorkfloor() {
     </div>}
     <Workfloor project={projectId} role={role} refreshVersion={tick}
       permissionKey={`standalone:${role}`} onError={setError}
+      overviewHref={`/projects/${encodeURIComponent(projectId)}/board`}
       onOpenAgent={id => {
         window.location.href = `/projects/${encodeURIComponent(projectId)}/agents/${encodeURIComponent(id)}`;
       }} />

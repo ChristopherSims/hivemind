@@ -47,6 +47,8 @@ export type WorkfloorProps = {
   onOpenAgent: (agentId: string) => void;
   /** Poll interval for the workfloor message feed in milliseconds (default 3000). */
   chatPollMs?: number;
+  /** When set, the HUD top bar shows an "Overview" link back to the main dashboard. */
+  overviewHref?: string;
 };
 
 /** State colours from the Neon look (mockup STATE_VAR extended with the fifth real state). */
@@ -267,7 +269,7 @@ function NeonRoom({room, filter, since, onOpenAgent, onStationContext, onStation
 }
 
 export function Workfloor({project, role, refreshVersion = 0, permissionKey = "",
-  onError, onOpenAgent, chatPollMs = 3000}: WorkfloorProps) {
+  onError, onOpenAgent, chatPollMs = 3000, overviewHref}: WorkfloorProps) {
   const studio = useStudio({
     project, refreshVersion, permissionKey: JSON.stringify([role, permissionKey]), onError});
   const [filter, setFilter] = useState<WorkfloorFilter>("all");
@@ -674,6 +676,9 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
                 </button>
               ))}
             </div>
+          )}
+          {overviewHref && (
+            <a className="fbtn wf-overview-link" href={overviewHref} aria-label="Overview">Overview</a>
           )}
         </header>
         <div className="wrap">

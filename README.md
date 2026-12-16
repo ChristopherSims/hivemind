@@ -249,7 +249,9 @@ stale-run reaping and admin cleanup are described in
 
 The same floor is available without the dashboard shell at `/workfloor/{project_id}` (for a
 wall display or a kiosk browser): same Workfloor component, same Neon styling, no header, tabs
-or sidebar, refreshing every few seconds.
+or sidebar, refreshing every few seconds. The dashboard top bar carries a **Workfloor** button
+that opens this full view in the same tab; in the full view the HUD top bar shows **Overview**,
+which returns to the main dashboard overview (`/projects/{id}/board`).
 
 ### Example workspace
 

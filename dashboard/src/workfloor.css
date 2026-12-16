@@ -380,6 +380,18 @@
 }
 .workfloor[data-wf-theme="neon"] .wf-neon .fbtn[aria-pressed="true"] .sw { border-color: #2a1f0e; }
 .workfloor[data-wf-theme="neon"] .wf-neon .fbtn .n { opacity: .7; }
+/* Full-view toggle in the HUD top bar: honey accent, pushed to the right of the bar. */
+.workfloor[data-wf-theme="neon"] .wf-neon .fbtn.wf-overview-link {
+  margin-left: auto;
+  color: var(--wf-honey);
+  border-color: #2a1f0e;
+  box-shadow: 3px 3px 0 #6a4d22, 0 0 10px #f2cc8f33;
+  text-decoration: none;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .fbtn.wf-overview-link:hover {
+  background: var(--wf-honey);
+  color: #221a0c;
+}
 
 /* ---------- frame ---------- */
 .workfloor[data-wf-theme="neon"] .wf-neon .wrap {
