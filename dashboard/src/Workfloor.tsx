@@ -3,9 +3,9 @@ import React, {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import "@fontsource/press-start-2p/400.css";
 import "@fontsource/vt323/400.css";
 import "./workfloor.css";
-import {ChevronDown, Focus, Maximize2, Minus, MoreHorizontal, Plus, Search, Settings2, X} from "lucide-react";
+import {ChevronDown, Focus, Minus, MoreHorizontal, Plus, X} from "lucide-react";
 import {ActivityGlyph, FloorPanel, FloorSearch} from "./FloorPanels";
-import {DeskGear, roomArt, Skyline, Vent} from "./FloorArt";
+import {ControlGlyph, DeskGear, roomArt, Skyline, Vent} from "./FloorArt";
 import {ageLabel} from "./agent-studio";
 import {api} from "./api";
 import {useStudio} from "./useStudio";
@@ -1230,12 +1230,12 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
           </span>
           <span className="wf-project">{projectTitle ?? project}</span>
           {phase === "ready" && <div className="wf-row wf-actions">
-            <button aria-label="Find on floor" title="Search (Ctrl+K)" onClick={() => setFind(true)}><Search size={17}/></button>
+            <button aria-label="Find on floor" title="Search (Ctrl+K)" onClick={() => setFind(true)}><ControlGlyph icon="search"/></button>
             <button className="wf-activity" aria-label="Toggle activity" aria-pressed={panelOpen}
               onClick={() => { setSelected(""); setPanel(!panelOpen || !!selected); }}>
               <ActivityGlyph/><span>Activity</span></button>
             <button aria-label="Layout settings" aria-expanded={tools} onClick={() => setTools(!tools)}>
-              <Settings2 size={17}/><span>{layout}</span></button>
+              <ControlGlyph icon="layout"/><span>{layout}</span></button>
           </div>}
           {phase === "ready" && (
             <div className="filters" role="group" aria-label="Filter agents by state">
@@ -1269,7 +1269,7 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
                 focusRoom("");
                 setScale(total > 12 ? 80 : 100);
                 changeLayout(total > 12 ? "compact" : "balanced");
-              }}><Maximize2 size={14}/> Fit floor</button>
+              }}><ControlGlyph icon="expand"/> Fit floor</button>
             </div>
             <small>/ Search · M Message · A Attention · F Immersive</small>
           </div>}
@@ -1354,7 +1354,7 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
               <div className="wf-console-dock" data-size={dockMode}
                 style={{"--chat-height": dockHeight + "px"} as React.CSSProperties}>
                 <footer className="legend wf-row" aria-label="Communication controls">
-                  <b>COMMS{unread > 0 && <span> · {unread} new</span>}</b>
+                  <b><ControlGlyph icon="comms"/>COMMS{unread > 0 && <span> · {unread} new</span>}</b>
                   <span className="stamp">Updated {ageLabel(snapshot.generated_at)}</span>
                   <select aria-label="Recipient" value={recipient} disabled={dockBusy} onChange={e => choose(e.target.value)}>
                     <option value="">{dockMentions.length ? "To @" + dockMentions[0].display_name : "To floor"}</option>
@@ -1364,7 +1364,7 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
                   <button onClick={() => changeDock(dockMode === "collapsed" ? "expanded" : "collapsed")}>
                     {dockMode === "collapsed" ? "Expand" : "Collapse"}</button>
                   <button aria-label="Full conversation" aria-pressed={dockMode === "full"}
-                    onClick={() => changeDock(dockMode === "full" ? "expanded" : "full")}><Maximize2 size={15}/></button>
+                    onClick={() => changeDock(dockMode === "full" ? "expanded" : "full")}><ControlGlyph icon="expand"/></button>
                 </footer>
                 {dockMode !== "collapsed" && <div className="wf-row wf-filters">
                   {dockMode === "expanded" && <input aria-label="History height" type="range" min="80" max="380"

@@ -9,6 +9,7 @@ describes the request/response contract, not this release.
 
 ### Added
 
+- The Workfloor header and comms dock now share the Activity panel's pixel controls and cyan trim.
 - **Neon Workfloor** now has three layouts, room focus and collapse, searchable agents
   and tasks, an activity feed, attention reasons, and a station inspector. A sticky comms
   dock supports message filters, replies and per-recipient drafts. Touch controls,

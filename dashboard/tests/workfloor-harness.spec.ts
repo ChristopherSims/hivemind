@@ -600,6 +600,35 @@ test.describe("workfloor (isolated harness)", () => {
     await expect(page.locator(".station")).toHaveCount(12);
   }
 
+  test("header and comms share the Activity pixel controls without clipping", async ({page}) => {
+    await stub(page);
+    await stubChat(page, chatStub([chatItem(1)]));
+    await page.goto(HARNESS + "?overview");
+    const heading = page.locator(".wf-panel-head button").first();
+    await expect(heading).toBeVisible();
+    const font = await heading.evaluate(el => getComputedStyle(el).fontFamily);
+    expect(font).toContain("Press Start");
+    await page.evaluate(() => document.fonts.ready);
+    for (const [width, height] of [[1280, 900], [390, 844], [320, 720]]) {
+      await page.setViewportSize({width, height});
+      const controls = page.locator(".hud .fbtn, .wf-actions button, .legend button, .legend select, .cd-clear, .wf-reply, .wfd-send");
+      await expect(page.locator(".wf-reply")).toBeVisible();
+      const issues = await controls.evaluateAll((nodes, expected) => nodes.filter(node => {
+        const style = getComputedStyle(node);
+        return style.fontFamily !== expected || style.borderRadius !== "0px"
+          || node.scrollWidth > node.clientWidth + 1;
+      }).map(node => node.outerHTML), font);
+      expect(issues).toEqual([]);
+      await page.getByText("Expand", {exact: true}).click();
+      await page.getByLabel("Layout settings").click();
+      for (const selector of [".hud", ".wf-settings", ".wf-console-dock", ".wf-filters"]) {
+        expect(await page.locator(selector).evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      }
+      await page.getByLabel("Close settings").click();
+      await page.getByText("Collapse", {exact: true}).click();
+    }
+  });
+
   test("floor navigation, pixel activity, search and layout work without intercepting drafts", async ({page}) => {
     await openNeon(page);
     const panel = page.getByLabel("Floor activity");

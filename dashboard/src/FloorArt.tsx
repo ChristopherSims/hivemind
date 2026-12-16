@@ -77,3 +77,16 @@ export function DeskGear({card}: {card: WorkfloorCard}) {
     {card.state === "attention" && <path className="wf-lamp" d="M6 8h5v3H6z" fill="#ffb547"/>}
   </svg>;
 }
+
+const controlPaths = {
+  search: "M2 0h4v1H2zM1 1h1v1H1zM6 1h1v1H6zM0 2h1v4H0zM7 2h1v4H7zM1 6h1v1H1zM2 7h4v1H2zM6 6h2v1h1v1h1v2H8V9H7V8H6z",
+  layout: "M0 2h2V1h3v1h5v1H5v1H2V3H0zM0 7h5V6h3v1h2v1H8v1H5V8H0z",
+  expand: "M0 0h4v1H1v3H0zM6 0h4v4H9V1H6zM0 6h1v3h3v1H0zM9 6h1v4H6V9h3z",
+  comms: "M0 1h10v7H5v1H4v1H2V8H0zM1 2v5h8V2zM2 4h1v1H2zM4 4h1v1H4zM6 4h2v1H6z",
+};
+
+export function ControlGlyph({icon}: {icon: keyof typeof controlPaths}) {
+  return <svg width="20" height="20" viewBox="0 0 10 10" shapeRendering="crispEdges" aria-hidden="true">
+    <path fill="currentColor" fillRule="evenodd" d={controlPaths[icon]}/>
+  </svg>;
+}
