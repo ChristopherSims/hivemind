@@ -297,8 +297,8 @@ to the target station. The camera follows the in-flight packet, then settles whe
 <p align="center"><em>An agent-to-agent message (a real durable <code>POST /v1/messages</code> envelope from Nexus to Bram
 picked up by the Workfloor feed): a <code>NEXUS -> BRAM</code> courier packet flies between the two
 stations while the camera tracks it in flight. It lands as an incoming <code>FROM NEXUS</code> bubble
-above Bram's station and flashes the receiver, then the camera eases back out as the page
-scrolls to the comms dock, where the new <code>NEXUS -> BRAM</code> line is appended.</em></p>
+above Bram's station and flashes the receiver, then the camera eases back out to the
+whole window while the bottom comms dock appends the new <code>NEXUS -> BRAM</code> line.</em></p>
 
 <p align="center"><img src="docs/assets/workfloor-agent-added.gif" alt="Workfloor demo visitor added: the whole Workfloor window, then the camera zooming into Nova's new station in Build while its spawn animation plays"></p>
 
