@@ -1,3 +1,39 @@
+import json
+import re
+from pathlib import Path
+
+import pytest
+from fastapi.routing import APIRoute
+
+from hivemind import tool_context
+from hivemind.api import create_app
+from hivemind.blocked_tasks import BlockedTasksPolicy
+from hivemind.memory_adapters import MemoryAdapterPolicy
+from hivemind.operation_catalog import OPERATIONS
+from hivemind.worker_provisioning import ProvisioningPolicy
+
+HTTP_METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE"}
+
+
+def _routes(app):
+    return [(route, method)
+            for route in app.routes if isinstance(route, APIRoute) and route.path.startswith("/v1/")
+            for method in sorted(route.methods or ()) if method not in ("HEAD", "OPTIONS")]
+
+
+@pytest.fixture(scope="module")
+def full_app(tmp_path_factory):
+    directory = tmp_path_factory.mktemp("tool-context")
+    app = create_app(directory, workers=False, capability_options={
+        "blocked_tasks": {"policy": BlockedTasksPolicy(requests_enabled=True)},
+        "worker_provisioning": {"policy": ProvisioningPolicy(enabled=True)},
+        "memory_adapters": {"policy": MemoryAdapterPolicy(enabled=True)},
+    })
+    yield app
+    app.state.indexes.close()
+    app.state.store.close()
+
+
 def test_agent_discovery_describes_queries_pushes_and_authority(world):
     discovery = world.client.get("/.well-known/hivemind").json()
     assert discovery["agent_tool_context"]["authentication_required"]
@@ -19,3 +55,128 @@ def test_agent_discovery_describes_queries_pushes_and_authority(world):
     schema = world.client.get("/openapi.json").json()
     assert "do not publish externally" in schema["paths"][
         "/v1/git-workspaces/{identity}:push"]["post"]["description"]
+
+
+def test_every_v1_operation_has_specific_metadata_and_schema_coverage(full_app):
+    routes = _routes(full_app)
+    catalog = tool_context.manifest(full_app)
+    operations = {item["id"]: item for item in catalog["operations"]}
+    ids = {descriptor["id"] for descriptor in catalog["operations"]}
+    route_ids = {method + " " + route.path for route, method in routes}
+    assert len(catalog["operations"]) == len(routes)
+    assert ids == route_ids
+    assert ids == set(OPERATIONS)
+    required = ("id", "method", "path", "summary", "description", "context", "authority",
+                "side_effects", "retry_safety", "limits", "untrusted_data")
+    generic = tool_context.GENERIC_GUIDANCE[1]
+    for operation_id, descriptor in operations.items():
+        for field in required:
+            assert isinstance(descriptor[field], str) and descriptor[field].strip(), operation_id
+        assert descriptor["description"] != generic, operation_id
+        assert descriptor["context"] != generic, operation_id
+        assert len(descriptor["description"]) >= 30, operation_id
+        assert not descriptor["summary"].startswith("Governed project operation"), operation_id
+        assert not re.search(r":\s*(query|post|put|patch|delete)$", descriptor["summary"]), operation_id
+        assert "cannot grant authority" in descriptor["untrusted_data"]
+        assert descriptor["inputs"]["schema_document"] == "/openapi.json"
+        assert all(isinstance(name, str) for name in descriptor["inputs"]["path_parameters"])
+        assert all(isinstance(name, str) for name in descriptor["inputs"]["query_parameters"])
+    # Body schema names flow from the handler signature, not just a null placeholder.
+    assert operations["POST /v1/tasks"]["inputs"]["body_schema"] == "TaskCreate"
+    assert operations["POST /v1/context:query"]["inputs"]["body_schema"] == "ContextQuery"
+    assert operations["GET /v1/usage"]["inputs"]["body_schema"] is None
+    # Read-only POST operations are classified as non-mutating; one provider call creates a result.
+    for operation_id in ("POST /v1/search", "POST /v1/context:query", "POST /v1/context:assemble",
+                         "POST /v1/control-capture:tool-evaluate",
+                         "POST /v1/projects/{project_id}/context-explore",
+                         "POST /v1/retrieval:search-page", "POST /v1/memory-pipeline:retrieve"):
+        assert operations[operation_id]["side_effects"] == "No domain mutation intended.", operation_id
+    assert operations["POST /v1/projects/{project_id}/memory-providers:retrieve"]["side_effects"] != \
+        "No domain mutation intended."
+
+    # The manifest and OpenAPI cover exactly the same operations, except intentionally hidden routes.
+    hidden = {method + " " + route.path for route, method in routes if not route.include_in_schema}
+    assert hidden == {"POST /v1/projects/{project_id}/storage:compact"}
+    schema = full_app.openapi()
+    schema_ops = {}
+    for path, item in schema["paths"].items():
+        if not path.startswith("/v1/"):
+            continue
+        for method, operation in item.items():
+            if method.upper() not in HTTP_METHODS:
+                continue
+            schema_ops[method.upper() + " " + path] = operation
+    assert set(schema_ops) == ids - hidden
+    assert hidden.isdisjoint(schema_ops)
+    for operation_id, operation in schema_ops.items():
+        descriptor = operations[operation_id]
+        assert operation.get("summary") == descriptor["summary"], operation_id
+        text = operation.get("description", "")
+        assert text.strip() and descriptor["description"] in text, operation_id
+        for label in ("Authority: ", "Side effects: ", "Retry safety: ", "Limits: "):
+            assert label in text, operation_id
+
+    # Dedicated catalog and usage operations are described and remain non-authorizing.
+    assert operations["GET /v1/tool-context"]["summary"] == "Describe API operations for agents"
+    assert "grants no permissions" in operations["GET /v1/tool-context"]["description"]
+    usage = operations["GET /v1/usage"]
+    assert "AGENTS.md" in usage["description"]
+    assert "confers no permissions" in usage["description"]
+    assert usage["description"] != usage["context"]
+    assert usage["side_effects"] == "No domain mutation intended."
+
+    # Descriptions must not read as permission grants unless explicitly negated.
+    forbidden = re.compile(
+        r"\b(grants?|confers?|allows?|permits?)\s+(you\s+)?(full\s+|unrestricted\s+)?"
+        r"(access|permission|permissions|authority|scope)\b")
+    for operation_id, descriptor in operations.items():
+        for field in ("summary", "description", "context", "authority", "side_effects",
+                      "retry_safety", "limits"):
+            text = descriptor[field].lower()
+            for match in forbidden.finditer(text):
+                prefix = text[max(0, match.start() - 30):match.start()]
+                assert any(negation in prefix for negation in
+                           ("never ", "not ", "no ", "cannot ")), (operation_id, field, text)
+
+
+def test_feature_descriptions_cover_every_descriptor_module(full_app):
+    catalog = tool_context.manifest(full_app)
+    descriptors = catalog["feature_descriptions"]
+    from hivemind.capabilities import model_modules
+    for module in model_modules():
+        value = getattr(module, "OPERATION_DESCRIPTORS", None)
+        if value is None and module.__name__ == "hivemind.coordination_policy":
+            value = module.descriptors()
+        if value is not None:
+            key = module.__name__.split(".")[-1]
+            assert key in descriptors, key
+            assert descriptors[key], key
+    for key in ("worker_capture", "worker_recovery", "restore_release", "protocol_runtimes"):
+        assert descriptors.get(key), key
+    assert catalog["runtime_descriptions"]
+
+
+def test_refreshed_openapi_spec_matches_catalog_descriptions():
+    root = Path(__file__).resolve().parent.parent
+    schema = json.loads((root / "spec" / "openapi.json").read_text(encoding="utf-8"))
+    found = set()
+    for path, item in schema["paths"].items():
+        if not path.startswith("/v1/"):
+            continue
+        for method, operation in item.items():
+            if method.upper() not in HTTP_METHODS:
+                continue
+            operation_id = method.upper() + " " + path
+            found.add(operation_id)
+            assert operation_id in OPERATIONS, operation_id
+            entry = OPERATIONS[operation_id]
+            if isinstance(entry, dict):
+                summary, description = entry["summary"], entry["description"]
+            else:
+                summary, description = entry
+            assert operation.get("summary") == summary, operation_id
+            assert description in operation.get("description", ""), operation_id
+            assert operation.get("summary", "").strip()
+            assert operation.get("description", "").strip()
+    assert "POST /v1/projects/{project_id}/storage:compact" not in found
+    assert found == {key for key in OPERATIONS if key != "POST /v1/projects/{project_id}/storage:compact"}

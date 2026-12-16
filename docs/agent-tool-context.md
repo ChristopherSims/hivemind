@@ -6,11 +6,24 @@ Select one with `operation_id=METHOD /v1/path`; selection avoids inserting the
 entire catalog into a model's token budget. A catalog digest identifies the
 description version, not a permission grant.
 
-Discovery advertises this endpoint. Python uses `Client.operation_context()`,
+Discovery advertises this endpoint and `GET /v1/usage` (a static structured
+how-to-use guide derived from `AGENTS.md`, described in
+[usage guide](usage-guide.md)). Python uses `Client.operation_context()`,
 TypeScript uses `Hivemind.operationContext()`;
 MCP exposes the read-only `hivemind_describe_tools`. OpenAPI operations include
 the same purpose and safety guidance. Feature modules contribute detailed
 `OPERATION_DESCRIPTORS` for their policies, queries, push streams and controls.
+
+Every `/v1` operation has a curated summary, description and path-family context
+in `hivemind/operation_catalog.py`. The manifest and `spec/openapi.json` are
+generated from the same entries, including explicit read-only classification for
+read-only POST operations and the request body schema name. The authenticated
+maintenance route `POST /v1/projects/{project_id}/storage:compact` keeps
+`include_in_schema=False` in OpenAPI and is described only in `/v1/tool-context`.
+`tests/test_tool_context.py` checks that every `/v1` operation (and the
+`/v1/tool-context` and `/v1/usage` operations themselves) has specific,
+non-generic, non-authorizing metadata, that the manifest and OpenAPI cover the
+same operations, and that the committed OpenAPI spec matches the catalog.
 
 MCP also offers `hivemind_query_operation` (GET only) and
 `hivemind_execute_operation`. Both require a private operator

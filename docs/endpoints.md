@@ -204,6 +204,7 @@ task routes); `GET/POST /v1/projects/{id}/telemetry(:export)` (redacted OpenTele
 | `GET /v1/agents/{id}/context` | Single-agent context shortcut |
 | `POST /v1/context:assemble` | Bounded, trust-labeled context packet (token-budgeted) |
 | `GET /v1/tool-context` | Operation catalog with digest (feeds the MCP generic tools) |
+| `GET /v1/usage` | Authenticated structured how-to-use guide derived from `AGENTS.md` (read-only, grants no permissions) |
 | `POST /v1/graph:query` | Bounded LadybugDB graph traversal, no arbitrary Cypher |
 | `POST /v1/retrieval:search-page`, `GET /v1/retrieval:operations` | Paged retrieval |
 | `POST /v1/projects/{id}/context-explore` (+ `:status`) | Bounded context exploration jobs |

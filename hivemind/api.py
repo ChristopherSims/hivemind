@@ -464,6 +464,10 @@ def create_app(directory=".hivemind-data", encoder=None, workers=True, capabilit
                                        "description": "Operation purpose, schemas, authority, side effects, "
                                                       "retry safety and limits; descriptions grant no permissions.",
                                        "authentication_required": True},
+                "usage_guide": {"url": "/v1/usage",
+                                "description": "Structured how-to-use guidance derived from AGENTS.md; "
+                                               "descriptive only and grants no permissions.",
+                                "authentication_required": True},
                 "capabilities": ["events.batch", "messages.durable", "board.human_participation",
                                  *(DISCOVERY_CAPABILITIES if credential_features else ()),
                                  *(["board.unread"] if getattr(app.state, "board_reads", None) else []),

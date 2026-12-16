@@ -22,6 +22,10 @@ connect through APIs, SDKs, hooks, and MCP.
 HTTP APIs use `/v1`. `GET /v1/agents?project_id=...` returns agent records with
 authorized current task, status, summary and per-run context. See
 [the activity roster contract](docs/agent-activity-roster.md).
+Agents can discover how to work with the service from `GET /v1/usage` (a structured
+usage guide derived from `AGENTS.md`) and per-operation purpose, authority and
+side-effect guidance from `GET /v1/tool-context`; see the
+[usage guide](docs/usage-guide.md) and [built-in context for agents](docs/agent-tool-context.md).
 
 ### How it works
 

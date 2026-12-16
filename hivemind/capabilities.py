@@ -42,6 +42,7 @@ FEATURE_MODULES = (
     "workfloor_chat",
     "example_workspace",
     "workspace_admin",
+    "usage_guide",
 )
 INSTALLED_FEATURE_MODULES = FEATURE_MODULES
 
