@@ -13,6 +13,7 @@ import java.io.ByteArrayInputStream;
 public final class MainActivity extends Activity {
     private WebView page;
     private ValueCallback<Uri[]> picker;
+    private static final int SCAN = 18;
     private static final int PICK = 17;
 
     @Override public void onCreate(Bundle state) {
@@ -32,7 +33,7 @@ public final class MainActivity extends Activity {
                 getPreferences(0).edit().remove("ip").apply();
             }
         }
-        setup("Enter the Docker host's private IPv4 address. Use trusted Wi-Fi for the first connection. The app remembers the server key.");
+        setup("On your desktop, select Pair phone and generate a code. Scan it here or enter your server IP below.");
     }
 
     private void setup(String message) {
@@ -54,7 +55,18 @@ public final class MainActivity extends Activity {
         help.setPadding(0, unit, 0, unit);
         help.setTextSize(16);
         panel.addView(help);
+        Button scan = new Button(this);
+        scan.setText("SCAN PAIRING QR CODE");
+        scan.setBackgroundColor(0xff63edff);
+        scan.setTextColor(0xff091126);
+        scan.setOnClickListener(v -> {
+            if (checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED)
+                startActivityForResult(new Intent(this, ScanActivity.class), SCAN);
+            else requestPermissions(new String[]{android.Manifest.permission.CAMERA}, SCAN);
+        });
+        panel.addView(scan);
         EditText ip = new EditText(this);
+        ip.setPadding(unit, 2 * unit, unit, unit);
         ip.setHint("192.168.1.20");
         ip.setSingleLine();
         ip.setText(getPreferences(0).getString("ip", ""));
@@ -157,8 +169,66 @@ public final class MainActivity extends Activity {
         });
     }
 
+    @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] grants) {
+        super.onRequestPermissionsResult(request, permissions, grants);
+        if (request != SCAN) return;
+        if (grants.length > 0 && grants[0] == android.content.pm.PackageManager.PERMISSION_GRANTED)
+            startActivityForResult(new Intent(this, ScanActivity.class), SCAN);
+        else setup("Camera access denied. Enter the Docker host IP to pair manually.");
+    }
+
+    private void pair(PairRequest pairing) {
+        TextView progress = new TextView(this);
+        progress.setGravity(android.view.Gravity.CENTER);
+        progress.setText("Checking server and pairing...");
+        setContentView(progress);
+        new Thread(() -> {
+            for (String host : pairing.hosts) {
+                java.net.InetAddress[] addresses;
+                try { addresses = java.net.InetAddress.getAllByName(host); }
+                catch (java.net.UnknownHostException unavailable) { continue; }
+                for (java.net.InetAddress address : addresses) {
+                    if (!(address instanceof java.net.Inet4Address) || !address.isSiteLocalAddress()) continue;
+                    String ip = address.getHostAddress();
+                    Server server = new Server(ip);
+                    String id = "key:" + server.origin;
+                    try {
+                        String cookie = pairing.redeem(server, getPreferences(0).getString(id, null));
+                        runOnUiThread(() -> {
+                            if (isDestroyed() || isFinishing()) return;
+                            CookieManager cookies = CookieManager.getInstance();
+                            cookies.setAcceptCookie(true);
+                            cookies.setCookie(server.origin + "/", cookie, ok -> {
+                                if (isDestroyed() || isFinishing()) return;
+                                if (!ok) { setup("Session unavailable. Generate a new code."); return; }
+                                cookies.flush();
+                                getPreferences(0).edit().putString(id, pairing.verifiedKey).putString("ip", ip).apply();
+                                open(server);
+                            });
+                        });
+                        return;
+                    } catch (PairRequest.Rejected rejected) {
+                        pairingError("Code expired or already used. Generate a fresh code on the desktop.");
+                        return;
+                    } catch (java.io.IOException | java.security.GeneralSecurityException unavailable) {
+                        // The next local address may be on the phone's Wi-Fi network.
+                    }
+                }
+            }
+            pairingError("Could not verify the host. Check Wi-Fi or use the desktop address option and scan again.");
+        }).start();
+    }
+
+    private void pairingError(String message) {
+        runOnUiThread(() -> { if (!isDestroyed() && !isFinishing()) setup(message); });
+    }
+
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == SCAN && result == RESULT_OK && data != null) {
+            pair(new PairRequest(data.getStringExtra("pair")));
+            return;
+        }
         if (request != PICK || picker == null) return;
         Uri uri = result == RESULT_OK && data != null ? data.getData() : null;
         picker.onReceiveValue(uri != null && "content".equals(uri.getScheme()) ? new Uri[]{uri} : null);

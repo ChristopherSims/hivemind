@@ -1,5 +1,7 @@
 """Build and verify the Hivemind Android client with SDK 35 and a JDK."""
+import hashlib
 import os
+import urllib.request
 import secrets
 import subprocess
 import tempfile
@@ -19,11 +21,18 @@ def run(*args, **options):
 
 
 def build(tmp):
+    decoder = SDK / "zxing-core-3.5.3.jar"
+    if not decoder.exists():
+        urllib.request.urlretrieve(
+            "https://repo.maven.apache.org/maven2/com/google/zxing/core/3.5.3/core-3.5.3.jar", decoder)
+    if hashlib.sha256(decoder.read_bytes()).hexdigest() != (
+            "8d8064c1636fdaef7189dd9055c7d59950a8940a12f2293956446ec3c109fd82"):
+        raise ValueError("ZXing checksum mismatch")
     classes = tmp / "classes"
     tests = tmp / "tests"
     classes.mkdir()
     tests.mkdir()
-    run("javac", "--release", "8", "-encoding", "UTF-8", "-cp", PLATFORM, "-d", classes,
+    run("javac", "--release", "8", "-encoding", "UTF-8", "-cp", os.pathsep.join(map(str, [PLATFORM, decoder])), "-d", classes,
         *sorted((ROOT / "src").glob("*.java")))
     run("javac", "--release", "8", "-cp", classes, "-d", tests, ROOT / "tests/ServerTest.java")
     # Generate a short-lived test identity outside the APK.
@@ -40,14 +49,15 @@ def build(tmp):
     run("java", "-ea", "-cp", os.pathsep.join(map(str, [classes, tests])),
         "org.hivemind.workfloor.ServerTest", cert, service)
     run("java", "-cp", TOOLS / "lib/d8.jar", "com.android.tools.r8.D8", "--release",
-        "--min-api", 30, "--lib", PLATFORM, "--output", tmp, *sorted(classes.rglob("*.class")))
+        "--min-api", 30, "--lib", PLATFORM, "--output", tmp, decoder, *sorted(classes.rglob("*.class")))
     aapt = TOOLS / ("aapt2.exe" if os.name == "nt" else "aapt2")
     run(aapt, "compile", "--dir", ROOT / "res", "-o", tmp / "res.zip")
     run(aapt, "link", "-I", PLATFORM, "--manifest", ROOT / "AndroidManifest.xml",
-        "--min-sdk-version", 30, "--target-sdk-version", 35, "--version-code", 4,
+        "--min-sdk-version", 30, "--target-sdk-version", 35, "--version-code", 5,
         "--version-name", VERSION, "-o", tmp / "raw.apk", tmp / "res.zip")
     with zipfile.ZipFile(tmp / "raw.apk", "a", compression=zipfile.ZIP_DEFLATED) as archive:
         archive.write(tmp / "classes.dex", "classes.dex")
+        archive.write(ROOT / "Apache-2.0.txt", "assets/zxing-LICENSE.txt")
     run(TOOLS / ("zipalign.exe" if os.name == "nt" else "zipalign"),
         4, tmp / "raw.apk", tmp / "aligned.apk")
     key = Path.home() / ".android/hivemind-preview.p12"

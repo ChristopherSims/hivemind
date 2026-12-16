@@ -20,7 +20,11 @@ def test_phone_pairing(tmp_path, monkeypatch):
         def redeem(code):
             return phone.post(path + "/redeem", json={"code": code})
 
-        code = issue()
+        monkeypatch.setenv("HIVEMIND_PAIR_HOST", "desktop")
+        monkeypatch.setattr("hivemind.phone_pairing.proxy_fingerprint", lambda: "fixture")
+        details = desktop.post(path).json()["data"]
+        assert details["host"] == "desktop" and details["fingerprint"] == "fixture"
+        code = details["code"]
         assert desktop.post(path + "/redeem", json={"code": code}).status_code == 403
         assert redeem("bad").status_code == 422
         for _ in range(5):

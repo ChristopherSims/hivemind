@@ -1,5 +1,11 @@
 """Single-use desktop approval for revocable phone sessions."""
+import asyncio
+import base64
+import hashlib
+import os
 import secrets
+import socket
+import ssl
 import time
 
 from fastapi import Depends, Request
@@ -11,6 +17,22 @@ from .models import Model
 from .storage import Problem
 
 PHONE_TTL = 365 * 86400
+
+
+def proxy_fingerprint():
+    # Caddy shares this network namespace. Read only its public leaf over loopback.
+    if os.environ.get("HIVEMIND_PAIR_PROXY") != "1":
+        return None
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    try:
+        with socket.create_connection(("127.0.0.1", 8443), timeout=2) as sock:
+            with context.wrap_socket(sock) as tls:
+                digest = hashlib.sha256(tls.getpeercert(binary_form=True)).digest()
+                return base64.b64encode(digest).decode("ascii")
+    except OSError:
+        return None
 
 
 class PhoneCode(Model):
@@ -35,11 +57,13 @@ def install(app, service, principal, command, envelope, **options):
     @app.post("/v1/phone-pairing")
     async def issue(request: Request, p=Depends(principal)):
         issuer = desktop(request, p)
+        fingerprint = await asyncio.to_thread(proxy_fingerprint)
         code = f"{secrets.randbelow(100_000_000):08d}"
         with store.lock:
             pending.update(digest=hash_token(code), issuer=issuer, principal=p["id"],
                            until=time.monotonic() + 120, attempts=5)
-        return envelope({"code": code, "expires_in": 120})
+        return envelope({"code": code, "expires_in": 120, "fingerprint": fingerprint,
+                         "host": os.environ.get("HIVEMIND_PAIR_HOST", "")})
 
     @app.post("/v1/phone-pairing/redeem")
     async def redeem(request: Request, body: PhoneCode):

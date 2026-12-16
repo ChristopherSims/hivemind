@@ -14,6 +14,8 @@ services:
     volumes:
       - hivemind-data:/data
     environment:
+      HIVEMIND_PAIR_HOST: ${HIVEMIND_LAN_IP:-${COMPUTERNAME:-${HOSTNAME:-}}}
+      HIVEMIND_PAIR_PROXY: "1"
       FORWARDED_ALLOW_IPS: "127.0.0.1"
       HIVEMIND_TITLE: ${HIVEMIND_TITLE:-Hivemind}
       # Seed the clearly-labelled example workspace on first boot of an empty /data; set to 0 for

@@ -24,14 +24,22 @@ volume across restarts.
 ## Connect the phone
 
 1. Install the APK and open Hivemind. No certificate installation is required.
-2. On trusted Wi-Fi, enter the host IP, such as `192.168.1.20`, and tap **Connect**.
-   The app remembers the IP and uses HTTPS on port 8443.
-3. Open http://127.0.0.1:8765 on the Docker host. Select **Pair phone**,
-   then **Generate code**. Enter the eight digits on your phone within two
-   minutes and tap **Pair and open**. Keep the code private. It grants owner access.
+2. Open http://127.0.0.1:8765 on the Docker host. Select **Pair phone**,
+   then **Generate code**. Keep the QR and eight digits private. Both grant
+   owner access and expire together after two minutes or one successful pairing.
+3. On the same trusted Wi-Fi, tap **Scan pairing QR code** in Hivemind, allow
+   camera access and point at the QR. The app checks the server certificate
+   fingerprint before submitting the code. Camera frames stay on the phone.
+   If the app opened an old server, press Back at its root to reach the scanner.
 4. Open the app again to reconnect automatically. The paired session lasts
    up to one year. Signing out or clearing app data requires another pairing.
    Back returns to address entry without signing out.
+
+The browser gathers local addresses or temporary .local names while the
+dialog stays open. Compose also provides a host hint when available. If the
+browser or network blocks discovery, expand **Help the phone find this computer**
+and enter the host LAN IP on the desktop to update the QR. If camera access is
+unavailable, enter the server IP and eight-digit code on the phone instead.
 
 If you lose a phone, select **Pair phone** then **Disconnect all phones** on
 the desktop. This also cancels pending codes. Previously displayed data may
@@ -40,7 +48,7 @@ remain on the device. Protect the phone with a screen lock.
 The app accepts the internal service certificate for `hivemind.home.arpa`
 or the legacy certificate for the exact IP. It remembers the first matching
 public key separately for each private IP.
-Someone impersonating the host on that first connection could capture your
+When pairing manually, someone impersonating the host on the first connection could capture your
 login. Only connect initially on a network you control. Subsequent connections
 to the internal Caddy certificate check the saved key. The app no longer uses
 user-installed CA certificates. You can remove a CA installed solely for the
@@ -53,6 +61,9 @@ check the host IP, Wi-Fi isolation, device clock and firewall.
 
 ## Build and verify
 
+The build uses ZXing Core 3.5.3 under the [Apache 2.0 license](Apache-2.0.txt).
+It downloads the checksum-pinned decoder once into the Android SDK directory.
+
 Set `ANDROID_HOME` to the Android SDK with platform 35 and Build Tools 35.0.0.
 Put a JDK (tested with 25) on PATH. Run `python android/build.py` from the repo
 root. It runs the Java validation tests, builds the APK and checks the signature.
@@ -62,7 +73,7 @@ Android updates require the original signing key. A different signer requires
 uninstalling the installed copy first. Increment versionCode for releases.
 
 Preview 0.1.4 APK SHA-256
-`3f2f0cf463870159f2b5f087a5b436dedd217761d65359d2a86c4a6f67ed23a5`.
+`2e891c7397bbca061b633356a6f369ed53236b0f48eaceaf719ee69df25d7d41`.
 
 Signing certificate SHA-256
 `c57af62aeb04e8086873d59300bada4c840906f830d2baa956d0cce73542927a`.

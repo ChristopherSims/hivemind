@@ -23,6 +23,18 @@ public class ServerTest {
             cert = (X509Certificate) CertificateFactory.getInstance("X.509").generateCertificate(input);
         }
         Server host = new Server("192.168.1.20");
+        String digest = java.util.Base64.getEncoder().encodeToString(
+                java.security.MessageDigest.getInstance("SHA-256").digest(cert.getEncoded()));
+        String prefix = "HM1|01234567|" + digest + "|";
+        PairRequest request = new PairRequest(prefix + "desktop.local|192.168.1.20");
+        assert request.code.equals("01234567") && request.hosts.length == 2;
+        for (String invalid : new String[]{"127.0.0.1", "evil.org", "10.0.0.1/path", "10.0.0.1:80", ""}) {
+            try {
+                new PairRequest(prefix + invalid);
+                throw new AssertionError("Accepted invalid host");
+            } catch (IllegalArgumentException expected) { }
+        }
+        assert request.verify(host, cert, null).equals(Identity.verify(host, cert, null));
         String saved = Identity.verify(host, cert, null);
         assert saved.equals(Identity.verify(host, cert, saved));
         try {
@@ -35,6 +47,10 @@ public class ServerTest {
         } catch (CertificateException expected) { }
         try (java.io.InputStream input = new java.io.FileInputStream(args[1])) {
             X509Certificate mobile = (X509Certificate) CertificateFactory.getInstance("X.509").generateCertificate(input);
+            try {
+                request.verify(host, mobile, null);
+                throw new AssertionError("Accepted wrong fingerprint");
+            } catch (CertificateException expected) { }
             String key = Identity.verify(host, mobile, null);
             assert key.equals(Identity.verify(host, mobile, key));
             try {

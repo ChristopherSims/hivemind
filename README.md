@@ -227,7 +227,7 @@ is typed, and the last workspace in a data directory cannot be deleted (the API 
 
 ### Workfloor
 
-[Android preview APK](android/hivemind.apk) for Android 11+ connects to the Docker host on your private network. Run `docker compose up -d --build`, enter the host IP on trusted Wi-Fi and use **Pair phone** on the desktop to generate a one-time code. The app reconnects automatically for up to one year. [Mobile HTTPS](android/README.md) listens on port 8443 by default. No certificate installation is required.
+[Android preview APK](android/hivemind.apk) for Android 11+ connects to the Docker host on your private network. Run `docker compose up -d --build`, select **Pair phone** on the desktop, then scan the QR with the app on trusted Wi-Fi. The eight-digit code remains available for manual pairing. The app reconnects automatically for up to one year. [Mobile HTTPS](android/README.md) listens on port 8443 by default. No certificate installation is required.
 
 <p align="center"><img src="docs/assets/workfloor-neon.png" alt="Neon Workfloor with four pixel-art rooms, attention alerts, recent activity and the message dock"></p>
 

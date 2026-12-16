@@ -7,6 +7,8 @@ describes the request/response contract, not this release.
 
 ## [Unreleased]
 
+- Scan the desktop pairing QR in Android to connect without typing the server IP or code. The eight-digit code remains available alongside the QR.
+
 - Pair Android with a one-time desktop code and reconnect automatically on launch. Desktop admins can disconnect paired phones.
 
 - Default Compose publishes mobile HTTPS on IPv4 port 8443 with required login. Desktop auto-login stays on loopback. Set `HIVEMIND_MOBILE_BIND=127.0.0.1` for local-only access.

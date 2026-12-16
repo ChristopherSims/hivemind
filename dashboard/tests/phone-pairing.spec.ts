@@ -14,7 +14,7 @@ test("desktop pairing and phone login handle replacement, failure and restore", 
       return route.fulfill({path: resolve("dist", path === "/" ? "index.html" : path.slice(1))});
     }
     if (path === "/v1/phone-pairing") {
-      return route.fulfill({json: {data: {code: "01234567", expires_in: 120}}});
+      return route.fulfill({json: {data: {code: "01234567", expires_in: 120, host: "192.168.1.20", fingerprint: "A".repeat(43) + "="}}});
     }
     if (path === "/v1/phone-pairing/redeem") {
       paired = request.postDataJSON().code === "01234567";
@@ -33,6 +33,7 @@ test("desktop pairing and phone login handle replacement, failure and restore", 
       await page.getByRole("button", {name: "Pair phone"}).click();
       await page.getByText("Generate code").click();
       await expect(page.getByText("01234567")).toBeVisible();
+      await expect(page.locator(".pair-phone svg")).toBeVisible();
       await page.getByText("Replace code").click();
       await expect(page.getByText("01234567")).toBeVisible();
     } else {

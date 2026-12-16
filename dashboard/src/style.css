@@ -448,3 +448,9 @@ aside { padding: 24px 16px; border-right: 1px solid var(--hairline); overflow: a
 .pair-phone p { margin: 14px 0; line-height: 1.5; }
 .pair-phone strong { display: block; font: bold 32px monospace; letter-spacing: .15em; }
 .pair-phone button { margin: 12px 6px 0 0; }
+
+.pair-phone [role="status"] { text-align: center; }
+.pair-phone [role="status"] svg { display: block; margin: 10px auto; max-width: 100%; height: auto; }
+.pair-phone details { margin: 12px 0; font-size: 13px; }
+.pair-phone summary { cursor: pointer; }
+.pair-phone input { max-width: 100%; margin: 6px 0; }
