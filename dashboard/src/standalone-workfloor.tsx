@@ -9,7 +9,7 @@
  */
 import React, {useEffect, useState} from "react";
 import {createRoot} from "react-dom/client";
-import {api, setCsrf} from "./api";
+import {api, openBrowserSession, setCsrf} from "./api";
 import {Workfloor} from "./Workfloor";
 import "./tokens.css";
 import "./standalone-workfloor.css";
@@ -50,21 +50,15 @@ function StandaloneWorkfloor() {
 
     async function bootstrap() {
       let session: Session | null = null;
+      const credential = bootstrapCredential();
       try {
-        session = await api<Session>("session");
-      } catch {
-        const credential = bootstrapCredential();
-        try {
-          session = credential
-            ? await api<Session>("session", "POST", {}, credential)
-            : await api<Session>("session", "POST", {});
-        } catch (e) {
-          if (!disposed) {
-            setError(credential ? String(e) : "");
-            setPhase("signed-out");
-          }
-          return;
+        session = await openBrowserSession(credential || undefined);
+      } catch (e) {
+        if (!disposed) {
+          setError(credential ? String(e) : "");
+          setPhase("signed-out");
         }
+        return;
       }
       if (disposed) return;
       setCsrf(session.csrf_token);

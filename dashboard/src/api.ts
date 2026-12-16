@@ -1,4 +1,14 @@
 let csrf = "";
+const instance = crypto.randomUUID().replaceAll("-", "");
+export type Operator = {user_hash?: string; instance_hash?: string};
+export let currentOperator: Operator = {};
+
+export function operatorLabel(author?: Operator) {
+  if (!author?.user_hash) return "Human";
+  if (author.user_hash !== currentOperator.user_hash) return "#" + author.user_hash.slice(0, 6).toUpperCase();
+  return !author.instance_hash || author.instance_hash === currentOperator.instance_hash
+    ? "YOU" : "YOU #" + author.instance_hash.slice(0, 4).toUpperCase();
+}
 let authorizationHandler: ((error: ApiError) => void) | null = null;
 
 export function setCsrf(value: string) { csrf = value; }
@@ -7,6 +17,16 @@ export function setAuthorizationHandler(handler: ((error: ApiError) => void) | n
 }
 export class ApiError extends Error {
   constructor(public status: number, message: string, public code?: string) { super(`${status}: ${message}`); }
+}
+
+// Two pages opened together must not each replace the browser's session cookie.
+export async function openBrowserSession(credential?: string) {
+  type Session = {role: string; csrf_token: string};
+  async function open() {
+    try { return await api<Session>("session"); }
+    catch { return api<Session>("session", "POST", {}, credential); }
+  }
+  return navigator.locks ? navigator.locks.request("hivemind.session", open) : open();
 }
 
 export type ApiOptions = {
@@ -27,6 +47,7 @@ export async function sendRaw<T>(path: string, body: Blob, contentType: string,
     method: "POST", credentials: "same-origin", body,
     headers: {
       "Content-Type": contentType,
+      "X-Hivemind-Instance": instance,
       ...(csrf ? {"X-CSRF-Token": csrf} : {}),
       "Idempotency-Key": idempotencyKey ?? crypto.randomUUID(),
     },
@@ -64,6 +85,7 @@ export async function api<T>(
     method, credentials: "same-origin", signal,
     headers: {
       "Content-Type": "application/json",
+      "X-Hivemind-Instance": instance,
       ...(csrf ? {"X-CSRF-Token": csrf} : {}),
       ...(token ? {Authorization: `Bearer ${token}`} : {}),
       ...(method !== "GET" ? {"Idempotency-Key": idempotencyKey ?? crypto.randomUUID()} : {}),
@@ -80,6 +102,10 @@ export async function api<T>(
     const error = new ApiError(response.status, result.error?.message ?? "Request failed", result.error?.code);
     if (response.status === 401 || response.status === 403) onAuthorizationError?.(error);
     throw error;
+  }
+  if (path === "session" || path === "phone-pairing/redeem") {
+    const identity = result.data as Operator | undefined;
+    currentOperator = {user_hash: identity?.user_hash, instance_hash: identity?.instance_hash};
   }
   return result.data as T;
 }

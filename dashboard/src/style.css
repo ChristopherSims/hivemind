@@ -259,6 +259,12 @@ aside { padding: 24px 16px; border-right: 1px solid var(--hairline); overflow: a
 .incident-box dl { display: grid; grid-template-columns: 1fr auto; gap: 7px; font-size: 12px; margin-bottom: 0; }
 .incident-box dd { margin: 0; font-weight: 600; }
 
+@media (min-width: 801px) and (max-width: 1250px) {
+  .shell > header { gap: 8px; padding-inline: 12px; }
+  .shell > header > .header-icon-btn span { display: none; }
+  .shell > header .project-label select { max-width: min(154px, 15vw); }
+  .shell > header .role-badge { white-space: nowrap; }
+}
 @media (max-width: 1100px) {
   .admin-grid { grid-template-columns: 1fr; }
   .header-caption { display: none; }

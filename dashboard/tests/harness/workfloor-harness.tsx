@@ -2,6 +2,7 @@
 // test with page.route; nothing here touches a Hivemind store.
 import React, {useState} from "react";
 import {createRoot} from "react-dom/client";
+import {api} from "../../src/api";
 import {Workfloor} from "../../src/Workfloor";
 import "../../src/tokens.css";
 
@@ -23,4 +24,8 @@ function Harness() {
   </main>;
 }
 
-createRoot(document.getElementById("root")!).render(<Harness/>);
+async function mount() {
+  if (new URLSearchParams(location.search).has("identity")) await api("session");
+  createRoot(document.getElementById("root")!).render(<Harness/>);
+}
+void mount();

@@ -7,7 +7,7 @@ import {ChevronDown, Focus, Minus, MoreHorizontal, Plus, X} from "lucide-react";
 import {ActivityGlyph, FloorPanel, FloorSearch} from "./FloorPanels";
 import {ControlGlyph, DeskGear, roomArt, Skyline, Vent} from "./FloorArt";
 import {ageLabel} from "./agent-studio";
-import {api} from "./api";
+import {api, currentOperator} from "./api";
 import {useStudio} from "./useStudio";
 import {fetchWorkfloorHistory} from "./workfloor-history";
 import {ChatBubble, ChatComposer, CommsBar, CourierPacket, StationMenu, WorkfloorAttachmentChips, WorkfloorDockComposer} from "./WorkfloorChat";
@@ -16,7 +16,7 @@ import type {MentionSelection} from "./MentionComposer";
 import type {ChatFile, ChatImage} from "./chat-images";
 import type {ChatMediaRecord} from "./ChatMediaAttach";
 import {
-  mergeChatHistory, messageTextWithMentions, normalizeChatText, sendWorkfloorOperatorMessage,
+  mergeChatHistory, messageTextWithMentions, normalizeChatText, senderLabel, sendWorkfloorOperatorMessage,
   useWorkfloorChatFeed,
   type WorkfloorAttachment, type WorkfloorChatItem,
 } from "./workfloor-chat";
@@ -380,9 +380,10 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
   onError, onOpenAgent, chatPollMs = 3000, overviewHref}: WorkfloorProps) {
   const studio = useStudio({
     project, refreshVersion, permissionKey: JSON.stringify([role, permissionKey]), onError});
+  const layoutKey = currentOperator.user_hash ? "hivemind.floor.layout." + currentOperator.user_hash : "hivemind.floor.layout";
   const [layout, setLayout] = useState(() => {
     try {
-      const saved = localStorage.getItem("hivemind.floor.layout");
+      const saved = localStorage.getItem(layoutKey);
       if (saved === "compact" || saved === "immersive") return saved;
     } catch { /* Storage may be unavailable. */ }
     return "balanced";
@@ -873,7 +874,7 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
     }
     if (fresh.length === 0) return;
     if (dockMode === "collapsed" || thread || search || channel !== "all") {
-      setUnread(n => n + fresh.filter(m => m.kind !== "operator").length);
+      setUnread(n => n + fresh.filter(m => m.kind !== "operator" || (m.instance_hash && m.instance_hash !== currentOperator.instance_hash)).length);
     }
     let courierIndex = 0;
     for (const item of fresh) {
@@ -881,7 +882,7 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
         appendDock(item);
         const target = item.to;
         if (target) {
-          showBubble(target, "you", `YOU → ${nameOf(target).toUpperCase()}`,
+          showBubble(target, "you", `${senderLabel(item)} → ${nameOf(target).toUpperCase()}`,
             messageTextWithMentions(item.text, item.mentions, nameOf),
             undefined, BUBBLE_MS.you, item.attachments);
         }
@@ -1113,7 +1114,7 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
     setPanel(null);
     setSelected("");
     setTools(false);
-    try { localStorage.setItem("hivemind.floor.layout", next); } catch { /* Session only. */ }
+    try { localStorage.setItem(layoutKey, next); } catch { /* Session only. */ }
   };
   const closePanel = () => {
     setPanel(false);
@@ -1170,7 +1171,7 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
   const filteredMessages = useMemo(() => dockHistory.filter(m =>
     (channel === "all" || (channel === "direct" ? m.to : m.mentions?.length))
     && (!thread || m.from === thread || m.to === thread || m.mentions?.includes(thread))
-    && [m.text, nameOf(m.from), m.to && nameOf(m.to), ...m.mentions?.map(nameOf) ?? []]
+    && [m.text, m.kind === "operator" ? senderLabel(m) : "", nameOf(m.from), m.to && nameOf(m.to), ...m.mentions?.map(nameOf) ?? []]
       .join(" ").toLowerCase().includes(search.trim().toLowerCase())),
     [dockHistory, channel, thread, search, nameOf, cardById]);
 
@@ -1271,6 +1272,7 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
                 changeLayout(total > 12 ? "compact" : "balanced");
               }}><ControlGlyph icon="expand"/> Fit floor</button>
             </div>
+            {currentOperator.user_hash && <small title={currentOperator.user_hash}>You #{currentOperator.user_hash.slice(0, 6).toUpperCase()} · Instance #{currentOperator.instance_hash?.slice(0, 4)}</small>}
             <small>/ Search · M Message · A Attention · F Immersive</small>
           </div>}
         </header>
@@ -1346,7 +1348,7 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
                       style={{left: composer.left, top: composer.top}} />
                   )}
                 </main>
-                {panelOpen && <FloorPanel snapshot={snapshot} history={historyRows} messages={dockHistory}
+                {panelOpen && <FloorPanel role={role} refresh={studio.refresh} snapshot={snapshot} history={historyRows} messages={dockHistory}
                   cards={cardById} selected={cardById.get(selected)} inspect={inspect} close={closePanel}
                   back={() => setSelected("")} message={choose} open={onOpenAgent} task={onOpenTask}
                   menu={handleStationMenuKey} links={links} toggleLinks={() => setLinks(!links)}/>}

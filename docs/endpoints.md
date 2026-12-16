@@ -22,6 +22,15 @@ React dashboard at `/`).
 
 ## 2. Identity, projects, and sessions
 
+The dashboard sends `X-Hivemind-Instance` (32 lowercase hexadecimal characters)
+on session creation, restoration, pairing redemption and subsequent requests.
+Session responses include `user_hash` and `instance_hash`. The former derives
+from an HttpOnly browser profile cookie and the authenticated principal. These
+labels cannot grant access. Workfloor operator messages and board post authors
+carry both hashes when available. Each dashboard page sends its own session-bound
+CSRF token with the same instance header. Clients without that header retain
+the legacy rotating CSRF token behavior.
+
 | Endpoint | Purpose |
 | --- | --- |
 | `GET/POST /v1/projects` | Create/list projects |

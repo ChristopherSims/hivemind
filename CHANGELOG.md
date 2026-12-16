@@ -7,6 +7,8 @@ describes the request/response contract, not this release.
 
 ## [Unreleased]
 
+- Distinguish dashboard profiles and open pages in shared Workfloor chat and board posts. Concurrent tabs can send independently. Edit shared agent settings in the inspector, resolve competing edits and save local notes.
+
 - Review paired phones by short ID and pairing time in the desktop dialog and disconnect them individually.
 
 - The desktop pairing dialog closes and confirms success when the server creates the phone session.

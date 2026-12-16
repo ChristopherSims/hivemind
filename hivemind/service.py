@@ -416,6 +416,8 @@ class Service:
                 raise Problem("mention_recipient_unavailable", 422)
         author = ({"kind": "agent", "agent_id": principal["agent"]}
                   if principal["agent"] else {"kind": "human", "principal_id": principal["id"]})
+        if not principal["agent"] and principal.get("user_hash"):
+            author.update(user_hash=principal["user_hash"], instance_hash=principal["instance_hash"])
         post = self.create(principal, "board_post", {
             **request.model_dump(exclude_none=True), "board_id": board_id, "project_id": project,
             "thread_id": request.thread_id or uid("thread"), "author": author,

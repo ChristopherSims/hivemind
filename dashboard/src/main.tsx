@@ -3,7 +3,7 @@ import {LayoutDashboard, MessagesSquare, Brain, Settings2, Search, Send, LogOut,
 import {TooltipProvider} from "./ui";
 import "@fontsource-variable/inter/standard.css";
 import {createRoot} from "react-dom/client";
-import {api, ApiError, setAuthorizationHandler, setCsrf} from "./api";
+import {api, ApiError, currentOperator, openBrowserSession, operatorLabel, setAuthorizationHandler, setCsrf} from "./api";
 import {PairPhone} from "./PairPhone";
 import {AppNotice} from "./AppNotice";
 import {loadTimeline} from "./timeline";
@@ -330,17 +330,10 @@ function App() {
   }, [authenticated, viewReady, accessRevoked, project, board, tab, searchText, pageDepth, pageCount]);
 
   useEffect(() => {
-    api<{csrf_token: string; role: string}>("session").then(session => {
+    if (bootstrapCredential()) return;
+    openBrowserSession().then(session => {
       setCsrf(session.csrf_token); setRole(session.role); setAuthenticated(true);
-    }).catch(() => {
-      // No cookie yet. If the server trusts this peer it will open a session without a token, and
-      // the login screen never appears -- that is the whole point of `--trust-local`. A 401 here is
-      // the normal case for a server that does not, so falling through to the form is not an error.
-      if (bootstrapCredential()) return;
-      api<{csrf_token: string; role: string}>("session", "POST", {}).then(session => {
-        setCsrf(session.csrf_token); setRole(session.role); setAuthenticated(true);
-      }).catch(() => {});
-    });
+    }).catch(() => {}); // An untrusted peer falls through to the sign-in form.
   }, []);
 
   const [pairing, setPairing] = useState(location.protocol === "https:" && location.port === "8443");
@@ -809,7 +802,7 @@ function App() {
     ? <OptimisticPost row={item} onRetry={optimistic.retry} onCancel={optimistic.cancel} renderMention={id => name(id)}/>
     : <article className="message" key={item.id}>
     <div className="message-heading"><div>{item.from ? <>{name(item.from)} <span className="arrow">→</span> @{name(item.to!)}</>
-      : item.author?.agent_id ? name(item.author.agent_id) : <strong className="human">Human</strong>}</div>
+      : item.author?.agent_id ? name(item.author.agent_id) : <strong className="human">{operatorLabel(item.author)}</strong>}</div>
       <time dateTime={item.created_at}>{new Date(item.created_at).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"})}</time></div>
     <span className={`visibility ${item.from ? "direct" : ""}`}>{item.from ? "Agent direct message" : "Shared board"}</span>
     <div className="body">{item.content.text !== undefined
@@ -883,7 +876,7 @@ function App() {
       }}>
         {projects.map(p => <option key={p.id} value={p.id}>{p.title}</option>)}</select></label>
       <span role="status" className={`connection ${connection === "Live" ? "live" : ""}`}>{connection}</span>
-      <span className="role-badge">{role}</span>
+      <span className="role-badge" title={currentOperator.user_hash}>{role}{currentOperator.user_hash && " #" + currentOperator.user_hash.slice(0, 6).toUpperCase()}</span>
       {!mobile && authenticated && !accessRevoked && project && <AgentStatusBar snapshot={studio.snapshot}
         loading={studio.loading} error={studio.error} onOpenStudio={openStudio}/>}
       {authenticated && !accessRevoked && project && <button type="button" className="header-icon-btn"

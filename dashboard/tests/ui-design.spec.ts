@@ -116,7 +116,7 @@ test("keyboard navigation, empty search recovery, and reduced motion", async ({p
   await page.getByRole("button", {name: "Agent conversations", exact: true}).click();
   await expect(page.getByRole("button", {name: "Agent conversations", exact: true})).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("button", {name: "Main board", exact: true})).not.toHaveAttribute("aria-current");
-  expect(await page.locator(".primary").evaluate(element => getComputedStyle(element).transitionDuration)).toBe("0s");
+  expect(await page.getByRole("button", {name: "Post to board"}).evaluate(element => getComputedStyle(element).transitionDuration)).toBe("0s");
 });
 
 for (const width of [390, 1280]) {

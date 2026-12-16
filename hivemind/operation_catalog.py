@@ -266,16 +266,15 @@ OPERATIONS = {
     "GET /v1/session": {
         "summary": "Read a human session CSRF token",
         "description": (
-            "For an authenticated human, admin or observer session cookie, rotate and return a fresh CSRF "
-            "token for browser mutations; bearer-only or agent principals return 401 human_session_required."),
+            "Return a CSRF token for an authenticated human session. X-Hivemind-Instance selects a "
+            "page-bound token and display-only user and instance hashes."),
         "read_only": True,
         "side_effects": (
-            "Rotates the session CSRF token in the sessions table, invalidating the previous token; "
-            "no domain resources are mutated."),
+            "Instance requests initialize a browser profile cookie if needed. Legacy requests rotate "
+            "the session's legacy CSRF token."),
         "retry_safety": (
-            "Do not retry with a stale CSRF token: each call returns a new token and invalidates the "
-            "previous one; concurrent browser mutations using the old token may fail with csrf_required "
-            "and should be retried with the new token."),
+            "Keep the same instance header when using a page token. Legacy callers must use the latest "
+            "legacy token after session restoration."),
     },
     "POST /v1/session": (
         "Open a same-origin human session",

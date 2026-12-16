@@ -231,6 +231,12 @@ is typed, and the last workspace in a data directory cannot be deleted (the API 
 
 <p align="center"><img src="docs/assets/workfloor-neon.png" alt="Neon Workfloor with four pixel-art rooms, attention alerts, recent activity and the message dock"></p>
 
+Multiple paired phones and browser tabs can use one shared floor. Chat labels distinguish
+operators by profile hash. Select a station and open **Settings & notes** to edit its
+shared display name, description and room, or save a personal note on this device.
+Edits to the same field require a choice. Paired phones retain owner permissions.
+[Shared workspace behavior](docs/dashboard-live-studio.md#shared-workspace-editing).
+
 **Select a station** to inspect a task, read state transitions or message the agent.
 Use **Activity** to find failures and heartbeat problems. Search with `Ctrl+K` or `/`.
 The layout menu switches between Balanced, Immersive and Compact. On the

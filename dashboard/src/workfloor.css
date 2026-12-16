@@ -1008,3 +1008,21 @@
     & .wf-console-dock .wf-filters input[type=search] { grid-column: 1 / -1; min-height: 40px; }
   }
 }
+
+.workfloor[data-wf-theme="neon"] .wf-neon .wf-agent-settings {
+  margin-top: 12px;
+  background: #091326;
+  border: 2px solid #334663;
+  padding: 9px;
+  overflow-wrap: anywhere;
+  & summary { cursor: pointer; font: 9px/1.8 var(--wf-font-pixel); color: var(--wf-neon); }
+  & label { display: block; margin: 10px 0; }
+  & :is(input,textarea) {
+    display: block; width: 100%; min-width: 0; box-sizing: border-box; margin-top: 4px;
+    border: 1px solid #486080; padding: 7px; font: 14px/1.4 var(--mono);
+    color: #eff5ff; background: #101d35; resize: vertical;
+  }
+  & .wf-conflict { border-left: 3px solid var(--wf-honey); padding-left: 8px; margin-bottom: 10px; }
+  & .wf-conflict p { white-space: pre-wrap; }
+  & button { margin: 3px; }
+}

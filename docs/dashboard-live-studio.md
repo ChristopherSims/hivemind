@@ -382,3 +382,30 @@ the login screen. Coverage lives in `tests/test_standalone_workfloor.py`
 (route gate, `no-store` document, `503` when the build is missing) and
 `dashboard/tests/standalone-workfloor.spec.ts` (no shell chrome, HUD title, no horizontal overflow
 at 1280x900, interval refresh, reload).
+
+## Shared workspace editing
+
+A browser profile or paired phone receives a display ID scoped to its authenticated
+principal. Each page load receives a separate instance ID. Open **Layout settings**
+on the Workfloor to see the abbreviated IDs. A message from this page shows YOU.
+A message from a different tab of the same profile shows YOU with its instance suffix.
+Other profiles show a short user hash. Older messages without an ID show Operator.
+Search the feed by hash or message. Board posts and thread replies also carry sender IDs.
+
+Open an agent station and expand **Settings & notes**. Admins can change the shared
+display name, description and room. Saving compares your original values with the
+latest revision. Changes to different fields merge. For overlapping changes, review
+both values and select **Keep mine** or **Use shared** before saving. A race during
+the final write leaves the draft available to review again. The server still
+checks permissions and revision. These fields describe the agent on the dashboard.
+They do not change runtime permissions or instructions.
+
+Personal notes use local browser storage keyed by profile hash and agent. Notes
+stay on that browser or phone. Anyone with access to the same browser profile
+can read them. Clearing site data removes them. Drafts stay in their composing
+page. Different tabs share cookies and signing out affects all tabs of that profile.
+Use different browser profiles for different people on one computer.
+
+These IDs are for attribution, not authorization. People paired to the owner still
+share owner authority, principal-level read markers and workspace history. Directing
+an operator message to a station does not make it private. Only pair trusted devices.

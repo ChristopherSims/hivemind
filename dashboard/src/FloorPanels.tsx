@@ -1,5 +1,7 @@
 import React, {useEffect, useMemo, useRef, useState} from "react";
 import {MessageSquare, MoreHorizontal, Search, X} from "lucide-react";
+import {operatorLabel} from "./api";
+import {AgentSettings} from "./AgentSettings";
 import {AgentScreenshots} from "./AgentScreenshots";
 import {ageLabel, type StudioSnapshot} from "./agent-studio";
 import {attentionReason, pixelSprite, spriteRects, roomName, WORKFLOOR_STATE_LABEL, type WorkfloorCard,
@@ -76,14 +78,14 @@ function timeline(snapshot: StudioSnapshot, history: WorkfloorHistoryRow[], mess
   for (const m of messages) {
     const dest = m.to ? cards.get(m.to)?.name ?? m.to : "floor";
     entries.push({id: m.kind === "operator" ? m.to ?? "" : m.from, at: Date.parse(m.created_at),
-      label: m.kind === "operator" ? "Message from operator" : "Message to " + dest});
+      label: m.kind === "operator" ? "Message from " + (m.user_hash ? operatorLabel(m) : "operator") : "Message to " + dest});
   }
   return entries.filter(e => cards.has(e.id) && Number.isFinite(e.at)).sort((a,b) => b.at - a.at);
 }
 
-export function FloorPanel({snapshot, history, messages, cards, selected, inspect, close, back,
+export function FloorPanel({role, refresh, snapshot, history, messages, cards, selected, inspect, close, back,
   message, open, task, menu, links, toggleLinks}: {
-  snapshot: StudioSnapshot; history: WorkfloorHistoryRow[]; messages: WorkfloorChatItem[];
+  role: string; refresh: () => void; snapshot: StudioSnapshot; history: WorkfloorHistoryRow[]; messages: WorkfloorChatItem[];
   cards: Cards; selected?: WorkfloorCard; inspect: PickAgent; close: () => void; back: () => void;
   message: PickAgent; open: PickAgent; task?: PickAgent; menu: (id: string, x: number, y: number) => void;
   links: boolean; toggleLinks: () => void;
@@ -117,6 +119,7 @@ export function FloorPanel({snapshot, history, messages, cards, selected, inspec
           menu(a.id, r.left, r.bottom);
         }}><MoreHorizontal size={16}/></button>
       </div>
+      <AgentSettings key={a.id} agent={a.id} canEdit={role === "admin"} refresh={refresh}/>
       <h3>Current task</h3>
       <b>{selected.task ?? "No title reported"}</b>
       {a.current_task && <p>{a.current_task.status} · {selected.progress === null

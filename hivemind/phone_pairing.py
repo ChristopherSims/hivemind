@@ -9,10 +9,10 @@ import ssl
 import time
 
 from fastapi import Depends, Request
-from fastapi.responses import JSONResponse
 from pydantic import Field
 
 from .capabilities import replace_routes
+from .dashboard_identity import session_response
 from .models import Model
 from .storage import Problem
 
@@ -106,7 +106,7 @@ def install(app, service, principal, command, envelope, **options):
         with store.lock:
             if not pending:
                 completed.update(pairing_id=pairing_id, issuer=issuer)
-        response = JSONResponse(envelope({"csrf_token": csrf, "role": "admin"}))
+        response = session_response(request, owner, "admin", session, csrf, envelope)
         response.set_cookie("hivemind_session", session, httponly=True, secure=True,
                             samesite="strict", max_age=PHONE_TTL)
         return response

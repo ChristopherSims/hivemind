@@ -600,6 +600,71 @@ test.describe("workfloor (isolated harness)", () => {
     await expect(page.locator(".station")).toHaveCount(12);
   }
 
+  test("profile notes stay local and independent at phone width", async ({page}) => {
+    await page.setViewportSize({width:390, height:844});
+    await stub(page);
+    let profile = "profile-a";
+    await page.route("**/v1/session", route => route.fulfill({json:{data:{user_hash:profile, instance_hash:"page"}}}));
+    const open = async () => {
+      await page.goto(HARNESS + "?identity&role=admin");
+      await page.locator('.station[data-id="agent-w1"]').click();
+      await page.getByText("Settings & notes").click();
+    };
+    await open();
+    const note = page.getByLabel("My note (this browser only)");
+    await note.fill("Personal reminder");
+    await page.getByText("Save note", {exact:true}).click();
+    await expect(page.getByText("Note saved on this device.")).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await page.screenshot({path: test.info().outputPath("note.png")});
+    profile = "profile-b";
+    await open();
+    await expect(note).toHaveValue("");
+    profile = "profile-a";
+    await open();
+    await expect(note).toHaveValue("Personal reminder");
+  });
+
+  test("shared agent edits merge disjoint changes and require a choice on overlap", async ({page}) => {
+    await stub(page);
+    await stubChat(page, chatStub([chatItem(1, {from:"operator", kind:"operator", user_hash:"abcdef123456"})]));
+    let agent = {display_name:"Ada", description:"Initial", zone:"Build", revision:1};
+    let writes = 0;
+    await page.route("**/v1/agents/agent-w1", route => {
+      if (route.request().method() === "PATCH") {
+        const body = route.request().postDataJSON();
+        expect(body.expected_revision).toBe(agent.revision);
+        writes++;
+        agent = {...body, revision: agent.revision + 1};
+      }
+      return route.fulfill({json:{data:agent}});
+    });
+    await page.goto(HARNESS + "?role=admin");
+    await expect(page.locator(".cd-line").first()).toContainText("#ABCDEF");
+    await page.locator('.station[data-id="agent-w1"]').click();
+    const panel = page.getByLabel("Agent inspector");
+    await panel.getByText("Settings & notes").click();
+    await panel.getByText("Edit shared settings").click();
+    await panel.getByLabel("Description").fill("My edit");
+    agent = {...agent, zone:"Review", revision:2};
+    await panel.getByText("Save shared settings").click();
+    await expect(panel.getByText("Shared settings saved.")).toBeVisible();
+    expect(agent.zone).toBe("Review");
+    await panel.getByText("Edit shared settings").click();
+    await panel.getByLabel("Description").fill("My second edit");
+    agent = {...agent, description:"Their edit", revision:4};
+    await panel.getByText("Save shared settings").click();
+    await expect(panel.getByText(/Shared description/)).toContainText("Their edit");
+    expect(writes).toBe(1);
+    await expect(panel.getByLabel("Description")).toHaveValue("My second edit");
+    await expect(panel.getByText("Save shared settings")).toBeDisabled();
+    await panel.getByText("Keep mine").click();
+    await page.screenshot({path: test.info().outputPath("edit.png")});
+    await panel.getByText("Save shared settings").click();
+    await expect(panel.getByText("Shared settings saved.")).toBeVisible();
+    expect(agent.description).toBe("My second edit");
+  });
+
   test("header and comms share the Activity pixel controls without clipping", async ({page}) => {
     await stub(page);
     await stubChat(page, chatStub([chatItem(1)]));

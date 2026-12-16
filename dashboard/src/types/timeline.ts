@@ -14,7 +14,7 @@ export type TimelineItem = {
   board_id?: string;
   client_post_id?: string;
   board_unread?: boolean;
-  author?: {kind: string; agent_id?: string};
+  author?: {kind: string; agent_id?: string; user_hash?: string; instance_hash?: string};
   from?: string;
   to?: string;
   thread_id: string;

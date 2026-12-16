@@ -232,6 +232,8 @@ def _workfloor_item(row, body):
         "created_at": body.get("created_at"),
         "demo": bool(body.get("demo")),
     }
+    if sender == OPERATOR and body.get("user_hash"):
+        item.update(user_hash=body["user_hash"], instance_hash=body.get("instance_hash"))
     if mentions:
         item["mentions"] = mentions
     if attachments:
@@ -305,7 +307,7 @@ def feed(store, principal, project_id, *, limit=FEED_DEFAULT_LIMIT, after=None):
 
 
 def save_message(store, project_id, owner, sender, recipient, text, *,
-                 created_at=None, demo=False, note=None, mentions=None, attachments=None):
+                 created_at=None, demo=False, note=None, mentions=None, attachments=None, operator=None):
     """Persist one ``workfloor_message`` row and return its feed item.
 
     ``mentions`` and ``attachments`` are optional keyword-only additions. When
@@ -324,6 +326,8 @@ def save_message(store, project_id, owner, sender, recipient, text, *,
         "text": text,
         "created_at": created_at or now(),
     }
+    if sender == OPERATOR and operator and operator.get("user_hash"):
+        body.update(user_hash=operator["user_hash"], instance_hash=operator["instance_hash"])
     if demo:
         body["demo"] = True
     if note:
@@ -393,7 +397,7 @@ def install(app, service, principal, command, envelope, **options):
             attachments = [_segment_dict(segment) for segment in body.attachments or []]
             if attachments:
                 _check_attachments(store, p, project_id, attachments)
-            item = save_message(store, project_id, p["id"], OPERATOR, body.to, body.text,
+            item = save_message(store, project_id, p["id"], OPERATOR, body.to, body.text, operator=p,
                                 mentions=body.mentions or None, attachments=attachments or None)
             if attachments:
                 service.claim_images(p, project_id, {"segments": attachments}, KIND, item["id"])

@@ -20,7 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 from starlette.routing import Match
 
-from . import live_state, models as m
+from . import dashboard_identity, live_state, models as m
 from . import __version__
 from .agent_activity import last_seen_at
 from .indexes import Indexes
@@ -280,9 +280,16 @@ def create_app(directory=".hivemind-data", encoder=None, workers=True, capabilit
                 (session_hash(request.cookies["hivemind_session"]), time.time())).fetchone()
             if session:
                 principal = store.db.execute("SELECT * FROM principals WHERE id=?", (session["principal"],)).fetchone()
+                page = dashboard_identity.instance(request)
+                if principal and page:
+                    principal = {**dict(principal), **dashboard_identity.identity(
+                        principal["id"], dashboard_identity.profile(request), page)}
                 if request.method not in ("GET", "HEAD", "OPTIONS"):
                     csrf = request.headers.get("x-csrf-token", "")
-                    if not secrets.compare_digest(hash_token(csrf), session["csrf_hash"]):
+                    expected = (dashboard_identity.instance_csrf(request.cookies["hivemind_session"], page)
+                                if page else session["csrf_hash"])
+                    if not secrets.compare_digest(csrf.encode() if page else hash_token(csrf).encode(),
+                                                  expected.encode()):
                         raise Problem("csrf_required", 403)
         if not principal:
             raise Problem("authentication_required", 401)
@@ -639,7 +646,7 @@ def create_app(directory=".hivemind-data", encoder=None, workers=True, capabilit
         with store.transaction():
             store.db.execute("INSERT INTO sessions VALUES(?,?,?,?)",
                              (hash_token(session), p["id"], hash_token(csrf), time.time() + 28800))
-        response = JSONResponse(envelope({"csrf_token": csrf, "role": p["role"]}))
+        response = dashboard_identity.session_response(request, p["id"], p["role"], session, csrf, envelope)
         response.set_cookie("hivemind_session", session, httponly=True, samesite="strict",
                             secure=request.url.scheme == "https", max_age=28800)
         return response
@@ -657,6 +664,9 @@ def create_app(directory=".hivemind-data", encoder=None, workers=True, capabilit
     async def restore_session(request: Request, p=Depends(principal)):
         if p["role"] not in ("admin", "human", "observer") or not request.cookies.get("hivemind_session"):
             raise Problem("human_session_required", 401)
+        if dashboard_identity.instance(request):
+            return dashboard_identity.session_response(
+                request, p["id"], p["role"], request.cookies["hivemind_session"], None, envelope)
         csrf = secrets.token_urlsafe(32)
         with store.transaction():
             store.db.execute("UPDATE sessions SET csrf_hash=? WHERE hash=?",

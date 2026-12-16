@@ -1,5 +1,5 @@
 import React, {useEffect, useMemo, useRef, useState} from "react";
-import {api, ApiError} from "./api";
+import {api, ApiError, operatorLabel, type Operator} from "./api";
 import {normalizeSnapshotCursor} from "./live-state";
 import {MentionComposer, type MentionSelection} from "./MentionComposer";
 import {MentionSendGuard} from "./MentionFeedback";
@@ -22,7 +22,7 @@ export type ThreadSegment =
   | {kind: "image"; image_id: string; alt?: string}
   | {kind: "file"; file_id: string; alt?: string}
   | {kind: "media"; media_id: string; alt?: string};
-export type ThreadAuthor = {kind: string; agent_id?: string; principal_id?: string};
+export type ThreadAuthor = Operator & {kind: string; agent_id?: string; principal_id?: string};
 export type ThreadPost = {
   id: string; revision: number; created_at: string; created_seq: number;
   board_id: string; thread_id: string; parent_post_id?: string | null;
@@ -244,7 +244,7 @@ export function ThreadPane({
   function authorNode(post: ThreadPost) {
     return post.author?.agent_id
       ? nameNode(post.author.agent_id)
-      : <strong className="human">{post.author?.kind === "agent" ? "Agent" : "Human"}</strong>;
+      : <strong className="human">{post.author?.kind === "agent" ? "Agent" : operatorLabel(post.author)}</strong>;
   }
 
   function reply(event: React.FormEvent) {

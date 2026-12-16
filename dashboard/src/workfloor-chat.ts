@@ -15,7 +15,7 @@
  * module holds pure helpers plus the polling hook so the feed rules stay unit-testable.
  */
 import {useCallback, useEffect, useRef, useState} from "react";
-import {api} from "./api";
+import {api, currentOperator, operatorLabel, type Operator} from "./api";
 
 export type WorkfloorChatKind = "operator" | "agent_chat" | "agent_message";
 
@@ -25,7 +25,7 @@ export type WorkfloorAttachment =
   | {kind: "file"; file_id: string; alt?: string}
   | {kind: "media"; media_id: string; alt?: string};
 
-export type WorkfloorChatItem = {
+export type WorkfloorChatItem = Operator & {
   id: string;
   seq: number;
   kind: WorkfloorChatKind;
@@ -97,13 +97,18 @@ export function mergeChatHistory(
  * Sender/target labels for one comms line. The caller (CommsBar) styles the arrow and
  * uppercases the labels; agent chat is labelled with the CHAT tag instead of a target.
  */
+export function senderLabel(item: WorkfloorChatItem) {
+  if (item.user_hash) return operatorLabel(item);
+  return currentOperator.user_hash ? "Operator" : "YOU";
+}
+
 export function chatLineParts(
   item: WorkfloorChatItem,
   nameOf: (agentId: string) => string,
 ): {fromLabel: string; toLabel: string; text: string} {
   if (item.kind === "operator") {
     // No target agent means the message went to the whole floor.
-    return {fromLabel: "YOU", toLabel: item.to ? nameOf(item.to) : "FLOOR", text: item.text};
+    return {fromLabel: senderLabel(item), toLabel: item.to ? nameOf(item.to) : "FLOOR", text: item.text};
   }
   if (item.kind === "agent_chat") {
     return {fromLabel: nameOf(item.from), toLabel: "CHAT", text: item.text};
