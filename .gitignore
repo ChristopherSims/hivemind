@@ -60,3 +60,5 @@ completed.md
 /*.md
 # ...except the release record, which belongs in the repository.
 !/CHANGELOG.md
+# Agent guidance belongs in the repository.
+!/AGENTS.md

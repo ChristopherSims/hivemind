@@ -221,11 +221,15 @@ is typed, and the last workspace in a data directory cannot be deleted (the API 
 
 ### Workfloor
 
-![Hivemind Workfloor in the Neon theme: the seeded Example workspace as a neon night floor with four rooms -- Build 3, Coordination 2, Review 3 and Research 4 -- each holding pixel people at desks with speech bubbles, nameplates and state-since lines](docs/assets/workfloor-neon.png)
+![Hivemind Workfloor in the Neon theme: the seeded Example workspace as a neon night floor with four rooms -- Build 3, Coordination 2, Review 3 and Research 4 -- each holding pixel people at desks with speech bubbles and two-row nameplates showing role, a progress bar or state label, and on-task time, above a comms history bar and a dock composer with + attachment and @ mention controls](docs/assets/workfloor-neon.png)
 
-*The Workfloor in the Neon theme, showing the seeded Example workspace grouped into Build,
-Coordination, Review and Research: state counts read working 4, attention 2, idle 2, offline 2,
-unknown 2.*
+*The Workfloor in the Neon theme (standalone view), showing the seeded Example workspace grouped
+into Build, Coordination, Review and Research: state counts read working 4, attention 2, idle 2,
+offline 2, unknown 2. Each station's two-row nameplate shows the status square, agent name and
+two-word role, then a self-reported progress bar or state label (`PROGRESS UNKNOWN`, `ATTENTION`,
+`IDLE`, `OFFLINE`, `UNKNOWN`) plus `ON TASK` elapsed time when known; below the state key sit the
+scrollable comms history bar and the persistent dock composer with its `+` attachment control and
+`@` mention field.*
 
 **Workfloor** (`/projects/{id}/workfloor`) is a dashboard tab that turns the existing studio
 projection into a live Neon night floor of rooms and pixel stations. Each agent's state is
@@ -281,6 +285,14 @@ which returns to the main dashboard overview (`/projects/{id}/board`).
 attach a small image with `+`, press SEND, and the message packet flies from the send button
 to the target station. The camera follows the in-flight packet, then settles where the
 `YOU -> <NAME>` bubble lands and the comms dock line updates.*
+
+![Workfloor agent-to-agent message: the whole Workfloor window, the NEXUS -> BRAM courier packet flying between the Nexus and Bram stations while the camera follows it, then landing as a FROM NEXUS bubble above Bram's station and the new NEXUS -> BRAM comms line in the dock](docs/assets/workfloor-agent-message.gif)
+
+*An agent-to-agent message (a real durable `POST /v1/messages` envelope from Nexus to Bram
+picked up by the Workfloor feed): a `NEXUS -> BRAM` courier packet flies between the two
+stations while the camera tracks it in flight. It lands as an incoming `FROM NEXUS` bubble
+above Bram's station and flashes the receiver, then the camera eases back out as the page
+scrolls to the comms dock, where the new `NEXUS -> BRAM` line is appended.*
 
 ![Workfloor demo visitor added: the whole Workfloor window, then the camera zooming into Nova's new station in Build while its spawn animation plays](docs/assets/workfloor-agent-added.gif)
 
