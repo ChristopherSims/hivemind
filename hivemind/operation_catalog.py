@@ -257,6 +257,10 @@ OPERATIONS = {
         "Create a one-time pairing code", "A local desktop admin session can authorize one phone for two minutes."),
     "POST /v1/phone-pairing/redeem": (
         "Redeem a phone pairing code", "Over HTTPS, exchange a single-use code for a secure admin session cookie."),
+    "GET /v1/phone-pairing/phones": (
+        "List paired phones", "Return active phone sessions belonging to this desktop admin, newest first."),
+    "DELETE /v1/phone-pairing/phones/{phone_id}": (
+        "Disconnect a paired phone", "End one paired session without cancelling a pending pairing code."),
     "DELETE /v1/phone-pairing": (
         "Disconnect paired phones", "A desktop admin can cancel pairing and end their paired phone sessions."),
     "GET /v1/session": {

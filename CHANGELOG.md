@@ -7,6 +7,8 @@ describes the request/response contract, not this release.
 
 ## [Unreleased]
 
+- Review paired phones by short ID and pairing time in the desktop dialog and disconnect them individually.
+
 - The desktop pairing dialog closes and confirms success when the server creates the phone session.
 
 - Opening **Pair phone** generates the QR and eight-digit pairing code immediately.

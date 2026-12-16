@@ -11,6 +11,12 @@ function localHost(value: string) {
     ? value.replace(/\.local$/i, "") + ".local" : "";
 }
 
+type Phone = {id: string; paired_at: number};
+
+function phoneLabel(phone: Phone) {
+  return "Phone " + phone.id.slice(0, 6).toUpperCase();
+}
+
 export function PairPhone() {
   const dialog = useRef<HTMLDialogElement>(null);
   const [code, setCode] = useState("");
@@ -35,6 +41,10 @@ export function PairPhone() {
   const [until, setUntil] = useState(0);
   const [seconds, setSeconds] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [phones, setPhones] = useState<Phone[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [removing, setRemoving] = useState("");
   const [notice, setNotice] = useState("");
   useEffect(() => {
     if (!code) return;
@@ -81,6 +91,30 @@ export function PairPhone() {
     return () => { controller.abort(); window.clearTimeout(timer); };
   }, [code, pairingId]);
 
+  async function loadPhones() {
+    setLoading(true);
+    setLoadFailed(false);
+    try {
+      setPhones(await api<Phone[]>("phone-pairing/phones"));
+    } catch {
+      setLoadFailed(true);
+    } finally { setLoading(false); }
+  }
+
+  async function disconnect(phone: Phone) {
+    if (!window.confirm(`Disconnect ${phoneLabel(phone)}? It will need to pair again.`)) return;
+    setRemoving(phone.id);
+    setNotice("");
+    try {
+      await api("phone-pairing/phones/" + phone.id, "DELETE");
+      setPhones(current => current.filter(item => item.id !== phone.id));
+      setNotice(`${phoneLabel(phone)} disconnected.`);
+    } catch {
+      setNotice("Could not confirm disconnection. Check the updated phone list.");
+      await loadPhones();
+    } finally { setRemoving(""); }
+  }
+
   async function manage(revoke: boolean) {
     setConfirmed(false);
     setBusy(true);
@@ -89,6 +123,8 @@ export function PairPhone() {
     try {
       if (revoke) {
         const result = await api<{disconnected: number}>("phone-pairing", "DELETE");
+        setPhones([]);
+        setLoadFailed(false);
         setNotice(`Disconnected phones: ${result.disconnected}. Pending code cancelled.`);
       } else {
         const result = await api<{pairing_id: string; code: string; expires_in: number; fingerprint?: string; host?: string}>("phone-pairing", "POST", {});
@@ -106,7 +142,8 @@ export function PairPhone() {
 
   return <>
     <button className="header-icon-btn" title="Pair phone" aria-label="Pair phone"
-      disabled={busy} onClick={() => {
+      disabled={busy || loading || !!removing} onClick={() => {
+        void loadPhones();
         dialog.current?.showModal();
         void manage(false);
       }}><Smartphone className="ui-icon"/><span>Pair phone</span></button>
@@ -126,10 +163,21 @@ export function PairPhone() {
             onChange={event => setAddress(event.target.value)}/></label>
         </details> : <p>QR pairing needs the mobile HTTPS proxy. Use the code or check Compose.</p>}
       </div>}
+      <section className="paired-phones" aria-label="Paired phones">
+        <h3>Paired phones</h3>
+        {loading ? <p>Loading phones...</p> : loadFailed
+          ? <p>Could not load phones. <button onClick={() => void loadPhones()}>Retry</button></p>
+          : !phones.length ? <p>No paired phones.</p>
+          : <ul>{phones.map(phone => <li key={phone.id}>
+              <span>{phoneLabel(phone)}<small>Paired {new Date(phone.paired_at * 1000).toLocaleString()}</small></span>
+              <button disabled={busy || !!removing} aria-label={`Disconnect ${phoneLabel(phone)}`}
+                onClick={() => void disconnect(phone)}>{removing === phone.id ? "Disconnecting..." : "Disconnect"}</button>
+            </li>)}</ul>}
+      </section>
       {notice && <p role="status">{notice}</p>}
       <button disabled={busy} className="primary" onClick={() => void manage(false)}>
         {busy ? "Working..." : code ? "Replace code" : "Generate code"}</button>
-      <button disabled={busy} onClick={() => {
+      <button disabled={busy || loading || !!removing || (!loadFailed && !phones.length)} onClick={() => {
         if (window.confirm("Disconnect all paired phones and cancel any pending code?")) void manage(true);
       }}>Disconnect all phones</button>
       <button onClick={() => dialog.current?.close()}>Close</button>

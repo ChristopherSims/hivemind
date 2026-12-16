@@ -111,6 +111,31 @@ def install(app, service, principal, command, envelope, **options):
                             samesite="strict", max_age=PHONE_TTL)
         return response
 
+    def phones(owner):
+        # Derive a separate public identifier so legacy sessions need no migration.
+        rows = store.db.execute(
+            "SELECT hash, expires FROM sessions WHERE principal=? AND hash LIKE 'phone:%' "
+            "AND expires>? ORDER BY expires DESC", (owner, time.time()))
+        for row in rows:
+            yield hash_token("pairing-id:" + row["hash"])[:32], row
+
+    @app.get("/v1/phone-pairing/phones")
+    async def list_phones(request: Request, p=Depends(principal)):
+        desktop(request, p)
+        with store.lock:
+            return envelope([{"id": key, "paired_at": row["expires"] - PHONE_TTL}
+                             for key, row in phones(p["id"])])
+
+    @app.delete("/v1/phone-pairing/phones/{phone_id}")
+    async def disconnect_phone(phone_id: str, request: Request, p=Depends(principal)):
+        desktop(request, p)
+        with store.transaction():
+            target = next((row["hash"] for key, row in phones(p["id"]) if key == phone_id), None)
+            if target is None:
+                raise Problem("paired_phone_not_found", 404)
+            store.db.execute("DELETE FROM sessions WHERE principal=? AND hash=?", (p["id"], target))
+        return envelope({"disconnected": 1})
+
     @app.delete("/v1/phone-pairing")
     async def disconnect(request: Request, p=Depends(principal)):
         desktop(request, p)

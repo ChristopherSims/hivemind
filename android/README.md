@@ -42,8 +42,10 @@ browser or network blocks discovery, expand **Help the phone find this computer*
 and enter the host LAN IP on the desktop to update the QR. If camera access is
 unavailable, enter the server IP and eight-digit code on the phone instead.
 
-If you lose a phone, select **Pair phone** then **Disconnect all phones** on
-the desktop. This also cancels pending codes. Previously displayed data may
+On the desktop, **Pair phone** lists unexpired phone sessions with a short
+ID and local pairing time, newest first. Select **Disconnect** beside a session
+and confirm to revoke only that pairing. If you cannot identify a lost phone,
+use **Disconnect all phones**. This also cancels pending codes. Previously displayed data may
 remain on the device. Protect the phone with a screen lock.
 
 The app accepts the internal service certificate for `hivemind.home.arpa`

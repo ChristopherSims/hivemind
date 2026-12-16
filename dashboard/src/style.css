@@ -474,3 +474,12 @@ aside { padding: 24px 16px; border-right: 1px solid var(--hairline); overflow: a
   box-shadow: var(--shadow-popover);
 }
 .phone-paired svg { color: var(--success, #27b57a); }
+
+.paired-phones { border-top: 1px solid var(--hairline); padding-top: 14px; margin-top: 16px; }
+.paired-phones h3 { margin: 0; font-size: 15px; }
+.paired-phones ul { overflow-y: auto; max-height: 150px; padding: 0; margin: 6px 0; }
+.paired-phones li { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 8px 0; flex-wrap: wrap; }
+.paired-phones li + li { border-top: 1px solid var(--hairline); }
+.paired-phones small { display: block; margin-top: 4px; color: var(--muted); }
+.paired-phones button { margin: 0; }
+.paired-phones p { font-size: 13px; margin: 8px 0; }

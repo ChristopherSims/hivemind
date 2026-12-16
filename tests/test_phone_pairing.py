@@ -1,3 +1,5 @@
+from contextlib import closing
+
 from fastapi.testclient import TestClient
 
 from hivemind.api import create_app
@@ -56,8 +58,27 @@ def test_phone_pairing(tmp_path, monkeypatch):
         assert phone.get(path).status_code == 403
         assert phone.post(path).status_code == 403
         assert phone.delete(path).status_code == 403
+        phones = path + "/phones"
+        assert phone.get(phones).status_code == 403
+        first = desktop.get(phones).json()["data"][0]
+        assert set(first) == {"id", "paired_at"}
+        with closing(TestClient(app, base_url="https://192.168.0.5:8443", client=("192.0.2.2", 1235))) as other:
+            assert other.post(path + "/redeem", json={"code": issue()}).status_code == 200
+            second, original = desktop.get(phones).json()["data"]
+            assert original == first and second["id"] != first["id"]
+            issue()
+            target = phones + "/" + second["id"]
+            assert phone.delete(target).status_code == 403
+            assert desktop.delete(target, headers={"X-CSRF-Token": "wrong"}).status_code == 403
+            assert desktop.delete(target).status_code == 200
+            assert desktop.delete(target).status_code == 404
+            assert status()["status"] == "pending"
+            assert other.get("/v1/session").status_code == 401
+            assert phone.get("/v1/session").status_code == 200
+            assert desktop.get(phones).json()["data"] == [first]
         assert desktop.delete(path).json()["data"]["disconnected"] == 1
         assert status()["status"] == "inactive"
+        assert desktop.get(phones).json()["data"] == []
         assert phone.get("/v1/session").status_code == 401
         code = issue()
         assert desktop.delete("/v1/session").status_code == 200

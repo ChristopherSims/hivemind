@@ -76,3 +76,44 @@ test("desktop pairing and phone login handle replacement, failure and restore", 
   await expect(page.getByRole("button", {name:"Pair phone"})).toHaveCount(0);
   expect(errors).toEqual([]);
 });
+
+test("disconnect one paired phone without changing the active code", async ({page}) => {
+  await page.setViewportSize({width: 1280, height: 900});
+  let fail = true;
+  const phones = [{id: "012abc123", paired_at: 1775000000}, {id: "456def789", paired_at: 1774000000}];
+  await page.route("**/*", route => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname;
+    if (!path.startsWith("/v1/")) {
+      return route.fulfill({path: resolve("dist", path === "/" ? "index.html" : path.slice(1))});
+    }
+    if (path === "/v1/session") return route.fulfill({json: {data: {role:"admin", csrf_token:"fixture"}}});
+    if (path === "/v1/phone-pairing/phones") return route.fulfill({json: {data: phones}});
+    if (path === "/v1/phone-pairing/phones/012abc123" && req.method() === "DELETE") {
+      if (fail) { fail = false; return route.fulfill({status: 503, json: {}}); }
+      phones.shift();
+      return route.fulfill({json: {data: {disconnected: 1}}});
+    }
+    if (path === "/v1/phone-pairing") return route.fulfill({json: {data: {
+      pairing_id: "current", status: "pending", code: "01234567", expires_in: 120,
+      host: "192.168.1.20", fingerprint: "A".repeat(43) + "=",
+    }}});
+    return route.fulfill({json: {data: []}});
+  });
+  await page.goto("http://127.0.0.1:8765/");
+  await page.getByRole("button", {name:"Pair phone"}).click();
+  const remove = page.getByRole("button", {name:"Disconnect Phone 012ABC"});
+  await expect(remove).toBeEnabled();
+  await page.screenshot({path: test.info().outputPath("phones.png")});
+  page.once("dialog", dialog => dialog.dismiss());
+  await remove.click();
+  expect(fail).toBe(true);
+  page.on("dialog", dialog => dialog.accept());
+  await remove.click();
+  await expect(page.getByText(/Could not confirm disconnection/)).toBeVisible();
+  await remove.click();
+  await expect(remove).toHaveCount(0);
+  await expect(page.getByText("Phone 012ABC disconnected.")).toBeVisible();
+  await expect(page.getByRole("button", {name:"Disconnect Phone 456DEF"})).toBeEnabled();
+  await expect(page.getByText("01234567")).toBeVisible();
+});

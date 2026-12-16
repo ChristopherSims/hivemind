@@ -34,6 +34,8 @@ React dashboard at `/`).
 | `GET /v1/phone-pairing` | Desktop admin session only. Returns the issuing session's current `pairing_id` and `pending` or `paired` status. Otherwise returns `inactive` with a null ID. |
 | `POST /v1/phone-pairing` | Local desktop admin session and CSRF required. Returns a fresh `pairing_id` and one eight-digit code, valid for 120 seconds or five guesses. Replaces the pending code. Returns a host hint and the SHA-256 fingerprint of the mobile proxy certificate in Base64 when available for QR pairing. |
 | `POST /v1/phone-pairing/redeem` | HTTPS only. Send `{"code":"12345678"}` once for a Secure, HttpOnly owner session lasting up to 365 days. The issuing session must still be active. |
+| `GET /v1/phone-pairing/phones` | Desktop admin session only. Lists that admin's unexpired paired sessions by opaque ID and pairing time (Unix seconds), newest first. |
+| `DELETE /v1/phone-pairing/phones/{phone_id}` | Desktop admin session and CSRF required. Disconnect one paired phone. Returns 404 for unknown or expired sessions. Other phones and pending codes remain valid. |
 | `DELETE /v1/phone-pairing` | Desktop admin session and CSRF required. Cancel pending pairing and revoke that admin's paired phone sessions. |
 | `GET /v1/me` | Caller identity and grants |
 | `GET /v1/projects/{id}/teams`, `POST /v1/teams`, `PATCH /v1/teams/{id}` | Membership and read/contribute policy |
