@@ -7,6 +7,8 @@ describes the request/response contract, not this release.
 
 ## [Unreleased]
 
+- Opening **Pair phone** generates the QR and eight-digit pairing code immediately.
+
 - Scan the desktop pairing QR in Android to connect without typing the server IP or code. The eight-digit code remains available alongside the QR.
 
 - Pair Android with a one-time desktop code and reconnect automatically on launch. Desktop admins can disconnect paired phones.

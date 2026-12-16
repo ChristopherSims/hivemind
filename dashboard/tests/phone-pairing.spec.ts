@@ -3,6 +3,7 @@ import {resolve} from "node:path";
 
 test("desktop pairing and phone login handle replacement, failure and restore", async ({page}) => {
   let paired = false;
+  let requests = 0;
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
   await page.route("**/*", route => {
@@ -14,7 +15,9 @@ test("desktop pairing and phone login handle replacement, failure and restore", 
       return route.fulfill({path: resolve("dist", path === "/" ? "index.html" : path.slice(1))});
     }
     if (path === "/v1/phone-pairing") {
-      return route.fulfill({json: {data: {code: "01234567", expires_in: 120, host: "192.168.1.20", fingerprint: "A".repeat(43) + "="}}});
+      requests++;
+      if (requests === 3) return route.fulfill({status: 503, json: {}});
+      return route.fulfill({json: {data: {code: requests === 2 ? "23456789" : "01234567", expires_in: 120, host: "192.168.1.20", fingerprint: "A".repeat(43) + "="}}});
     }
     if (path === "/v1/phone-pairing/redeem") {
       paired = request.postDataJSON().code === "01234567";
@@ -31,10 +34,19 @@ test("desktop pairing and phone login handle replacement, failure and restore", 
     if (width === 1280) {
       await page.goto("http://127.0.0.1:8765/");
       await page.getByRole("button", {name: "Pair phone"}).click();
-      await page.getByText("Generate code").click();
+
       await expect(page.getByText("01234567")).toBeVisible();
       await expect(page.locator(".pair-phone svg")).toBeVisible();
+      expect(requests).toBe(1);
       await page.getByText("Replace code").click();
+      await expect(page.getByText("23456789")).toBeVisible();
+      await page.getByRole("button", {name: "Close", exact: true}).click();
+      await page.getByRole("button", {name: "Pair phone"}).click();
+      await expect(page.getByText(/Could not update phone access/)).toBeVisible();
+      await expect(page.locator(".pair-phone svg")).toHaveCount(0);
+      await page.getByText("Generate code").click();
+      await expect(page.locator(".pair-phone svg")).toBeVisible();
+      expect(requests).toBe(4);
       await expect(page.getByText("01234567")).toBeVisible();
     } else {
       await page.goto("https://192.168.1.20:8443/");

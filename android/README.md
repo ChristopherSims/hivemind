@@ -24,8 +24,8 @@ volume across restarts.
 ## Connect the phone
 
 1. Install the APK and open Hivemind. No certificate installation is required.
-2. Open http://127.0.0.1:8765 on the Docker host. Select **Pair phone**,
-   then **Generate code**. Keep the QR and eight digits private. Both grant
+2. Open http://127.0.0.1:8765 on the Docker host. Select **Pair phone**
+   to display both codes. Keep the QR and eight digits private. Both grant
    owner access and expire together after two minutes or one successful pairing.
 3. On the same trusted Wi-Fi, tap **Scan pairing QR code** in Hivemind, allow
    camera access and point at the QR. The app checks the server certificate

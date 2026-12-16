@@ -848,7 +848,7 @@ function App() {
         inputMode={pairing ? "numeric" : undefined} maxLength={pairing ? 8 : undefined}
         pattern={pairing ? "[0-9]{8}" : undefined} value={token} onChange={e => setToken(e.target.value)}/>
       <button className="primary" disabled={loggingIn || !token.trim()}>{loggingIn ? "Opening workspace…" : pairing ? "Pair and open" : "Open workspace"}</button></form>
-    {pairing ? <p>On your desktop, select <b>Pair phone</b> and then <b>Generate code</b>.</p>
+    {pairing ? <p>On your desktop, select <b>Pair phone</b>.</p>
       : <p className="muted">Use the token from your private owner credential file. It stays out of URLs and browser storage.</p>}
     {location.protocol === "https:" && <button disabled={loggingIn} onClick={() => {
       setPairing(!pairing); setToken(""); setError("");

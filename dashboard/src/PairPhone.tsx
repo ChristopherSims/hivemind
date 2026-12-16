@@ -53,6 +53,7 @@ export function PairPhone() {
         setNotice(`Disconnected phones: ${result.disconnected}. Pending code cancelled.`);
       } else {
         const result = await api<{code: string; expires_in: number; fingerprint?: string; host?: string}>("phone-pairing", "POST", {});
+        if (!dialog.current?.open) return;
         setFingerprint(result.fingerprint || "");
         setHosts([localHost(result.host || "")]);
         setUntil(Date.now() + result.expires_in * 1000);
@@ -65,7 +66,10 @@ export function PairPhone() {
 
   return <>
     <button className="header-icon-btn" title="Pair phone" aria-label="Pair phone"
-      onClick={() => dialog.current?.showModal()}><Smartphone className="ui-icon"/><span>Pair phone</span></button>
+      disabled={busy} onClick={() => {
+        dialog.current?.showModal();
+        void manage(false);
+      }}><Smartphone className="ui-icon"/><span>Pair phone</span></button>
     <dialog className="pair-phone" ref={dialog} aria-label="Pair phone" onClose={() => {setCode(""); setNotice("");}}>
       <h2>Pair phone</h2>
       <p>Scan with the Hivemind Android app or enter the code manually. Pairing grants owner access for up to one year.</p>
@@ -81,7 +85,7 @@ export function PairPhone() {
       </div>}
       {notice && <p role="status">{notice}</p>}
       <button disabled={busy} className="primary" onClick={() => void manage(false)}>
-        {code ? "Replace code" : "Generate code"}</button>
+        {busy ? "Working..." : code ? "Replace code" : "Generate code"}</button>
       <button disabled={busy} onClick={() => {
         if (window.confirm("Disconnect all paired phones and cancel any pending code?")) void manage(true);
       }}>Disconnect all phones</button>
