@@ -8,6 +8,14 @@ const url = "http://127.0.0.1:5208";
 const cursor = "a".repeat(64);
 let server: ChildProcess | undefined;
 
+async function openAgent(page: Page, name: string) {
+  await page.getByRole("button", {name: "Open command palette"}).click();
+  const palette = page.getByRole("dialog", {name: "Command palette"});
+  await palette.getByLabel("Filter commands").fill(name);
+  await palette.getByText(name, {exact: true}).click();
+  await expect(page.getByRole("button", {name: `Close ${name} tab`})).toBeVisible();
+}
+
 test.beforeAll(async () => {
   server = spawn(process.execPath, [resolve(root, "node_modules/vite/bin/vite.js"),
     "--host", "127.0.0.1", "--port", "5208", "--strictPort"], {cwd: root, stdio: "ignore"});
@@ -107,7 +115,7 @@ test("main composer retries an ambiguous post with the original body and idempot
 test("agent tab prefill remains optional and preserves the shared audience and draft", async ({page}) => {
   let writes = 0;
   await setup(page, async route => { writes++; await route.abort(); });
-  await page.locator(".roster-card .agent-name").click();
+  await openAgent(page, "Synthetic worker");
   const composer = page.locator("form.composer");
   await composer.getByRole("textbox").fill("Unsent synthetic draft");
   const prefill = composer.getByRole("group", {name: "Agent mention prefill for Synthetic worker"});
@@ -146,7 +154,7 @@ test("offline feedback uses the accepted post's canonical notification receipt",
       content: payload.content, client_post_id: payload.client_post_id}}});
   }, [{agent_id: "agent-1", agent_display_name: "Synthetic worker", notification_id: "notification-1",
     state: "queued", presence: "offline", created_at: "2026-01-01T00:00:00Z", expires_at: null}]);
-  await page.locator(".roster-card .agent-name").click();
+  await openAgent(page, "Synthetic worker");
   const composer = page.locator("form.composer");
   const prefill = composer.getByRole("group", {name: "Agent mention prefill for Synthetic worker"});
   await prefill.getByRole("checkbox").check();

@@ -15,9 +15,17 @@ async function login(page: Page, human = false) {
   return data;
 }
 
+async function openAgent(page: Page, name: string) {
+  await page.getByRole("button", {name: "Open command palette"}).click();
+  const palette = page.getByRole("dialog", {name: "Command palette"});
+  await palette.getByLabel("Filter commands").fill(name);
+  await palette.getByText(name, {exact: true}).click();
+  await expect(page.getByRole("button", {name: `Close ${name} tab`})).toBeVisible();
+}
+
 test("default board, in-page agent tabs, recipients, and unchanged delivery state", async ({page, request}) => {
   const data = await login(page);
-  await page.locator(".roster-card").getByRole("button", {name: "Oh my Pi worker", exact: true}).click();
+  await openAgent(page, "Oh my Pi worker");
   await expect(page.getByText("Can you confirm the navigation breakpoint?")).toBeVisible();
   const originalMessage = page.locator(".message").filter({hasText: "Can you confirm the navigation breakpoint?"});
   await expect(originalMessage.locator(".message-heading")).toContainText("Oh my Pi worker");
@@ -28,7 +36,14 @@ test("default board, in-page agent tabs, recipients, and unchanged delivery stat
   const response = await request.get(`/v1/agents/${data.agents[0].id}/inbox?project_id=${data.project_id}`,
     {headers: {Authorization: `Bearer ${data.token}`}});
   expect((await response.json()).data[0].state).toBe("available");
-  expect(await page.locator(".roster-card .agent-name.teal").count()).toBe(3);
+  // All three seeded agents are still reachable; the status sheet lists each one.
+  const bar = page.getByTestId("agent-status-bar");
+  await bar.getByRole("button", {name: "Agent status"}).click();
+  const panel = page.getByTestId("agent-status-panel");
+  await expect(panel.locator("[data-agent]")).toHaveCount(3);
+  await expect(panel).toContainText("3 registered");
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
 });
 
 test("keyboard mention, shared post, public reply, and live update", async ({page, request}) => {
@@ -66,18 +81,21 @@ test("private conversations stay out of human board access, and HTML remains tex
 
 test("only the leased Nexus receives gold and crown, release restores base color", async ({page, request}) => {
   const data = await login(page);
+  for (const agent of data.agents) await openAgent(page, agent.display_name);
+  await expect(page.locator(".tabs .agent-tab.teal")).toHaveCount(3);
   const headers = {Authorization: `Bearer ${data.token}`, "Idempotency-Key": crypto.randomUUID()};
   const runs = (await (await request.get(`/v1/ledger?project_id=${data.project_id}`, {headers})).json()).data.runs;
   const coordinator = data.agents[2];
   const run = runs.find((r: {agent_id: string}) => r.agent_id === coordinator.id);
   await request.post(`/v1/projects/${data.project_id}/nexus:acquire`, {headers,
     data: {agent_id: coordinator.id, run_id: run.id}});
-  await expect(page.locator(".roster-card .nexus")).toHaveCount(1);
+  await expect(page.locator(".tabs .agent-tab.nexus")).toHaveCount(1);
   await expect(page.getByRole("button", {name: "Coordinator, Nexus, main coordinator"})).toBeVisible();
+  await expect(page.locator(".tabs .agent-tab.teal")).toHaveCount(2);
   await request.post(`/v1/projects/${data.project_id}/nexus:release`,
     {headers: {...headers, "Idempotency-Key": crypto.randomUUID()}, data:{}});
-  await expect(page.locator(".roster-card .nexus")).toHaveCount(0);
-  await expect(page.locator(".roster-card .agent-name.teal")).toHaveCount(3);
+  await expect(page.locator(".tabs .agent-tab.nexus")).toHaveCount(0);
+  await expect(page.locator(".tabs .agent-tab.teal")).toHaveCount(3);
 });
 
 test("mobile layout and SPA deep-link refresh", async ({page}) => {

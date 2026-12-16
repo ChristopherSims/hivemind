@@ -1,0 +1,32 @@
+{
+  "additionalProperties": false,
+  "description": "Agent quick-say body: to null is agent chat, a target is agent to agent.",
+  "properties": {
+    "text": {
+      "maxLength": 280,
+      "minLength": 1,
+      "title": "Text",
+      "type": "string"
+    },
+    "to": {
+      "anyOf": [
+        {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "To"
+    }
+  },
+  "required": [
+    "text"
+  ],
+  "title": "WorkfloorAgentMessage",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

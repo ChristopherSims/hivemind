@@ -1,0 +1,537 @@
+/* Workfloor messaging styles: comms history bar + tooltip, right-click context menu,
+   honey composer bubble, chat bubbles, courier packet and the FX layer.
+
+   Ported from sketches/workfloor/28-neon-messaging-comms-clear-outside.html (the approved
+   visual contract). Every selector is scoped under .workfloor[data-wf-theme="neon"]
+   .wf-neon so the short class names (.ctx, .composer, ...) never leak into the rest of the
+   dashboard -- the board already has a `.composer` class of its own.
+
+   Keyframes are renamed with the wf-chat- prefix to avoid collisions. The Workfloor's
+   reduced-motion rule in workfloor.css disables every animation/transition under
+   .workfloor with !important, so the effects here follow it automatically. */
+
+/* ---------- local variables (reuse workfloor.css vars when present, sketch hexes otherwise) ---------- */
+.workfloor[data-wf-theme="neon"] .wf-neon {
+  --wf-fp: var(--wf-font-pixel, "Press Start 2P", ui-monospace, monospace);
+  --wf-ft: var(--wf-font-terminal, "VT323", ui-monospace, monospace);
+  --wf-honey: #f2cc8f;
+  --wf-cream: #f2ead8;
+  --wf-chat-ink: #101528;
+  --wf-chat-outline: #0a0f1e;
+}
+
+/* The Neon tree sets box-sizing: border-box in workfloor.css; repeat it for the messaging
+   pieces so they lay out identically when this stylesheet is loaded alone (harness). */
+.workfloor[data-wf-theme="neon"] .wf-neon .comms-dock,
+.workfloor[data-wf-theme="neon"] .wf-neon .comms-dock *,
+.workfloor[data-wf-theme="neon"] .wf-neon .comms-tip,
+.workfloor[data-wf-theme="neon"] .wf-neon .ctx,
+.workfloor[data-wf-theme="neon"] .wf-neon .ctx *,
+.workfloor[data-wf-theme="neon"] .wf-neon .composer,
+.workfloor[data-wf-theme="neon"] .wf-neon .composer *,
+.workfloor[data-wf-theme="neon"] .wf-neon .fx-packet,
+.workfloor[data-wf-theme="neon"] .wf-neon .fx-packet *,
+.workfloor[data-wf-theme="neon"] .wf-neon .fx-inc,
+.workfloor[data-wf-theme="neon"] .wf-neon .fx-inc * {
+  box-sizing: border-box;
+}
+
+@keyframes wf-chat-blink {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: .12; }
+}
+@keyframes wf-chat-tickin {
+  0% { transform: translateX(-10px); opacity: 0; }
+  100% { transform: none; opacity: 1; }
+}
+@keyframes wf-chat-plateflash {
+  0%, 49% { background: #f2cc8f; color: #221a0c; }
+  50%, 100% { background: var(--wf-plate, #101838); color: var(--wf-cream, #f2ead8); }
+}
+@keyframes wf-chat-hop {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-7px); }
+}
+@keyframes wf-chat-sendpulse {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+
+/* ---------- comms history bar (sits in flow under the floor window) ---------- */
+.workfloor[data-wf-theme="neon"] .wf-neon .comms-dock {
+  position: relative;
+  display: block;
+  margin: 12px 0 42px;
+  padding: 9px 12px 10px;
+  background: linear-gradient(180deg, #0c142b, #070c1a);
+  border: 3px solid #04070f;
+  box-shadow: 4px 4px 0 #03060e;
+  transition: border-color .18s linear, box-shadow .18s linear;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .comms-dock.flash {
+  border-color: var(--wf-honey);
+  box-shadow: 4px 4px 0 #6a4d22, 0 0 22px #f2cc8f40;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .comms-dock .cd-scroll {
+  position: relative;
+  display: flex;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .comms-dock .cd-lines {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-height: 148px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  padding: 0 6px 0 0;
+  scrollbar-width: thin;
+  scrollbar-color: var(--wf-honey) #0a1024;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .comms-dock .cd-lines:focus-visible {
+  outline: 3px solid var(--wf-honey);
+  outline-offset: 2px;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .comms-dock .cd-lines::-webkit-scrollbar { width: 12px; }
+.workfloor[data-wf-theme="neon"] .wf-neon .comms-dock .cd-lines::-webkit-scrollbar-track {
+  background: #0a1024;
+  border: 2px solid #05070f;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .comms-dock .cd-lines::-webkit-scrollbar-thumb {
+  background: var(--wf-honey);
+  border: 2px solid #05070f;
+  box-shadow: inset -2px -2px 0 #b98d4f, 0 0 8px #f2cc8f66;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .comms-dock .cd-lines::-webkit-scrollbar-thumb:hover {
+  background: #ffe1a8;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .comms-dock .cd-jump {
+  position: absolute;
+  right: 18px;
+  bottom: 8px;
+  z-index: 2;
+  font-family: var(--wf-fp);
+  font-size: 7px;
+  letter-spacing: .03em;
+  padding: 5px 7px;
+  background: var(--wf-honey);
+  color: #221a0c;
+  border: 2px solid #05070f;
+  box-shadow: 2px 2px 0 #03060e, 0 0 12px #f2cc8f66;
+  cursor: pointer;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .comms-dock .cd-jump[hidden] { display: none; }
+.workfloor[data-wf-theme="neon"] .wf-neon .comms-dock .cd-jump.new {
+  animation: wf-chat-blink 1s steps(2, end) infinite;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .comms-dock .cd-line {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--wf-ft);
+  font-size: 19px;
+  line-height: 1.05;
+  color: #a9b8c4;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .comms-dock .cd-line.latest {
+  color: #fff4dd;
+  text-shadow: 0 0 9px #f2cc8f4d;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .comms-dock .cd-line.new {
+  animation: wf-chat-tickin .26s steps(3, end);
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .comms-dock .cd-line .tdot {
+  display: block;
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border: 2px solid #04070f;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .comms-dock .cd-line .fromto {
+  flex: none;
+  font-family: var(--wf-fp);
+  font-size: 8px;
+  letter-spacing: .02em;
+  color: var(--wf-cream);
+  white-space: nowrap;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .comms-dock .cd-line .fromto .arr {
+  color: var(--wf-honey);
+  margin: 0 2px;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .comms-dock .cd-line .fromto .sep {
+  color: #6f8098;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .comms-dock .cd-line .msg {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .comms-dock .cd-line .stamp {
+  flex: none;
+  margin-left: auto;
+  font-family: var(--wf-fp);
+  font-size: 7px;
+  color: #5f7187;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .comms-dock .cd-empty {
+  flex: none;
+  font-family: var(--wf-fp);
+  font-size: 8px;
+  letter-spacing: .03em;
+  color: #5f7187;
+  padding: 6px 0;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .comms-dock .cd-clear {
+  position: absolute;
+  left: auto;
+  right: 0;
+  top: calc(100% + 7px);
+  bottom: auto;
+  z-index: 3;
+  font-family: var(--wf-fp);
+  font-size: 7px;
+  letter-spacing: .03em;
+  padding: 6px 8px;
+  background: #121c33;
+  color: #a9b8c4;
+  border: 2px solid #050912;
+  box-shadow: 2px 2px 0 #03060e;
+  cursor: pointer;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .comms-dock .cd-clear:hover {
+  background: #1a2747;
+  color: var(--wf-cream);
+}
+
+/* tooltip under the message history */
+.workfloor[data-wf-theme="neon"] .wf-neon .comms-tip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  margin: 12px 0 0 8px;
+  padding: 5px 9px;
+  background: #0a1124;
+  border: 2px solid #04070f;
+  box-shadow: 2px 2px 0 #03060e;
+  font-family: var(--wf-ft);
+  font-size: 16px;
+  line-height: 1;
+  color: #8fa3b1;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .comms-tip::before {
+  content: "";
+  position: absolute;
+  left: 18px;
+  top: -8px;
+  width: 12px;
+  height: 8px;
+  background: #0a1124;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+
+/* ---------- FX layer (parent positions it inside .map) ---------- */
+.workfloor[data-wf-theme="neon"] .wf-neon .wf-fx-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 9;
+  pointer-events: none;
+}
+
+/* courier packet: pixel envelope pill that arcs from sender to receiver */
+.workfloor[data-wf-theme="neon"] .wf-neon .fx-packet {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 12;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 200px;
+  padding: 3px 6px;
+  background: #f2ead8;
+  color: var(--wf-chat-ink);
+  border: 3px solid var(--wf-chat-outline);
+  box-shadow: 0 0 12px rgba(242, 204, 143, .8), 3px 3px 0 rgba(3, 6, 14, .6);
+  font-family: var(--wf-ft);
+  font-size: 15px;
+  line-height: 1;
+  white-space: nowrap;
+  /* Centred on its left/top point (the sketch's translate(-50%,-50%) in place()); inline
+     rotate/scale compose with it. */
+  translate: -50% -50%;
+  transform-origin: 50% 100%;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .fx-packet .pxenv {
+  display: block;
+  width: 20px;
+  height: 14px;
+  flex: none;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .fx-packet .pkv {
+  font-family: var(--wf-fp);
+  font-size: 7px;
+  color: #6a4d22;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .fx-packet::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -7px;
+  margin-left: -4px;
+  width: 8px;
+  height: 6px;
+  background: var(--wf-chat-outline);
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+
+/* incoming / operator / agent-chat bubble that lands above the receiver */
+.workfloor[data-wf-theme="neon"] .wf-neon .fx-inc {
+  position: absolute;
+  z-index: 13;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-width: 230px;
+  padding: 5px 7px;
+  background: #f2ead8;
+  color: var(--wf-chat-ink);
+  border: 3px solid var(--pc, #7aa2ff);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--pc, #7aa2ff) 70%, transparent),
+    3px 3px 0 rgba(3, 6, 14, .6);
+  font-family: var(--wf-ft);
+  font-size: 16px;
+  line-height: 1.02;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .fx-inc .ifrom {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--wf-fp);
+  font-size: 7px;
+  letter-spacing: .03em;
+  color: #2a3a55;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .fx-inc .ifrom i {
+  display: block;
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border: 2px solid var(--wf-chat-outline);
+  background: var(--pc, #7aa2ff);
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .fx-inc .itext { display: block; }
+.workfloor[data-wf-theme="neon"] .wf-neon .fx-inc::after {
+  content: "";
+  position: absolute;
+  left: 16px;
+  bottom: -8px;
+  width: 10px;
+  height: 8px;
+  background: var(--pc, #7aa2ff);
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .fx-inc.you {
+  border-color: #f2cc8f;
+  --pc: #f2cc8f;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .fx-inc.chat {
+  border-color: #7ff0a8;
+  --pc: #7ff0a8;
+}
+
+/* station helper classes the parent adds while a message is in flight / landing */
+.workfloor[data-wf-theme="neon"] .wf-neon .station.fx-incoming .bub-slot > .bubble,
+.workfloor[data-wf-theme="neon"] .wf-neon .station.fx-incoming .bub-slot > .zzz {
+  visibility: hidden;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .station.fx-flash .plate {
+  animation: wf-chat-plateflash .9s steps(2, end) 2;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .station.fx-flash .stage {
+  animation: wf-chat-hop .32s steps(2, end) 2;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .station.fx-send .stage {
+  animation: wf-chat-sendpulse .3s steps(2, end) 2;
+}
+
+/* ---------- context menu ---------- */
+.workfloor[data-wf-theme="neon"] .wf-neon .ctx {
+  position: fixed;
+  z-index: 70;
+  min-width: 212px;
+  display: flex;
+  flex-direction: column;
+  padding: 5px;
+  background: #0d1430;
+  border: 4px solid #05070f;
+  box-shadow: 5px 5px 0 #03060d, 0 0 22px #00000099;
+  font-family: var(--wf-fp);
+  font-size: 8px;
+  letter-spacing: .02em;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .ctx[hidden] { display: none; }
+.workfloor[data-wf-theme="neon"] .wf-neon .ctx .chead {
+  padding: 5px 7px 6px;
+  color: var(--wf-honey);
+  border-bottom: 2px solid #26315a;
+  margin-bottom: 4px;
+  white-space: nowrap;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .ctx button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  text-align: left;
+  padding: 8px 8px;
+  background: transparent;
+  color: #cbd8e6;
+  font-family: var(--wf-fp);
+  font-size: 8px;
+  line-height: 1.2;
+  cursor: pointer;
+  border: 2px solid transparent;
+  white-space: nowrap;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .ctx button:hover,
+.workfloor[data-wf-theme="neon"] .wf-neon .ctx button:focus-visible {
+  background: var(--wf-honey);
+  color: #221a0c;
+  border-color: #2a1f0e;
+  outline: 0;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .ctx button .k {
+  margin-left: auto;
+  font-family: var(--wf-ft);
+  font-size: 15px;
+  opacity: .65;
+}
+
+/* ---------- composer bubble ---------- */
+.workfloor[data-wf-theme="neon"] .wf-neon .composer {
+  position: absolute;
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  /* reset the app board composer's un-scoped chrome if it ever matches */
+  margin: 0;
+  border-radius: 0;
+  background-image: none;
+  flex-shrink: 0;
+  width: min(270px, 72vw);
+  padding: 7px;
+  background: #101838;
+  border: 3px solid var(--wf-honey);
+  box-shadow: 0 0 16px #f2cc8f55, 4px 4px 0 #03060d;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .composer .cto {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--wf-fp);
+  font-size: 7px;
+  letter-spacing: .03em;
+  color: var(--wf-honey);
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .composer .cto i {
+  display: block;
+  width: 9px;
+  height: 9px;
+  flex: none;
+  border: 2px solid #04070f;
+  background: var(--wf-honey);
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .composer .crow {
+  display: flex;
+  gap: 5px;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .composer input {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--wf-ft);
+  font-size: 17px;
+  line-height: 1;
+  color: var(--wf-cream);
+  background: #070d1c;
+  border: 2px solid #26315a;
+  border-radius: 0;
+  padding: 5px 6px;
+  outline: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .composer input::placeholder {
+  color: #5f7187;
+  opacity: 1;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .composer input:focus {
+  border-color: var(--wf-honey);
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .composer .csend {
+  flex: none;
+  font-family: var(--wf-fp);
+  font-size: 7px;
+  padding: 6px 7px;
+  background: var(--wf-honey);
+  color: #221a0c;
+  border: 2px solid #05070f;
+  box-shadow: 2px 2px 0 #03060d;
+  cursor: pointer;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .composer .csend:disabled {
+  opacity: .45;
+  cursor: default;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .composer .chint {
+  font-family: var(--wf-ft);
+  font-size: 14px;
+  color: #8fa3b1;
+  line-height: 1;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .composer .cerror {
+  margin: 0;
+  font-family: var(--wf-ft);
+  font-size: 14px;
+  line-height: 1.1;
+  color: #ff9a8a;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .composer::before {
+  content: "";
+  position: absolute;
+  left: 24px;
+  top: -10px;
+  width: 14px;
+  height: 10px;
+  background: var(--wf-honey);
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+
+/* ---------- mobile (sketch max-width:700px comms block) ---------- */
+@media (max-width: 700px) {
+  .workfloor[data-wf-theme="neon"] .wf-neon .comms-dock { padding: 7px 10px 8px; }
+  .workfloor[data-wf-theme="neon"] .wf-neon .comms-dock .cd-lines {
+    max-height: 134px;
+    padding: 0 4px 0 0;
+  }
+  .workfloor[data-wf-theme="neon"] .wf-neon .comms-dock .cd-lines::-webkit-scrollbar { width: 9px; }
+  .workfloor[data-wf-theme="neon"] .wf-neon .comms-dock .cd-line { font-size: 16px; gap: 6px; }
+  .workfloor[data-wf-theme="neon"] .wf-neon .comms-dock .cd-line .fromto { font-size: 7px; }
+  .workfloor[data-wf-theme="neon"] .wf-neon .comms-dock .cd-line .stamp { display: none; }
+  .workfloor[data-wf-theme="neon"] .wf-neon .comms-dock .cd-clear {
+    left: auto;
+    right: 0;
+    top: calc(100% + 6px);
+    bottom: auto;
+  }
+  .workfloor[data-wf-theme="neon"] .wf-neon .comms-dock .cd-jump { right: 12px; bottom: 7px; }
+  .workfloor[data-wf-theme="neon"] .wf-neon .comms-tip { font-size: 15px; margin-left: 4px; }
+}

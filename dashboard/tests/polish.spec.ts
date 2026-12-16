@@ -17,6 +17,14 @@ async function login(page: Page, human = false, path = "/") {
   return data;
 }
 
+async function openAgent(page: Page, name: string) {
+  await page.getByRole("button", {name: "Open command palette"}).click();
+  const palette = page.getByRole("dialog", {name: "Command palette"});
+  await palette.getByLabel("Filter commands").fill(name);
+  await palette.getByText(name, {exact: true}).click();
+  await expect(page.getByRole("button", {name: `Close ${name} tab`})).toBeVisible();
+}
+
 async function command(request: APIRequestContext, path: string, body: unknown) {
   const response = await request.post(`/v1/${path}`, {data: body,
     headers: {Authorization: `Bearer ${fixture().token}`, "Idempotency-Key": crypto.randomUUID()}});
@@ -39,7 +47,7 @@ test("view-state fragments round-trip bounded navigation settings only", () => {
 test("agent tabs keep their color and follow the authoritative Nexus lease", async ({page, request}) => {
   const data = await login(page);
   const agent = data.agents[2];
-  await page.locator(".roster-card").getByRole("button", {name: agent.display_name, exact: true}).click();
+  await openAgent(page, agent.display_name);
   const tab = page.locator(".tabs .agent-tab");
   await expect(tab).toHaveClass(/teal/);
   const baseColor = await tab.evaluate(element => getComputedStyle(element).color);
@@ -64,36 +72,23 @@ test("agent tabs keep their color and follow the authoritative Nexus lease", asy
   await expect.poll(() => restored.evaluate(element => getComputedStyle(element).color)).toBe(baseColor);
 });
 
-test("mobile roster opens details, restores focus, and switches agent tabs", async ({page}) => {
+test("mobile layout has no roster drawer and opens agent tabs from the palette", async ({page}) => {
   await page.setViewportSize({width: 390, height: 844});
   const data = await login(page);
-  const toggle = page.getByRole("button", {name: "Open agent roster"});
-  await toggle.click();
-  const roster = page.getByRole("dialog", {name: "Agent roster", exact: true});
-  await expect(roster).toBeVisible();
-  await expect(page.getByRole("button", {name: "Close agent roster"})).toBeFocused();
-  // The trap wraps both ways; the last focusable control now belongs to the
-  // card's live strip, not necessarily to the details button.
-  const controls = roster.locator("button:not(:disabled)");
-  await page.keyboard.press("Shift+Tab");
-  await expect(controls.last()).toBeFocused();
-  await page.keyboard.press("Tab");
-  await expect(page.getByRole("button", {name: "Close agent roster"})).toBeFocused();
-  const details = roster.getByRole("button", {name: `Details for ${data.agents[0].display_name}`, exact: true});
-  await details.click();
-  await expect(roster).toHaveCount(0);
-  await expect(page.getByTestId("agent-details-drawer")).toBeVisible();
-  await page.getByRole("button", {name: `Close ${data.agents[0].display_name} details`}).click();
-  await expect(roster).toBeVisible();
-  await expect(details).toBeFocused();
-  await roster.getByRole("button", {name: data.agents[0].display_name, exact: true}).click();
-  await expect(roster).toHaveCount(0);
-  await expect(page.locator(".tabs .agent-tab[aria-current='page']")).toBeFocused();
+  await expect(page.locator("#agent-roster")).toHaveCount(0);
+  await expect(page.locator(".agent-roster")).toHaveCount(0);
+  await expect(page.locator(".roster-card")).toHaveCount(0);
+  await expect(page.locator(".mobile-roster-backdrop")).toHaveCount(0);
+  await expect(page.locator(".mobile-agents-button")).toHaveCount(0);
+  await expect(page.getByRole("button", {name: "Open agent roster"})).toHaveCount(0);
+  const agent = data.agents[0];
+  await openAgent(page, agent.display_name);
+  const tab = page.locator(".tabs .agent-tab[aria-current='page']");
+  await expect(tab).toBeVisible();
+  await expect(tab).toContainText(agent.display_name);
   await expect(page.locator(".timeline")).toBeVisible();
-  await toggle.click();
-  await page.keyboard.press("Escape");
-  await expect(roster).toHaveCount(0);
-  await expect(toggle).toBeFocused();
+  await page.getByRole("button", {name: `Close ${agent.display_name} tab`}).click();
+  await expect(page.getByRole("button", {name: "Main board", exact: true})).toHaveAttribute("aria-current", "page");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
 });
 
@@ -130,7 +125,7 @@ test("applied search, selected board, and loaded page depth survive reload", asy
 
 test("agent-tab searches survive reload but changing tabs resets the filter", async ({page}) => {
   const data = await login(page);
-  await page.locator(".roster-card").getByRole("button", {name: data.agents[0].display_name, exact: true}).click();
+  await openAgent(page, data.agents[0].display_name);
   await page.getByLabel("Search this view", {exact: true}).fill("navigation breakpoint");
   await page.getByRole("button", {name: "Search", exact: true}).click();
   await expect(page.locator(".timeline")).toHaveAttribute("data-vt-total", "1");

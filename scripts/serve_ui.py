@@ -32,8 +32,8 @@ DIST = DASHBOARD / "dist"
 
 # Anything that can change the bundle. `node_modules` and `dist` are deliberately absent:
 # they are outputs, and including them would make every build look stale.
-SOURCE_GLOBS = ("src/**/*", "index.html", "vite.config.*", "tsconfig*.json", "package.json",
-                "package-lock.json")
+SOURCE_GLOBS = ("src/**/*", "index.html", "workfloor.html", "vite.config.*", "tsconfig*.json",
+                "package.json", "package-lock.json")
 
 
 def source_files() -> list[Path]:
@@ -89,7 +89,7 @@ BOOTSTRAP_META = "hivemind-bootstrap-credential"
 
 
 class InjectCredential:
-    """Adds the owner credential to the dashboard's own index.html as it is served.
+    """Adds the owner credential to the dashboard's own pages as they are served.
 
     Why a middleware and not a cookie or a logged-in API: the dashboard's rule is that the
     credential is never persisted -- not in localStorage, sessionStorage, a cookie, or the
@@ -114,9 +114,11 @@ class InjectCredential:
 
     @staticmethod
     def _is_document(scope) -> bool:
-        # Only the single-page shell. JSON, /docs and static assets are passed through
-        # untouched: a rewritten Content-Length on a binary response corrupts it.
-        return scope.get("path") == "/" and scope.get("method") in ("GET", "HEAD")
+        # Only the HTML documents that run the app: the single-page shell at "/" and the
+        # standalone Workfloor at /workfloor/<project_id>. JSON, /docs and static assets are
+        # passed through untouched: a rewritten Content-Length on a binary response corrupts it.
+        path = scope.get("path") or ""
+        return (path == "/" or path.startswith("/workfloor/")) and scope.get("method") in ("GET", "HEAD")
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http" or not self._is_document(scope):

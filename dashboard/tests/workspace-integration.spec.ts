@@ -24,7 +24,14 @@ test("a late initial snapshot cannot replace explicit workspace navigation", asy
   await page.getByRole("button", {name: "Tasks & runs", exact: true}).click();
   await expect(page.getByTestId("task-run-workspace")).toBeVisible();
   release();
-  await expect(page.locator(".roster-card").first()).toBeVisible();
+  await expect(page.getByTestId("task-run-workspace")).toBeVisible();
+  await expect(page.locator("#agent-roster")).toHaveCount(0);
+  // The command palette lists agents only once the late snapshot has arrived.
+  await page.getByRole("button", {name: "Open command palette"}).click();
+  const palette = page.getByRole("dialog", {name: "Command palette"});
+  await expect(palette.getByText("Droid worker", {exact: true})).toBeVisible();
+  await palette.getByLabel("Filter commands").press("Escape");
+  await expect(palette).toHaveCount(0);
   await expect(page.getByRole("button", {name: "Tasks & runs", exact: true}))
     .toHaveAttribute("aria-current", "page");
   await expect(page.getByTestId("task-run-workspace")).toBeVisible();

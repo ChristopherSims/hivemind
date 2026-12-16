@@ -6,7 +6,8 @@ Docker image. Every row it writes carries ``"demo": true`` and a text note
 saying it is example demo data, never attested activity: nothing here records
 events, evidence, or verified work, and no seeded row is a claim that an agent
 actually ran. The project title becomes ``Example workspace`` and the board
-posts are prefixed ``Example:``.
+posts are prefixed ``Example:``. It also seeds 12 demo ``workfloor_message``
+rows (agent->agent and agent chat) spread over the previous ~40 minutes.
 
 The seed is idempotent: a marker resource (kind ``example_seed``, ``demo: true``)
 or any other demo-marked resource in the project short-circuits the second call
@@ -27,6 +28,7 @@ from __future__ import annotations
 import json
 import math
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 from . import models as m
@@ -53,6 +55,37 @@ EXAMPLE_POSTS = (
     "Example: release checklist drafted",
     "Example: this workspace is seeded demo data, not attested activity",
 )
+
+# Seeded demo Workfloor chat: (sender_key, recipient_key | None, text, age_seconds).
+# A None recipient is an agent chat bubble (to null); otherwise it is agent -> agent.
+WORKFLOOR_MESSAGES = (
+    ("nexus", "ada", "Example: Ada, how is the token rotation endpoint coming along?", 2340),
+    ("ada", None, "Example: Token rotation draft is nearly ready for review.", 2200),
+    ("ada", "nexus", "Example: Draft is in review, tests still running.", 2140),
+    ("bram", None, "Example: Workfloor tab layout is shaping up.", 1980),
+    ("nexus", "bram", "Example: Keep the station grid readable on mobile.", 1860),
+    ("cleo", None, "Example: Watching CI on the latest push.", 1680),
+    ("cleo", "dax", "Example: Dax, the suite failed on the token rotation branch.", 1560),
+    ("dax", "cleo", "Example: Reproducing the failure now.", 1440),
+    ("elin", None, "Example: Release checklist drafted for the next cut.", 1200),
+    ("gus", None, "Example: Reviewing the rotation change for secret handling.", 960),
+    ("bram", "ada", "Example: Can you expose the new endpoint for the tab?", 600),
+    ("ada", "bram", "Example: Yes, I will post the shape once the tests pass.", 300),
+)
+
+# Bounded script the demo automation cycles through, one line every ~12 seconds.
+# Entries are (sender_key, recipient_key | None, text).
+CHATTER_SCRIPT = (
+    ("nexus", "ada", "Example: Checking in on the token rotation task."),
+    ("ada", None, "Example: Still on track, running the final checks."),
+    ("bram", "cleo", "Example: CI is green on the layout branch."),
+    ("cleo", None, "Example: Nice, kicking off the next build."),
+    ("dax", None, "Example: No new test failures in the last run."),
+    ("elin", "nexus", "Example: Release notes are ready for review."),
+    ("gus", "bram", "Example: Layout looks good from a security pass."),
+    ("bram", None, "Example: Thanks, keeping the station grid tidy."),
+)
+CHATTER_INTERVAL_SECONDS = 12
 
 # The 12-agent demo roster. ``state`` is the Workfloor state the plan expects
 # the real studio projection to derive from the seeded rows; it is not stored
@@ -86,6 +119,14 @@ ROSTER = (
     {"key": "kai", "zone": "Research", "name": "Kai", "role": "Ops Analyst", "color": "magenta",
      "state": "unknown", "run_status": "completed", "omit_last_seen": True},
 )
+
+
+ROSTER_NAMES = {entry["key"]: entry["name"] for entry in ROSTER}
+
+
+def _iso(stamp):
+    """Render an epoch timestamp in the store's UTC ``...Z`` created_at format."""
+    return datetime.fromtimestamp(stamp, timezone.utc).isoformat().replace("+00:00", "Z")
 
 
 def _resolve(target):
@@ -191,6 +232,17 @@ def _seed(store, title, *, force=False, stamp=None):
             agents[entry["key"]] = store.save(
                 "agent", project_id, row["owner"], body, expected=row["revision"])
 
+        messages = []
+        for sender, recipient, text, age in WORKFLOOR_MESSAGES:
+            body = {
+                "id": uid("wfmsg"), "project_id": project_id,
+                "from": agents[sender]["id"],
+                "to": agents[recipient]["id"] if recipient else None,
+                "text": text, "created_at": _iso(stamp - age),
+                "demo": True, "note": DEMO_NOTE,
+            }
+            messages.append(store.save("workfloor_message", project_id, admin["id"], body))
+
         tasks = {}
         for entry in ROSTER:
             if not entry.get("task"):
@@ -280,7 +332,7 @@ def _seed(store, title, *, force=False, stamp=None):
                                     expected=row["revision"]))
 
         counts = {"agents": len(agents), "runs": len(runs), "tasks": len(tasks),
-                  "posts": len(posts), "leases": 1}
+                  "posts": len(posts), "leases": 1, "workfloor_messages": len(messages)}
         zone_counts = {}
         for entry in ROSTER:
             zone_counts[entry["zone"]] = zone_counts.get(entry["zone"], 0) + 1
@@ -299,7 +351,7 @@ def _store_of(target):
     return target if store is None else store
 
 
-def refresh_demo_heartbeats(store_or_service, now=None):
+def refresh_demo_heartbeats(store_or_service, now=None) -> dict:
     """Refresh demo-marked run heartbeats and active demo nexus leases.
 
     Only resources whose body has ``demo: true`` are ever modified. Runs without
@@ -365,8 +417,55 @@ def refresh_demo_heartbeats(store_or_service, now=None):
     return report
 
 
+def append_demo_chatter(store_or_service, *, script_index=0, now=None) -> dict:
+    """Append one scripted demo chat message to each example-seeded project.
+
+    Only projects that carry an ``example_seed`` marker are touched. The row is
+    demo-marked, lightweight (no versions row, no embedding/graph jobs), and
+    skipped when the scripted roster agents cannot be resolved. A failure in one
+    project is recorded in ``errors`` and never propagates.
+    """
+    store = _store_of(store_or_service)
+    stamp = time.time() if now is None else now
+    sender_key, recipient_key, text = CHATTER_SCRIPT[script_index % len(CHATTER_SCRIPT)]
+    report = {"at": stamp, "projects": 0, "appended": 0, "errors": {}}
+    with store.lock:
+        projects = [row[0] for row in store.db.execute(
+            "SELECT DISTINCT project FROM resources WHERE kind='example_seed' AND deleted=0"
+        ).fetchall()]
+        admin = store.db.execute(
+            "SELECT id FROM principals WHERE role='admin' ORDER BY rowid LIMIT 1").fetchone()
+    if admin is None:
+        return report
+    sender_name = ROSTER_NAMES[sender_key]
+    recipient_name = ROSTER_NAMES[recipient_key] if recipient_key else None
+    for project_id in projects:
+        try:
+            with store.transaction():
+                agent_ids = {}
+                for row in store.db.execute(
+                        "SELECT body FROM resources WHERE kind='agent' AND project=? AND deleted=0",
+                        (project_id,)).fetchall():
+                    body = json.loads(row["body"])
+                    agent_ids[body.get("display_name")] = body.get("id")
+                sender = agent_ids.get(sender_name)
+                recipient = agent_ids.get(recipient_name) if recipient_name else None
+                if not sender or (recipient_name and not recipient):
+                    continue
+                store.save("workfloor_message", project_id, admin["id"], {
+                    "id": uid("wfmsg"), "project_id": project_id, "from": sender,
+                    "to": recipient, "text": text, "created_at": _iso(stamp),
+                    "demo": True, "note": DEMO_NOTE,
+                }, history=False, index=False)
+            report["projects"] += 1
+            report["appended"] += 1
+        except Exception as error:
+            report["errors"][project_id] = f"{type(error).__name__}: {error}"
+    return report
+
+
 class ExampleWorkspaceAutomation:
-    """Periodic demo heartbeat refresher, throttled to ~10 seconds."""
+    """Periodic demo heartbeat refresher (~10s) plus scripted demo chat (~12s)."""
 
     def __init__(self, app, service, *, enabled=True,
                  interval_seconds=HEARTBEAT_INTERVAL_SECONDS):
@@ -378,15 +477,36 @@ class ExampleWorkspaceAutomation:
         self.enabled = bool(enabled)
         self.interval_seconds = interval_seconds
         self._next_tick = 0.0
+        self._next_chatter = 0.0
+        self._chatter_index = 0
+        self._chatter_total = 0
         self.last_run = None
         self.last_error = None
 
     def scheduled_tick(self):
-        if not self.enabled or time.monotonic() < self._next_tick:
+        if not self.enabled:
             return None
-        self._next_tick = time.monotonic() + self.interval_seconds
+        moment = time.monotonic()
+        heartbeat_due = moment >= self._next_tick
+        chatter_due = moment >= self._next_chatter
+        if not heartbeat_due and not chatter_due:
+            return None
         try:
-            report = refresh_demo_heartbeats(self.service)
+            report = (refresh_demo_heartbeats(self.service) if heartbeat_due else {
+                "at": time.time(), "projects": 0, "runs": 0, "leases": 0, "errors": {}})
+            if heartbeat_due:
+                self._next_tick = moment + self.interval_seconds
+            appended = 0
+            if chatter_due:
+                chatter = append_demo_chatter(self.service, script_index=self._chatter_index)
+                appended = chatter["appended"]
+                report["errors"].update(chatter["errors"])
+                report["chatter_projects"] = chatter["projects"]
+                self._chatter_index += 1
+                self._chatter_total += appended
+                self._next_chatter = moment + CHATTER_INTERVAL_SECONDS
+            report["chatter_appended"] = appended
+            report["chatter_total"] = self._chatter_total
             self.last_run = report
             self.last_error = ("; ".join(f"{key}: {value}"
                                          for key, value in report["errors"].items()) or None)

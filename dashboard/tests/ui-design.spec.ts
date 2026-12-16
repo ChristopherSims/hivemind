@@ -75,26 +75,26 @@ for (const [width, height] of [[320, 740], [390, 844], [768, 1024], [1280, 900],
   });
 }
 
-test("Radix tooltips describe details without interfering with keyboard access", async ({page}) => {
+test("the removed roster leaves no details tooltip and the palette reaches every agent by keyboard", async ({page}) => {
   const fixture = JSON.parse(readFileSync(resolve("../.hivemind-test/browser.json"), "utf8"));
   await page.goto("/");
   await page.getByLabel("Local human credential").fill(fixture.token);
   await page.getByRole("button", {name: "Open workspace"}).click();
   await expect(page.locator("header .connection")).toHaveText("Live");
-  const card = page.locator(".roster-card").first();
-  const details = card.locator(".roster-details-button");
-  const closeName = (await details.getAttribute("aria-label"))!.replace("Details for ", "Close ") + " details";
-  // The live strip adds its own controls to the card, so the tooltip contract is
-  // verified on the details control itself rather than by tab adjacency.
-  await details.focus();
-  await expect(details).toBeFocused();
-  await expect(page.getByRole("tooltip")).toHaveText("Review tasks, run health, and evidence");
-  await page.keyboard.press("Escape");
-  await expect(page.getByRole("tooltip")).toHaveCount(0);
-  await page.keyboard.press("Enter");
-  await expect(page.getByTestId("agent-details-drawer")).toBeVisible();
-  await page.getByRole("button", {name: closeName}).click();
-  await expect(details).toBeFocused();
+  await expect(page.locator("#agent-roster, .agent-roster, .roster-card, .roster-details-button")).toHaveCount(0);
+  await expect(page.getByRole("button", {name: "Open agent roster", exact: true})).toHaveCount(0);
+  await page.getByRole("button", {name: "Open command palette"}).click();
+  const palette = page.getByRole("dialog", {name: "Command palette"});
+  await expect(palette).toBeVisible();
+  const input = palette.getByLabel("Filter commands");
+  await expect(input).toBeFocused();
+  for (const agent of fixture.agents) {
+    await expect(palette.getByText(agent.display_name, {exact: true})).toBeVisible();
+  }
+  await input.fill(fixture.agents[0].display_name);
+  await input.press("Enter");
+  await expect(palette).toHaveCount(0);
+  await expect(page.locator(".tabs .agent-tab[aria-current='page']")).toContainText(fixture.agents[0].display_name);
 });
 
 test("keyboard navigation, empty search recovery, and reduced motion", async ({page}) => {

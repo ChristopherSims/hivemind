@@ -12,6 +12,14 @@ async function login(page: Page) {
   return data;
 }
 
+async function openAgent(page: Page, name: string) {
+  await page.getByRole("button", {name: "Open command palette"}).click();
+  const palette = page.getByRole("dialog", {name: "Command palette"});
+  await palette.getByLabel("Filter commands").fill(name);
+  await palette.getByText(name, {exact: true}).click();
+  await expect(page.getByRole("button", {name: `Close ${name} tab`})).toBeVisible();
+}
+
 test("older board pages survive live refresh and searches/deletions recheck canonical evidence", async ({page, request}) => {
   const data = fixture(), headers = {Authorization: `Bearer ${data.token}`};
   let first = "";
@@ -75,7 +83,7 @@ test("conversation and agent pages search old history while read marking covers 
   await page.getByLabel("Search this view", {exact: true}).fill("Conversation archive 000");
   await page.getByRole("button", {name: "Search", exact: true}).click();
   await expect(page.locator(".timeline .message")).toHaveCount(1);
-  await page.locator(".roster-card").getByRole("button", {name: "Droid worker", exact: true}).click();
+  await openAgent(page, "Droid worker");
   await expect(page.getByRole("button", {name: "Load earlier activity"})).toBeVisible();
   await page.getByRole("button", {name: "Load earlier activity"}).click();
   await expect.poll(async () => Number(await page.locator(".timeline").getAttribute("data-vt-total"))).toBeGreaterThan(100);

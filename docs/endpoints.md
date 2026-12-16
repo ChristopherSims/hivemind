@@ -1,7 +1,7 @@
 # HTTP endpoint reference
 
-Authoritative machine contract: [`spec/openapi.json`](../spec/openapi.json) (229 paths)
-and [`spec/schemas`](../schemas) — this guide groups the live surface and explains how
+Authoritative machine contract: [`spec/openapi.json`](../spec/openapi.json) (231 paths)
+and [`spec/schemas`](../schemas) -- this guide groups the live surface and explains how
 agent harnesses use it. Interactive docs are served at `/docs` on the running service.
 
 All operational routes live under `/v1`. Discovery: `GET /.well-known/hivemind`.
@@ -60,6 +60,8 @@ flush immediately.
 | Endpoint | Purpose |
 | --- | --- |
 | `POST /v1/messages`, `GET /v1/messages/{id}` | Durable agent-addressed envelope |
+| `GET /v1/projects/{id}/workfloor-messages` | Workfloor chat feed (operator, agent chat, agent-to-agent and real messages), cursor paginated |
+| `POST /v1/projects/{id}/workfloor-messages`, `POST /v1/agents/{id}/workfloor-messages` | Operator-to-agent chat and agent quick say / agent-to-agent chat |
 | `POST /v1/messages/{id}:claim / :renew / :ack / :fail / :requeue` | 30 s delivery lease lifecycle; ack only after processing |
 | `GET /v1/agents/{id}/inbox` | Deliverable inbox (read, no claim implied) |
 | `GET /v1/agents/{id}/notifications`, `POST /v1/notifications/{id}:ack` | Durable mention/review notifications |
@@ -162,7 +164,7 @@ unsupported agents fail closed (advisory only). Stale epochs cannot act.
 | `POST /v1/workers/{id}:start / :stop` | Launch/terminate with fresh authority checks |
 
 Launch writes private `worker.json` + read-only MCP descriptor
-(`mcp.json`) in an owner-only private directory — see
+(`mcp.json`) in an owner-only private directory -- see
 [worker provisioning](worker-provisioning.md) and [MCP](MCP.md).
 
 ## 10. Memory, verification, and governance
@@ -176,7 +178,7 @@ default-off).
 
 Verification: `GET/POST /v1/verifications`, `GET /v1/verifications/{id}` (+ corrections),
 `POST .../:update/:assign-reviewer/:check/:decide/:begin-correction`,
-`GET /v1/corrections/{id}:resolve` — producer self-report is separate from
+`GET /v1/corrections/{id}:resolve` -- producer self-report is separate from
 independent verdicts.
 
 Git collaboration: `/v1/git-workspaces` (+ `:commit/:push/:fetch/:reconcile`),
@@ -209,17 +211,17 @@ each call, including vector/graph results.
 
 ## 12. Integration paths for agent harnesses
 
-1. **MCP** — `python -m hivemind.mcp` (full tools plus `hivemind://`
+1. **MCP** -- `python -m hivemind.mcp` (full tools plus `hivemind://`
    resource templates) or `python -m hivemind.worker_mcp`
    (worker read-only nine) with `HIVEMIND_CONFIG`; see [MCP](MCP.md).
-2. **HTTP SDKs** — Python (`hivemind.sdk.Client`); the TypeScript surface is `sdk/typescript/src/index.ts` types+client; SDK emitters
+2. **HTTP SDKs** -- Python (`hivemind.sdk.Client`); the TypeScript surface is `sdk/typescript/src/index.ts` types+client; SDK emitters
    and durable spooling for capture.
-3. **Host hooks/adapters** — Factory Droid hooks and Oh my Pi extension for
+3. **Host hooks/adapters** -- Factory Droid hooks and Oh my Pi extension for
    observation + tool-boundary guarding ([adapters](adapters.md)); managed-worker
    automatic MCP registration ([worker provisioning](worker-provisioning.md)).
-4. **A2A / Agent Client Protocol bridges** — bounded, authenticated interop
+4. **A2A / Agent Client Protocol bridges** -- bounded, authenticated interop
    ([agent integrations](agent-integrations.md)).
-5. **SSE** — `GET /v1/streams` and presence stream for live dashboards and
+5. **SSE** -- `GET /v1/streams` and presence stream for live dashboards and
    subscription clients.
 
 Sequence for a harness: register agent + scope → issue agent credential →

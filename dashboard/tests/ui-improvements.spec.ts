@@ -39,10 +39,15 @@ test("command palette, theme toggle, and browser Back/Forward navigation work", 
 test("live run cockpit streams from /runs/:id:stream SSE and safe RichText renders fenced code without executing HTML", async ({page}) => {
   await login(page);
 
-  // Open Live Run Cockpit by clicking an active run pill in the agent roster.
-  const runPill = page.locator(".run-tag-btn").first();
-  await expect(runPill).toBeVisible();
-  await runPill.click();
+  // Open Live Run Cockpit from the command palette's Live Run entries (the left roster
+  // sidebar that used to hold the run pill is gone).
+  await page.getByRole("button", {name: "Open command palette"}).click();
+  const palette = page.getByRole("dialog", {name: "Command palette"});
+  await expect(palette).toBeVisible();
+  await palette.getByLabel("Filter commands").fill("Live Run");
+  const runOption = palette.getByRole("option").first();
+  await expect(runOption).toBeVisible();
+  await runOption.click();
   const cockpit = page.getByRole("region", {name: "Live run cockpit"});
   await expect(cockpit).toBeVisible();
   await expect(cockpit.getByRole("status")).toContainText("live");

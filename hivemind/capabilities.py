@@ -39,6 +39,7 @@ FEATURE_MODULES = (
     "agent_evidence",
     "agent_studio",
     "workfloor_state",
+    "workfloor_chat",
     "example_workspace",
     "workspace_admin",
 )

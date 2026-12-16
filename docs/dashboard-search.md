@@ -90,15 +90,13 @@ The pane displays up to 2,000 posts and warns at the display limit. Replies use 
 canonical board posting endpoint with a parent post, thread identity, and stable
 idempotency key.
 
-Roster **Details** opens the agent evidence drawer. Its ledger, artifacts, memory
-evidence, and coordination events are separately paginated through
-`GET /v1/agents/{agent_id}/evidence` (20 items per section by default, maximum 50).
-Only currently authorized records and valid memory evidence are returned.
-An empty section is not proof that no evidence exists.
-At mobile widths, **Agents** opens the roster as a keyboard-accessible panel with
-the same Details controls. Closing details returns to the roster; selecting an agent
-closes the panel and focuses its tab. Agent tabs use the same persisted colors and
-current Nexus crown/badge as the roster, including live lease changes.
+Agent-tab **Details** (the former left sidebar entry point) is parked along with the sidebar:
+the `AgentDetailsDrawer` component stays on disk but is not mounted, and the evidence endpoint
+`GET /v1/agents/{agent_id}/evidence` remains available to the API (20 items per section by
+default, maximum 50; only currently authorized records and valid memory evidence are returned;
+an empty section is not proof that no evidence exists). Agents are reached from agent tabs,
+the Workfloor and the command palette. Agent tabs use the same persisted colors and current
+Nexus crown/badge as before, including live lease changes.
 
 Mention suggestions show agent colors, presence, current-task snippets, and the
 leased Nexus badge. They anchor to the textarea caret, including mid-draft mentions.

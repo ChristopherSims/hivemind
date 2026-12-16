@@ -2,43 +2,61 @@ import {test, expect, Page} from "@playwright/test";
 import {readFileSync} from "node:fs";
 import {resolve} from "node:path";
 
+function fixture() { return JSON.parse(readFileSync(resolve("../.hivemind-test/browser.json"), "utf8")); }
+
 async function login(page: Page, human = false) {
-  const data = JSON.parse(readFileSync(resolve("../.hivemind-test/browser.json"), "utf8"));
+  const data = fixture();
   await page.goto("/");
   await page.getByLabel("Local human credential").fill(human ? data.human_token : data.token);
   await page.getByRole("button", {name: "Open workspace"}).click();
-  await expect(page.locator(".roster-card").first()).toBeVisible();
+  await expect(page.locator("header .connection")).toHaveText("Live");
   return data;
 }
 
-test("roster shows tasks, ownership, blockers, and authorized unread counts", async ({page}) => {
-  await page.route("**/dashboard-snapshot", async route => {
-    const response = await route.fetch();
-    const body = await response.json();
-    body.data.agents[0] = {...body.data.agents[0],
-      current_tasks: [{id: "task_roster", title: "Build the agent roster", status: "running"}],
-      owned_scopes: [{id: "scope_roster", display_name: "dashboard/roster"}],
-      blockers: [{code: "run_waiting_input", label: "Waiting for input"}],
-    };
-    for (const agent of Object.values(body.data.delivery.by_agent) as {unread: number}[]) agent.unread = 7;
-    await route.fulfill({response, json: body});
-  });
-  await login(page);
-  const card = page.locator(".roster-card").first();
-  await expect(card).toContainText("Build the agent roster");
-  await expect(card).toContainText("dashboard/roster");
-  await expect(card).toContainText("Waiting for input");
-  await expect(page.locator(".roster-unread").filter({hasText: "7 unread conversations"}).first()).toBeVisible();
-  await card.locator(".agent-name").click();
-  await expect(page.getByRole("button", {name: /Close .* tab/})).toBeVisible();
+test("the left Agents sidebar is gone and the workspace spans the shell", async ({page}) => {
+  const data = await login(page);
+  await expect(page.locator("#agent-roster")).toHaveCount(0);
+  await expect(page.locator(".agent-roster")).toHaveCount(0);
+  await expect(page.locator(".roster-card")).toHaveCount(0);
+  await expect(page.locator(".shell aside")).toHaveCount(0);
+  await expect(page.locator(".aside-note")).toHaveCount(0);
+  await expect(page.locator(".mobile-roster-backdrop")).toHaveCount(0);
+  await expect(page.locator(".mobile-roster-close")).toHaveCount(0);
+  await expect(page.locator(".mobile-agents-button")).toHaveCount(0);
+  await expect(page.getByRole("button", {name: "Open agent roster", exact: true})).toHaveCount(0);
+  const box = await page.locator("#workspace").boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.x).toBeLessThanOrEqual(1);
+  const clientWidth = await page.evaluate(() => document.documentElement.clientWidth);
+  expect(box!.width).toBeGreaterThanOrEqual(clientWidth - 1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
+
+  // Agents stay reachable from the command palette and open as in-page tabs.
+  const agent = data.agents[0];
+  await page.getByRole("button", {name: "Open command palette"}).click();
+  const palette = page.getByRole("dialog", {name: "Command palette"});
+  await expect(palette.getByText(data.agents[2].display_name, {exact: true})).toBeVisible();
+  await palette.getByLabel("Filter commands").fill(agent.display_name);
+  await palette.getByText(agent.display_name, {exact: true}).click();
+  await expect(page.locator(".tabs .agent-tab[aria-current='page']")).toContainText(agent.display_name);
 });
 
-test("human roster has empty states but no conversation counts", async ({page}) => {
-  await login(page, true);
-  const card = page.locator(".roster-card").first();
-  await expect(card).toContainText("Current task");
-  await expect(card).toContainText("No current task");
-  await expect(card).toContainText("No owned scopes");
-  await expect(card).toContainText("No reported blockers");
-  await expect(page.locator(".roster-unread")).toHaveCount(0);
+test("mobile has no roster drawer or agents button and agents open from the palette", async ({page}) => {
+  await page.setViewportSize({width: 390, height: 844});
+  const data = await login(page);
+  await expect(page.locator("#agent-roster")).toHaveCount(0);
+  await expect(page.locator(".agent-roster")).toHaveCount(0);
+  await expect(page.locator(".roster-card")).toHaveCount(0);
+  await expect(page.locator(".mobile-agents-button")).toHaveCount(0);
+  await expect(page.getByRole("button", {name: "Open agent roster", exact: true})).toHaveCount(0);
+  await expect(page.locator(".mobile-roster-backdrop")).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
+
+  const agent = data.agents[1];
+  await page.getByRole("button", {name: "Open command palette"}).click();
+  const palette = page.getByRole("dialog", {name: "Command palette"});
+  await palette.getByLabel("Filter commands").fill(agent.display_name);
+  await palette.getByText(agent.display_name, {exact: true}).click();
+  await expect(page.locator(".tabs .agent-tab[aria-current='page']")).toContainText(agent.display_name);
+  await expect(page.locator(".timeline")).toBeVisible();
 });

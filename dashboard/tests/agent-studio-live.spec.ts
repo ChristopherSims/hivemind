@@ -11,13 +11,7 @@ async function login(page: Page, token?: string) {
   await page.getByLabel("Local human credential").fill(token ?? fixture().token);
   await page.getByRole("button", {name: "Open workspace"}).click();
   await expect(page.locator("header .connection")).toHaveText("Live");
-  // The roster lives in a closed drawer under 800px; the tab strip is the
-  // always-visible mobile surface.
-  if ((page.viewportSize()?.width ?? 1280) > 800) {
-    await expect(page.locator(".roster-card").first()).toBeVisible();
-  } else {
-    await expect(page.getByRole("button", {name: "Open agent roster"})).toBeVisible();
-  }
+  await expect(page.locator(".timeline")).toBeVisible();
 }
 
 test("live studio shows fleet indicators, assignments, feeds, and an operator preview", async ({page}) => {
@@ -49,11 +43,12 @@ test("live studio shows fleet indicators, assignments, feeds, and an operator pr
   await expect(panel).toHaveCount(0);
   await expect(page.getByTestId("agent-studio")).toBeVisible();
 
-  // Every seeded agent gets a live indicator; presence is heartbeat-derived.
-  const strips = page.locator(".roster-card [data-testid='agent-live-strip']");
-  await expect(strips).toHaveCount(data.agents.length);
-  await expect(strips.first()).toContainText(/Online|Stale heartbeat|Presence unknown|Offline/);
-  await expect(page.getByTestId("studio-agent")).toHaveCount(data.agents.length);
+  // Every seeded agent gets a live indicator in the studio; presence is heartbeat-derived.
+  const cards = page.getByTestId("studio-agent");
+  await expect(cards).toHaveCount(data.agents.length);
+  await expect(cards.locator(".studio-pip")).toHaveCount(data.agents.length);
+  await expect(cards.first().getByTestId("studio-agent-presence"))
+    .toContainText(/Online|Stale heartbeat|Presence unknown|Offline/);
   await expect(page.getByTestId("studio-counts")).toContainText("online");
   // Capture is reported as its own measurement. A fixture run that never sent a
   // capture heartbeat reads "unmeasured", never healthy.
@@ -130,7 +125,7 @@ test("mobile shows the agent status bar in the tab strip as a bottom sheet", asy
   expect(sheet!.width).toBeGreaterThan(300);
   expect(sheet!.y + sheet!.height).toBeLessThanOrEqual(844);
   // The studio jump is in the sticky header, on screen from the first pixel of
-  // the sheet — no scrolling past the agent groups on a phone.
+  // the sheet -- no scrolling past the agent groups on a phone.
   const jump = panel.getByTestId("agent-status-jump");
   await expect(jump).toBeVisible();
   const box2 = await jump.boundingBox();
@@ -145,11 +140,15 @@ test("mobile shows the agent status bar in the tab strip as a bottom sheet", asy
   await expect(page.getByTestId("agent-status-panel")).toHaveCount(0);
 });
 
-test("the roster live strip opens the studio focused on that agent and the run cockpit", async ({page}) => {
+test("the agent-tab live strip opens the studio focused on that agent and the run cockpit", async ({page}) => {
   const data = fixture();
   await login(page);
   const first = data.agents[0];
-  const strip = page.locator(`[data-testid="agent-live-strip"][data-agent="${first.id}"]`).first();
+  await page.getByRole("button", {name: "Open command palette"}).click();
+  const palette = page.getByRole("dialog", {name: "Command palette"});
+  await palette.getByLabel("Filter commands").fill(first.display_name);
+  await palette.getByText(first.display_name, {exact: true}).click();
+  const strip = page.locator(`[data-testid="agent-tab-live"] [data-testid="agent-live-strip"][data-agent="${first.id}"]`);
   await expect(strip).toBeVisible();
   await strip.getByRole("button", {name: "Studio"}).click();
   await expect(page.getByTestId("agent-studio")).toBeVisible();
@@ -159,5 +158,5 @@ test("the roster live strip opens the studio focused on that agent and the run c
     .getByRole("button", {name: "Live run"}).click();
   await expect(page.getByRole("region", {name: "Live run cockpit"})).toBeVisible();
   await page.getByRole("button", {name: "Back"}).click();
-  await expect(page.locator(".roster-card").first()).toBeVisible();
+  await expect(page.getByTestId("agent-studio")).toBeVisible();
 });

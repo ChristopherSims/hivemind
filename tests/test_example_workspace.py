@@ -4,6 +4,7 @@ import json
 import sys
 import time
 from collections import Counter
+from datetime import datetime
 
 import pytest
 from fastapi.testclient import TestClient
@@ -13,12 +14,15 @@ from hivemind import workfloor_state as ws
 from hivemind.api import create_app
 from hivemind.cli import initialize
 from hivemind.example_workspace import (
+    CHATTER_INTERVAL_SECONDS,
+    CHATTER_SCRIPT,
     DEMO_NOTE,
     HEARTBEAT_INTERVAL_SECONDS,
     PROJECT_TITLE,
     ROSTER,
     STALE_HEARTBEAT_AGE_SECONDS,
     ExampleWorkspaceAutomation,
+    append_demo_chatter,
     is_fresh_store,
     refresh_demo_heartbeats,
     seed_example,
@@ -111,6 +115,7 @@ def test_seed_populates_marked_roster_and_is_idempotent(tmp_path):
         assert first["seeded"] is True and first["already"] is False
         assert first["project_id"] == config["project_id"]
         assert first["agents"] == 12
+        assert first["workfloor_messages"] == 12
         assert first["zones"] == EXPECTED_ZONE_COUNTS
         assert is_fresh_store(store) is False
         project = store.db.execute(
@@ -134,16 +139,20 @@ def test_seed_populates_marked_roster_and_is_idempotent(tmp_path):
         marker_body = json.loads(store.db.execute(
             "SELECT body FROM resources WHERE kind='example_seed' AND deleted=0").fetchone()["body"])
         assert marker_body["zones"] == EXPECTED_ZONE_COUNTS
+        assert marker_body["workfloor_messages"] == 12
 
         kinds = {}
         for row in store.db.execute(
                 "SELECT kind, body FROM resources WHERE deleted=0 AND kind != 'board'"):
             body = json.loads(row["body"])
             assert body.get("demo") is True, (row["kind"], body.get("id"))
-            assert body.get("demo_note") == DEMO_NOTE, (row["kind"], body.get("id"))
+            if row["kind"] == "workfloor_message":
+                assert body.get("note") == DEMO_NOTE, (row["kind"], body.get("id"))
+            else:
+                assert body.get("demo_note") == DEMO_NOTE, (row["kind"], body.get("id"))
             kinds[row["kind"]] = kinds.get(row["kind"], 0) + 1
         assert kinds == {"agent": 12, "run": 10, "task": 2, "board_post": 4,
-                         "nexus_lease": 1, "example_seed": 1}
+                         "nexus_lease": 1, "example_seed": 1, "workfloor_message": 12}
         posts = [json.loads(row["body"]) for row in store.db.execute(
             "SELECT body FROM resources WHERE kind='board_post' AND deleted=0").fetchall()]
         assert all(post["content"]["text"].startswith("Example:") for post in posts)
@@ -405,6 +414,152 @@ def test_refresh_tick_is_lightweight_for_versions_and_jobs(seeded):
     entries_after = {agent["display_name"]: agent for agent in snapshot["agents"]}
     for name in ("Nexus", "Ada", "Bram", "Cleo"):
         assert entries_after[name]["presence"] == "online", name
+
+
+def test_seeded_workfloor_messages_are_demo_chat_between_roster_agents(seeded):
+    app, client, config, stamp = seeded
+    store = app.state.store
+    rows = store.db.execute(
+        "SELECT body FROM resources WHERE kind='workfloor_message' AND deleted=0").fetchall()
+    assert len(rows) == 12
+    agent_ids = {json.loads(row["body"])["id"] for row in store.db.execute(
+        "SELECT body FROM resources WHERE kind='agent' AND deleted=0")}
+    bodies = [json.loads(row["body"]) for row in rows]
+    assert {body["id"].split("_")[0] for body in bodies} == {"wfmsg"}
+    kinds = {"agent_message", "agent_chat"}
+    seen = set()
+    created_stamps = []
+    for body in bodies:
+        assert body["demo"] is True and body["note"] == DEMO_NOTE
+        assert body["from"] in agent_ids
+        assert body["to"] is None or body["to"] in agent_ids
+        assert body["from"] != body["to"]
+        assert body["text"].startswith("Example:")
+        assert "\n" not in body["text"] and "\r" not in body["text"]
+        assert 1 <= len(body["text"]) <= 280
+        seen.add("agent_chat" if body["to"] is None else "agent_message")
+        created = datetime.fromisoformat(body["created_at"].replace("Z", "+00:00")).timestamp()
+        created_stamps.append(created)
+        assert 0 < stamp - created <= 40 * 60
+    assert seen == kinds
+    assert max(created_stamps) - min(created_stamps) >= 30 * 60
+
+    feed = _get(client, config, f"projects/{config['project_id']}/workfloor-messages?limit=100")
+    assert len(feed["items"]) == 12
+    assert {item["demo"] for item in feed["items"]} == {True}
+    assert {item["kind"] for item in feed["items"]} == kinds
+    assert all(item["from"] in agent_ids for item in feed["items"])
+    assert feed["cursor"] == max(item["seq"] for item in feed["items"])
+
+
+def test_chatter_tick_appends_scripted_demo_messages_only_on_seeded_projects(seeded):
+    app, client, config, stamp = seeded
+    store = app.state.store
+    automation = app.state.example_workspace
+    roster_names = {entry["key"]: entry["name"] for entry in ROSTER}
+
+    def messages():
+        return [json.loads(row["body"]) for row in store.db.execute(
+            "SELECT body FROM resources WHERE kind='workfloor_message' AND deleted=0 "
+            "ORDER BY seq ASC")]
+
+    def names():
+        rows = store.db.execute("SELECT body FROM resources WHERE kind='agent' AND deleted=0")
+        return {json.loads(row["body"])["id"]: json.loads(row["body"])["display_name"]
+                for row in rows}
+
+    def counts():
+        return {table: store.db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+                for table in ("versions", "jobs")}
+
+    assert len(messages()) == 12
+    before_counts = counts()
+    report = automation.scheduled_tick()
+    assert report["errors"] == {}
+    assert report["chatter_appended"] == 1 and report["chatter_total"] == 1
+    assert CHATTER_INTERVAL_SECONDS == 12
+    appended = messages()
+    assert len(appended) == 13
+    newest = appended[-1]
+    sender, recipient, text = CHATTER_SCRIPT[0]
+    agent_names = names()
+    assert newest["text"] == text
+    assert agent_names[newest["from"]] == roster_names[sender]
+    if recipient is None:
+        assert newest["to"] is None
+    else:
+        assert agent_names[newest["to"]] == roster_names[recipient]
+    assert newest["demo"] is True and newest["note"] == DEMO_NOTE
+    assert newest["created_at"].endswith("Z") and len(newest["id"].split("_")[0]) == 5
+    assert counts() == before_counts  # chatter is a lightweight save
+    assert automation.scheduled_tick() is None  # both gates still closed
+
+    # A chatter-only due tick (heartbeat gate still closed) appends the next line.
+    automation._next_chatter = 0.0
+    chatter_only = automation.scheduled_tick()
+    assert chatter_only["errors"] == {}
+    assert chatter_only["chatter_appended"] == 1 and chatter_only["chatter_total"] == 2
+    assert chatter_only["runs"] == 0
+    second = messages()[-1]
+    sender, recipient, text = CHATTER_SCRIPT[1]
+    assert second["text"] == text and second["demo"] is True and second["note"] == DEMO_NOTE
+    assert second["to"] is None
+    assert len(messages()) == 14
+
+    # A second project with the same roster names but no example_seed marker is ignored.
+    other = uid("project")
+    with store.transaction():
+        store.db.execute("INSERT INTO projects(id, title) VALUES(?, ?)", (other, "Other"))
+        admin_id = store.db.execute(
+            "SELECT id FROM principals WHERE role='admin' ORDER BY rowid LIMIT 1").fetchone()[0]
+        for name in ("Nexus", "Ada"):
+            store.save("agent", other, admin_id, {
+                "id": uid("agent"), "project_id": other, "display_name": name,
+                "description": "other project agent", "created_at": now()})
+    report = append_demo_chatter(store, script_index=2)
+    assert report["appended"] == 1 and report["projects"] == 1 and report["errors"] == {}
+    assert len(messages()) == 15
+    assert store.db.execute(
+        "SELECT COUNT(*) FROM resources WHERE kind='workfloor_message' AND project=?",
+        (other,)).fetchone()[0] == 0
+
+
+def test_chatter_requires_seed_marker_and_cycles_bounded_script(tmp_path):
+    initialize(tmp_path)
+    store = Store(tmp_path)
+    try:
+        empty = append_demo_chatter(store)
+        assert empty["appended"] == 0 and empty["projects"] == 0 and empty["errors"] == {}
+        assert len(CHATTER_SCRIPT) >= 4
+        assert {entry[1] is None for entry in CHATTER_SCRIPT} == {True, False}
+
+        stamp = time.time()
+        seed_example(store, now=stamp)
+        versions_before = store.db.execute("SELECT COUNT(*) FROM versions").fetchone()[0]
+        jobs_before = store.db.execute("SELECT COUNT(*) FROM jobs").fetchone()[0]
+        count = len(CHATTER_SCRIPT)
+        for index in range(count + 1):
+            report = append_demo_chatter(store, script_index=index, now=stamp + index)
+            assert report["appended"] == 1 and report["projects"] == 1
+            assert report["errors"] == {}
+            newest = json.loads(store.db.execute(
+                "SELECT body FROM resources WHERE kind='workfloor_message' AND deleted=0 "
+                "ORDER BY seq DESC LIMIT 1").fetchone()["body"])
+            sender, recipient, text = CHATTER_SCRIPT[index % count]
+            assert newest["text"] == text
+            assert (newest["to"] is None) == (recipient is None)
+            assert newest["demo"] is True and newest["note"] == DEMO_NOTE
+            assert newest["created_at"].endswith("Z")
+        assert store.db.execute(
+            "SELECT COUNT(*) FROM versions").fetchone()[0] == versions_before
+        assert store.db.execute(
+            "SELECT COUNT(*) FROM jobs").fetchone()[0] == jobs_before
+        total = store.db.execute(
+            "SELECT COUNT(*) FROM resources WHERE kind='workfloor_message' AND deleted=0"
+        ).fetchone()[0]
+        assert total == 12 + count + 1
+    finally:
+        store.close()
 
 
 def test_cli_seed_example_is_idempotent(tmp_path, monkeypatch, capsys):

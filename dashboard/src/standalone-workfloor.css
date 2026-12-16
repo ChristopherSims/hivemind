@@ -1,0 +1,96 @@
+/* Standalone Workfloor page: full-viewport Neon floor with no shell chrome.
+   Only tokens.css and this file are loaded beside the Workfloor's own stylesheet. */
+html,
+body,
+#root {
+  height: 100%;
+}
+
+html {
+  background: var(--bg);
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: var(--font-weight-body) var(--font-body)/1.6 var(--font-sans);
+  font-optical-sizing: auto;
+  font-synthesis: none;
+  letter-spacing: -.011em;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+#root {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  background: var(--bg);
+}
+
+/* The Workfloor section owns its vertical scroll (flex: 1 / min-height: 0 /
+   overflow-y: auto); the standalone host just gives it the full viewport. */
+#root > .workfloor {
+  flex: 1 1 auto;
+  min-height: 0;
+  border-radius: 0;
+}
+
+.standalone-message {
+  margin: auto;
+  max-width: 32rem;
+  padding: 24px;
+  text-align: center;
+  color: var(--text);
+}
+
+.standalone-message h1 {
+  margin: 0 0 8px;
+  font-size: 22px;
+  font-weight: var(--font-weight-title);
+}
+
+.standalone-message p {
+  margin: 0 0 16px;
+  color: var(--muted);
+}
+
+.standalone-message a {
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.standalone-error {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: calc(100vw - 24px);
+  padding: 10px 14px;
+  background: var(--danger-surface);
+  border: 1px solid var(--danger-border);
+  border-radius: var(--radius-control);
+  color: var(--danger);
+}
+
+.standalone-error button {
+  flex: none;
+  padding: 4px 10px;
+  border: 1px solid currentColor;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}

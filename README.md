@@ -94,8 +94,9 @@ Cross-machine Git transport remains disabled.
   surface as first-class denial evidence on `GET /v1/agents/{id}/evidence`.
 - Same-origin React dashboard with Main board, in-page agent tabs, agent conversations,
   keyboard mentions, live refresh, persistent nonunique colors, and Nexus gold/crown styling.
-- **Workfloor** dashboard view with two switchable themes (Studio and Neon), derived agent
-  states, room-grouped cards, recorded state history and the seeded example workspace; see
+- **Workfloor** dashboard view (Neon night floor only), derived agent states, room-grouped
+  stations, recorded state history, right-click agent messaging with a live comms history bar,
+  a standalone `/workfloor/{project_id}` page, and the seeded example workspace; see
   [Workfloor](#workfloor).
 - [Full-history timeline search and stable pagination](docs/dashboard-search.md), with
   live refresh that preserves loaded history and rechecks current visibility.
@@ -219,25 +220,36 @@ Coordination, Review and Research: state counts read working 4, attention 2, idl
 unknown 2.*
 
 **Workfloor** (`/projects/{id}/workfloor`) is a dashboard tab that turns the existing studio
-projection into a live roster of rooms and cards. It adds no API surface: each agent's state is
+projection into a live Neon night floor of rooms and pixel stations. Each agent's state is
 derived on read as `working`, `attention`, `idle`, `offline` or `unknown` from the same
 `GET /v1/projects/{id}/agent-studio` fields Live studio uses. Rooms come from each agent's
 optional `zone` field when set (blank or whitespace-only zones are ignored), so the example
 workspace shows **Build**, **Coordination**, **Review** and **Research**; a zoneless roster
 falls back to **Coordination** for the current coordinator (the nexus holder) and **Studio** for
 every other agent. Known rooms render in the order Build, Coordination, Review, Research, Studio,
-with any custom zone names alphabetically after them. Cards show the agent's
-self-reported progress, never an invented figure: a missing report reads `Progress unknown` with
-an empty ring, not `0%`. The `in state since <age>` line comes from the newest recorded
-state-history transition for that agent and is omitted when no row exists. The state-count strip
-and the **Needs attention** callout filter the roster; clicking a card or chip opens the real
-agent tab. The view scrolls.
+with any custom zone names alphabetically after them. Stations show the agent's self-reported
+progress, never an invented figure: a missing report reads `Progress unknown`, not `0%`. The
+`in state since <age>` line comes from the newest recorded state-history transition for that
+agent and is omitted when no row exists. The HUD state-count chips filter the floor; clicking a
+station opens the real agent tab. The view scrolls.
 
-Two themes switch with one toggle and persist per browser: **Studio** (soft-dark state-first
-tiles with circular progress rings, following the app light theme) and **Neon** (an 8-bit pixel
-studio with self-hosted pixel fonts, glowing room signs, speech bubbles and pixel sprites).
-State history, the 15-second transition tick, stale-run reaping and admin cleanup are described
-in [live studio](docs/dashboard-live-studio.md).
+The Workfloor is **Neon only** (the former Studio theme, its toggle and its stored preference
+are gone). Right-click a station (or press Shift+F10 / the context-menu key on it) for a menu
+with **Send message**, **Open agent** and **Copy id**: Send message opens a composer bubble
+beside the station and posts to `POST /v1/projects/{id}/workfloor-messages`. Agents can post
+quick one-sentence bubbles and agent-to-agent messages through
+`POST /v1/agents/{id}/workfloor-messages` (and real durable `POST /v1/messages` envelopes are
+picked up too). A new agent-to-agent message flies a courier packet between the two stations,
+flashes the receiver and lands as an incoming `FROM <NAME>` bubble; agent quick lines render as
+a `CHAT` bubble; every line is appended to the scrollable **comms** history bar under the floor
+window (newest at the bottom, auto-follow, `LATEST` / `NEW MESSAGE` jump pill, `CLEAR` just
+outside the bottom-right corner, tooltip below). State history, the 15-second transition tick,
+stale-run reaping and admin cleanup are described in
+[live studio](docs/dashboard-live-studio.md).
+
+The same floor is available without the dashboard shell at `/workfloor/{project_id}` (for a
+wall display or a kiosk browser): same Workfloor component, same Neon styling, no header, tabs
+or sidebar, refreshing every few seconds.
 
 ### Example workspace
 

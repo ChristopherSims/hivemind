@@ -43,7 +43,7 @@ h1 { font-size: 28px; line-height: 1.3; font-weight: var(--font-weight-title); l
 .danger-button { border: 1px solid var(--danger-border); color: var(--danger); background: var(--danger-surface); font-size: 12px; margin-top: 10px; }
 .danger-button:hover:not(:disabled) { background: var(--danger-border); }
 
-.shell { display: grid; grid-template-columns: 280px minmax(0, 1fr); grid-template-rows: var(--header-height) calc(100dvh - var(--header-height)); }
+.shell { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: var(--header-height) calc(100dvh - var(--header-height)); }
 .shell > header { grid-column: 1/-1; display: flex; align-items: center; gap: var(--space-4); padding: 0 var(--space-6); border-bottom: 1px solid var(--hairline); background: var(--surface); box-shadow: var(--shadow-header); position: relative; z-index: 20; isolation: isolate; min-width: 0; }
 /* The honeycomb stays; it just sits in warmer light now, with a violet wash under it. */
 .shell > header::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; background:
@@ -77,12 +77,6 @@ h1 { font-size: 28px; line-height: 1.3; font-weight: var(--font-weight-title); l
 .skip-link:focus { transform: translateY(0); }
 
 aside { padding: 24px 16px; border-right: 1px solid var(--hairline); overflow: auto; background: var(--surface); scrollbar-color: var(--border-strong) transparent; }
-.section-title { display: flex; justify-content: space-between; align-items: center; margin: 0 8px 18px; font-size: 11px; font-weight: 600; color: var(--muted); letter-spacing: .7px; }
-.section-title > span { border-radius: var(--radius-pill); padding: 1px 8px; background: var(--raised); letter-spacing: 0; }
-.roster-card { position: relative; padding: 16px; margin: 10px 0; border: 1px solid var(--hairline); border-radius: var(--radius-tile); background: color-mix(in srgb, var(--raised) 35%, var(--surface)); box-shadow: var(--shadow-card); transition: border-color var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-soft); }
-.roster-card:hover { border-color: var(--border); transform: translateY(-1px); }
-.roster-identity { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.roster-identity .agent-name { font-size: 13px; text-align: left; overflow-wrap: anywhere; }
 .agent-avatar { display: inline-grid; place-items: center; width: 36px; height: 36px; flex-shrink: 0; border-radius: 13px; background: linear-gradient(160deg, color-mix(in srgb, currentColor 20%, var(--surface)), color-mix(in srgb, currentColor 8%, var(--surface))); font-size: 11px; font-weight: 600; box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 24%, transparent); }
 .agent-avatar[data-appearance="blue"] { color: var(--agent-blue); }
 .agent-avatar[data-appearance="teal"] { color: var(--agent-teal); }
@@ -91,23 +85,8 @@ aside { padding: 24px 16px; border-right: 1px solid var(--hairline); overflow: a
 .agent-avatar[data-appearance="green"] { color: var(--agent-green); }
 .agent-avatar[data-appearance="magenta"] { color: var(--agent-magenta); }
 .agent-avatar[data-appearance="nexus"] { color: var(--agent-nexus); }
-.roster-card p { font-size: 12px; margin: 10px 0; color: var(--muted); line-height: 1.65; }
-.roster-work { margin: 14px 0; font-size: 12px; overflow-wrap: anywhere; }
-.roster-work > div { margin: 10px 0; }
-.roster-work dt { font-size: 10px; font-weight: 500; color: var(--muted); }
-.roster-work dd { margin: 3px 0; line-height: 1.5; }
-.roster-work ul { list-style: none; margin: 0; padding: 0; }
-.roster-work li + li { margin-top: 4px; }
-.roster-work .warning { font-size: 12px; }
-.roster-unread { display: block; margin: 8px 0; color: var(--muted); font-size: 11px; }
-.roster-details-button { display: inline-flex; align-items: center; gap: 5px; margin: 8px 0 0 44px; font-size: 11px; padding: 4px 0; color: var(--muted); }
-.roster-details-button .ui-icon { width: 13px; height: 13px; }
-.run-tags span { font-size: 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--raised); color: var(--muted); padding: 2px 6px; display: inline-block; margin: 3px 3px 3px 0; }
-.aside-note { border-top: 1px solid var(--border); padding: 16px 0; margin: 24px 8px 0; font-size: 11px; line-height: 1.8; color: var(--muted); }
 .control-tooltip { z-index: 60; max-width: 260px; border-radius: var(--radius-control); padding: 9px 12px; background: var(--text); color: var(--surface); font-size: 12px; box-shadow: var(--shadow-popover); }
 .control-tooltip-arrow { fill: var(--text); }
-.tabs .mobile-agents-button, .mobile-roster-close { display: none; }
-.mobile-roster-backdrop { position: fixed; inset: 0; z-index: 30; background: var(--overlay); backdrop-filter: blur(2px); }
 
 .workspace { display: flex; flex-direction: column; min-height: 0; min-width: 0; position: relative; background: var(--bg); background-image:
   radial-gradient(760px 460px at 18% -6%, #8ea6ff14, transparent 62%),
@@ -289,7 +268,6 @@ aside { padding: 24px 16px; border-right: 1px solid var(--hairline); overflow: a
   /* A three-row header: the fixed 112px grid only placed four children, so everything else
      auto-flowed into implicit rows and landed on top of the tab strip. Flex wrap cannot do that. */
   .shell { grid-template-rows: auto minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); }
-  aside { display: none; }
   .shell > header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 16px; }
   .shell > header > div { flex: 0 0 auto; }
   .shell > header .connection { margin-left: auto; }
@@ -304,10 +282,6 @@ aside { padding: 24px 16px; border-right: 1px solid var(--hairline); overflow: a
   .brand-hex { width: 32px; height: 30px; }
   .workspace { overflow-y: auto; }
   .tabs { padding: 10px; }
-  .tabs .mobile-agents-button { display: inline-flex; position: sticky; left: 0; z-index: 1; background: var(--surface); border: 1px solid var(--border); }
-  .mobile-agents-button span { color: var(--muted); }
-  .agent-roster.mobile-open { display: block; position: fixed; inset: 0 auto 0 0; width: min(360px, 100%); height: 100dvh; z-index: 35; box-shadow: var(--shadow-drawer); overscroll-behavior: contain; padding: 20px 16px; }
-  .mobile-roster-close { display: inline-block; min-height: var(--control-height); border: 1px solid var(--border); font-size: 12px; letter-spacing: normal; color: var(--text); }
   .timeline-heading { padding: 22px 20px; gap: 14px; flex-wrap: wrap; }
   h1 { font-size: 24px; }
   .board-view-controls { justify-content: flex-start; }
@@ -323,8 +297,7 @@ aside { padding: 24px 16px; border-right: 1px solid var(--hairline); overflow: a
   .composer-send { min-height: 44px; }
   .composer-label span { display: block; margin: 0; }
   .composer-footer small { display: none; }
-  .reply-button, .roster-details-button { min-height: var(--control-height); padding: 8px; }
-  .roster-details-button { margin-left: 36px; }
+  .reply-button { min-height: var(--control-height); padding: 8px; }
   .admin-workspace { padding: 22px 16px 30px; }
   .admin-panel { padding: 18px; }
   .memory-workspace > .muted, .memory-toolbar, .memory-list, .memory-panel { margin-left: 16px; margin-right: 16px; }
@@ -345,10 +318,8 @@ aside { padding: 24px 16px; border-right: 1px solid var(--hairline); overflow: a
   * { scroll-behavior: auto !important; animation: none !important; transition: none !important; }
 }
 
-/* Header icon controls & clickable run pills */
+/* Header icon controls */
 .header-icon-btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border); background: var(--raised); padding: 6px 10px; font-size: 12px; }
-.run-tag-btn { display: inline-flex; align-items: center; font-size: 11px; padding: 3px 8px; border-radius: 999px; border: 1px solid var(--accent-border); background: var(--accent-surface); color: var(--accent-text); }
-.run-tag-btn:hover { background: var(--accent); color: var(--accent-ink); }
 
 /* Error boundary */
 .error-boundary { margin: 24px; padding: 20px; border: 1px solid var(--danger-border); background: var(--danger-surface); border-radius: var(--radius-panel); }

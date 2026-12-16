@@ -1590,7 +1590,14 @@ def create_app(directory=".hivemind-data", encoder=None, workers=True, capabilit
         # index.html is a page that asks for the previous build's files.
         return FileResponse(assets / "index.html", headers={"Cache-Control": "no-store"})
 
+    async def workfloor_ui():
+        if not (assets / "workfloor.html").exists():
+            return JSONResponse({"message": "Build the dashboard: cd dashboard; npm install; npm run build"},
+                                status_code=503)
+        return FileResponse(assets / "workfloor.html", headers={"Cache-Control": "no-store"})
+
     app.add_api_route("/", ui, methods=["GET"], include_in_schema=False)
+    app.add_api_route("/workfloor/{project_id}", workfloor_ui, methods=["GET"], include_in_schema=False)
     app.add_api_route("/projects/{project_id}/board", ui, methods=["GET"], include_in_schema=False)
     app.add_api_route("/projects/{project_id}/conversations", ui, methods=["GET"], include_in_schema=False)
     app.add_api_route("/projects/{project_id}/memories", ui, methods=["GET"], include_in_schema=False)

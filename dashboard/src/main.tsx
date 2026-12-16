@@ -1,6 +1,6 @@
 import React, {Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState} from "react";
-import {LayoutDashboard, MessagesSquare, Brain, Settings2, Search, Send, LogOut, Users, ArrowUpRight, Hexagon, Layers, Activity, Command, Sun, Moon, Monitor, Radio, Flag, GitBranch} from "lucide-react";
-import {AgentAvatar, ControlTooltip, TooltipProvider} from "./ui";
+import {LayoutDashboard, MessagesSquare, Brain, Settings2, Search, Send, LogOut, Hexagon, Layers, Activity, Command, Sun, Moon, Monitor, Radio, Flag, GitBranch} from "lucide-react";
+import {TooltipProvider} from "./ui";
 import "@fontsource-variable/inter/standard.css";
 import {createRoot} from "react-dom/client";
 import {api, ApiError, setAuthorizationHandler, setCsrf} from "./api";
@@ -9,7 +9,6 @@ import {loadTimeline} from "./timeline";
 import {MentionComposer} from "./MentionComposer";
 import {ThreadPane} from "./ThreadPane";
 import {VirtualTimeline} from "./VirtualTimeline";
-import {AgentDetailsDrawer} from "./AgentDetailsDrawer";
 import {LiveStateController} from "./live-state";
 import {AgentIdentity, agentAppearance, agentLabel} from "./AgentIdentity";
 import {AgentLiveStrip} from "./AgentLiveStrip";
@@ -149,7 +148,6 @@ function App() {
   const [mentions, setMentions] = useState<{id: string; display_name: string}[]>([]);
   const [mentionQueryActive, setMentionQueryActive] = useState(false);
   const [thread, setThread] = useState<Item | null>(null);
-  const [detailsAgent, setDetailsAgent] = useState<string | null>(null);
   const [connection, setConnection] = useState("Connecting");
   const [error, setError] = useState("");
   const [timelineSnapshot, setTimelineSnapshot] = useState(0);
@@ -170,7 +168,6 @@ function App() {
   const [selfSessionBusy, setSelfSessionBusy] = useState(false);
   const selfSessionProject = useRef<string | null>(null);
   const [mobile, setMobile] = useState(() => window.matchMedia("(max-width: 800px)").matches);
-  const [rosterOpen, setRosterOpen] = useState(false);
   const [viewReady, setViewReady] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [activeRun, setActiveRun] = useState<string | null>(null);
@@ -200,20 +197,9 @@ function App() {
   const oldest = useRef<{key: string; posts?: number; messages?: number}>({key: ""});
   const userScrolled = useRef(false);
   const threadTrigger = useRef<HTMLButtonElement | null>(null);
-  const detailsTrigger = useRef<HTMLButtonElement | null>(null);
   const live = useRef<LiveStateController | null>(null);
   const workspaceCursor = useRef<string | null>(null);
   const refreshSnapshot = useRef<() => Promise<void>>(async () => {});
-  const roster = useRef<HTMLElement>(null);
-  const rosterToggle = useRef<HTMLButtonElement>(null);
-  const rosterClose = useRef<HTMLButtonElement>(null);
-  const activeAgentTab = useRef<HTMLButtonElement>(null);
-  const restoreRoster = useRef(false);
-
-  function closeRoster() {
-    setRosterOpen(false);
-    requestAnimationFrame(() => rosterToggle.current?.focus());
-  }
 
   function selectTab(next: string) {
     navigationIntent.current++;
@@ -236,17 +222,6 @@ function App() {
     });
   }
 
-  function closeDetails() {
-    setDetailsAgent(null);
-    if (mobile && restoreRoster.current) setRosterOpen(true);
-    restoreRoster.current = false;
-    requestAnimationFrame(() => {
-      if (detailsTrigger.current?.isConnected && detailsTrigger.current.getClientRects().length) detailsTrigger.current.focus();
-      else if (mobile) rosterToggle.current?.focus();
-      else timeline.current?.focus();
-    });
-  }
-
   function clearSensitiveState() {
     selfSessionProject.current = null; setSelfSessionBusy(false);
     generation.current++; timelineGeneration.current++;
@@ -255,45 +230,22 @@ function App() {
     setTabs([]); setTab("board"); setActiveRun(null); setStudioFocus(null);
     setFocusedTask(null); setDraftImages([]);
     setDraftFiles([]); setDraftClips([]);
-    setDetailsAgent(null); setThread(null); setDraft("");
+    setThread(null); setDraft("");
     setMentions([]); setMentionQueryActive(false); setBefore(null); setMessageBefore(null);
     setMarkingRead(false); setLoadingTimeline(false);
     setNewItems(false); oldest.current = {key: ""};
     setPageDepth(1); setPageCount(1); userScrolled.current = false;
     workspaceCursor.current = null;
-    setSearchText(""); setSearchDraft(""); setViewReady(false); setRosterOpen(false);
-    restoreRoster.current = false;
+    setSearchText(""); setSearchDraft(""); setViewReady(false);
     history.replaceState(null, "", location.pathname);
   }
 
   useEffect(() => {
     const media = window.matchMedia("(max-width: 800px)");
-    const changed = () => {
-      setMobile(media.matches);
-      if (!media.matches) { setRosterOpen(false); restoreRoster.current = false; }
-    };
+    const changed = () => setMobile(media.matches);
     media.addEventListener("change", changed);
     return () => media.removeEventListener("change", changed);
   }, []);
-
-  useEffect(() => {
-    if (!mobile || !rosterOpen) return;
-    rosterClose.current?.focus();
-    const handleKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") { event.preventDefault(); closeRoster(); return; }
-      if (event.key !== "Tab" || !roster.current) return;
-      const controls = Array.from(roster.current.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"))
-        .filter(element => element.getClientRects().length > 0);
-      const first = controls[0], last = controls[controls.length - 1];
-      if (event.shiftKey && (document.activeElement === first || !roster.current.contains(document.activeElement))) {
-        event.preventDefault(); last?.focus();
-      } else if (!event.shiftKey && (document.activeElement === last || !roster.current.contains(document.activeElement))) {
-        event.preventDefault(); first?.focus();
-      }
-    };
-    window.addEventListener("keydown", handleKey);
-    return () => window.removeEventListener("keydown", handleKey);
-  }, [mobile, rosterOpen]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -435,12 +387,12 @@ function App() {
     const version = generation.current;
     if (!resumingSession) {
     workspaceCursor.current = null;
-    setViewReady(false); setRosterOpen(false); restoreRoster.current = false;
+    setViewReady(false);
     setAccessRevoked(false);
     setPosts([]); setMessages([]); setDelivery(null); setAgents([]); setRuns([]); setTabs([]);
     userScrolled.current = false; setNewItems(false);
     setBoard(""); setBoards([]); selectedBoard.current = ""; boardProject.current = ""; setSearchText(""); setSearchDraft(""); setPageDepth(1); setPageCount(1);
-    setTab("board"); setMentions([]); setThread(null); setDetailsAgent(null); setDraft("");
+    setTab("board"); setMentions([]); setThread(null); setDraft("");
     setDraftImages([]); setDraftFiles([]); setDraftClips([]); setBefore(null);
     }
     let disposed = false;
@@ -465,7 +417,6 @@ function App() {
           const {agents: people, boards: accessibleBoards} = snapshot;
           workspaceCursor.current = snapshot.snapshot_cursor;
           setAgents(people); setRuns(snapshot.runs); setProjects(accessibleProjects); setDelivery(snapshot.delivery);
-          if (!people.some(person => person.id === detailsTrigger.current?.dataset.agentId)) setDetailsAgent(null);
           if (firstRefresh && navigationIntent.current === initialNavigationIntent) {
             let initialTab = "board";
             if (routeMatches) {
@@ -523,7 +474,7 @@ function App() {
             setError(String(e)); setConnection("Degraded");
             setPosts([]); setMessages([]); setDelivery(null); setAgents([]); setRuns([]);
             setTimelineSnapshot(current => current + 1);
-            setThread(null); setDetailsAgent(null);
+            setThread(null);
           }
         }
       } while (queued && !disposed);
@@ -548,7 +499,7 @@ function App() {
       onState: state => {
         if (disposed) return;
         if (state === "reconnecting") {
-          setPosts([]); setMessages([]); setDelivery(null); setThread(null); setDetailsAgent(null);
+          setPosts([]); setMessages([]); setDelivery(null); setThread(null);
           setTimelineSnapshot(current => current + 1);
         }
         setConnection(state === "live" ? "Live" : state === "connecting" ? "Connecting"
@@ -661,10 +612,6 @@ function App() {
   function openAgent(id: string) {
     setTabs(t => t.includes(id) ? t : [...t, id]);
     selectTab(id);
-    if (mobile && rosterOpen) {
-      setRosterOpen(false);
-      requestAnimationFrame(() => activeAgentTab.current?.focus());
-    }
   }
 
   async function refreshDelivery() {
@@ -894,8 +841,8 @@ function App() {
   </main>;
 
   return <div className="shell" inert={selfSessionBusy} aria-busy={selfSessionBusy}>
-    <a className="skip-link" href="#workspace" inert={mobile && rosterOpen}>Skip to workspace</a>
-    <header inert={mobile && rosterOpen}><div className="brand-block">
+    <a className="skip-link" href="#workspace">Skip to workspace</a>
+    <header><div className="brand-block">
       <BrandMark/>
       <span className="brand-text">
         <strong className="brand">Hivemind</strong>
@@ -950,62 +897,8 @@ function App() {
     {/* Shell-level, not pane-level: a failure raised by a surface the reader is not
         looking at still has to reach them. */}
     <AppNotice message={error} onDismiss={() => setError("")}/>
-    {mobile && rosterOpen && <div className="mobile-roster-backdrop" onClick={closeRoster}/>}
-    <aside ref={roster} id="agent-roster" className={`agent-roster ${mobile && rosterOpen ? "mobile-open" : ""}`}
-      role={mobile && rosterOpen ? "dialog" : "complementary"}
-      aria-modal={mobile && rosterOpen ? true : undefined} aria-label="Agent roster">
-      <div className="section-title">AGENTS <span>{agents.length}</span>
-        <button className="mobile-roster-close" ref={rosterClose} onClick={closeRoster}
-          aria-label="Close agent roster">Close</button></div>
-      {agents.length === 0 && <p className="muted">No agents registered yet.</p>}
-      {agents.map(a => {
-        const active = runs.filter(r => r.agent_id === a.id);
-        const live = studioAgent(a.id);
-        return <section className="roster-card" key={a.id}>
-          <div className="roster-identity"><AgentAvatar name={a.display_name} appearance={agentAppearance(a)}/>{name(a.id)}</div>
-          {live && <AgentLiveStrip agent={live} onOpenRun={runId => setActiveRun(runId)}
-            onOpenStudio={() => openStudio(a.id)} onOpenAgent={() => openAgent(a.id)}/>}
-          <ControlTooltip text="Review tasks, run health, and evidence">
-          <button className="roster-details-button" data-agent-id={a.id} aria-label={`Details for ${a.display_name}`}
-            aria-expanded={detailsAgent === a.id} onClick={event => {
-              detailsTrigger.current = event.currentTarget; setDetailsAgent(a.id);
-              restoreRoster.current = mobile && rosterOpen;
-              if (mobile) setRosterOpen(false);
-            }}>Details <ArrowUpRight className="ui-icon" aria-hidden="true"/></button>
-          </ControlTooltip>
-          <p>{active[0]?.summary?.text ?? a.description ?? "Ready to connect"}</p>
-          <dl className="roster-work">
-            <div><dt>Current task</dt><dd>{a.current_tasks?.length
-              ? <ul>{a.current_tasks.map(task => <li key={task.id}>{task.title} <span className="muted">({task.status})</span></li>)}</ul>
-              : "No current task"}</dd></div>
-            <div><dt>Owned scopes</dt><dd>{a.owned_scopes?.length
-              ? <ul>{a.owned_scopes.map(scope => <li key={scope.id}>{scope.display_name}</li>)}</ul>
-              : "No owned scopes"}</dd></div>
-            <div><dt>Blockers</dt><dd>{a.blockers?.length
-              ? <ul className="warning">{a.blockers.map((blocker, index) => <li key={index}>{blocker.label}</li>)}</ul>
-              : "No reported blockers"}</dd></div>
-          </dl>
-          <div className="run-tags">{active.map(r => (
-            <button key={r.id} type="button" className="run-tag-btn"
-              title={`Open live run cockpit for ${r.id}`}
-              onClick={() => setActiveRun(r.id)}>
-              {r.presence} · {r.status}
-            </button>
-          ))}</div>
-          {delivery && <small className="roster-unread" aria-label={`${a.display_name} unread count`}>
-            {delivery.by_agent[a.id]?.unread ?? 0} unread conversations</small>}
-          {delivery?.by_agent[a.id] && <small className="muted">{delivery.by_agent[a.id].pending} pending messages
-            {" · "}{delivery.by_agent[a.id].dead_letter} dead letters</small>}
-          {active.some(r => r.capture_health.state !== "healthy") && <small className="warning">Capture incomplete or unconfirmed</small>}
-        </section>;
-      })}
-      <div className="aside-note">Structured events are evidence.<br/>Messages are not permissions.</div>
-    </aside>
-    <main className="workspace" id="workspace" tabIndex={-1} inert={mobile && rosterOpen}>
+    <main className="workspace" id="workspace" tabIndex={-1}>
       <nav className="tabs" aria-label="Workspace tabs">
-        <button ref={rosterToggle} className="mobile-agents-button" aria-label="Open agent roster"
-          aria-expanded={rosterOpen} aria-controls="agent-roster" disabled={accessRevoked}
-          onClick={() => setRosterOpen(true)}><Users className="ui-icon" aria-hidden="true"/>Agents <span>{agents.length}</span></button>
         {mobile && authenticated && !accessRevoked && project && <AgentStatusBar snapshot={studio.snapshot}
           loading={studio.loading} error={studio.error} onOpenStudio={openStudio} placement="tabs"/>}
         <button aria-label="Main board" aria-current={tab === "board" ? "page" : undefined} className={tab === "board" ? "selected" : ""} onClick={() => selectTab("board")}><LayoutDashboard className="ui-icon" aria-hidden="true"/>Main board
@@ -1048,8 +941,7 @@ function App() {
         {tabs.map(id => {
           const person = agents.find(agent => agent.id === id);
           return <span key={id} className="tab-group">
-            <button ref={tab === id ? activeAgentTab : undefined}
-              className={`agent-tab ${agentAppearance(person)} ${tab === id ? "selected" : ""}`}
+            <button className={`agent-tab ${agentAppearance(person)} ${tab === id ? "selected" : ""}`}
               aria-label={agentLabel(person, id)} aria-current={tab === id ? "page" : undefined}
               onClick={() => selectTab(id)}><AgentIdentity agent={person} fallback={id}/></button>
             <button aria-label={`Close ${person?.display_name ?? id} tab`} onClick={() => {
@@ -1277,9 +1169,10 @@ function App() {
         onError={setError}/>}
       </>}
     </main>
-    {detailsAgent && <AgentDetailsDrawer key={`${project}:${detailsAgent}`} project={project}
-      agentId={detailsAgent} agentName={agents.find(agent => agent.id === detailsAgent)?.display_name}
-      refreshVersion={timelineReload} onClose={closeDetails}/>}
+    {/* AgentDetailsDrawer is parked, not deleted: it was only reachable from the Details buttons
+        on the left Agents sidebar cards, which this shell no longer renders. The component stays
+        on disk (dashboard/src/AgentDetailsDrawer.tsx); agents remain reachable from agent tabs,
+        the Workfloor, and the command palette. */}
     <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} actions={paletteActions}/>
   </div>;
 }

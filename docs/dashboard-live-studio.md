@@ -65,11 +65,10 @@ trigger label says `Agents` until a snapshot exists rather than inventing
 `0 agents`.
 
 **Mobile.** At ≤800 px the header switches to a fixed two-row grid, so the bar is
-mounted in the sticky tab strip instead — directly after the roster button, at the
-strip's default scroll position. Its panel becomes a bottom sheet spanning the
-viewport rather than a 320 px anchored popover. There is exactly one mount at a
-time (chosen by the shell's media query), so the test id and the ARIA state never
-duplicate; the mobile roster drawer keeps its own count.
+mounted in the sticky tab strip instead, at the strip's default scroll position. Its
+panel becomes a bottom sheet spanning the viewport rather than a 320 px anchored
+popover. There is exactly one mount at a time (chosen by the shell's media query), so
+the test id and the ARIA state never duplicate.
 
 **Closed pill on mobile.** The tab-strip button carries the same reading, so the
 working/online count is visible without opening the sheet; opening it remains
@@ -77,7 +76,7 @@ optional for the per-agent list.
 
 **Jump to the studio.** The panel header is sticky and carries one `Studio`
 control (plus the sample age), so the studio is one tap away from the top of the
-sheet — no scrolling past the agent groups on a phone. The footer holds only the
+sheet -- no scrolling past the agent groups on a phone. The footer holds only the
 presence disclaimer. It routes through the same `openStudio()` the rows use, so
 the studio opens unfocused and closes the panel in one action.
 
@@ -96,7 +95,7 @@ agent heartbeat and by canonical gap detection) into:
 `unknown` is the floor: a run that never heartbeated capture state reads *capture
 unmeasured*, and `captureIsTrustworthy()` returns false for anything but `healthy`, so
 an online agent with a degraded capture path cannot pass for a verified one. Each
-agent's tag appears in the roster strip and the agent card; the studio totals show
+agent's tag appears in the agent-tab live strip and the agent card; the studio totals show
 fleet `capture gaps` and `capture unmeasured` counts beside the presence counts.
 
 **In the run cockpit.** The same measurement reaches the operator where a gap is
@@ -116,11 +115,13 @@ render a green all-clear.
 
 The same projection drives indicators outside the studio tab:
 
-- every roster card renders an `AgentLiveStrip` (presence pip + text label,
+- an open agent tab renders an `AgentLiveStrip` (presence pip + text label,
   current reported tool, one-line activity, observed-edit count, and explicit
   **Live run** / **Studio** actions);
-- an open agent tab renders the same strip under its heading;
 - the **Live studio** tab badge counts online agents only.
+
+The left Agents sidebar has been removed; agents are reachable from the Workfloor, the
+command palette and agent tabs.
 
 The shell fetches the aggregate once per `refreshVersion` (the shared snapshot
 invalidation) and passes it down. The studio itself owns **no** SSE stream and
@@ -157,26 +158,26 @@ hard-codes its own semantics.
 
 ## 7. Tests
 
-- `tests/test_agent_studio.py` — presence from heartbeats only, structural
+- `tests/test_agent_studio.py` -- presence from heartbeats only, structural
   activity + observed edits, private-run/task redaction, bounded assignments
   without implied progress, no preview location in the payload, snapshot-cursor
   fencing, read-only behavior, discovery + SPA route.
 - Header status bar: contract cases for `needsAttention`/`statusBarGroups`
   ordering and the `N working` → `N agents` fallback, harness cases for opening
   the panel, group membership, row routing and panel close, and a fixture E2E
-  for the trigger, roster count, Escape-to-close with focus return, and the
+  for the trigger, agent count, Escape-to-close with focus return, and the
   studio jump; plus a 390 px case asserting one mount in the tab strip, the pill
   inside the viewport without horizontal scrolling, a closed-pill reading of
   `N working`/`N online`/`N agents` that never says `0 working`, dot presence
   matching that reading, the bottom-sheet panel, and the header `Studio` jump
   staying in place after the list scrolls.
-- `dashboard/tests/agent-studio.spec.ts` — pure contracts plus an isolated
+- `dashboard/tests/agent-studio.spec.ts` -- pure contracts plus an isolated
   harness (port 5214): header status bar grouping and routing, fleet/feeds/
   assignments, filters, run/agent routing, sandboxed click-gated preview with
   unsafe-URL/scheme refusal, per-project storage, no background polling, scope
   changes dropping stale evidence.
-- `dashboard/tests/agent-studio-live.spec.ts` — end-to-end against the browser
-  fixture: studio route + reload, roster strips, focused studio, run cockpit.
+- `dashboard/tests/agent-studio-live.spec.ts` -- end-to-end against the browser
+  fixture: studio route + reload, agent-tab live strips, focused studio, run cockpit.
 
 ## 8. State history and stale-run cleanup
 
@@ -186,6 +187,10 @@ non-empty; an explicit zone wins even for a nexus holder), otherwise falling bac
 Build (Ada, Bram, Cleo), Coordination (Nexus, Fay), Review (Dax, Elin, Gus) and
 Research (Hana, Ivo, Jae, Kai). Known rooms render in the order Build, Coordination, Review,
 Research, Studio, with any other zone names alphabetically after them.
+
+The Workfloor has one theme: **Neon**. The root renders
+`<section class="workfloor" data-wf-theme="neon">` with the `.wf-neon` tree inside it; there is
+no Studio theme and no theme toggle, and no theme preference is stored in the browser.
 
 The Workfloor's card state is **derived** on every read, never stored as the source of truth. The
 derivation order is fixed and matches `dashboard/src/workfloor-model.ts`:
@@ -249,3 +254,27 @@ tick does not remove:
 
 Both require `expected_revision` in the body and answer `403 administrator_required` for anyone
 else.
+
+## Standalone Workfloor page
+
+`GET /workfloor/{project_id}` serves a standalone page (`dashboard/workfloor.html`, built by
+Vite as a second entry alongside the shell) that mounts the Neon Workfloor with no shell header,
+tabs, or roster. The backend route is registered only when `--enable-ui` is active, answers with
+`Cache-Control: no-store`, and returns a `503` JSON build reminder when `dashboard/dist` has no
+`workfloor.html`.
+
+`dashboard/src/standalone-workfloor.tsx` boots auth the same way as the shell: reuse a session
+cookie with `GET /v1/session`, fall back to `POST /v1/session {}` when the server trusts local
+peers, or sign in with the injected bootstrap credential from
+`meta[name="hivemind-bootstrap-credential"]` without storing it. It loads `GET /v1/projects` to
+verify the requested project id is accessible and shows an "Unknown workspace" error instead of an
+empty floor when it is not. The Workfloor receives a `refreshVersion` counter bumped every 4
+seconds (cleared on unmount), so the floor refreshes without opening a stream. Clicking a station
+navigates to `/projects/{project_id}/agents/{agent_id}` in the full shell.
+
+`scripts/serve_ui.py` includes `workfloor.html` in its source staleness check and injects the
+bootstrap meta tag for `GET`/`HEAD` requests whose path is `/` or starts with `/workfloor/`, keeping
+the credential out of every other response. Coverage lives in `tests/test_standalone_workfloor.py`
+(route gate, `no-store` document, `503` when the build is missing) and
+`dashboard/tests/standalone-workfloor.spec.ts` (no shell chrome, HUD title, no horizontal overflow
+at 1280x900, interval refresh, reload).

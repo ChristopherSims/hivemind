@@ -2,12 +2,14 @@ import {expect, test, type Page, type Route} from "@playwright/test";
 import {spawn, type ChildProcess} from "node:child_process";
 import {fileURLToPath} from "node:url";
 import type {StudioAgent, StudioSnapshot} from "../src/agent-studio";
+import type {WorkfloorChatItem} from "../src/workfloor-chat";
 
 const DASHBOARD = fileURLToPath(new URL("..", import.meta.url));
 const HARNESS_PORT = 5217;
 const HARNESS = `http://127.0.0.1:${HARNESS_PORT}/tests/harness/workfloor.html`;
 const STUDIO_ROUTE = "**/v1/projects/*/agent-studio*";
 const HISTORY_ROUTE = "**/v1/projects/*/workfloor-state-history*";
+const CHAT_ROUTE = "**/v1/projects/*/workfloor-messages*";
 const STATE_ORDER = ["working", "attention", "idle", "offline", "unknown"];
 
 let harness: ChildProcess | null = null;
@@ -130,6 +132,91 @@ async function stub(page: Page, body: unknown = snapshot()) {
       states: historyRows(),
     }}),
   }));
+  // Default message feed: empty history, POST echoes the created operator item. Messaging
+  // tests register their own handler for CHAT_ROUTE after stub(), which wins.
+  await page.route(CHAT_ROUTE, async (route: Route) => {
+    if (route.request().method() === "POST") {
+      const body = JSON.parse(route.request().postData() ?? "{}") as {to?: string; text?: string};
+      return route.fulfill({
+        status: 200, contentType: "application/json",
+        body: JSON.stringify({data: {
+          id: "wfmsg-post", seq: 1, kind: "operator", from: "operator",
+          to: body.to ?? null, text: body.text ?? "",
+          created_at: new Date().toISOString(),
+        }}),
+      });
+    }
+    return route.fulfill({
+      status: 200, contentType: "application/json",
+      body: JSON.stringify({data: {items: [], cursor: null}}),
+    });
+  });
+}
+
+type ChatStub = {
+  initial: WorkfloorChatItem[];
+  /** Queued poll batches: one batch is served per incremental (after=...) request. */
+  polls: WorkfloorChatItem[][];
+  posts: Array<{to: string; text: string}>;
+  postStatus: number;
+};
+
+function chatStub(initial: WorkfloorChatItem[] = []): ChatStub {
+  return {initial, polls: [], posts: [], postStatus: 200};
+}
+
+function chatItem(seq: number, over: Partial<WorkfloorChatItem> = {}): WorkfloorChatItem {
+  return {
+    id: `wfmsg-${seq}`,
+    seq,
+    kind: "agent_message",
+    from: "agent-w1",
+    to: "agent-w2",
+    text: `Message ${seq}`,
+    created_at: new Date().toISOString(),
+    ...over,
+  };
+}
+
+/** Controllable workfloor-messages stub; register AFTER stub(page) so it takes precedence. */
+async function stubChat(page: Page, state: ChatStub) {
+  await page.route(CHAT_ROUTE, async (route: Route) => {
+    const request = route.request();
+    if (request.method() === "POST") {
+      if (state.postStatus >= 400) {
+        return route.fulfill({
+          status: state.postStatus, contentType: "application/json",
+          body: JSON.stringify({error: {message: "send failed"}}),
+        });
+      }
+      const body = JSON.parse(request.postData() ?? "{}") as {to: string; text: string};
+      state.posts.push(body);
+      return route.fulfill({
+        status: 200, contentType: "application/json",
+        body: JSON.stringify({data: {
+          id: `wfmsg-post-${state.posts.length}`, seq: 900 + state.posts.length,
+          kind: "operator", from: "operator", to: body.to, text: body.text,
+          created_at: new Date().toISOString(),
+        }}),
+      });
+    }
+    const after = new URL(request.url()).searchParams.get("after");
+    let items: WorkfloorChatItem[] = [];
+    let cursor: number | null = null;
+    if (after === null) {
+      items = state.initial;
+      cursor = items.length > 0 ? Math.max(...items.map(item => item.seq)) : null;
+    } else {
+      items = state.polls.shift() ?? [];
+      cursor = items.length > 0
+        ? Math.max(...items.map(item => item.seq))
+        : (Number(after) > 0 ? Number(after) : null);
+    }
+    return route.fulfill({
+      status: 200, contentType: "application/json",
+      body: JSON.stringify({data: {items, cursor}}),
+    });
+  });
 }
 
 async function openHarness(page: Page, {width = 1280, height = 900} = {}) {
@@ -137,7 +224,8 @@ async function openHarness(page: Page, {width = 1280, height = 900} = {}) {
   await stub(page);
   await page.goto(HARNESS);
   await expect(page.locator(".workfloor")).toBeVisible();
-  await expect(page.locator(".wf-card")).toHaveCount(12);
+  await expect(page.locator(".workfloor")).toHaveAttribute("data-wf-theme", "neon");
+  await expect(page.locator(".station")).toHaveCount(12);
 }
 
 test.describe("workfloor (isolated harness)", () => {
@@ -153,157 +241,60 @@ test.describe("workfloor (isolated harness)", () => {
     harness = null;
   });
 
-  test("renders state counts, four zoned rooms, and no legacy state bars", async ({page}) => {
-    await page.setViewportSize({width: 1280, height: 900});
-    await stub(page);
-    await page.goto(HARNESS);
-    await expect(page.locator(".workfloor")).toBeVisible();
-    await expect(page.locator(".wf-card")).toHaveCount(12);
-    await expect(page.locator(".wf-live")).toHaveAttribute("data-on", "true");
+  test("renders state counts and four zoned rooms in the Neon HUD, with no legacy state bars",
+    async ({page}) => {
+      await page.setViewportSize({width: 1280, height: 900});
+      await stub(page);
+      await page.goto(HARNESS);
+      await expect(page.locator(".workfloor")).toBeVisible();
+      await expect(page.locator(".workfloor")).toHaveAttribute("data-wf-theme", "neon");
+      await expect(page.locator(".station")).toHaveCount(12);
+      await expect(page.locator(".wf-live")).toHaveAttribute("data-on", "true");
 
-    for (const [state, count] of [["working", "4"], ["attention", "2"], ["idle", "2"],
-      ["offline", "2"], ["unknown", "2"]]) {
-      await expect(page.locator(`.wf-count[data-filter="${state}"] b`)).toHaveText(count);
-    }
-    await expect(page.locator(".wf-total b")).toHaveText("12");
-    await expect(page.locator(".wf-total")).toContainText("4 rooms");
-    // Rooms render in the known zone order with their agent counts.
-    const rooms = page.locator(".wf-room");
-    await expect(rooms).toHaveCount(4);
-    for (const [index, name, count] of [[0, "Build", "3"], [1, "Coordination", "2"],
-      [2, "Review", "3"], [3, "Research", "4"]] as const) {
-      await expect(rooms.nth(index)).toHaveAttribute("data-zone", name);
-      await expect(rooms.nth(index).locator(".wf-room-head h2")).toHaveText(name);
-      await expect(rooms.nth(index).locator(".wf-rsub")).toContainText(`${count} agents`);
-      await expect(rooms.nth(index).locator(".wf-card")).toHaveCount(Number(count));
-    }
-    await expect(page.locator('.wf-room[data-zone="Studio"]')).toHaveCount(0);
-    // Room heads carry their own summary; a segmented state bar would duplicate the strip.
-    await expect(page.locator(".wf-room-head .segbar")).toHaveCount(0);
-    await expect(page.locator(".segbar")).toHaveCount(0);
-  });
-
-  test("cards are state-sorted inside every room, Build first", async ({page}) => {
-    await openHarness(page);
-
-    const rooms = page.locator(".wf-room");
-    await expect(rooms).toHaveCount(4);
-    await expect(rooms.nth(0)).toHaveAttribute("data-zone", "Build");
-    await expect(page.locator('.wf-room[data-zone="Build"] .wf-card').first())
-      .toHaveAttribute("data-state", "working");
-
-    // Cards stay grouped in their own room.
-    for (const [zone, ids] of [
-      ["Build", ["agent-w1", "agent-w2", "agent-w3"]],
-      ["Coordination", ["agent-nexus", "agent-i1"]],
-      ["Review", ["agent-a1", "agent-a2", "agent-i2"]],
-      ["Research", ["agent-o1", "agent-o2", "agent-u1", "agent-u2"]],
-    ] as const) {
-      const roomIds = await page.locator(`.wf-room[data-zone="${zone}"] .wf-card`)
-        .evaluateAll(cards => cards.map(card => card.getAttribute("data-id") ?? ""));
-      expect([...roomIds].sort()).toEqual([...ids].sort());
-    }
-
-    const roomCount = await rooms.count();
-    for (let room = 0; room < roomCount; room += 1) {
-      const states = await rooms.nth(room).locator(".wf-card")
-        .evaluateAll(cards => cards.map(card => card.getAttribute("data-state") ?? ""));
-      expect(states.length).toBeGreaterThan(0);
-      for (let index = 1; index < states.length; index += 1) {
-        expect(STATE_ORDER.indexOf(states[index]))
-          .toBeGreaterThanOrEqual(STATE_ORDER.indexOf(states[index - 1]));
+      for (const [state, count] of [["working", "4"], ["attention", "2"], ["idle", "2"],
+        ["offline", "2"], ["unknown", "2"]]) {
+        await expect(page.locator(`.fbtn[data-filter="${state}"] .n`)).toHaveText(count);
       }
-    }
-  });
-
-  test("a zoneless roster still falls back to Coordination and Studio rooms", async ({page}) => {
-    await page.setViewportSize({width: 1280, height: 900});
-    await stub(page, zonelessSnapshot());
-    await page.goto(HARNESS);
-    await expect(page.locator(".workfloor")).toBeVisible();
-    await expect(page.locator(".wf-card")).toHaveCount(12);
-    await expect(page.locator(".wf-total")).toContainText("2 rooms");
-
-    const rooms = page.locator(".wf-room");
-    await expect(rooms).toHaveCount(2);
-    await expect(rooms.nth(0)).toHaveAttribute("data-zone", "Coordination");
-    await expect(rooms.nth(0).locator(".wf-card")).toHaveCount(1);
-    await expect(rooms.nth(0).locator(".wf-card")).toHaveAttribute("data-id", "agent-nexus");
-    await expect(rooms.nth(1)).toHaveAttribute("data-zone", "Studio");
-    await expect(rooms.nth(1).locator(".wf-card")).toHaveCount(11);
-  });
-
-  test("progress is never invented: unknown draws no arc, 40% draws one", async ({page}) => {
-    await openHarness(page);
-
-    const unknown = page.locator('.wf-card[data-id="agent-nexus"]');
-    await expect(unknown.locator(".wf-ring-arc")).toHaveCount(0);
-    await expect(unknown).toContainText("Progress unknown");
-
-    const known = page.locator('.wf-card[data-id="agent-w1"]');
-    await expect(known.locator(".wf-ring-arc")).toHaveCount(1);
-    await expect(known.locator(".wf-ring-text")).toContainText("40%");
-  });
-
-  test("attention chips and cards open the agent", async ({page}) => {
-    await openHarness(page);
-
-    await expect(page.locator(".wf-attn-chip")).toHaveCount(2);
-    const chip = page.locator(".wf-attn-chip").first();
-    const chipId = await chip.getAttribute("data-id");
-    expect(chipId).toBeTruthy();
-    await chip.click();
-    await expect(page.getByTestId("harness-opened-agent")).toHaveText(chipId!);
-
-    const card = page.locator(".wf-card").first();
-    const cardId = await card.getAttribute("data-id");
-    expect(cardId).toBeTruthy();
-    await card.click();
-    await expect(page.getByTestId("harness-opened-agent")).toHaveText(cardId!);
-  });
-
-  test("filtering by a count dims every non-matching card and toggles back", async ({page}) => {
-    await openHarness(page);
-
-    const attention = page.locator('.wf-count[data-filter="attention"]');
-    await attention.click();
-    await expect(page.locator(".wf-card.wf-dim")).toHaveCount(10);
-    await attention.click();
-    await expect(page.locator(".wf-card.wf-dim")).toHaveCount(0);
-  });
-
-  test("theme switches, persists in localStorage, survives reload, and reverts", async ({page}) => {
-    await openHarness(page);
-
-    const root = page.locator(".workfloor");
-    await expect(root).toHaveAttribute("data-wf-theme", "studio");
-    await page.locator(".wf-theme button", {hasText: "Neon"}).click();
-    await expect(root).toHaveAttribute("data-wf-theme", "neon");
-    expect(await page.evaluate(() => localStorage.getItem("hivemind.workfloor.theme"))).toBe("neon");
-
-    await page.reload();
-    await expect(page.locator(".workfloor")).toBeVisible();
-    await expect(page.locator(".workfloor")).toHaveAttribute("data-wf-theme", "neon");
-
-    await page.locator(".wf-theme button", {hasText: "Studio"}).click();
-    await expect(page.locator(".workfloor")).toHaveAttribute("data-wf-theme", "studio");
-  });
-
-  test("neither theme overflows the document at desktop or phone width", async ({page}) => {
-    await openHarness(page);
-    await page.evaluate(async () => { await document.fonts?.ready; });
-
-    for (const width of [1280, 390]) {
-      await page.setViewportSize({width, height: 900});
-      for (const [label, theme] of [["Studio", "studio"], ["Neon", "neon"]] as const) {
-        await page.locator(".wf-theme button", {hasText: label}).click();
-        await expect(page.locator(".workfloor")).toHaveAttribute("data-wf-theme", theme);
-        const overflow = await page.evaluate(() =>
-          document.documentElement.scrollWidth - document.documentElement.clientWidth);
-        expect(overflow).toBeLessThanOrEqual(0);
+      await expect(page.locator('.fbtn[data-filter="all"] .n')).toHaveText("12");
+      await expect(page.locator(".wf-neon .subbar")).toContainText("4 ROOMS · 12 AGENTS");
+      // Rooms render in the known zone order with their agent counts.
+      const rooms = page.locator(".wf-neon .map > .room");
+      await expect(rooms).toHaveCount(4);
+      for (const [index, name, count] of [[0, "Build", "3"], [1, "Coordination", "2"],
+        [2, "Review", "3"], [3, "Research", "4"]] as const) {
+        await expect(rooms.nth(index)).toHaveAttribute("data-zone", name);
+        await expect(rooms.nth(index).locator(".sign")).toContainText(name.toUpperCase());
+        await expect(rooms.nth(index).locator(".sign .sn")).toHaveText(count);
+        await expect(rooms.nth(index).locator(".station")).toHaveCount(Number(count));
       }
-    }
-  });
+      await expect(page.locator('.wf-neon .room[data-zone="Studio"]')).toHaveCount(0);
+      // A segmented state bar would duplicate the HUD filter chips.
+      await expect(page.locator(".segbar")).toHaveCount(0);
+      // No Studio theme markup or toggle is rendered.
+      await expect(page.locator(".wf-theme, .wf-head, .wf-strip, .wf-card, .wf-rooms"))
+        .toHaveCount(0);
+    });
+
+  test("the Workfloor is Neon only: no theme toggle, no Studio markup, stays neon on reload",
+    async ({page}) => {
+      await openHarness(page);
+
+      const root = page.locator(".workfloor");
+      await expect(root).toHaveAttribute("data-wf-theme", "neon");
+      await expect(page.locator(".wf-theme")).toHaveCount(0);
+      await expect(page.locator(".wf-neon .hud .wf-theme")).toHaveCount(0);
+      for (const selector of [".wf-head", ".wf-strip", ".wf-card", ".wf-rooms", ".wf-room"]) {
+        await expect(page.locator(selector), `${selector} is Studio-only`).toHaveCount(0);
+      }
+      expect(await page.evaluate(() => localStorage.getItem("hivemind.workfloor.theme"))).toBeNull();
+
+      await page.reload();
+      await expect(page.locator(".workfloor")).toBeVisible();
+      await expect(page.locator(".workfloor")).toHaveAttribute("data-wf-theme", "neon");
+      await expect(page.locator(".station")).toHaveCount(12);
+      await expect(page.locator(".wf-theme")).toHaveCount(0);
+      expect(await page.evaluate(() => localStorage.getItem("hivemind.workfloor.theme"))).toBeNull();
+    });
 
   test("reduced motion turns the live indicator animation off", async ({page}) => {
     await page.emulateMedia({reducedMotion: "reduce"});
@@ -325,43 +316,30 @@ test.describe("workfloor (isolated harness)", () => {
     await expect(alert).toBeVisible();
     await expect(alert).toHaveAttribute("role", "alert");
     await expect(alert).toContainText("boom");
-    await expect(page.locator(".wf-card")).toHaveCount(0);
+    await expect(page.locator(".station")).toHaveCount(0);
     await expect(page.locator(".wf-live")).toHaveAttribute("data-on", "false");
 
     await page.unroute(STUDIO_ROUTE);
     await stub(page);
     await page.getByTestId("harness-refresh").click();
-    await expect(page.locator(".wf-card")).toHaveCount(12);
+    await expect(page.locator(".station")).toHaveCount(12);
   });
 
-  test("an empty roster shows the empty state and keeps the theme toggle", async ({page}) => {
+  test("an empty roster shows the empty state without any theme control", async ({page}) => {
     const empty = {
       ...snapshot(), agents: [],
       counts: {agents: 0, online_agents: 0, active_runs: 0, assignments: 0, tasks_by_status: {}},
     };
     await stub(page, empty);
     await page.goto(HARNESS);
+    await expect(page.locator(".workfloor")).toHaveAttribute("data-wf-theme", "neon");
     await expect(page.locator(".workfloor .wf-empty")).toBeVisible();
-    await expect(page.locator(".wf-card")).toHaveCount(0);
-    await expect(page.locator(".wf-theme button")).toHaveCount(2);
+    await expect(page.locator(".station")).toHaveCount(0);
+    await expect(page.locator(".wf-theme")).toHaveCount(0);
+    await expect(page.locator(".wf-neon .filters")).toHaveCount(0);
   });
 
-  test("history renders 'in state since' only for agents present in the history", async ({page}) => {
-    await openHarness(page);
-
-    const working = page.locator('.wf-card[data-id="agent-w1"] .wf-since');
-    await expect(working).toHaveCount(1);
-    await expect(working).toContainText("in state since");
-    await expect(working).toContainText(/[12]m ago/);
-
-    const idle = page.locator('.wf-card[data-id="agent-i1"] .wf-since');
-    await expect(idle).toContainText(/1h ago/);
-
-    // An agent absent from history shows no third line.
-    await expect(page.locator('.wf-card[data-id="agent-o1"] .wf-since')).toHaveCount(0);
-  });
-
-  test("a failed history read is silent: cards still render without '.wf-since'", async ({page}) => {
+  test("a failed history read is silent: stations still render without '.wf-since'", async ({page}) => {
     await page.route(STUDIO_ROUTE, (route: Route) => route.fulfill({
       status: 200, contentType: "application/json", body: JSON.stringify({data: snapshot()}),
     }));
@@ -371,16 +349,14 @@ test.describe("workfloor (isolated harness)", () => {
     }));
     await page.goto(HARNESS);
     await expect(page.locator(".workfloor")).toBeVisible();
-    await expect(page.locator(".wf-card")).toHaveCount(12);
+    await expect(page.locator(".station")).toHaveCount(12);
     await expect(page.locator(".wf-since")).toHaveCount(0);
     await expect(page.locator(".workfloor .wf-error")).toHaveCount(0);
   });
 
-  test("the neon HUD filters like the studio strip, styles its title, and All clears the filter",
+  test("the Neon HUD styles its title, filters, and All clears the filter",
     async ({page}) => {
       await openHarness(page);
-      await page.locator(".wf-theme button", {hasText: "Neon"}).click();
-      await expect(page.locator(".workfloor")).toHaveAttribute("data-wf-theme", "neon");
       await expect(page.locator(".wf-neon")).toBeVisible();
 
       const title = page.locator(".wf-neon .hud h1");
@@ -407,8 +383,9 @@ test.describe("workfloor (isolated harness)", () => {
     });
 
   /* -------------------------------------------------------------------------------------
-   * Neon theme: DOM/CSS port of sketches/workfloor/19-p1-i2-neon.html wired to the same
-   * real roster, filters, history and freshness (no mockup demo data).
+   * Neon floor: DOM/CSS port of sketches/workfloor/19-p1-i2-neon.html wired to the same
+   * real roster, filters, history and freshness (no mockup demo data). This is the only
+   * Workfloor rendering; the Studio theme and its toggle are gone.
    * ----------------------------------------------------------------------------------- */
 
   async function openNeon(page: Page, {width = 1280, height = 900} = {}) {
@@ -416,16 +393,9 @@ test.describe("workfloor (isolated harness)", () => {
     await stub(page);
     await page.goto(HARNESS);
     await expect(page.locator(".workfloor")).toBeVisible();
-    await page.locator(".wf-theme button", {hasText: "Neon"}).click();
     await expect(page.locator(".workfloor")).toHaveAttribute("data-wf-theme", "neon");
     await expect(page.locator(".wf-neon")).toBeVisible();
     await expect(page.locator(".station")).toHaveCount(12);
-  }
-
-  async function preloadNeon(page: Page) {
-    await page.addInitScript(() => {
-      try { localStorage.setItem("hivemind.workfloor.theme", "neon"); } catch { /* storage blocked */ }
-    });
   }
 
   test("neon HUD, subbar, room decor, legend and rooms come from the real roster",
@@ -514,7 +484,7 @@ test.describe("workfloor (isolated harness)", () => {
     await stub(page, zonelessSnapshot());
     await page.goto(HARNESS);
     await expect(page.locator(".workfloor")).toBeVisible();
-    await page.locator(".wf-theme button", {hasText: "Neon"}).click();
+    await expect(page.locator(".workfloor")).toHaveAttribute("data-wf-theme", "neon");
     await expect(page.locator(".wf-neon")).toBeVisible();
     await expect(page.locator(".station")).toHaveCount(12);
 
@@ -655,25 +625,6 @@ test.describe("workfloor (isolated harness)", () => {
       await expect(page.locator('.station[data-id="agent-o1"] .wf-since')).toHaveCount(0);
     });
 
-  test("neon keeps the theme toggle in the HUD, bound to localStorage", async ({page}) => {
-    await openNeon(page);
-
-    const toggle = page.locator(".wf-neon .hud .wf-theme");
-    await expect(toggle.locator("button")).toHaveCount(2);
-    await expect(toggle.locator('button[aria-pressed="true"]')).toHaveText("Neon");
-    await toggle.locator("button", {hasText: "Studio"}).click();
-    await expect(page.locator(".workfloor")).toHaveAttribute("data-wf-theme", "studio");
-    await expect(page.locator(".wf-card")).toHaveCount(12);
-
-    await page.locator(".wf-theme button", {hasText: "Neon"}).click();
-    await expect(page.locator(".workfloor")).toHaveAttribute("data-wf-theme", "neon");
-    expect(await page.evaluate(() => localStorage.getItem("hivemind.workfloor.theme"))).toBe("neon");
-    await page.reload();
-    await expect(page.locator(".wf-neon")).toBeVisible();
-    await expect(page.locator(".station")).toHaveCount(12);
-    await expect(page.locator(".wf-neon .wf-theme button[aria-pressed=true]")).toHaveText("Neon");
-  });
-
   test("neon never overflows the document or its rooms at desktop or phone width",
     async ({page}) => {
       await openNeon(page);
@@ -709,8 +660,7 @@ test.describe("workfloor (isolated harness)", () => {
       expect(stageGlow).toBe("none");
     });
 
-  test("neon error keeps the HUD and theme toggle, and refresh recovers", async ({page}) => {
-    await preloadNeon(page);
+  test("neon error keeps the HUD without a theme toggle, and refresh recovers", async ({page}) => {
     await page.route(STUDIO_ROUTE, (route: Route) => route.fulfill({
       status: 500, contentType: "application/json",
       body: JSON.stringify({error: {message: "boom"}}),
@@ -721,9 +671,10 @@ test.describe("workfloor (isolated harness)", () => {
     await expect(alert).toBeVisible();
     await expect(alert).toHaveAttribute("role", "alert");
     await expect(alert).toContainText("boom");
+    await expect(page.locator(".workfloor")).toHaveAttribute("data-wf-theme", "neon");
     await expect(page.locator(".station")).toHaveCount(0);
     await expect(page.locator(".wf-neon .live")).toHaveAttribute("data-on", "false");
-    await expect(page.locator(".wf-neon .hud .wf-theme button")).toHaveCount(2);
+    await expect(page.locator(".wf-theme")).toHaveCount(0);
 
     await page.unroute(STUDIO_ROUTE);
     await stub(page);
@@ -731,8 +682,7 @@ test.describe("workfloor (isolated harness)", () => {
     await expect(page.locator(".station")).toHaveCount(12);
   });
 
-  test("neon empty roster shows the empty state and keeps the theme toggle", async ({page}) => {
-    await preloadNeon(page);
+  test("neon empty roster shows the empty state without a theme toggle", async ({page}) => {
     const empty = {
       ...snapshot(), agents: [],
       counts: {agents: 0, online_agents: 0, active_runs: 0, assignments: 0, tasks_by_status: {}},
@@ -741,9 +691,355 @@ test.describe("workfloor (isolated harness)", () => {
     await page.goto(HARNESS);
     await expect(page.locator(".workfloor .wf-empty")).toBeVisible();
     await expect(page.locator(".station")).toHaveCount(0);
-    await expect(page.locator(".wf-neon .hud .wf-theme button")).toHaveCount(2);
+    await expect(page.locator(".wf-theme")).toHaveCount(0);
     await expect(page.locator(".wf-neon .filters")).toHaveCount(0);
   });
+
+  /* -------------------------------------------------------------------------------------
+   * Messaging integration (wave 2): right-click menu, composer, quick bubbles, courier
+   * packet and the comms history bar wired into Workfloor.tsx.
+   * ----------------------------------------------------------------------------------- */
+
+  type FxWindow = {__wfFxSeen?: string[]};
+
+  async function watchStationFx(page: Page) {
+    await page.evaluate(() => {
+      const w = window as unknown as FxWindow;
+      const seen: string[] = [];
+      w.__wfFxSeen = seen;
+      const observer = new MutationObserver(() => {
+        document.querySelectorAll(".station").forEach(station => {
+          const id = station.getAttribute("data-id") ?? "";
+          for (const cls of ["fx-send", "fx-flash", "fx-incoming"]) {
+            if (station.classList.contains(cls)) seen.push(`${id}:${cls}`);
+          }
+        });
+      });
+      const map = document.querySelector(".map");
+      if (map) observer.observe(map, {subtree: true, attributes: true, attributeFilter: ["class"]});
+    });
+  }
+
+  async function seenStationFx(page: Page): Promise<string[]> {
+    return page.evaluate(() => Array.from(new Set(
+      (window as unknown as FxWindow).__wfFxSeen ?? [])));
+  }
+
+  test("right-click opens the station menu and SEND MESSAGE posts {to, text} with a YOU bubble and dock line",
+    async ({page}) => {
+      const state = chatStub();
+      await page.setViewportSize({width: 1280, height: 900});
+      await stub(page);
+      await stubChat(page, state);
+      await page.goto(HARNESS);
+      await expect(page.locator(".station")).toHaveCount(12);
+      await expect(page.getByTestId("wf-comms-bar")).toBeVisible();
+
+      const station = page.locator('.station[data-id="agent-w1"]');
+      await station.click({button: "right"});
+      const menu = page.getByRole("menu", {name: "Actions for Ada"});
+      await expect(menu).toBeVisible();
+      await expect(menu.locator('[data-act="message"]')).toContainText("SEND MESSAGE");
+      await expect(page.getByTestId("wf-station-menu")).toBeVisible();
+      await menu.locator('[data-act="message"]').click();
+      await expect(page.getByTestId("wf-station-menu")).toHaveCount(0);
+
+      const composer = page.getByTestId("wf-chat-composer");
+      await expect(composer).toBeVisible();
+      await expect(composer).toHaveAttribute("aria-label", "Message Ada");
+      expect(await composer.evaluate(el => !!el.closest(".map"))).toBe(true);
+      // Anchored near the station inside the map (above its station).
+      const composerBox = await composer.boundingBox();
+      const stationBox = await station.boundingBox();
+      expect(composerBox).not.toBeNull();
+      expect(stationBox).not.toBeNull();
+      expect(composerBox!.y).toBeLessThan(stationBox!.y);
+      expect(composerBox!.x).toBeGreaterThanOrEqual(stationBox!.x - 120);
+
+      const input = composer.getByLabel("Message text");
+      await expect(input).toBeFocused();
+      await input.fill("  Check the token rotation  ");
+      await input.press("Enter");
+
+      await expect(composer).toHaveCount(0);
+      await expect.poll(() => state.posts.length, {timeout: 5000}).toBe(1);
+      // Text is normalised to one trimmed line before it is posted.
+      expect(state.posts[0]).toEqual({to: "agent-w1", text: "Check the token rotation"});
+
+      const bubble = page.locator(".fx-inc.you");
+      await expect(bubble).toHaveCount(1);
+      await expect(bubble).toContainText("YOU → ADA");
+      await expect(bubble).toContainText("Check the token rotation");
+      expect(await bubble.evaluate(el => !!el.closest(".wf-fx-layer"))).toBe(true);
+      expect(await bubble.evaluate(el => getComputedStyle(el).borderTopColor))
+        .toBe("rgb(242, 204, 143)");
+
+      const line = page.locator(".comms-dock .cd-line");
+      await expect(line).toHaveCount(1);
+      await expect(line.locator(".fromto")).toContainText("YOU");
+      await expect(line.locator(".fromto")).toContainText("ADA");
+      await expect(line.locator(".msg")).toContainText("Check the token rotation");
+      await expect(page.locator(".comms-dock")).toHaveClass(/flash/);
+      await expect(page.locator(".station.fx-incoming")).toHaveCount(1);
+
+      // The next poll replays the sent item id: it must not duplicate the line or the bubble.
+      state.polls.push([chatItem(901, {id: "wfmsg-post-1", kind: "operator", from: "operator",
+        to: "agent-w1", text: "Check the token rotation"})]);
+      await page.waitForTimeout(900);
+      await expect(line).toHaveCount(1);
+      await expect(bubble).toHaveCount(1);
+    });
+
+  test("a failed send keeps the composer open with the text and shows the inline error",
+    async ({page}) => {
+      const state = chatStub();
+      state.postStatus = 500;
+      await page.setViewportSize({width: 1280, height: 900});
+      await stub(page);
+      await stubChat(page, state);
+      await page.goto(HARNESS);
+      await expect(page.locator(".station")).toHaveCount(12);
+
+      await page.locator('.station[data-id="agent-w1"]').click({button: "right"});
+      await page.getByRole("menu", {name: "Actions for Ada"}).locator('[data-act="message"]').click();
+      const composer = page.getByTestId("wf-chat-composer");
+      const input = composer.getByLabel("Message text");
+      await input.fill("Will fail");
+      await input.press("Enter");
+
+      const alert = composer.getByRole("alert");
+      await expect(alert).toBeVisible();
+      await expect(alert).toContainText("500");
+      await expect(input).toHaveValue("Will fail");
+      await expect(composer.locator(".csend")).toBeEnabled();
+      await expect(page.locator(".comms-dock .cd-line")).toHaveCount(0);
+      await expect(page.locator(".fx-inc")).toHaveCount(0);
+    });
+
+  test("Shift+F10 opens the station menu, Escape dismisses menu and composer without sending",
+    async ({page}) => {
+      const state = chatStub();
+      await page.setViewportSize({width: 1280, height: 900});
+      await stub(page);
+      await stubChat(page, state);
+      await page.goto(HARNESS);
+      await expect(page.locator(".station")).toHaveCount(12);
+
+      const station = page.locator('.station[data-id="agent-w2"]');
+      await station.focus();
+      await page.keyboard.press("Shift+F10");
+      const menu = page.getByRole("menu", {name: "Actions for Bram"});
+      await expect(menu).toBeVisible();
+      const menuBox = await menu.boundingBox();
+      const stationBox = await station.boundingBox();
+      expect(menuBox).not.toBeNull();
+      expect(stationBox).not.toBeNull();
+      expect(menuBox!.x).toBeGreaterThanOrEqual(stationBox!.x - 1);
+      expect(menuBox!.x).toBeLessThan(stationBox!.x + 80);
+      await page.keyboard.press("Escape");
+      await expect(menu).toHaveCount(0);
+      await expect(page.getByTestId("harness-opened-agent")).toHaveText("");
+
+      // Escape unmounted the menu, so focus the station again before reopening from the keyboard.
+      await station.focus();
+      await page.keyboard.press("Shift+F10");
+      await expect(menu).toBeVisible();
+      await menu.locator('[data-act="message"]').click();
+      const composer = page.getByTestId("wf-chat-composer");
+      await expect(composer).toBeVisible();
+      await composer.getByLabel("Message text").fill("Never mind");
+      await page.keyboard.press("Escape");
+      await expect(composer).toHaveCount(0);
+      await expect.poll(() => state.posts.length).toBe(0);
+    });
+
+  test("an agent_message poll flies the courier and lands a FROM bubble plus dock line",
+    async ({page}) => {
+      const state = chatStub();
+      await page.setViewportSize({width: 1280, height: 900});
+      await stub(page);
+      await stubChat(page, state);
+      await page.goto(HARNESS);
+      await expect(page.locator(".station")).toHaveCount(12);
+      await expect(page.locator(".cd-empty"))
+        .toHaveText("NO MESSAGES YET · RIGHT-CLICK AN AGENT TO SEND ONE");
+      await watchStationFx(page);
+
+      state.polls.push([chatItem(1, {kind: "agent_message", from: "agent-w1", to: "agent-w2",
+        text: "Token endpoint is green"})]);
+
+      const packet = page.locator(".wf-fx-layer .fx-packet");
+      await expect(packet).toBeVisible({timeout: 5000});
+      await expect(packet.locator(".pkv")).toContainText("ADA → BRAM");
+      // While the packet is still in flight the dock line and bubble wait for landing.
+      const early = await page.evaluate(() => ({
+        packet: !!document.querySelector(".wf-fx-layer .fx-packet"),
+        lines: document.querySelectorAll(".comms-dock .cd-line").length,
+        bubbles: document.querySelectorAll(".fx-inc").length,
+      }));
+      if (early.packet) {
+        expect(early.lines, "dock line lands with the packet").toBe(0);
+        expect(early.bubbles, "incoming bubble lands with the packet").toBe(0);
+      }
+
+      await expect(page.locator(".comms-dock .cd-line")).toHaveCount(1, {timeout: 5000});
+      await expect(page.locator(".fx-packet")).toHaveCount(0);
+      const line = page.locator(".comms-dock .cd-line").first();
+      await expect(line).toHaveClass(/latest/);
+      await expect(line.locator(".fromto")).toContainText("ADA");
+      await expect(line.locator(".fromto")).toContainText("BRAM");
+      await expect(line.locator(".msg")).toContainText("Token endpoint is green");
+
+      const bubble = page.locator(".wf-fx-layer .fx-inc");
+      await expect(bubble).toHaveCount(1);
+      await expect(bubble).toHaveClass(/^fx-inc$/);
+      await expect(bubble.locator(".ifrom")).toContainText("FROM ADA");
+      await expect(bubble.locator(".itext")).toHaveText("Token endpoint is green");
+      expect(await bubble.evaluate(el => getComputedStyle(el).borderTopColor))
+        .toBe("rgb(122, 162, 255)");
+      // The receiver's own bubble is hidden while the incoming bubble is up.
+      expect(await page.locator('.station[data-id="agent-w2"] .bub-slot > .bubble')
+        .evaluate(el => getComputedStyle(el).visibility)).toBe("hidden");
+      const seen = await seenStationFx(page);
+      expect(seen).toContain("agent-w1:fx-send");
+      expect(seen).toContain("agent-w2:fx-flash");
+      expect(seen).toContain("agent-w2:fx-incoming");
+
+      // The bubble is transient: it leaves after ~4.2s and the station bubble returns.
+      await expect(bubble).toHaveCount(0, {timeout: 8000});
+      await expect(page.locator(".station.fx-incoming")).toHaveCount(0);
+      expect(await page.locator('.station[data-id="agent-w2"] .bub-slot > .bubble')
+        .evaluate(el => getComputedStyle(el).visibility)).toBe("visible");
+    });
+
+  test("an agent_chat poll shows a CHAT bubble and a dock line without a courier",
+    async ({page}) => {
+      const state = chatStub();
+      await page.setViewportSize({width: 1280, height: 900});
+      await stub(page);
+      await stubChat(page, state);
+      await page.goto(HARNESS);
+      await expect(page.locator(".station")).toHaveCount(12);
+      await expect(page.locator(".cd-empty")).toBeVisible();
+
+      state.polls.push([chatItem(1, {kind: "agent_chat", from: "agent-w1", to: null,
+        text: "Quick note from Ada"})]);
+
+      const bubble = page.locator(".fx-inc.chat");
+      await expect(bubble).toContainText("CHAT", {timeout: 5000});
+      await expect(bubble).toContainText("Quick note from Ada");
+      expect(await bubble.evaluate(el => getComputedStyle(el).borderTopColor))
+        .toBe("rgb(127, 240, 168)");
+      await expect(page.locator(".fx-packet")).toHaveCount(0);
+      const line = page.locator(".comms-dock .cd-line");
+      await expect(line).toHaveCount(1);
+      await expect(line.locator(".fromto")).toContainText("ADA");
+      await expect(line.locator(".fromto")).toContainText("CHAT");
+      await expect(line.locator(".fromto .arr")).toHaveCount(0);
+      await expect(line.locator(".msg")).toContainText("Quick note from Ada");
+    });
+
+  test("comms dock sits after the legend, CLEAR outside bottom-right, history scrollable, no overflow",
+    async ({page}) => {
+      const initial = Array.from({length: 15}, (_, index) => chatItem(index + 1, {
+        kind: "agent_message", from: "agent-w1", to: "agent-w2",
+        text: `History line ${index + 1}`,
+      }));
+      const state = chatStub(initial);
+      await page.setViewportSize({width: 1280, height: 900});
+      await stub(page);
+      await stubChat(page, state);
+      await page.goto(HARNESS);
+      await expect(page.locator(".comms-dock .cd-line")).toHaveCount(15);
+      await expect(page.locator(".cd-empty")).toHaveCount(0);
+      // Historic rows load without any courier or bubble animation.
+      await expect(page.locator(".fx-packet")).toHaveCount(0);
+      await expect(page.locator(".fx-inc")).toHaveCount(0);
+
+      const order = await page.evaluate(() => {
+        const legend = document.querySelector(".wf-neon .legend")!;
+        const dock = document.querySelector(".comms-dock")!;
+        const tip = document.querySelector(".comms-tip")!;
+        const before = (a: Node, b: Node) =>
+          !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+        return {
+          legendBeforeDock: before(legend, dock),
+          dockBeforeTip: before(dock, tip),
+          sameWrap: dock.parentElement === legend.parentElement,
+          linkHref: document.querySelector(".wf-standalone-link")?.getAttribute("href") ?? "",
+          linkTarget: document.querySelector(".wf-standalone-link")?.getAttribute("target") ?? "",
+        };
+      });
+      expect(order.legendBeforeDock).toBe(true);
+      expect(order.dockBeforeTip).toBe(true);
+      expect(order.sameWrap).toBe(true);
+      expect(order.linkHref).toBe("/workfloor/proj-1");
+      expect(order.linkTarget).toBe("_blank");
+      await expect(page.locator(".wf-standalone-link")).toContainText("OPEN STANDALONE");
+
+      const legendBox = await page.locator(".wf-neon .legend").boundingBox();
+      const dockBox = await page.getByTestId("wf-comms-bar").boundingBox();
+      expect(legendBox).not.toBeNull();
+      expect(dockBox).not.toBeNull();
+      expect(dockBox!.y).toBeGreaterThanOrEqual(legendBox!.y + legendBox!.height - 1);
+
+      // History is scrollable, has a honey scrollbar and auto-followed to the newest line.
+      const metrics = await page.locator(".comms-dock .cd-lines").evaluate(el => ({
+        scrollHeight: el.scrollHeight,
+        clientHeight: el.clientHeight,
+        gap: el.scrollHeight - el.scrollTop - el.clientHeight,
+        overflowY: getComputedStyle(el).overflowY,
+        maxHeight: getComputedStyle(el).maxHeight,
+      }));
+      expect(metrics.overflowY).toBe("auto");
+      expect(metrics.maxHeight).toBe("148px");
+      expect(metrics.scrollHeight).toBeGreaterThan(metrics.clientHeight);
+      expect(metrics.gap).toBeLessThanOrEqual(2);
+      await expect(page.locator(".cd-line.latest")).toHaveCount(1);
+      await expect(page.locator(".comms-dock .cd-line").last()).toContainText("History line 15");
+      await expect(page.locator(".cd-jump")).toBeHidden();
+
+      // CLEAR sits right-aligned just outside (below) the dock; the tooltip is below it too.
+      const clearBox = await page.locator(".cd-clear").boundingBox();
+      const tipBox = await page.locator(".comms-tip").boundingBox();
+      expect(clearBox).not.toBeNull();
+      expect(tipBox).not.toBeNull();
+      expect(Math.abs((clearBox!.x + clearBox!.width) - (dockBox!.x + dockBox!.width)))
+        .toBeLessThanOrEqual(5);
+      expect(clearBox!.y).toBeGreaterThanOrEqual(dockBox!.y + dockBox!.height);
+      expect(tipBox!.y).toBeGreaterThanOrEqual(dockBox!.y + dockBox!.height);
+      const overlap = !(tipBox!.x + tipBox!.width <= clearBox!.x
+        || clearBox!.x + clearBox!.width <= tipBox!.x
+        || tipBox!.y + tipBox!.height <= clearBox!.y
+        || clearBox!.y + clearBox!.height <= tipBox!.y);
+      expect(overlap).toBe(false);
+
+      // CLEAR clears the local dock only: the feed history is not re-fetched.
+      await page.locator(".cd-clear").click();
+      await expect(page.locator(".comms-dock .cd-line")).toHaveCount(0);
+      await expect(page.locator(".cd-empty"))
+        .toHaveText("NO MESSAGES YET · RIGHT-CLICK AN AGENT TO SEND ONE");
+      await page.waitForTimeout(700);
+      await expect(page.locator(".comms-dock .cd-line")).toHaveCount(0);
+
+      for (const [width, height] of [[1280, 900], [390, 844]] as const) {
+        await page.setViewportSize({width, height});
+        await expect(page.locator(".comms-dock")).toBeVisible();
+        await expect(page.locator(".wf-standalone-link")).toBeVisible();
+        const overflow = await page.evaluate(() =>
+          document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        expect(overflow, `document overflow at ${width}`).toBeLessThanOrEqual(0);
+        const dockRight = await page.locator(".comms-dock")
+          .evaluate(el => el.getBoundingClientRect().right);
+        expect(dockRight, `dock right edge at ${width}`).toBeLessThanOrEqual(width + 1);
+        const tipRight = await page.locator(".comms-tip")
+          .evaluate(el => el.getBoundingClientRect().right);
+        expect(tipRight, `tooltip right edge at ${width}`).toBeLessThanOrEqual(width + 1);
+        const linkRight = await page.locator(".wf-standalone-link")
+          .evaluate(el => el.getBoundingClientRect().right);
+        expect(linkRight, `standalone link right edge at ${width}`).toBeLessThanOrEqual(width + 1);
+      }
+    });
 });
 
 async function waitForHarness() {

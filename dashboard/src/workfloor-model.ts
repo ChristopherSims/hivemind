@@ -125,30 +125,6 @@ export function filterMatches(card: WorkfloorCard, filter: WorkfloorFilter): boo
   return filter === "all" || card.state === filter;
 }
 
-/** Value for the SVG progress ring; unknown progress draws nothing, never 0%. */
-export function ringFraction(card: Pick<WorkfloorCard, "progressKnown" | "progress">): number | null {
-  if (!card.progressKnown || card.progress === null) return null;
-  return Math.max(0, Math.min(100, card.progress)) / 100;
-}
-
-export type WorkfloorTheme = "studio" | "neon";
-export const WORKFLOOR_THEMES: WorkfloorTheme[] = ["studio", "neon"];
-export const WORKFLOOR_THEME_KEY = "hivemind.workfloor.theme";
-
-type ReadableStorage = {getItem(key: string): string | null};
-type WritableStorage = {setItem(key: string, value: string): void};
-
-/** Theme is a per-browser preference (like the Viewer tab pref), never server state. */
-export function readWorkfloorTheme(storage: ReadableStorage | null | undefined): WorkfloorTheme {
-  try {
-    return storage?.getItem(WORKFLOOR_THEME_KEY) === "neon" ? "neon" : "studio";
-  } catch { return "studio"; }
-}
-
-export function writeWorkfloorTheme(storage: WritableStorage | null | undefined, theme: WorkfloorTheme): void {
-  try { storage?.setItem(WORKFLOOR_THEME_KEY, theme); } catch { /* private mode: keep the in-memory choice */ }
-}
-
 /** Mockup 19-p1-i2-neon ("Neon night floor") sprite model: 10 columns x 11 rows, drawn by
  *  CSS at 5px per cell = 50x55. Row map characters: h/H/b hair (agent colour / light / dark),
  *  s skin, e eyes, g glasses, m mouth, c shirt; `.` is transparent. */

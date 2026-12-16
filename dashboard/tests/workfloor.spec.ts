@@ -3,9 +3,9 @@ import {readFileSync} from "node:fs";
 import {resolve} from "node:path";
 import {
   buildRooms, deskSprite, filterMatches, NEON_WINDOW_DEFAULT, NEON_WINDOW_PLAN, pixelSprite,
-  readWorkfloorTheme, roomName, ringFraction, sortCards, spriteRects, stateCounts, stateSince,
-  windowPlan, workfloorCard, workfloorState, writeWorkfloorTheme,
-  WORKFLOOR_STATES, WORKFLOOR_THEME_KEY, type WorkfloorHistoryRow,
+  roomName, sortCards, spriteRects, stateCounts, stateSince,
+  windowPlan, workfloorCard, workfloorState,
+  WORKFLOOR_STATES, type WorkfloorHistoryRow,
 } from "../src/workfloor-model";
 import type {StudioAgent, StudioSnapshot} from "../src/agent-studio";
 
@@ -34,7 +34,6 @@ test("cards never invent progress, ETA or tokens", () => {
   const unknown = workfloorCard(agent({run_id: "r1", run_status: "running"}));
   expect(unknown.progress).toBeNull();
   expect(unknown.progressKnown).toBe(false);
-  expect(ringFraction(unknown)).toBeNull();
   const known = workfloorCard(agent({
     run_id: "r1", run_status: "running",
     current_task: {id: "t1", title: "Token rotation", status: "running", progress: 40, summary: null},
@@ -145,20 +144,6 @@ test("filter matching is by derived state", () => {
   expect(filterMatches(card, "attention")).toBe(false);
 });
 
-test("workfloor theme defaults to studio and round-trips through storage", () => {
-  const mem = new Map<string, string>();
-  const storage = {getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v)};
-  expect(readWorkfloorTheme(storage)).toBe("studio");
-  writeWorkfloorTheme(storage, "neon");
-  expect(mem.get(WORKFLOOR_THEME_KEY)).toBe("neon");
-  expect(readWorkfloorTheme(storage)).toBe("neon");
-  mem.set(WORKFLOOR_THEME_KEY, "garbage");
-  expect(readWorkfloorTheme(storage)).toBe("studio");
-  const throwing = {getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); }};
-  expect(readWorkfloorTheme(throwing)).toBe("studio");
-  expect(() => writeWorkfloorTheme(throwing, "neon")).not.toThrow();
-});
-
 test("stateSince keeps the newest finite observed_at per agent in any row order", () => {
   expect(stateSince([])).toEqual({});
 
@@ -259,9 +244,9 @@ test("window plans are data-driven per zone with Research mapped to Discovery an
 
 /**
  * App-level contracts: the Workfloor tab is a project view (its URL says so), reloading that
- * URL boots the shell rather than a JSON 404, and the Studio/Neon preference is per-browser
- * state that survives a reload. The fixture project may hold zero agents, so these tests never
- * assume cards exist -- the populated rendering is owned by workfloor-harness.spec.ts.
+ * URL boots the shell rather than a JSON 404, and the Workfloor is Neon only (no theme
+ * preference, no Studio markup). The fixture project may hold zero agents, so these tests
+ * never assume stations exist -- the populated rendering is owned by workfloor-harness.spec.ts.
  */
 function fixture() {
   return JSON.parse(readFileSync(resolve("../.hivemind-test/browser.json"), "utf8"));
@@ -287,25 +272,33 @@ test("the Workfloor tab is a project view and renders its panel", async ({page})
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
 });
 
-test("the theme choice persists across reload and the URL reload boots the shell", async ({page}) => {
-  await signIn(page);
-  const project = page.url().match(/projects\/([^/]+)/)?.[1];
-  expect(project).toBeTruthy();
+test("the Workfloor is Neon only, stays neon across reload, and the URL reload boots the shell",
+  async ({page}) => {
+    await signIn(page);
+    const project = page.url().match(/projects\/([^/]+)/)?.[1];
+    expect(project).toBeTruthy();
 
-  const response = await page.goto(`/projects/${project}/workfloor`);
-  expect(response?.status()).toBe(200);
-  await expect(page.locator(".workfloor")).toBeVisible({timeout: 10_000});
+    const response = await page.goto(`/projects/${project}/workfloor`);
+    expect(response?.status()).toBe(200);
+    const root = page.locator(".workfloor");
+    await expect(root).toBeVisible({timeout: 10_000});
+    await expect(root).toHaveAttribute("data-wf-theme", "neon");
+    await expect(page.locator(".wf-neon")).toBeVisible();
 
-  await page.locator(".wf-theme button", {hasText: "Neon"}).click();
-  await expect(page.locator(".workfloor")).toHaveAttribute("data-wf-theme", "neon");
+    // No theme control and no Studio markup anywhere in the Workfloor.
+    await expect(page.locator(".wf-theme")).toHaveCount(0);
+    await expect(page.locator(".wf-head")).toHaveCount(0);
+    await expect(page.locator(".wf-strip")).toHaveCount(0);
+    await expect(page.locator(".wf-card")).toHaveCount(0);
+    await expect(page.locator(".wf-rooms")).toHaveCount(0);
 
-  await page.reload();
-  await expect(page.locator(".workfloor")).toBeVisible({timeout: 10_000});
-  await expect(page.locator(".workfloor")).toHaveAttribute("data-wf-theme", "neon");
-
-  await page.locator(".wf-theme button", {hasText: "Studio"}).click();
-  await expect(page.locator(".workfloor")).toHaveAttribute("data-wf-theme", "studio");
-});
+    await page.reload();
+    await expect(page.locator(".workfloor")).toBeVisible({timeout: 10_000});
+    await expect(page.locator(".workfloor")).toHaveAttribute("data-wf-theme", "neon");
+    await expect(page.locator(".wf-neon")).toBeVisible();
+    await expect(page.locator(".wf-theme")).toHaveCount(0);
+    expect(await page.evaluate(() => localStorage.getItem("hivemind.workfloor.theme"))).toBeNull();
+  });
 
 /* ---------------------------------------------------------------------------------------
  * Vertical scrolling regression.
@@ -407,7 +400,7 @@ async function workfloorScroller(page: Page): Promise<ElementHandle<HTMLElement>
   return element as ElementHandle<HTMLElement>;
 }
 
-test("a tall Workfloor scrolls by wheel and keyboard to the last room in both themes", async ({page}) => {
+test("a tall Workfloor scrolls by wheel and keyboard to the last room", async ({page}) => {
   test.setTimeout(120_000);
   await page.setViewportSize({width: 1280, height: 900});
   await signIn(page);
@@ -416,82 +409,152 @@ test("a tall Workfloor scrolls by wheel and keyboard to the last room in both th
 
   await stubRoster(page, project!);
   await page.getByRole("button", {name: "Workfloor", exact: true}).click();
-  await expect(page.locator(".wf-card")).toHaveCount(24, {timeout: 10_000});
+  await expect(page.locator(".station")).toHaveCount(24, {timeout: 10_000});
+  await expect(page.locator(".workfloor")).toHaveAttribute("data-wf-theme", "neon");
+  await expect(page.locator(".wf-theme")).toHaveCount(0);
 
   for (const [width, height] of [[1280, 900], [1024, 600], [390, 600]] as const) {
     await page.setViewportSize({width, height});
-    for (const [label, theme] of [["Studio", "studio"], ["Neon", "neon"]] as const) {
-      const context = `${theme} @ ${width}x${height}`;
-      await page.locator(".wf-theme button", {hasText: label}).click();
-      await expect(page.locator(".workfloor")).toHaveAttribute("data-wf-theme", theme);
+    const context = `neon @ ${width}x${height}`;
 
-      const scroller = await workfloorScroller(page);
-      // The roster must clearly overflow whatever element actually scrolls.
-      const overflow = await scroller.evaluate(el => el.scrollHeight - el.clientHeight);
-      expect(overflow, `content taller than the scroll container (${context})`).toBeGreaterThan(0);
+    const scroller = await workfloorScroller(page);
+    // The roster must clearly overflow whatever element actually scrolls.
+    const overflow = await scroller.evaluate(el => el.scrollHeight - el.clientHeight);
+    expect(overflow, `content taller than the scroll container (${context})`).toBeGreaterThan(0);
 
-      // Exactly one scrolling box on the path: no nested scrollers to trap the wheel.
-      const nested = await scroller.evaluate(el => {
-        let node = el.parentElement;
-        let count = 0;
-        while (node && node !== document.documentElement) {
-          const style = getComputedStyle(node);
-          if (/(auto|scroll)/.test(style.overflowY) && node.scrollHeight > node.clientHeight + 1) count += 1;
-          node = node.parentElement;
-        }
-        return count;
-      });
-      expect(nested, `no nested scroll container (${context})`).toBe(0);
-
-      await scroller.evaluate(el => { el.scrollTop = 0; });
-      expect(await page.evaluate(() => window.scrollY)).toBe(0);
-
-      // Mouse wheel over the view must move the scroll container itself.
-      const view = await page.locator(".workfloor").boundingBox();
-      expect(view).not.toBeNull();
-      await page.mouse.move(view!.x + view!.width / 2, view!.y + Math.min(view!.height / 2, 140));
-      await page.mouse.wheel(0, 2000);
-      await expect.poll(() => scroller.evaluate(el => el.scrollTop),
-        {message: `wheel scrolls the container (${context})`}).toBeGreaterThan(0);
-
-      // Keep wheeling to the end of the content.
-      for (let attempt = 0; attempt < 16; attempt += 1) {
-        const atBottom = await scroller.evaluate(el =>
-          el.scrollTop + el.clientHeight >= el.scrollHeight - 1);
-        if (atBottom) break;
-        await page.mouse.wheel(0, 4000);
-        await page.waitForTimeout(50);
+    // Exactly one scrolling box on the path: no nested scrollers to trap the wheel.
+    const nested = await scroller.evaluate(el => {
+      let node = el.parentElement;
+      let count = 0;
+      while (node && node !== document.documentElement) {
+        const style = getComputedStyle(node);
+        if (/(auto|scroll)/.test(style.overflowY) && node.scrollHeight > node.clientHeight + 1) count += 1;
+        node = node.parentElement;
       }
-      await expect.poll(() => scroller.evaluate(el =>
-        Math.ceil(el.scrollTop + el.clientHeight) >= el.scrollHeight),
-        {message: `wheel reaches the bottom (${context})`}).toBe(true);
+      return count;
+    });
+    expect(nested, `no nested scroll container (${context})`).toBe(0);
 
-      // The last card and the last room footer are inside the viewport, not clipped away.
-      // Studio calls a station a .wf-card inside a .wf-room; Neon uses the mockup's
-      // .station / .room pair -- both must land fully in view at the bottom.
-      const cardSelector = theme === "studio" ? ".wf-card" : ".station";
-      const roomSelector = theme === "studio" ? ".wf-room" : ".room";
-      const lastCard = await page.locator(cardSelector).last().boundingBox();
-      expect(lastCard, `last card box (${context})`).not.toBeNull();
-      expect(lastCard!.y, `last card top in viewport (${context})`).toBeGreaterThanOrEqual(0);
-      expect(lastCard!.y + lastCard!.height, `last card bottom in viewport (${context})`)
-        .toBeLessThanOrEqual(height + 1);
-      const lastRoom = await page.locator(roomSelector).last().boundingBox();
-      expect(lastRoom, `last room box (${context})`).not.toBeNull();
-      expect(lastRoom!.y + lastRoom!.height, `last room footer in viewport (${context})`)
-        .toBeLessThanOrEqual(height + 1);
-      expect(lastRoom!.y + lastRoom!.height).toBeGreaterThan(0);
+    await scroller.evaluate(el => { el.scrollTop = 0; });
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
 
-      // Keyboard: PageDown from a control inside the view scrolls the same container.
-      await scroller.evaluate(el => { el.scrollTop = 0; });
-      await page.locator(".wf-theme button", {hasText: label}).focus();
-      await page.keyboard.press("PageDown");
-      await expect.poll(() => scroller.evaluate(el => el.scrollTop),
-        {message: `PageDown scrolls the container (${context})`}).toBeGreaterThan(0);
+    // Mouse wheel over the view must move the scroll container itself.
+    const view = await page.locator(".workfloor").boundingBox();
+    expect(view).not.toBeNull();
+    await page.mouse.move(view!.x + view!.width / 2, view!.y + Math.min(view!.height / 2, 140));
+    await page.mouse.wheel(0, 2000);
+    await expect.poll(() => scroller.evaluate(el => el.scrollTop),
+      {message: `wheel scrolls the container (${context})`}).toBeGreaterThan(0);
 
-      // The no-horizontal-overflow guarantee holds while the section is a scroller.
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
-        `no horizontal document overflow (${context})`).toBe(true);
+    // Keep wheeling to the end of the content.
+    for (let attempt = 0; attempt < 16; attempt += 1) {
+      const atBottom = await scroller.evaluate(el =>
+        el.scrollTop + el.clientHeight >= el.scrollHeight - 1);
+      if (atBottom) break;
+      await page.mouse.wheel(0, 4000);
+      await page.waitForTimeout(50);
     }
+    await expect.poll(() => scroller.evaluate(el =>
+      Math.ceil(el.scrollTop + el.clientHeight) >= el.scrollHeight),
+      {message: `wheel reaches the bottom (${context})`}).toBe(true);
+
+    // The last station and the last room are inside the viewport, not clipped away.
+    const lastCard = await page.locator(".station").last().boundingBox();
+    expect(lastCard, `last station box (${context})`).not.toBeNull();
+    expect(lastCard!.y, `last station top in viewport (${context})`).toBeGreaterThanOrEqual(0);
+    expect(lastCard!.y + lastCard!.height, `last station bottom in viewport (${context})`)
+      .toBeLessThanOrEqual(height + 1);
+    const lastRoom = await page.locator(".room").last().boundingBox();
+    expect(lastRoom, `last room box (${context})`).not.toBeNull();
+    expect(lastRoom!.y + lastRoom!.height, `last room footer in viewport (${context})`)
+      .toBeLessThanOrEqual(height + 1);
+    expect(lastRoom!.y + lastRoom!.height).toBeGreaterThan(0);
+
+    // Keyboard: PageDown from a control inside the view scrolls the same container.
+    await scroller.evaluate(el => { el.scrollTop = 0; });
+    await page.locator('.fbtn[data-filter="all"]').focus();
+    await page.keyboard.press("PageDown");
+    await expect.poll(() => scroller.evaluate(el => el.scrollTop),
+      {message: `PageDown scrolls the container (${context})`}).toBeGreaterThan(0);
+
+    // The no-horizontal-overflow guarantee holds while the section is a scroller.
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      `no horizontal document overflow (${context})`).toBe(true);
   }
 });
+
+/**
+ * App-level messaging contract against the fixture backend: the comms bar renders in flow
+ * under the state legend, the standalone link targets /workfloor/<project>, and right-click
+ * on a station sends an operator message that lands in the comms bar as a YOU -> AGENT line.
+ */
+test("the Workfloor tab shows the comms bar, right-click menu and sends an operator message",
+  async ({page}) => {
+    test.setTimeout(60_000);
+    await page.setViewportSize({width: 1280, height: 900});
+    await signIn(page);
+    const project = page.url().match(/projects\/([^/]+)/)?.[1];
+    expect(project).toBeTruthy();
+
+    await page.getByRole("button", {name: "Workfloor", exact: true}).click();
+    await expect(page.locator(".workfloor")).toBeVisible({timeout: 10_000});
+    const station = page.locator(".station").first();
+    await expect(station).toBeVisible({timeout: 10_000});
+
+    // Comms bar sits in flow directly under the state legend in DOM order and on screen.
+    const legend = page.locator(".wf-neon .legend");
+    const dock = page.getByTestId("wf-comms-bar");
+    await expect(legend).toBeVisible();
+    await expect(dock).toBeVisible();
+    const order = await page.evaluate(() => {
+      const legendEl = document.querySelector(".wf-neon .legend")!;
+      const dockEl = document.querySelector(".comms-dock")!;
+      return {
+        follows: !!(legendEl.compareDocumentPosition(dockEl) & Node.DOCUMENT_POSITION_FOLLOWING),
+        sameWrap: legendEl.parentElement === dockEl.parentElement,
+      };
+    });
+    expect(order.follows).toBe(true);
+    expect(order.sameWrap).toBe(true);
+    const legendBox = await legend.boundingBox();
+    const dockBox = await dock.boundingBox();
+    expect(legendBox).not.toBeNull();
+    expect(dockBox).not.toBeNull();
+    expect(dockBox!.y).toBeGreaterThanOrEqual(legendBox!.y + legendBox!.height - 1);
+
+    // Standalone link points at the standalone Workfloor page for this project.
+    const link = page.locator(".wf-standalone-link");
+    await expect(link).toBeVisible();
+    await expect(link).toHaveAttribute("href", `/workfloor/${project}`);
+    await expect(link).toHaveAttribute("target", "_blank");
+
+    // Right-click a station: context menu -> SEND MESSAGE -> composer.
+    const agentId = await station.getAttribute("data-id");
+    const agentName = ((await station.locator(".plate b").textContent()) ?? "").trim();
+    expect(agentId).toBeTruthy();
+    expect(agentName).toBeTruthy();
+
+    await station.click({button: "right"});
+    const menu = page.getByRole("menu");
+    await expect(menu).toBeVisible();
+    await expect(menu.locator('[data-act="message"]')).toContainText("SEND MESSAGE");
+    await menu.locator('[data-act="message"]').click();
+
+    const composer = page.getByTestId("wf-chat-composer");
+    await expect(composer).toBeVisible();
+    const input = composer.getByLabel("Message text");
+    await expect(input).toBeFocused();
+    const text = `Fixture ping ${Date.now()}`;
+    await input.fill(text);
+    await input.press("Enter");
+    await expect(composer).toHaveCount(0, {timeout: 10_000});
+
+    const line = page.locator(".comms-dock .cd-line", {hasText: text});
+    await expect(line).toHaveCount(1, {timeout: 10_000});
+    await expect(line.locator(".fromto")).toContainText("YOU");
+    await expect(line.locator(".fromto")).toContainText(agentName.toUpperCase());
+    await expect(page.locator(".fx-inc.you")).toContainText(`YOU → ${agentName.toUpperCase()}`);
+    await expect(page.locator(".fx-inc.you")).toContainText(text);
+
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
+  });

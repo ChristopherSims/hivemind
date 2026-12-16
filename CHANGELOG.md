@@ -54,11 +54,10 @@ describes the request/response contract, not this release.
   data: unknown progress renders as "Progress unknown" with an empty ring, never 0%, and ETA/token
   figures that the projection does not carry are absent. Rooms group agents by their optional `zone` label when set (the example workspace seeds Build, Coordination, Review and Research); a zoneless roster falls back to Coordination for the nexus holder and Studio for the rest. A state-count
   strip and an attention callout filter or open agents; clicking a card or chip opens the real
-  agent tab. The view has two themes that switch with one toggle and persist per browser in
-  `localStorage` (`hivemind.workfloor.theme`): **Studio** (soft-dark state-first tiles with
-  circular progress rings, follows the app light theme) and **Neon** (8-bit pixel studio at night
-  with self-hosted Press Start 2P / VT323 pixel fonts, glowing room signs, speech bubbles and
-  pixel sprites). Registered in `PROJECT_VIEWS` and the SPA routes so reloads boot into it.
+  agent tab. The view is **Neon only** (8-bit pixel studio at night with self-hosted Press Start
+  2P / VT323 pixel fonts, glowing room signs, speech bubbles and pixel sprites); the earlier
+  Studio theme, its toggle and its stored preference were removed. Registered in
+  `PROJECT_VIEWS` and the SPA routes so reloads boot into it.
 - **Workfloor state history.** Derived agent states stay derived: `hivemind/workfloor_state.py`
   records only transitions (state, reason, run_id, run_status, presence, task_id, progress,
   observed_at) into a new `agent_state_history` table (migration 10) when the computed
@@ -74,6 +73,31 @@ describes the request/response contract, not this release.
   history rows older than 30 days pruned. New admin-only, revision-checked routes
   `DELETE /v1/runs/{id}` and `DELETE /v1/agents/{id}` remove residue: the agent route refuses with
   `409 agent_has_active_runs` while a run is live and revokes the agent's tokens.
+- **Workfloor messaging.** New capability `hivemind/workfloor_chat.py` backed by a new
+  `workfloor_message` resource kind: `GET /v1/projects/{id}/workfloor-messages` returns a bounded
+  feed (oldest to newest, `limit`/`after` cursor) merging Workfloor chat rows with real durable
+  `message` resources (`agent_message`), `POST /v1/projects/{id}/workfloor-messages` lets an
+  operator send a single-line message to an agent, and `POST /v1/agents/{id}/workfloor-messages`
+  lets an agent post a quick one-sentence bubble (`to` omitted) or an agent-to-agent message.
+  Text is normalized to one line, 1..280 chars. The example workspace seeds 12 demo
+  `workfloor_message` rows and its automation appends a scripted demo line every ~12s (both
+  `demo: true`). In the Workfloor UI: right-click (or Shift+F10) a station opens a context menu
+  with **Send message**, **Open agent** and **Copy id**; Send message opens a honey composer
+  bubble beside the station; an agent-to-agent message flies a courier packet between stations,
+  flashes the receiver and lands as an incoming `FROM <NAME>` bubble; agent quick lines render as
+  `CHAT` bubbles; and a scrollable comms history bar sits in flow under the floor window
+  (newest last, auto-follow, `LATEST` / `NEW MESSAGE` jump pill, `CLEAR` just outside the
+  bottom-right corner, tooltip below).
+- **Agents sidebar removed.** The left `#agent-roster` aside (and its mobile drawer, backdrop and
+  Agents button) is gone; the workspace spans the shell. `AgentDetailsDrawer` stays on disk but
+  is unmounted (the evidence API is unchanged). Agents are reached from the Workfloor, agent
+  tabs and the command palette.
+- **Standalone Workfloor page.** `GET /workfloor/{project_id}` (served from a new Vite
+  `workfloor.html` entry) renders only the Neon Workfloor with no shell header, tabs or sidebar
+  for wall-display/kiosk use; it bootstraps the same session (trust-local, injected dev
+  credential, or a link back to `/`), refreshes every 4s, and links back into the shell when an
+  agent is opened. The dev auto-login injector also covers `/workfloor/...` and the dashboard
+  build step watches the new HTML entry.
 
 ## [0.1.3] - 2026-12-14
 

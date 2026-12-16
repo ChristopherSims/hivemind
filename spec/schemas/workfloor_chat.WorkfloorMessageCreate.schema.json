@@ -1,0 +1,25 @@
+{
+  "additionalProperties": false,
+  "description": "Operator chat message body: one agent target and 1..280 chars of text.",
+  "properties": {
+    "to": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "To",
+      "type": "string"
+    },
+    "text": {
+      "maxLength": 280,
+      "minLength": 1,
+      "title": "Text",
+      "type": "string"
+    }
+  },
+  "required": [
+    "to",
+    "text"
+  ],
+  "title": "WorkfloorMessageCreate",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

@@ -3,27 +3,39 @@
  *
  * Every number and label comes from the studio projection through the pure workfloor
  * model; the view never shows an unmeasured value as zero. Clicking an agent opens the
- * real agent tab through `onOpenAgent`. The theme (Studio or Neon) is one per-browser
- * preference attribute on the root; CSS swaps the look. The Neon tree is a faithful port
- * of sketches/workfloor/19-p1-i2-neon.html ("Neon night floor") wired to the real rooms,
- * cards, filters, history and freshness -- no demo data.
+ * real agent tab through `onOpenAgent`. The Workfloor is Neon only: the root carries
+ * data-wf-theme="neon" and the .wf-neon tree is a faithful port of
+ * sketches/workfloor/19-p1-i2-neon.html ("Neon night floor") wired to the real rooms,
+ * states, filters, history and freshness -- no demo data.
+ *
+ * Messaging (sketches/workfloor/28-neon-messaging-comms-clear-outside.html): the message
+ * feed polled from `GET /v1/projects/{id}/workfloor-messages` drives quick bubbles, the
+ * courier packet arc between stations and the scrollable comms history dock under the
+ * legend. Right-click (or Shift+F10 / the context-menu key) on a station opens the action
+ * menu; SEND MESSAGE opens the honey composer anchored beside that station and posts
+ * through `POST /v1/projects/{id}/workfloor-messages`.
  */
-import React, {useEffect, useMemo, useState} from "react";
+import React, {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import "@fontsource/press-start-2p/400.css";
 import "@fontsource/vt323/400.css";
 import "./workfloor.css";
 import {ageLabel} from "./agent-studio";
 import {useStudio} from "./useStudio";
 import {fetchWorkfloorHistory} from "./workfloor-history";
+import {ChatBubble, ChatComposer, CommsBar, CourierPacket, StationMenu} from "./WorkfloorChat";
 import {
-  buildRooms, deskSprite, filterMatches, pixelSprite, readWorkfloorTheme, ringFraction, spriteRects,
-  stateCounts, stateSince, windowPlan, writeWorkfloorTheme,
+  mergeChatHistory, normalizeChatText, sendWorkfloorOperatorMessage, useWorkfloorChatFeed,
+  type WorkfloorChatItem,
+} from "./workfloor-chat";
+import {
+  buildRooms, deskSprite, filterMatches, pixelSprite, spriteRects,
+  stateCounts, stateSince, windowPlan,
   NEON_BANG_HEIGHT, NEON_BANG_PAL, NEON_BANG_ROWS, NEON_BANG_WIDTH,
   NEON_PLANT_HEIGHT, NEON_PLANT_L_ROWS, NEON_PLANT_PAL, NEON_PLANT_R_ROWS, NEON_PLANT_WIDTH,
   NEON_WIN_HEIGHT, NEON_WIN_PAL_DIM, NEON_WIN_PAL_LIT, NEON_WIN_ROWS, NEON_WIN_WIDTH,
   PIXEL_DESK_HEIGHT, PIXEL_DESK_WIDTH, PIXEL_SPRITE_HEIGHT, PIXEL_SPRITE_WIDTH, WORKFLOOR_STATES,
-  WORKFLOOR_STATE_LABEL, WORKFLOOR_THEMES,
-  type WorkfloorCard, type WorkfloorFilter, type WorkfloorRoom, type WorkfloorState, type WorkfloorTheme,
+  WORKFLOOR_STATE_LABEL,
+  type WorkfloorCard, type WorkfloorFilter, type WorkfloorRoom, type WorkfloorState,
 } from "./workfloor-model";
 
 export type WorkfloorProps = {
@@ -33,12 +45,9 @@ export type WorkfloorProps = {
   permissionKey?: string;
   onError?: (message: string) => void;
   onOpenAgent: (agentId: string) => void;
+  /** Poll interval for the workfloor message feed in milliseconds (default 3000). */
+  chatPollMs?: number;
 };
-
-// A 26px ring: r=10, circumference = 2*pi*10 = 62.83
-const C = 2 * Math.PI * 10;
-
-const THEME_LABEL: Record<WorkfloorTheme, string> = {studio: "Studio", neon: "Neon"};
 
 /** State colours from the Neon look (mockup STATE_VAR extended with the fifth real state). */
 const NEON_STATE_COLOR: Record<WorkfloorState, string> = {
@@ -49,33 +58,36 @@ const NEON_STATE_COLOR: Record<WorkfloorState, string> = {
   unknown: "var(--n-unknown)",
 };
 
-/** Short measured reason for an attention chip; reported text only. */
-function reasonTag(card: WorkfloorCard): string {
-  const taskStatus = card.agent.current_task?.status;
-  const raw = taskStatus !== undefined && taskStatus !== null && taskStatus !== ""
-    ? taskStatus
-    : card.agent.status !== "idle" ? card.agent.status : card.agent.presence;
-  return raw.replace(/_/g, " ");
-}
+/** Duration the courier packet spends in flight from sender station to receiver. */
+const COURIER_MS = 1250;
+/** Stagger between couriers when one poll batch carries several agent->agent messages. */
+const COURIER_STAGGER_MS = 250;
+const BUBBLE_MS: Record<"incoming" | "you" | "chat", number> = {
+  incoming: 4200, you: 5200, chat: 4200,
+};
 
-function ringText(card: WorkfloorCard): string {
-  if (card.state === "attention") return "!";
-  return card.progressKnown ? `${card.progress}%` : "?";
-}
+type WorkfloorBubble = {
+  key: number;
+  agentId: string;
+  variant: "incoming" | "you" | "chat";
+  tag: string;
+  text: string;
+  color?: string;
+  left: number;
+  top: number;
+};
 
-function Ring({card}: {card: WorkfloorCard}) {
-  const f = ringFraction(card);
-  return (
-    <span className={`wf-ring wf-ring-${card.state}`} aria-hidden="true">
-      <svg viewBox="0 0 26 26" width="26" height="26">
-        <circle className="wf-ring-track" cx="13" cy="13" r="10" />
-        {f !== null && <circle className="wf-ring-arc" cx="13" cy="13" r="10"
-          strokeDasharray={`${(f * C).toFixed(1)} ${C.toFixed(1)}`} transform="rotate(-90 13 13)" />}
-      </svg>
-      <span className="wf-ring-text">{ringText(card)}</span>
-    </span>
-  );
-}
+type WorkfloorPacket = {
+  key: number;
+  fromId: string;
+  toId: string;
+  fromLabel: string;
+  toLabel: string;
+  x: number;
+  y: number;
+  rotate?: number;
+  scale?: number;
+};
 
 function agentStyle(card: WorkfloorCard): React.CSSProperties | undefined {
   const token = card.colorToken;
@@ -84,49 +96,8 @@ function agentStyle(card: WorkfloorCard): React.CSSProperties | undefined {
   return {"--wf-agent": `var(--agent-${token})`} as React.CSSProperties;
 }
 
-function Card({card, dim, onOpen, sinceAt}: {
-  card: WorkfloorCard; dim: boolean; onOpen: () => void; sinceAt?: number;
-}) {
-  const last = card.lastActiveAt ? ageLabel(card.lastActiveAt) : "no recent activity";
-  const label = `${card.name}, ${card.role}: ${WORKFLOOR_STATE_LABEL[card.state]}. ${card.task ?? card.line}`;
-  const sprite = pixelSprite(card.id);
-  return (
-    <button type="button" className={`wf-card wf-${card.state}${dim ? " wf-dim" : ""}`}
-      data-id={card.id} data-state={card.state} aria-label={label} onClick={onOpen}
-      style={agentStyle(card)}>
-      <span className="wf-avatar wf-avatar-initials">{card.initials}</span>
-      <span className="wf-avatar wf-avatar-pixel" aria-hidden="true">
-        <svg viewBox={`0 0 ${PIXEL_SPRITE_WIDTH} ${PIXEL_SPRITE_HEIGHT}`} shapeRendering="crispEdges"
-          width="42" height="54" focusable="false">
-          {sprite.rows.flatMap((row, y) => [...row].map((ch, x) => ch === "." ? null :
-            <rect key={`${x}-${y}`} x={x} y={y} width="1" height="1"
-              fill={sprite.palette[ch] ?? "#ff00ff"} />))}
-        </svg>
-      </span>
-      <span className="wf-bubble" aria-hidden="true">{card.task ?? card.line}</span>
-      <span className="wf-top">
-        <span className="wf-who"><b>{card.name}</b><span>{card.role}</span></span>
-        <span className="wf-pill"><i aria-hidden="true" />{WORKFLOOR_STATE_LABEL[card.state]}</span>
-      </span>
-      <span className={`wf-task${card.task ? "" : " none"}`}>{card.task ?? "No active task"}</span>
-      <span className="wf-body">
-        <Ring card={card} />
-        <span className="wf-meta">
-          <span className="wf-line1">{card.tool ? <code>{card.tool.name}</code> : card.line}</span>
-          <span className="wf-line2">
-            {card.progressKnown ? `${card.progress}% self-reported` : "Progress unknown"} · {last}
-          </span>
-          {typeof sinceAt === "number" && (
-            <span className="wf-line3 wf-since">in state since {ageLabel(sinceAt)}</span>
-          )}
-        </span>
-      </span>
-    </button>
-  );
-}
-
 /* =====================================================================================
-   NEON THEME — DOM port of sketches/workfloor/19-p1-i2-neon.html
+   NEON THEME -- DOM port of sketches/workfloor/19-p1-i2-neon.html
    ===================================================================================== */
 
 /** Pixel-art SVG from a row map; run-length merged rects exactly like the mockup sprite(). */
@@ -210,8 +181,11 @@ function NeonBubble({card}: {card: WorkfloorCard}) {
   return null;
 }
 
-function NeonStation({card, dim, sinceAt, onOpen}: {
+function NeonStation({card, dim, sinceAt, onOpen, onContextMenu, onMenuKey, fxClass}: {
   card: WorkfloorCard; dim: boolean; sinceAt?: number; onOpen: () => void;
+  onContextMenu: (event: React.MouseEvent<HTMLButtonElement>) => void;
+  onMenuKey: (x: number, y: number) => void;
+  fxClass?: string;
 }) {
   const last = card.lastActiveAt ? ageLabel(card.lastActiveAt) : "no recent activity";
   const sub = `${card.tool ? card.tool.name : card.line} · ${last}`;
@@ -219,9 +193,17 @@ function NeonStation({card, dim, sinceAt, onOpen}: {
   const sprite = pixelSprite(card.id);
   const desk = deskSprite();
   return (
-    <button type="button" className={`station${dim ? " dim" : ""}`}
+    <button type="button" className={`station${dim ? " dim" : ""}${fxClass ? ` ${fxClass}` : ""}`}
       data-id={card.id} data-state={card.state} aria-label={label}
-      tabIndex={dim ? -1 : 0} onClick={onOpen} style={agentStyle(card)}>
+      tabIndex={dim ? -1 : 0} onClick={onOpen} onContextMenu={onContextMenu}
+      onKeyDown={event => {
+        if ((event.shiftKey && event.key === "F10") || event.key === "ContextMenu") {
+          event.preventDefault();
+          const rect = event.currentTarget.getBoundingClientRect();
+          onMenuKey(rect.left + 16, rect.top + 20);
+        }
+      }}
+      style={agentStyle(card)}>
       <span className="bub-slot"><NeonBubble card={card} /></span>
       <span className="stage">
         <PixelSvg rows={sprite.rows} palette={sprite.palette}
@@ -241,9 +223,12 @@ function NeonStation({card, dim, sinceAt, onOpen}: {
   );
 }
 
-function NeonRoom({room, filter, since, onOpenAgent}: {
+function NeonRoom({room, filter, since, onOpenAgent, onStationContext, onStationMenuKey, fxClassFor}: {
   room: WorkfloorRoom; filter: WorkfloorFilter; since: Record<string, number>;
   onOpenAgent: (agentId: string) => void;
+  onStationContext: (agentId: string, event: React.MouseEvent<HTMLButtonElement>) => void;
+  onStationMenuKey: (agentId: string, x: number, y: number) => void;
+  fxClassFor: (agentId: string) => string | undefined;
 }) {
   const wins = windowPlan(room.name);
   const matched = room.cards.some(card => filterMatches(card, filter));
@@ -270,7 +255,10 @@ function NeonRoom({room, filter, since, onOpenAgent}: {
         <div className="stations">
           {room.cards.map(card => (
             <NeonStation key={card.id} card={card} dim={!filterMatches(card, filter)}
-              sinceAt={since[card.id]} onOpen={() => onOpenAgent(card.id)} />
+              sinceAt={since[card.id]} onOpen={() => onOpenAgent(card.id)}
+              onContextMenu={event => onStationContext(card.id, event)}
+              onMenuKey={(x, y) => onStationMenuKey(card.id, x, y)}
+              fxClass={fxClassFor(card.id)} />
           ))}
         </div>
       </div>
@@ -279,14 +267,33 @@ function NeonRoom({room, filter, since, onOpenAgent}: {
 }
 
 export function Workfloor({project, role, refreshVersion = 0, permissionKey = "",
-  onError, onOpenAgent}: WorkfloorProps) {
+  onError, onOpenAgent, chatPollMs = 3000}: WorkfloorProps) {
   const studio = useStudio({
     project, refreshVersion, permissionKey: JSON.stringify([role, permissionKey]), onError});
-  const [theme, setTheme] = useState<WorkfloorTheme>(() => readWorkfloorTheme(window.localStorage));
   const [filter, setFilter] = useState<WorkfloorFilter>("all");
   const [since, setSince] = useState<Record<string, number>>({});
 
-  useEffect(() => { writeWorkfloorTheme(window.localStorage, theme); }, [theme]);
+  /* ----- messaging state: comms dock, menu, composer and FX layer ----- */
+  const [dockHistory, setDockHistory] = useState<WorkfloorChatItem[]>([]);
+  const [dockFlashKey, setDockFlashKey] = useState(0);
+  const [menu, setMenu] = useState<{agentId: string; x: number; y: number} | null>(null);
+  const [composer, setComposer] = useState<{agentId: string; left: number; top: number} | null>(null);
+  const [composerText, setComposerText] = useState("");
+  const [composerBusy, setComposerBusy] = useState(false);
+  const [composerError, setComposerError] = useState<string | null>(null);
+  const [packet, setPacket] = useState<WorkfloorPacket | null>(null);
+  const [bubbles, setBubbles] = useState<WorkfloorBubble[]>([]);
+  const [stationFx, setStationFx] = useState<Record<string, string>>({});
+
+  const sectionRef = useRef<HTMLElement | null>(null);
+  const mapRef = useRef<HTMLElement | null>(null);
+  /** Feed ids already handled, so a replayed poll never re-fires a bubble or courier. */
+  const seenIdsRef = useRef<Set<string>>(new Set());
+  const fxTokenRef = useRef<Record<string, number>>({});
+  const genRef = useRef(0);
+  const timersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+  const rafRef = useRef<number | null>(null);
+  const keyRef = useRef(0);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -303,10 +310,6 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
   const rooms = useMemo(() => buildRooms(snapshot?.agents ?? []), [snapshot]);
   const counts = useMemo(() => stateCounts(rooms), [rooms]);
   const total = snapshot?.agents.length ?? 0;
-  const attention = useMemo(
-    () => rooms.flatMap(room => room.cards).filter(card => card.state === "attention"),
-    [rooms],
-  );
   const toggleFilter = (state: WorkfloorFilter) =>
     setFilter(current => current === state ? "all" : state);
   // The LIVE lamp is lit only while a fresh snapshot is loaded: a read error or a snapshot the
@@ -318,6 +321,318 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
   const phase: "loading" | "error" | "empty" | "ready" = snapshot
     ? (total === 0 ? "empty" : "ready")
     : (studio.loading ? "loading" : studio.error ? "error" : "loading");
+
+  const cardById = useMemo(() => {
+    const cards = new Map<string, WorkfloorCard>();
+    for (const room of rooms) for (const card of room.cards) cards.set(card.id, card);
+    return cards;
+  }, [rooms]);
+  const cardByIdRef = useRef(cardById);
+  cardByIdRef.current = cardById;
+
+  const nameOf = useCallback(
+    (agentId: string) => cardByIdRef.current.get(agentId)?.name ?? agentId, []);
+  const colorOf = useCallback((agentId: string) => {
+    const token = cardByIdRef.current.get(agentId)?.colorToken;
+    if (!token || !/^[a-z0-9_-]+$/i.test(token)) return undefined;
+    return `var(--agent-${token})`;
+  }, []);
+
+  // A project switch or unmount cancels every timer, animation frame and in-flight effect
+  // (generation bump) and clears the transient dock/menu/composer/FX state.
+  useEffect(() => {
+    genRef.current += 1;
+    for (const timer of timersRef.current) clearTimeout(timer);
+    timersRef.current.clear();
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    fxTokenRef.current = {};
+    seenIdsRef.current = new Set();
+    setDockHistory([]);
+    setDockFlashKey(0);
+    setBubbles([]);
+    setPacket(null);
+    setStationFx({});
+    setMenu(null);
+    setComposer(null);
+    setComposerText("");
+    setComposerError(null);
+    setComposerBusy(false);
+    return () => {
+      genRef.current += 1;
+      for (const timer of timersRef.current) clearTimeout(timer);
+      timersRef.current.clear();
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+    };
+  }, [project]);
+
+  const later = useCallback((fn: () => void, ms: number) => {
+    const gen = genRef.current;
+    const timer = setTimeout(() => {
+      timersRef.current.delete(timer);
+      if (gen !== genRef.current) return;
+      fn();
+    }, ms);
+    timersRef.current.add(timer);
+    return timer;
+  }, []);
+
+  const stationNode = useCallback((agentId: string): HTMLElement | null => {
+    const map = mapRef.current;
+    if (!map) return null;
+    return map.querySelector<HTMLElement>(`.station[data-id="${CSS.escape(agentId)}"]`);
+  }, []);
+
+  const appendDock = useCallback((...items: WorkfloorChatItem[]) => {
+    if (items.length === 0) return;
+    setDockHistory(current => mergeChatHistory(current, items));
+    setDockFlashKey(key => key + 1);
+  }, []);
+
+  /** Float a quick chat bubble above one station for `ms` milliseconds. */
+  const showBubble = useCallback((agentId: string, variant: WorkfloorBubble["variant"],
+    tag: string, text: string, color: string | undefined, ms: number) => {
+    const map = mapRef.current;
+    if (!map) return;
+    const station = stationNode(agentId);
+    if (!station) return;
+    const mapRect = map.getBoundingClientRect();
+    const rect = station.getBoundingClientRect();
+    const left = Math.max(6, Math.min(rect.left - mapRect.left + rect.width / 2 - 105,
+      mapRect.width - 220));
+    const top = Math.max(4, rect.top - mapRect.top - 52);
+    const key = keyRef.current + 1;
+    keyRef.current = key;
+    setBubbles(current => [...current, {key, agentId, variant, tag, text, color, left, top}]);
+    later(() => {
+      setBubbles(current => current.filter(bubble => bubble.key !== key));
+    }, ms);
+  }, [later, stationNode]);
+
+  /** Toggle a station CSS helper class (fx-send / fx-flash), restarting its animation. */
+  const flashStation = useCallback((agentId: string, cls: "fx-flash" | "fx-send", ms: number) => {
+    const gen = genRef.current;
+    const token = (fxTokenRef.current[agentId] ?? 0) + 1;
+    fxTokenRef.current[agentId] = token;
+    setStationFx(current => ({...current, [agentId]: ""}));
+    requestAnimationFrame(() => {
+      if (gen !== genRef.current || fxTokenRef.current[agentId] !== token) return;
+      setStationFx(current => ({...current, [agentId]: cls}));
+    });
+    later(() => {
+      if (fxTokenRef.current[agentId] !== token) return;
+      setStationFx(current => {
+        const next = {...current};
+        delete next[agentId];
+        return next;
+      });
+    }, ms);
+  }, [later]);
+
+  /** Fly the courier packet from sender station to receiver, then land it. */
+  const startCourier = useCallback((item: WorkfloorChatItem) => {
+    const map = mapRef.current;
+    const from = item.from;
+    const to = item.to;
+    if (!map || !to) {
+      appendDock(item);
+      return;
+    }
+    const fromNode = stationNode(from);
+    const toNode = stationNode(to);
+    if (!fromNode || !toNode) {
+      appendDock(item);
+      return;
+    }
+    const mapRect = map.getBoundingClientRect();
+    const fromRect = fromNode.getBoundingClientRect();
+    const toRect = toNode.getBoundingClientRect();
+    const startX = fromRect.left - mapRect.left + fromRect.width / 2;
+    const startY = fromRect.top - mapRect.top + fromRect.height / 2;
+    const endX = toRect.left - mapRect.left + toRect.width / 2;
+    const endY = toRect.top - mapRect.top + toRect.height / 2;
+    const fromLabel = nameOf(from).toUpperCase();
+    const toLabel = nameOf(to).toUpperCase();
+    const fromColor = colorOf(from);
+    const key = keyRef.current + 1;
+    keyRef.current = key;
+    const gen = genRef.current;
+    const land = () => {
+      if (gen !== genRef.current) return;
+      setPacket(current => (current && current.key === key ? null : current));
+      flashStation(to, "fx-flash", 1900);
+      showBubble(to, "incoming", `FROM ${fromLabel}`, item.text, fromColor, BUBBLE_MS.incoming);
+      appendDock(item);
+    };
+    flashStation(from, "fx-send", 800);
+    const reduced = typeof window !== "undefined" && typeof window.matchMedia === "function"
+      && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduced) {
+      land();
+      return;
+    }
+    setPacket({key, fromId: from, toId: to, fromLabel, toLabel,
+      x: startX, y: startY, rotate: 0, scale: 1});
+    const started = performance.now();
+    const step = (now: number) => {
+      if (gen !== genRef.current) return;
+      const t = Math.min(1, (now - started) / COURIER_MS);
+      if (t >= 1) {
+        rafRef.current = null;
+        land();
+        return;
+      }
+      const x = startX + (endX - startX) * t;
+      const y = startY + (endY - startY) * t - 34 * Math.sin(Math.PI * t);
+      const rotate = Math.sin(t * Math.PI) * 16 * 0.25;
+      const scale = 1 + Math.sin(t * Math.PI) * 0.12;
+      setPacket(current => (current && current.key === key ? {...current, x, y, rotate, scale} : current));
+      rafRef.current = requestAnimationFrame(step);
+    };
+    rafRef.current = requestAnimationFrame(step);
+  }, [appendDock, colorOf, flashStation, nameOf, showBubble, stationNode]);
+
+  const handleBatch = useCallback((items: WorkfloorChatItem[], initial: boolean) => {
+    const seen = seenIdsRef.current;
+    if (initial) {
+      // Historic rows load into the dock without any bubble or courier animation.
+      setDockHistory(current => mergeChatHistory(current, items));
+      for (const item of items) seen.add(item.id);
+      return;
+    }
+    const fresh: WorkfloorChatItem[] = [];
+    for (const item of items) {
+      if (seen.has(item.id)) continue;
+      seen.add(item.id);
+      fresh.push(item);
+    }
+    if (fresh.length === 0) return;
+    let courierIndex = 0;
+    for (const item of fresh) {
+      if (item.kind === "operator") {
+        appendDock(item);
+        const target = item.to;
+        if (target) {
+          showBubble(target, "you", `YOU → ${nameOf(target).toUpperCase()}`, item.text,
+            undefined, BUBBLE_MS.you);
+        }
+      } else if (item.kind === "agent_chat") {
+        appendDock(item);
+        showBubble(item.from, "chat", "CHAT", item.text, colorOf(item.from), BUBBLE_MS.chat);
+      } else {
+        const target = item.to;
+        const valid = !!target && item.from !== target
+          && stationNode(item.from) !== null && stationNode(target) !== null;
+        if (!valid) {
+          appendDock(item);
+          continue;
+        }
+        const delay = courierIndex * COURIER_STAGGER_MS;
+        courierIndex += 1;
+        if (delay === 0) startCourier(item);
+        else later(() => startCourier(item), delay);
+      }
+    }
+  }, [appendDock, colorOf, later, nameOf, showBubble, startCourier, stationNode]);
+
+  // Feed failures are silent: the comms bar simply keeps its empty state (no onError).
+  useWorkfloorChatFeed({
+    project,
+    enabled: phase === "ready",
+    pollMs: chatPollMs,
+    onBatch: handleBatch,
+  });
+
+  const closeComposer = useCallback(() => {
+    setComposer(null);
+    setComposerText("");
+    setComposerError(null);
+    setComposerBusy(false);
+  }, []);
+
+  const openComposerFor = (agentId: string) => {
+    const map = mapRef.current;
+    const station = stationNode(agentId);
+    let left = 8;
+    let top = 4;
+    if (map && station) {
+      const mapRect = map.getBoundingClientRect();
+      const rect = station.getBoundingClientRect();
+      left = Math.max(8, Math.min(rect.left - mapRect.left - 10, mapRect.width - 280));
+      top = Math.max(4, rect.top - mapRect.top - 110);
+      const section = sectionRef.current;
+      if (section) {
+        // Keep the honey bubble inside the visible slice of the floor so focusing the input
+        // never scrolls the section (a scroll closes the composer again).
+        const sectionRect = section.getBoundingClientRect();
+        const visibleTop = sectionRect.top - mapRect.top + 8;
+        const visibleBottom = sectionRect.bottom - mapRect.top - 126;
+        if (visibleBottom > visibleTop) {
+          top = Math.min(Math.max(top, visibleTop), visibleBottom);
+        }
+      }
+    }
+    setMenu(null);
+    setComposer({agentId, left, top});
+    setComposerText("");
+    setComposerError(null);
+    setComposerBusy(false);
+  };
+
+  const sendComposer = async () => {
+    if (!composer || composerBusy) return;
+    const text = normalizeChatText(composerText);
+    if (!text) return;
+    const targetId = composer.agentId;
+    const gen = genRef.current;
+    setComposerBusy(true);
+    setComposerError(null);
+    try {
+      const item = await sendWorkfloorOperatorMessage(project, targetId, text);
+      if (gen !== genRef.current) return;
+      // The next poll repeats this row until the cursor passes it: skip it by id.
+      seenIdsRef.current.add(item.id);
+      appendDock(item);
+      showBubble(targetId, "you", `YOU → ${nameOf(targetId).toUpperCase()}`,
+        item.text || text, undefined, BUBBLE_MS.you);
+      closeComposer();
+    } catch (error) {
+      if (gen !== genRef.current) return;
+      const raw = error instanceof Error ? error.message : String(error);
+      const message = raw.length > 160 ? `${raw.slice(0, 157)}...` : raw;
+      setComposerError(message || "Send failed");
+      setComposerBusy(false);
+    }
+  };
+
+  const bubbleAgentIds = useMemo(
+    () => new Set(bubbles.map(bubble => bubble.agentId)), [bubbles]);
+  const fxClassFor = (agentId: string) => {
+    const classes: string[] = [];
+    if (bubbleAgentIds.has(agentId)) classes.push("fx-incoming");
+    const fx = stationFx[agentId];
+    if (fx) classes.push(fx);
+    return classes.length > 0 ? classes.join(" ") : undefined;
+  };
+
+  const handleStationContext = (agentId: string, event: React.MouseEvent<HTMLButtonElement>) => {
+    event.preventDefault();
+    setMenu({agentId, x: event.clientX, y: event.clientY});
+  };
+  const handleStationMenuKey = (agentId: string, x: number, y: number) => {
+    setMenu({agentId, x, y});
+  };
+  const handleSectionScroll = () => {
+    if (menu || composer) {
+      setMenu(null);
+      closeComposer();
+    }
+  };
 
   const status = phase === "loading"
     ? <p className="wf-state" role="status">Loading workfloor…</p>
@@ -333,154 +648,107 @@ export function Workfloor({project, role, refreshVersion = 0, permissionKey = ""
           </div>
         : null;
 
-  const themeToggle = (
-    <div className="wf-theme" role="group" aria-label="Workfloor theme">
-      {WORKFLOOR_THEMES.map(name => (
-        <button key={name} type="button" aria-pressed={theme === name}
-          onClick={() => setTheme(name)}>{THEME_LABEL[name]}</button>
-      ))}
-    </div>
-  );
-
   return (
-    <section className="workfloor" data-wf-theme={theme} aria-label="Workfloor">
-      {theme === "neon" ? (
-        <div className="wf-neon">
-          <header className="hud">
-            <div className="brand">
-              <span className="logo" aria-hidden="true"><LogoSvg /></span>
-              <h1>HIVEMIND <span className="slash">/</span> WORKFLOOR</h1>
-            </div>
-            <span className="live wf-live" data-on={fresh ? "true" : "false"} title="Live feed">
-              <i aria-hidden="true" />LIVE
-            </span>
-            {phase === "ready" && (
-              <div className="filters" role="group" aria-label="Filter agents by state">
-                <button type="button" className="fbtn" data-filter="all"
-                  aria-pressed={filter === "all"} onClick={() => toggleFilter("all")}>
-                  <span>All</span><span className="n">{total}</span>
+    <section className="workfloor" data-wf-theme="neon" aria-label="Workfloor"
+      ref={sectionRef} onScroll={handleSectionScroll}>
+      <div className="wf-neon">
+        <header className="hud">
+          <div className="brand">
+            <span className="logo" aria-hidden="true"><LogoSvg /></span>
+            <h1>HIVEMIND <span className="slash">/</span> WORKFLOOR</h1>
+          </div>
+          <span className="live wf-live" data-on={fresh ? "true" : "false"} title="Live feed">
+            <i aria-hidden="true" />LIVE
+          </span>
+          {phase === "ready" && (
+            <div className="filters" role="group" aria-label="Filter agents by state">
+              <button type="button" className="fbtn" data-filter="all"
+                aria-pressed={filter === "all"} onClick={() => toggleFilter("all")}>
+                <span>All</span><span className="n">{total}</span>
+              </button>
+              {WORKFLOOR_STATES.map(state => (
+                <button key={state} type="button" className="fbtn" data-filter={state}
+                  aria-pressed={filter === state} onClick={() => toggleFilter(state)}>
+                  <i className="sw" aria-hidden="true" style={{background: NEON_STATE_COLOR[state]}} />
+                  <span>{WORKFLOOR_STATE_LABEL[state]}</span><span className="n">{counts[state]}</span>
                 </button>
-                {WORKFLOOR_STATES.map(state => (
-                  <button key={state} type="button" className="fbtn" data-filter={state}
-                    aria-pressed={filter === state} onClick={() => toggleFilter(state)}>
-                    <i className="sw" aria-hidden="true" style={{background: NEON_STATE_COLOR[state]}} />
-                    <span>{WORKFLOOR_STATE_LABEL[state]}</span><span className="n">{counts[state]}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-            {themeToggle}
-          </header>
-          <div className="wrap">
-            {phase === "ready" && snapshot ? (
-              <>
-                <div className="subbar">
-                  <span className="tag">STUDIO FLOOR · NEON NIGHT</span>
-                  <span>{rooms.length} {rooms.length === 1 ? "ROOM" : "ROOMS"} · {total} AGENTS · 1 SHIFT</span>
-                  <span className="hint">CLICK AN AGENT TO OPEN</span>
-                </div>
-                <main className="map" aria-label="Studio floor">
-                  {rooms.map(room => (
-                    <NeonRoom key={room.name} room={room} filter={filter} since={since}
-                      onOpenAgent={onOpenAgent} />
-                  ))}
-                </main>
-                <footer className="legend" aria-label="State key">
-                  <span>STATE KEY</span>
-                  {WORKFLOOR_STATES.map(state => (
-                    <span key={state} className="lg">
-                      <i aria-hidden="true" style={{background: NEON_STATE_COLOR[state]}} />
-                      {WORKFLOOR_STATE_LABEL[state]} {counts[state]}
-                    </span>
-                  ))}
-                  <span className="stamp">ROOM CAM 1 · UPDATED {ageLabel(snapshot.generated_at)}</span>
-                </footer>
-              </>
-            ) : status}
-          </div>
-        </div>
-      ) : (
-        <>
-          <div className="wf-head">
-            <h1 className="wf-title">Workfloor</h1>
-            <span className="wf-live" data-on={fresh ? "true" : "false"}><i aria-hidden="true" />LIVE</span>
-            {snapshot && <span className="wf-updated">updated {ageLabel(snapshot.generated_at)}</span>}
-            {themeToggle}
-          </div>
-          {phase === "ready" ? (
+              ))}
+            </div>
+          )}
+        </header>
+        <div className="wrap">
+          {phase === "ready" && snapshot ? (
             <>
-              <div className="wf-hud" role="group" aria-label="Filter agents by state">
-                <div className="wf-hud-title"><h1>HIVEMIND WORKFLOOR</h1></div>
-                <span className="wf-hud-live" data-on={fresh ? "true" : "false"}><i aria-hidden="true" />LIVE</span>
-                <button type="button" data-filter="all" aria-pressed={filter === "all"}
-                  onClick={() => setFilter("all")}>All {total}</button>
-                {WORKFLOOR_STATES.map(state => (
-                  <button key={state} type="button" data-filter={state}
-                    aria-pressed={filter === state} onClick={() => toggleFilter(state)}>
-                    {WORKFLOOR_STATE_LABEL[state].toUpperCase()} {counts[state]}
-                  </button>
-                ))}
+              <div className="subbar">
+                <span className="tag">STUDIO FLOOR · NEON NIGHT</span>
+                <span>{rooms.length} {rooms.length === 1 ? "ROOM" : "ROOMS"} · {total} AGENTS · 1 SHIFT</span>
+                <span className="hint">CLICK AN AGENT TO OPEN</span>
+                <a className="wf-standalone-link" href={`/workfloor/${encodeURIComponent(project)}`}
+                  target="_blank" rel="noreferrer">OPEN STANDALONE ↗</a>
               </div>
-              <div className="wf-strip" role="group" aria-label="Filter agents by state">
-                {WORKFLOOR_STATES.map(state => (
-                  <button key={state} type="button"
-                    className={`wf-count wf-count-${state}${filter === state ? " on" : ""}`}
-                    data-filter={state} aria-pressed={filter === state}
-                    onClick={() => toggleFilter(state)}>
-                    <b>{counts[state]}</b><span>{WORKFLOOR_STATE_LABEL[state].toLowerCase()}</span>
-                  </button>
+              <main className="map" aria-label="Studio floor" ref={mapRef}>
+                {rooms.map(room => (
+                  <NeonRoom key={room.name} room={room} filter={filter} since={since}
+                    onOpenAgent={onOpenAgent}
+                    onStationContext={handleStationContext}
+                    onStationMenuKey={handleStationMenuKey}
+                    fxClassFor={fxClassFor} />
                 ))}
-                <span className="wf-total">
-                  <b>{total}</b>
-                  <span>agents in {rooms.length} {rooms.length === 1 ? "room" : "rooms"}</span>
-                </span>
-                <span className="wf-hint">click a count to filter</span>
-              </div>
-              {attention.length > 0 && (
-                <div className="wf-attn" role="group" aria-label="Agents needing attention">
-                  <span className="wf-attn-label"><i aria-hidden="true" />Needs attention</span>
-                  {attention.map(card => (
-                    <button key={card.id} type="button" className="wf-attn-chip" data-id={card.id}
-                      onClick={() => onOpenAgent(card.id)}>
-                      <b>{card.name}</b><span> - </span><span>{card.task ?? "No active task"}</span>
-                      <span className="wf-tag">{reasonTag(card)}</span>
-                    </button>
+                <div className="wf-fx-layer" aria-hidden={false}>
+                  {packet && (
+                    <CourierPacket key={packet.key} fromLabel={packet.fromLabel}
+                      toLabel={packet.toLabel}
+                      style={{left: packet.x, top: packet.y,
+                        rotate: `${packet.rotate ?? 0}deg`, scale: String(packet.scale ?? 1)}} />
+                  )}
+                  {bubbles.map(bubble => (
+                    <ChatBubble key={bubble.key} variant={bubble.variant} tag={bubble.tag}
+                      text={bubble.text} color={bubble.color}
+                      style={{left: bubble.left, top: bubble.top}} />
                   ))}
                 </div>
+                {composer && (
+                  <ChatComposer
+                    toName={nameOf(composer.agentId)}
+                    color={colorOf(composer.agentId)}
+                    value={composerText}
+                    onChange={setComposerText}
+                    onSend={() => { void sendComposer(); }}
+                    onClose={closeComposer}
+                    busy={composerBusy}
+                    error={composerError}
+                    style={{left: composer.left, top: composer.top}} />
+                )}
+              </main>
+              <footer className="legend" aria-label="State key">
+                <span>STATE KEY</span>
+                {WORKFLOOR_STATES.map(state => (
+                  <span key={state} className="lg">
+                    <i aria-hidden="true" style={{background: NEON_STATE_COLOR[state]}} />
+                    {WORKFLOOR_STATE_LABEL[state]} {counts[state]}
+                  </span>
+                ))}
+                <span className="stamp">ROOM CAM 1 · UPDATED {ageLabel(snapshot.generated_at)}</span>
+              </footer>
+              <CommsBar items={dockHistory} names={nameOf} colors={colorOf}
+                flashKey={dockFlashKey} onClear={() => setDockHistory([])} />
+              {menu && (
+                <StationMenu x={menu.x} y={menu.y} name={nameOf(menu.agentId)}
+                  onSend={() => openComposerFor(menu.agentId)}
+                  onOpen={() => { const id = menu.agentId; setMenu(null); onOpenAgent(id); }}
+                  onCopy={() => {
+                    const id = menu.agentId;
+                    try {
+                      void navigator.clipboard?.writeText(id).catch(() => {});
+                    } catch { /* clipboard unavailable: nothing to copy */ }
+                    setMenu(null);
+                  }}
+                  onClose={() => setMenu(null)} />
               )}
-              <div className="wf-rooms">
-                {rooms.map(room => {
-                  const visible = room.cards.filter(card => filterMatches(card, filter)).length;
-                  const working = room.cards.filter(card => card.state === "working").length;
-                  const roomAttention = room.cards.filter(card => card.state === "attention").length;
-                  return (
-                    <section key={room.name}
-                      className={`wf-room${filter !== "all" && visible === 0 ? " wf-room-empty" : ""}`}
-                      data-zone={room.name}>
-                      <div className="wf-room-head">
-                        <h2>{room.name}</h2>
-                        <span className="wf-rsub">{room.cards.length} agents · {working} working</span>
-                        {roomAttention > 0 && (
-                          <span className="wf-rfocus">
-                            {roomAttention} need{roomAttention === 1 ? "s" : ""} attention
-                          </span>
-                        )}
-                      </div>
-                      <div className="wf-cards">
-                        {room.cards.map(card => (
-                          <Card key={card.id} card={card} dim={!filterMatches(card, filter)}
-                            sinceAt={since[card.id]}
-                            onOpen={() => onOpenAgent(card.id)} />
-                        ))}
-                      </div>
-                    </section>
-                  );
-                })}
-              </div>
             </>
           ) : status}
-        </>
-      )}
+        </div>
+      </div>
     </section>
   );
 }
