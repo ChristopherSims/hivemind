@@ -251,6 +251,8 @@ GENERIC_GUIDANCE = (
 
 OPERATIONS = {
     # -- authentication, discovery and maintenance -------------------------
+    "GET /v1/phone-pairing": (
+        "Read phone pairing status", "Only the issuing desktop session can see its current pairing attempt."),
     "POST /v1/phone-pairing": (
         "Create a one-time pairing code", "A local desktop admin session can authorize one phone for two minutes."),
     "POST /v1/phone-pairing/redeem": (

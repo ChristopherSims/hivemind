@@ -454,3 +454,23 @@ aside { padding: 24px 16px; border-right: 1px solid var(--hairline); overflow: a
 .pair-phone details { margin: 12px 0; font-size: 13px; }
 .pair-phone summary { cursor: pointer; }
 .pair-phone input { max-width: 100%; margin: 6px 0; }
+
+.phone-paired {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: max-content;
+  max-width: 92vw;
+  padding: 14px 20px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-tile);
+  box-shadow: var(--shadow-popover);
+}
+.phone-paired svg { color: var(--success, #27b57a); }

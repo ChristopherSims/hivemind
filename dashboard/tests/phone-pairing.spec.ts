@@ -4,6 +4,7 @@ import {resolve} from "node:path";
 test("desktop pairing and phone login handle replacement, failure and restore", async ({page}) => {
   let paired = false;
   let requests = 0;
+  let checks = 0;
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
   await page.route("**/*", route => {
@@ -15,9 +16,14 @@ test("desktop pairing and phone login handle replacement, failure and restore", 
       return route.fulfill({path: resolve("dist", path === "/" ? "index.html" : path.slice(1))});
     }
     if (path === "/v1/phone-pairing") {
+      if (request.method() === "GET") {
+        checks++;
+        if (checks === 1) return route.fulfill({status: 503, json: {}});
+        return route.fulfill({json: {data: {pairing_id: "attempt-4", status: checks === 2 ? "pending" : "paired"}}});
+      }
       requests++;
       if (requests === 3) return route.fulfill({status: 503, json: {}});
-      return route.fulfill({json: {data: {code: requests === 2 ? "23456789" : "01234567", expires_in: 120, host: "192.168.1.20", fingerprint: "A".repeat(43) + "="}}});
+      return route.fulfill({json: {data: {pairing_id: "attempt-" + requests, code: requests === 2 ? "23456789" : "01234567", expires_in: 120, host: "192.168.1.20", fingerprint: "A".repeat(43) + "="}}});
     }
     if (path === "/v1/phone-pairing/redeem") {
       paired = request.postDataJSON().code === "01234567";
@@ -48,6 +54,11 @@ test("desktop pairing and phone login handle replacement, failure and restore", 
       await expect(page.locator(".pair-phone svg")).toBeVisible();
       expect(requests).toBe(4);
       await expect(page.getByText("01234567")).toBeVisible();
+      await expect.poll(() => checks).toBe(2);
+      await expect(page.getByRole("dialog")).toBeVisible();
+      await expect(page.getByText("Phone paired successfully")).toBeVisible();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await page.screenshot({path: test.info().outputPath("confirmation.png")});
     } else {
       await page.goto("https://192.168.1.20:8443/");
       await page.getByLabel("Phone pairing code").fill("11111111");

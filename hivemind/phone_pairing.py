@@ -45,6 +45,7 @@ def install(app, service, principal, command, envelope, **options):
     replace_routes(app, __name__)
     store = service.store
     pending = {}
+    completed = {}
 
     def desktop(request, p):
         cookie = request.cookies.get("hivemind_session", "")
@@ -59,11 +60,24 @@ def install(app, service, principal, command, envelope, **options):
         issuer = desktop(request, p)
         fingerprint = await asyncio.to_thread(proxy_fingerprint)
         code = f"{secrets.randbelow(100_000_000):08d}"
+        pairing_id = secrets.token_hex(16)
         with store.lock:
-            pending.update(digest=hash_token(code), issuer=issuer, principal=p["id"],
+            completed.clear()
+            pending.update(pairing_id=pairing_id, digest=hash_token(code), issuer=issuer, principal=p["id"],
                            until=time.monotonic() + 120, attempts=5)
-        return envelope({"code": code, "expires_in": 120, "fingerprint": fingerprint,
+        return envelope({"pairing_id": pairing_id, "code": code, "expires_in": 120, "fingerprint": fingerprint,
                          "host": os.environ.get("HIVEMIND_PAIR_HOST", "")})
+
+    @app.get("/v1/phone-pairing")
+    async def status(request: Request, p=Depends(principal)):
+        issuer = desktop(request, p)
+        with store.lock:
+            if completed.get("issuer") == issuer:
+                return envelope({"pairing_id": completed["pairing_id"], "status": "paired"})
+            if (pending.get("issuer") == issuer and pending["attempts"]
+                    and pending["until"] > time.monotonic()):
+                return envelope({"pairing_id": pending["pairing_id"], "status": "pending"})
+            return envelope({"pairing_id": None, "status": "inactive"})
 
     @app.post("/v1/phone-pairing/redeem")
     async def redeem(request: Request, body: PhoneCode):
@@ -80,6 +94,7 @@ def install(app, service, principal, command, envelope, **options):
                 "SELECT 1 FROM sessions s JOIN principals p ON p.id=s.principal "
                 "WHERE s.hash=? AND s.principal=? AND s.expires>? AND p.role='admin'",
                 (pending["issuer"], owner, time.time())).fetchone()
+            pairing_id, issuer = pending["pairing_id"], pending["issuer"]
             pending.clear()
             if not active:
                 raise Problem("invalid_or_expired_code", 401)
@@ -87,6 +102,10 @@ def install(app, service, principal, command, envelope, **options):
             csrf = secrets.token_urlsafe(32)
             store.db.execute("INSERT INTO sessions VALUES(?,?,?,?)",
                              (session_hash(session), owner, hash_token(csrf), time.time() + PHONE_TTL))
+        # Publish success only after the phone session transaction committed.
+        with store.lock:
+            if not pending:
+                completed.update(pairing_id=pairing_id, issuer=issuer)
         response = JSONResponse(envelope({"csrf_token": csrf, "role": "admin"}))
         response.set_cookie("hivemind_session", session, httponly=True, secure=True,
                             samesite="strict", max_age=PHONE_TTL)
@@ -97,6 +116,7 @@ def install(app, service, principal, command, envelope, **options):
         desktop(request, p)
         with store.transaction():
             pending.clear()
+            completed.clear()
             count = store.db.execute("DELETE FROM sessions WHERE principal=? AND hash LIKE 'phone:%'",
                                      (p["id"],)).rowcount
         return envelope({"disconnected": count})

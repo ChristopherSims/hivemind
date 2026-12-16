@@ -31,7 +31,8 @@ volume across restarts.
    camera access and point at the QR. The app checks the server certificate
    fingerprint before submitting the code. Camera frames stay on the phone.
    If the app opened an old server, press Back at its root to reach the scanner.
-4. Open the app again to reconnect automatically. The paired session lasts
+4. The desktop dialog closes and displays **Phone paired successfully**.
+   Open the app again to reconnect automatically. The paired session lasts
    up to one year. Signing out or clearing app data requires another pairing.
    Back returns to address entry without signing out.
 

@@ -7,6 +7,8 @@ describes the request/response contract, not this release.
 
 ## [Unreleased]
 
+- The desktop pairing dialog closes and confirms success when the server creates the phone session.
+
 - Opening **Pair phone** generates the QR and eight-digit pairing code immediately.
 
 - Scan the desktop pairing QR in Android to connect without typing the server IP or code. The eight-digit code remains available alongside the QR.

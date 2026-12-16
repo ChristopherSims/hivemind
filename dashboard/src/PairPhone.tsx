@@ -1,5 +1,6 @@
 import React, {useEffect, useRef, useState} from "react";
-import {Smartphone} from "lucide-react";
+import {createPortal} from "react-dom";
+import {CheckCircle, Smartphone} from "lucide-react";
 import {QRCodeSVG} from "qrcode.react";
 import {api} from "./api";
 
@@ -13,6 +14,8 @@ function localHost(value: string) {
 export function PairPhone() {
   const dialog = useRef<HTMLDialogElement>(null);
   const [code, setCode] = useState("");
+  const [pairingId, setPairingId] = useState("");
+  const [confirmed, setConfirmed] = useState(false);
   const [fingerprint, setFingerprint] = useState("");
   const [hosts, setHosts] = useState<string[]>([]);
   const [address, setAddress] = useState("");
@@ -43,7 +46,43 @@ export function PairPhone() {
     return () => clearInterval(timer);
   }, [code, until]);
 
+  useEffect(() => {
+    if (!confirmed) return;
+    const timer = window.setTimeout(() => setConfirmed(false), 5000);
+    return () => clearTimeout(timer);
+  }, [confirmed]);
+
+  useEffect(() => {
+    if (!code || !pairingId) return;
+    const controller = new AbortController();
+    const {signal} = controller;
+    let timer: number;
+    async function check() {
+      try {
+        const result = await api<{pairing_id: string | null; status: string}>(
+          "phone-pairing", "GET", undefined, undefined, undefined, {signal, timeoutMs: 4000});
+        if (signal.aborted || !dialog.current?.open) return;
+        if (result.status === "inactive" || result.pairing_id !== pairingId) {
+          setCode("");
+          setNotice("This code is no longer active. Generate another to pair.");
+          return;
+        }
+        if (result.status === "paired") {
+          dialog.current.close();
+          setConfirmed(true);
+          return;
+        }
+      } catch {
+        // A temporary connection failure is not evidence of pairing.
+      }
+      if (!signal.aborted) timer = window.setTimeout(check, 1000);
+    }
+    timer = window.setTimeout(check, 1000);
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [code, pairingId]);
+
   async function manage(revoke: boolean) {
+    setConfirmed(false);
     setBusy(true);
     setNotice("");
     setCode("");
@@ -52,8 +91,9 @@ export function PairPhone() {
         const result = await api<{disconnected: number}>("phone-pairing", "DELETE");
         setNotice(`Disconnected phones: ${result.disconnected}. Pending code cancelled.`);
       } else {
-        const result = await api<{code: string; expires_in: number; fingerprint?: string; host?: string}>("phone-pairing", "POST", {});
+        const result = await api<{pairing_id: string; code: string; expires_in: number; fingerprint?: string; host?: string}>("phone-pairing", "POST", {});
         if (!dialog.current?.open) return;
+        setPairingId(result.pairing_id);
         setFingerprint(result.fingerprint || "");
         setHosts([localHost(result.host || "")]);
         setUntil(Date.now() + result.expires_in * 1000);
@@ -70,6 +110,9 @@ export function PairPhone() {
         dialog.current?.showModal();
         void manage(false);
       }}><Smartphone className="ui-icon"/><span>Pair phone</span></button>
+    {confirmed && createPortal(<div className="phone-paired" role="status">
+      <CheckCircle size={20} aria-hidden="true"/> Phone paired successfully
+    </div>, document.body)}
     <dialog className="pair-phone" ref={dialog} aria-label="Pair phone" onClose={() => {setCode(""); setNotice("");}}>
       <h2>Pair phone</h2>
       <p>Scan with the Hivemind Android app or enter the code manually. Pairing grants owner access for up to one year.</p>
