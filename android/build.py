@@ -26,14 +26,21 @@ def build(tmp):
     run("javac", "--release", "8", "-encoding", "UTF-8", "-cp", PLATFORM, "-d", classes,
         *sorted((ROOT / "src").glob("*.java")))
     run("javac", "--release", "8", "-cp", classes, "-d", tests, ROOT / "tests/ServerTest.java")
+    # Generate a short-lived test identity outside the APK.
+    cert = tmp / "test.der"
+    env = dict(os.environ, TEST_KEY_PASS=secrets.token_urlsafe(24))
+    test_key = ["-keystore", tmp / "test.p12", "-storepass:env", "TEST_KEY_PASS", "-alias", "test"]
+    run("keytool", "-genkeypair", *test_key, "-keyalg", "EC", "-dname", "CN=Test",
+        "-ext", "SAN=IP:192.168.1.20", "-validity", 1, env=env)
+    run("keytool", "-exportcert", *test_key, "-file", cert, env=env)
     run("java", "-ea", "-cp", os.pathsep.join(map(str, [classes, tests])),
-        "org.hivemind.workfloor.ServerTest")
+        "org.hivemind.workfloor.ServerTest", cert)
     run("java", "-cp", TOOLS / "lib/d8.jar", "com.android.tools.r8.D8", "--release",
         "--min-api", 30, "--lib", PLATFORM, "--output", tmp, *sorted(classes.rglob("*.class")))
     aapt = TOOLS / ("aapt2.exe" if os.name == "nt" else "aapt2")
     run(aapt, "compile", "--dir", ROOT / "res", "-o", tmp / "res.zip")
     run(aapt, "link", "-I", PLATFORM, "--manifest", ROOT / "AndroidManifest.xml",
-        "--min-sdk-version", 30, "--target-sdk-version", 35, "--version-code", 1,
+        "--min-sdk-version", 30, "--target-sdk-version", 35, "--version-code", 2,
         "--version-name", VERSION, "-o", tmp / "raw.apk", tmp / "res.zip")
     with zipfile.ZipFile(tmp / "raw.apk", "a", compression=zipfile.ZIP_DEFLATED) as archive:
         archive.write(tmp / "classes.dex", "classes.dex")

@@ -6,6 +6,9 @@
 }
 
 https://{$HIVEMIND_LAN_IP}:8443 {
-    tls internal
+    tls {
+        issuer internal
+        reuse_private_keys
+    }
     reverse_proxy 127.0.0.1:8765
 }

@@ -23,7 +23,7 @@ public final class MainActivity extends Activity {
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
             return WindowInsets.CONSUMED;
         });
-        setup("Enter the Docker host's private IPv4 address. Connect to the same network and install the server CA first.");
+        setup("Enter the Docker host's private IPv4 address. Use trusted Wi-Fi for the first connection. The app remembers the server key.");
     }
 
     private void setup(String message) {
@@ -73,6 +73,7 @@ public final class MainActivity extends Activity {
 
     private void open(Server server) {
         page = new WebView(this);
+        page.clearSslPreferences();
         WebSettings settings = page.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -95,8 +96,29 @@ public final class MainActivity extends Activity {
 
             @Override public void onReceivedSslError(WebView view, SslErrorHandler handler,
                     android.net.http.SslError error) {
+                String problem = "Server identity check failed. Check the IP and device clock.";
+                if (view == page && server.allows(error.getUrl())
+                        && error.getPrimaryError() == android.net.http.SslError.SSL_UNTRUSTED
+                        && error.getCertificate() != null) {
+                    String id = "key:" + server.origin;
+                    String saved = getPreferences(0).getString(id, null);
+                    try {
+                        String key = Identity.verify(server, error.getCertificate().getX509Certificate(), saved);
+                        if (saved != null || getPreferences(0).edit().putString(id, key).commit()) {
+                            handler.proceed();
+                            return;
+                        }
+                    } catch (Identity.KeyChanged changed) {
+                        problem = "Server key changed. Connection blocked. Verify the Docker host before resetting app storage.";
+                    } catch (java.security.GeneralSecurityException invalid) {
+                        // Keep the connection closed.
+                    }
+                }
                 handler.cancel();
-                failed(view);
+                if (view == page) {
+                    String reason = problem;
+                    view.post(() -> { if (page == view) setup(reason); });
+                }
             }
         });
         page.setWebChromeClient(new WebChromeClient() {
@@ -120,7 +142,7 @@ public final class MainActivity extends Activity {
 
     private void failed(WebView view) {
         view.post(() -> {
-            if (page == view) setup("Connection failed. Check Wi-Fi, the Docker host IP, port 8443 and the installed CA certificate.");
+            if (page == view) setup("Connection failed. Check Wi-Fi, the Docker host IP and port 8443.");
         });
     }
 

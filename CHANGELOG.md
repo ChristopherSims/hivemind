@@ -5,6 +5,10 @@ All notable changes to Hivemind. The release version lives in `VERSION` and is r
 protocol version (`0.1.0`, in `/v1` envelopes and `/v1/well-known`) is deliberately separate: it
 describes the request/response contract, not this release.
 
+## [Unreleased]
+
+- Android preview users can connect by private IP without installing a CA. The app remembers the first server key and blocks unexpected changes.
+
 ## [0.1.4] - 2026-12-16
 
 The Workfloor release: the Neon redesign with activity feed and station inspector, Workfloor

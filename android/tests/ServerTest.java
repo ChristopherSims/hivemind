@@ -1,7 +1,9 @@
 package org.hivemind.workfloor;
 
+import java.security.cert.*;
+
 public class ServerTest {
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
         for (String input : new String[]{"10.0.0.1", "172.16.1.2", "172.31.255.1", "192.168.1.10"}) {
             Server server = new Server(input);
             assert server.allows("https://" + input + ":8443/workfloor/project?q=test#activity");
@@ -16,6 +18,21 @@ public class ServerTest {
                 throw new AssertionError(input);
             } catch (IllegalArgumentException expected) { }
         }
+        X509Certificate cert;
+        try (java.io.InputStream input = new java.io.FileInputStream(args[0])) {
+            cert = (X509Certificate) CertificateFactory.getInstance("X.509").generateCertificate(input);
+        }
+        Server host = new Server("192.168.1.20");
+        String saved = Identity.verify(host, cert, null);
+        assert saved.equals(Identity.verify(host, cert, saved));
+        try {
+            Identity.verify(host, cert, "different key");
+            throw new AssertionError("Accepted replacement key");
+        } catch (Identity.KeyChanged expected) { }
+        try {
+            Identity.verify(new Server("192.168.1.21"), cert, null);
+            throw new AssertionError("Accepted wrong IP");
+        } catch (CertificateException expected) { }
         System.out.println("Server validation and navigation tests passed");
     }
 }

@@ -16,13 +16,12 @@ From the repository root, substitute your host address in PowerShell.
 ```powershell
 $env:HIVEMIND_LAN_IP = "192.168.1.20"
 docker compose -f docker-compose.yml -f android/compose.yaml up -d
-docker compose -f docker-compose.yml -f android/compose.yaml cp mobile-https:/data/caddy/pki/authorities/local/root.crt ./hivemind-ca.crt
-curl.exe --cacert ./hivemind-ca.crt "https://${env:HIVEMIND_LAN_IP}:8443/healthz"
+docker compose -f docker-compose.yml -f android/compose.yaml restart mobile-https
 ```
 
-On Linux, use `export HIVEMIND_LAN_IP=192.168.1.20` and `curl --cacert
-./hivemind-ca.crt "https://${HIVEMIND_LAN_IP}:8443/healthz"` around the same
-Compose commands. Wait for Caddy to initialize before copying the certificate.
+On Linux, use `export HIVEMIND_LAN_IP=192.168.1.20` before the Compose commands.
+The restart loads the updated Caddyfile on existing installations. Keep the
+`mobile-tls` volume so Caddy can reuse its server key across renewals.
 
 The override starts Caddy alongside Hivemind and disables automatic owner
 login for **both desktop and mobile**. It can recreate the Compose service
@@ -33,22 +32,25 @@ To serve this checkout's UI, add `--build` to the Compose up command.
 
 ## Connect the phone
 
-1. Transfer the APK and public `hivemind-ca.crt` directly from your trusted
-   host. Install the CA via Android Settings, Security, Install a certificate,
-   CA certificate. Menu names vary. This grants trust to that CA in apps
-   accepting user certificates. Protect the server's `mobile-tls` volume.
-   Never export its private key. Remove the CA when you retire the server.
-2. Install the APK and open Hivemind. Allow installation from your file manager
-   if prompted, then revoke that installation permission.
-3. Join the same private network. Enter just the host IP, such as
-   `192.168.1.20`. Tap **Connect**. The app remembers the address and uses
-   `https://192.168.1.20:8443`. It accepts 10/8, 172.16/12 and 192.168/16.
-4. Sign in using the dashboard's token prompt. See [container credentials](../docs/containers.md#run-the-api-and-dashboard).
-   Log out before sharing the phone. Back at the dashboard root returns to
-   address entry and does not sign you out.
+1. Install the APK and open Hivemind. No certificate installation is required.
+2. On trusted Wi-Fi, enter the host IP, such as `192.168.1.20`, and tap **Connect**.
+   The app remembers the IP and uses HTTPS on port 8443.
+3. Sign in at the dashboard prompt. See [container credentials](../docs/containers.md#run-the-api-and-dashboard).
+   Back returns to address entry without signing out.
 
-If connection fails, check the host health command, firewall, Wi-Fi client
-isolation and the CA. A new TLS volume generates a new CA. To disable mobile
+The app trusts the first matching server key it sees for each private IP.
+Someone impersonating the host on that first connection could capture your
+login. Only connect initially on a network you control. Subsequent connections
+to the internal Caddy certificate check the saved key. The app no longer uses
+user-installed CA certificates. You can remove a CA installed solely for the
+previous preview.
+
+If the key changes unexpectedly, stop and verify the Docker host. Only after
+confirming a deliberate key replacement, clear Hivemind's app storage in
+Android Settings to reset all saved keys and sessions. For connection errors,
+check the host IP, Wi-Fi isolation, device clock and firewall.
+
+To disable mobile
 access, run `docker compose -f docker-compose.yml -f android/compose.yaml rm -s -f mobile-https`
 with the same IP set, then `docker compose -f docker-compose.yml up -d hivemind`
 to restore the normal loopback login policy.
@@ -63,8 +65,8 @@ The first build generates a local preview key and passphrase in
 Android updates require the original signing key. A different signer requires
 uninstalling the installed copy first. Increment versionCode for releases.
 
-Preview 0.1.3 APK SHA-256
-`96deb00ee3a4531c07f9d1b973e8b4d91b6bbd78f2a0cfc545cb786f11a85e19`.
+Preview 0.1.4 APK SHA-256
+`a30848aa4072f17e1e275bc7f3f2ba25f755062a4fffcb3757fad11cc8ef4420`.
 
 Signing certificate SHA-256
 `c57af62aeb04e8086873d59300bada4c840906f830d2baa956d0cce73542927a`.
