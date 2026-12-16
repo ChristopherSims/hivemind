@@ -1,0 +1,10 @@
+{
+  "type": "tool.execute.before",
+  "sessionID": "fixture-session",
+  "cwd": "<WORKSPACE>",
+  "tool": "custom_mutation",
+  "callID": "unknown-1",
+  "args": {
+    "target": "x"
+  }
+}

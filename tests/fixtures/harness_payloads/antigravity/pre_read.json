@@ -1,0 +1,16 @@
+{
+  "hookEventName": "PreToolUse",
+  "conversationId": "fixture-session",
+  "cwd": "<WORKSPACE>",
+  "workspacePaths": [
+    "<WORKSPACE>"
+  ],
+  "stepIdx": 0,
+  "toolCall": {
+    "id": "read-1",
+    "name": "read_file",
+    "args": {
+      "Path": "<WORKSPACE>/src/header/index.ts"
+    }
+  }
+}

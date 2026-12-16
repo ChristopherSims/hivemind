@@ -1,0 +1,15 @@
+# Merge under the top-level hooks: key in the Hermes profile config.yaml
+# (default profile: ~/.hermes/config.yaml). Replace both placeholders with
+# absolute paths outside the repository. Keep fail_closed: true on
+# pre_tool_call; it is the only blocking-capable event where it applies.
+hooks:
+  pre_tool_call:
+    - command: '"ABSOLUTE_VENV_PYTHON" -m hivemind.hooks --config "ABSOLUTE_PRIVATE_CONFIG"'
+      timeout: 20
+      fail_closed: true
+  post_tool_call:
+    - command: '"ABSOLUTE_VENV_PYTHON" -m hivemind.hooks --config "ABSOLUTE_PRIVATE_CONFIG"'
+      timeout: 20
+  on_session_start:
+    - command: '"ABSOLUTE_VENV_PYTHON" -m hivemind.hooks --config "ABSOLUTE_PRIVATE_CONFIG"'
+      timeout: 20

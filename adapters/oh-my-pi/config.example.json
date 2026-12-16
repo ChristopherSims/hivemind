@@ -1,0 +1,12 @@
+{
+  "base_url": "http://127.0.0.1:8765",
+  "token": "<agent credential from hivemind issue-token; never commit>",
+  "project_id": "<project id>",
+  "agent_id": "<agent id>",
+  "harness": "oh_my_pi",
+  "workspace_root": "<absolute dedicated worktree root>",
+  "state_dir": "<absolute private adapter state directory outside the workspace>",
+  "scope_ids": ["<canonical scope id>"],
+  "intent": "Instrumented agent work",
+  "flush_interval_seconds": 5
+}

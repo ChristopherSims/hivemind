@@ -1,0 +1,10 @@
+{
+  "hookEventName": "SessionStart",
+  "conversationId": "fixture-session",
+  "cwd": "<WORKSPACE>",
+  "workspacePaths": [
+    "<WORKSPACE>"
+  ],
+  "stepIdx": 0,
+  "modelName": "model"
+}

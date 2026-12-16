@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "hooks": {
+    "sessionStart": [
+      {
+        "command": "\"{{HIVEMIND_PYTHON}}\" -m hivemind.hooks --harness cursor",
+        "timeout": 20,
+        "failClosed": true
+      }
+    ],
+    "preToolUse": [
+      {
+        "command": "\"{{HIVEMIND_PYTHON}}\" -m hivemind.hooks --harness cursor",
+        "timeout": 20,
+        "failClosed": true
+      }
+    ],
+    "postToolUse": [
+      {
+        "command": "\"{{HIVEMIND_PYTHON}}\" -m hivemind.hooks --harness cursor",
+        "timeout": 20
+      }
+    ],
+    "postToolUseFailure": [
+      {
+        "command": "\"{{HIVEMIND_PYTHON}}\" -m hivemind.hooks --harness cursor",
+        "timeout": 20
+      }
+    ],
+    "beforeShellExecution": [
+      {
+        "command": "\"{{HIVEMIND_PYTHON}}\" -m hivemind.hooks --harness cursor",
+        "timeout": 20,
+        "failClosed": true
+      }
+    ],
+    "beforeReadFile": [
+      {
+        "command": "\"{{HIVEMIND_PYTHON}}\" -m hivemind.hooks --harness cursor",
+        "timeout": 20,
+        "failClosed": true
+      }
+    ],
+    "afterFileEdit": [
+      {
+        "command": "\"{{HIVEMIND_PYTHON}}\" -m hivemind.hooks --harness cursor",
+        "timeout": 20
+      }
+    ]
+  }
+}

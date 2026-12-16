@@ -102,6 +102,7 @@ RUN mkdir -p /opt/hf \
         && python -c "import torch, sys; sys.exit(0 if torch.version.cuda is None else 1)"; \
     fi \
  && chown -R 10001:999 /opt/hf
+COPY adapters/ ./adapters/
 COPY hivemind/ ./hivemind/
 COPY --from=dashboard /build/dashboard/dist ./dashboard/dist
 RUN mkdir -p /data \

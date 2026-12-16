@@ -1,4 +1,11 @@
-"""Single-use desktop approval for revocable phone sessions."""
+"""Single-use desktop approval for revocable phone sessions.
+
+Pending and completed pairing state lives in this process's memory and is keyed by
+the issuing desktop session hash, so concurrent desktop sessions pair independently.
+Durable desktop and paired phone sessions still live in the canonical store. Run
+pairing behind a single API worker (or sticky worker routing): another process does
+not share pending codes or completed pairing status.
+"""
 import asyncio
 import base64
 import hashlib
@@ -44,8 +51,11 @@ def install(app, service, principal, command, envelope, **options):
 
     replace_routes(app, __name__)
     store = service.store
-    pending = {}
-    completed = {}
+    # Both maps are process-local and keyed by the issuing desktop session hash.
+    # A different process or worker does not see them, so pairing requires a single
+    # API worker (or sticky routing for pairing requests).
+    pending = {}    # issuer session hash -> one live 120-second pairing attempt
+    completed = {}  # issuer session hash -> pairing bound to one phone session hash
 
     def desktop(request, p):
         cookie = request.cookies.get("hivemind_session", "")
@@ -62,9 +72,9 @@ def install(app, service, principal, command, envelope, **options):
         code = f"{secrets.randbelow(100_000_000):08d}"
         pairing_id = secrets.token_hex(16)
         with store.lock:
-            completed.clear()
-            pending.update(pairing_id=pairing_id, digest=hash_token(code), issuer=issuer, principal=p["id"],
-                           until=time.monotonic() + 120, attempts=5)
+            pending[issuer] = {"pairing_id": pairing_id, "digest": hash_token(code), "issuer": issuer,
+                               "principal": p["id"], "until": time.monotonic() + 120, "attempts": 5}
+            completed.pop(issuer, None)
         return envelope({"pairing_id": pairing_id, "code": code, "expires_in": 120, "fingerprint": fingerprint,
                          "host": os.environ.get("HIVEMIND_PAIR_HOST", "")})
 
@@ -72,40 +82,63 @@ def install(app, service, principal, command, envelope, **options):
     async def status(request: Request, p=Depends(principal)):
         issuer = desktop(request, p)
         with store.lock:
-            if completed.get("issuer") == issuer:
-                return envelope({"pairing_id": completed["pairing_id"], "status": "paired"})
-            if (pending.get("issuer") == issuer and pending["attempts"]
-                    and pending["until"] > time.monotonic()):
-                return envelope({"pairing_id": pending["pairing_id"], "status": "pending"})
+            done = completed.get(issuer)
+            if done is not None:
+                # Paired is honest only while the completed phone session still exists.
+                active = store.db.execute(
+                    "SELECT 1 FROM sessions WHERE hash=? AND principal=? AND expires>?",
+                    (done["phone_hash"], done["principal"], time.time())).fetchone()
+                if active:
+                    return envelope({"pairing_id": done["pairing_id"], "status": "paired"})
+                completed.pop(issuer, None)
+            item = pending.get(issuer)
+            if item is not None:
+                if item["attempts"] and item["until"] > time.monotonic():
+                    return envelope({"pairing_id": item["pairing_id"], "status": "pending"})
+                pending.pop(issuer, None)
             return envelope({"pairing_id": None, "status": "inactive"})
 
     @app.post("/v1/phone-pairing/redeem")
     async def redeem(request: Request, body: PhoneCode):
         if request.url.scheme != "https":
             raise Problem("https_required", 403)
-        with store.transaction():
-            if (not pending or pending["until"] <= time.monotonic() or not pending["attempts"]):
-                raise Problem("invalid_or_expired_code", 401)
-            pending["attempts"] -= 1
-            if not secrets.compare_digest(pending["digest"], hash_token(body.code)):
-                raise Problem("invalid_or_expired_code", 401)
-            owner = pending["principal"]
-            active = store.db.execute(
-                "SELECT 1 FROM sessions s JOIN principals p ON p.id=s.principal "
-                "WHERE s.hash=? AND s.principal=? AND s.expires>? AND p.role='admin'",
-                (pending["issuer"], owner, time.time())).fetchone()
-            pairing_id, issuer = pending["pairing_id"], pending["issuer"]
-            pending.clear()
-            if not active:
-                raise Problem("invalid_or_expired_code", 401)
-            session = "phone." + secrets.token_urlsafe(32)
-            csrf = secrets.token_urlsafe(32)
-            store.db.execute("INSERT INTO sessions VALUES(?,?,?,?)",
-                             (session_hash(session), owner, hash_token(csrf), time.time() + PHONE_TTL))
-        # Publish success only after the phone session transaction committed.
+        digest = hash_token(body.code)
         with store.lock:
-            if not pending:
-                completed.update(pairing_id=pairing_id, issuer=issuer)
+            with store.transaction():
+                now = time.monotonic()
+                for key, item in list(pending.items()):
+                    if item["until"] <= now or not item["attempts"]:
+                        pending.pop(key, None)
+                if not pending:
+                    raise Problem("invalid_or_expired_code", 401)
+                matched = next((key for key, item in pending.items()
+                                if secrets.compare_digest(item["digest"], digest)), None)
+                if matched is None:
+                    # A wrong code counts against every live code, matching the
+                    # five-attempt bound without revealing which code was meant.
+                    for item in pending.values():
+                        item["attempts"] -= 1
+                    raise Problem("invalid_or_expired_code", 401)
+                attempt = pending.pop(matched)
+                attempt["attempts"] -= 1
+                owner = attempt["principal"]
+                pairing_id, issuer = attempt["pairing_id"], attempt["issuer"]
+                active = store.db.execute(
+                    "SELECT 1 FROM sessions s JOIN principals p ON p.id=s.principal "
+                    "WHERE s.hash=? AND s.principal=? AND s.expires>? AND p.role='admin'",
+                    (issuer, owner, time.time())).fetchone()
+                if not active:
+                    raise Problem("invalid_or_expired_code", 401)
+                session = "phone." + secrets.token_urlsafe(32)
+                csrf = secrets.token_urlsafe(32)
+                store.db.execute("INSERT INTO sessions VALUES(?,?,?,?)",
+                                 (session_hash(session), owner, hash_token(csrf), time.time() + PHONE_TTL))
+            # Still under the outer store lock, after the transaction committed:
+            # bind completion to this exact pairing and issuer so a concurrent
+            # issue on another desktop session, or on this one after commit,
+            # cannot lose or misattribute the completion.
+            completed[issuer] = {"pairing_id": pairing_id, "issuer": issuer, "principal": owner,
+                                 "phone_hash": session_hash(session)}
         response = session_response(request, owner, "admin", session, csrf, envelope)
         response.set_cookie("hivemind_session", session, httponly=True, secure=True,
                             samesite="strict", max_age=PHONE_TTL)
@@ -134,14 +167,25 @@ def install(app, service, principal, command, envelope, **options):
             if target is None:
                 raise Problem("paired_phone_not_found", 404)
             store.db.execute("DELETE FROM sessions WHERE principal=? AND hash=?", (p["id"], target))
+            for key, done in list(completed.items()):
+                if done.get("phone_hash") == target:
+                    completed.pop(key, None)
         return envelope({"disconnected": 1})
 
     @app.delete("/v1/phone-pairing")
     async def disconnect(request: Request, p=Depends(principal)):
-        desktop(request, p)
-        with store.transaction():
-            pending.clear()
-            completed.clear()
-            count = store.db.execute("DELETE FROM sessions WHERE principal=? AND hash LIKE 'phone:%'",
-                                     (p["id"],)).rowcount
+        issuer = desktop(request, p)
+        now = time.time()
+        with store.lock:
+            with store.transaction():
+                pending.pop(issuer, None)
+                count = store.db.execute(
+                    "SELECT COUNT(*) FROM sessions WHERE principal=? AND hash LIKE 'phone:%' "
+                    "AND expires>?", (p["id"], now)).fetchone()[0]
+                # Delete expired rows too, but count only phones that were still visible.
+                store.db.execute("DELETE FROM sessions WHERE principal=? AND hash LIKE 'phone:%'",
+                                 (p["id"],))
+            for key, done in list(completed.items()):
+                if key == issuer or done.get("principal") == p["id"]:
+                    completed.pop(key, None)
         return envelope({"disconnected": count})

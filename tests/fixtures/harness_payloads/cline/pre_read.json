@@ -1,0 +1,13 @@
+{
+  "taskId": "fixture-session",
+  "clineVersion": "3.0.77",
+  "timestamp": 1765843200000,
+  "workspacePath": "<WORKSPACE>",
+  "hookName": "PreToolUse",
+  "preToolUse": {
+    "tool": "read_file",
+    "parameters": {
+      "path": "<WORKSPACE>/src/header/index.ts"
+    }
+  }
+}

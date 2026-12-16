@@ -1,0 +1,6 @@
+{
+  "hook_event_name": "session_start",
+  "session_id": "fixture-session",
+  "cwd": "<WORKSPACE>",
+  "extra": {}
+}

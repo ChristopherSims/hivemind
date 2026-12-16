@@ -1,0 +1,6 @@
+{
+  "hook_event_name": "sessionStart",
+  "sessionId": "fixture-session",
+  "cwd": "<WORKSPACE>",
+  "timestamp": 1765843200000
+}

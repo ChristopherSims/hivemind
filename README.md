@@ -1,12 +1,12 @@
 # Hivemind
 
-<p align="center"><img src="docs/assets/hivemind-banner.png" alt="Hivemind: connected white agent nodes around a gold Nexus, on a green code-rain background"></p>
+<p align="center"><img src="docs/assets/hivemind-banner.png" width="880" alt="Hivemind: gold honeycomb brand mark and wordmark beside a glowing honeycomb cluster on a dark ink background"></p>
 
 <p align="center">
 <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-gold?style=flat-square" alt="License: MIT"></a>
-<a href="VERSION"><img src="https://img.shields.io/badge/version-0.1.2-orange?style=flat-square" alt="Version"></a>
+<a href="VERSION"><img src="https://img.shields.io/badge/version-0.1.4-orange?style=flat-square" alt="Version"></a>
 <a href="pyproject.toml"><img src="https://img.shields.io/badge/Python-3.12%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python: 3.12+"></a>
-<a href="docs/adapters.md"><img src="https://img.shields.io/badge/Agents-Factory%20%7C%20Oh%20my%20Pi-22c55e?style=flat-square" alt="Agent integrations"></a>
+<a href="docs/adapters.md"><img src="https://img.shields.io/badge/Agents-12%20harness%20adapters-22c55e?style=flat-square" alt="Agent integrations: 12 harness adapters"></a>
 </p>
 
 **Coordinated agents. Shared memory. Governed execution.**
@@ -16,8 +16,9 @@ agents a shared place to retain evidence, exchange messages, divide work, and
 collaborate on code without treating model output as permission to act.
 
 It is the coordination layer around an agent runtime, not a replacement model or
-a standalone coding assistant. Factory Droid, Oh my Pi, and host-supplied adapters
-connect through APIs, SDKs, hooks, and MCP.
+a standalone coding assistant. Factory Droid, Oh my Pi, and hook/extension adapters
+for ten more harnesses connect through APIs, SDKs, hooks, and MCP; see
+[runtime setup](docs/adapters.md).
 
 HTTP APIs use `/v1`. `GET /v1/agents?project_id=...` returns agent records with
 authorized current task, status, summary and per-run context. See
@@ -106,8 +107,11 @@ Cross-machine Git transport remains disabled.
   page, and the seeded example workspace; see [Workfloor](#workfloor).
 - [Full-history timeline search and stable pagination](docs/dashboard-search.md), with
   live refresh that preserves loaded history and rechecks current visibility.
-- Python client, CLI, stdio MCP tools, **Factory Droid hooks**, and an
-  **Oh my Pi extension**. No hooks are installed into your existing runtime settings automatically.
+- Python client, CLI, stdio MCP tools, **Factory Droid hooks**, an **Oh my Pi extension**, and
+  hook/extension/plugin adapters for **Claude Code, Codex CLI, Pi, OpenCode, DeepSeek Harness,
+  Hermes Agent, Cursor / Grok Build, GitHub Copilot CLI, Cline and Antigravity**. Droid and
+  Oh my Pi are live-validated; the ten newer adapters are contract-level or docs-checked only.
+  No hooks are installed into your existing runtime settings automatically.
 
 This is a **single-owner reference milestone**, not a production deployment
 or a claim of full protocol conformance. See [limitations](docs/limitations.md).
@@ -227,13 +231,13 @@ is typed, and the last workspace in a data directory cannot be deleted (the API 
 
 ### Workfloor
 
-[Android preview APK](android/hivemind.apk) for Android 11+ connects to the Docker host on your private network. Run `docker compose up -d --build`, select **Pair phone** on the desktop, then scan the QR with the app on trusted Wi-Fi. The eight-digit code remains available for manual pairing. The desktop dialog closes and confirms successful pairing. Reopen **Pair phone** to review paired sessions and disconnect individual phones. The app reconnects automatically for up to one year. [Mobile HTTPS](android/README.md) listens on port 8443 by default. No certificate installation is required.
+[Android preview APK](android/hivemind.apk) for Android 11+ connects to the Docker host on your private network. Run `docker compose up -d --build`, select **Pair phone** on the desktop, then scan the QR with the app on trusted Wi-Fi. The eight-digit code remains available for manual pairing. The desktop dialog closes and confirms successful pairing. Reopen **Pair phone** to review paired sessions and disconnect individual phones. The app reconnects automatically for up to one year. [Mobile HTTPS](android/README.md) listens on all IPv4 interfaces on port 8443 by default; keep it on a trusted LAN, restrict it in the host firewall, and set `HIVEMIND_MOBILE_BIND=127.0.0.1` for loopback-only access. No certificate installation is required.
 
 <p align="center"><img src="docs/assets/workfloor-neon.png" alt="Neon Workfloor with four pixel-art rooms, attention alerts, recent activity and the message dock"></p>
 
 Multiple paired phones and browser tabs can use one shared floor. Chat labels distinguish
 operators by profile hash. Select a station and open **Settings & notes** to edit its
-shared display name, description and room, or save a personal note on this device.
+shared display name, description and room (admins), or save a personal note on this device.
 Edits to the same field require a choice. Paired phones retain owner permissions.
 [Shared workspace behavior](docs/dashboard-live-studio.md#shared-workspace-editing).
 
@@ -350,7 +354,7 @@ When the demo workspace is no longer wanted, an administrator can delete it from
 
 ## Connect agents
 
-See [runtime setup](docs/adapters.md) for Droid and Oh my Pi, and
+See [runtime setup](docs/adapters.md) for Droid, Oh my Pi and the ten harness adapters, and
 [Python example](examples/connect.py) for registration and credential issuance.
 Agent-credential template: [`examples/agent-credential.template.json`](examples/agent-credential.template.json).
 Contributing: [CONTRIBUTING.md](CONTRIBUTING.md); security policy: [SECURITY.md](SECURITY.md).
@@ -399,11 +403,16 @@ Controlled adapters deny new mutations when the service or claim cannot be valid
 
 Protect the data directory and credential files with your OS account permissions.
 On Windows, use a private directory with an appropriate inherited ACL.
-Do not expose this server to a LAN or deploy it as a shared/team service.
+Do not expose the agent/API port (8765) or a trust-local server beyond loopback. Default
+Compose keeps desktop access on `127.0.0.1` and publishes only the authenticated mobile HTTPS
+proxy on 8443 for paired phones; keep that port on a trusted LAN, never forward it from the
+internet, and set `HIVEMIND_MOBILE_BIND=127.0.0.1` for loopback-only Compose access. Paired
+phones carry owner authority, so pair only trusted devices and disconnect lost phones from
+**Pair phone**. Do not deploy this as a shared/team service.
 
 ## Releases
 
-The current release is **0.1.2**; see [CHANGELOG.md](CHANGELOG.md) for what changed. `VERSION` at
+The current release is **0.1.4**; see [CHANGELOG.md](CHANGELOG.md) for what changed. `VERSION` at
 the repository root is the single source of the release version -- `hivemind.__version__`, the
 hatch build and the health endpoints all read it. The wire protocol version in `/v1` envelopes
 stays `0.1.0`: it describes the request/response contract, not the release.

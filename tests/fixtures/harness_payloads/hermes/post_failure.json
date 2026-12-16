@@ -1,0 +1,13 @@
+{
+  "hook_event_name": "post_tool_call",
+  "session_id": "fixture-session",
+  "cwd": "<WORKSPACE>",
+  "tool_name": "write_file",
+  "tool_call_id": "<CALL_ID>",
+  "tool_input": {
+    "path": "<WORKSPACE>/src/header/index.ts",
+    "content": "export const header = 1;"
+  },
+  "error": "tool failed",
+  "extra": {}
+}

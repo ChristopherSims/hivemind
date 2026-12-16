@@ -139,7 +139,9 @@ operator-managed retention together with canonical data.
 
 Only local filesystem transport is enabled by the broker (`GIT_ALLOW_PROTOCOL=file`);
 UNC repository roots are refused. No Git daemon, SSH endpoint, smart HTTP endpoint,
-or network listener is started. Service hosting stays loopback-only. Cross-machine
+or Git network listener is started. The broker stays local-filesystem only; the default
+Compose mobile HTTPS proxy exposes the dashboard API for paired Android devices, not a Git
+transport. Cross-machine
 Git transport remains disabled until authenticated, authorized **HTTPS** is implemented
 and validated. Mounting the data directory from another machine is not supported
 as an alternative transport.

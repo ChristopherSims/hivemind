@@ -1,0 +1,15 @@
+{
+  "hook_event_name": "postToolUseFailure",
+  "conversation_id": "fixture-session",
+  "generation_id": "gen-1",
+  "workspace_roots": [
+    "<WORKSPACE>"
+  ],
+  "cwd": "<WORKSPACE>",
+  "cursor_version": "1.0",
+  "tool_name": "Edit",
+  "tool_use_id": "<CALL_ID>",
+  "tool_input": {
+    "file_path": "<WORKSPACE>/src/header/index.ts"
+  }
+}

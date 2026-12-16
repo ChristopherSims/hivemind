@@ -1,0 +1,16 @@
+{
+  "hookEventName": "PreToolUse",
+  "conversationId": "fixture-session",
+  "cwd": "<WORKSPACE>",
+  "workspacePaths": [
+    "<WORKSPACE>"
+  ],
+  "stepIdx": 0,
+  "toolCall": {
+    "id": "shell-1",
+    "name": "run_command",
+    "args": {
+      "CommandLine": "echo nope"
+    }
+  }
+}

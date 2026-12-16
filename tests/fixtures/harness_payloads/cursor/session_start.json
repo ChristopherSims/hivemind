@@ -1,0 +1,10 @@
+{
+  "hook_event_name": "sessionStart",
+  "conversation_id": "fixture-session",
+  "generation_id": "gen-1",
+  "workspace_roots": [
+    "<WORKSPACE>"
+  ],
+  "cwd": "<WORKSPACE>",
+  "cursor_version": "1.0"
+}

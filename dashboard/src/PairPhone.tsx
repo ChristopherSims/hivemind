@@ -177,7 +177,7 @@ export function PairPhone() {
       {notice && <p role="status">{notice}</p>}
       <button disabled={busy} className="primary" onClick={() => void manage(false)}>
         {busy ? "Working..." : code ? "Replace code" : "Generate code"}</button>
-      <button disabled={busy || loading || !!removing || (!loadFailed && !phones.length)} onClick={() => {
+      <button disabled={busy || loading || !!removing || (!loadFailed && !phones.length && !code)} onClick={() => {
         if (window.confirm("Disconnect all paired phones and cancel any pending code?")) void manage(true);
       }}>Disconnect all phones</button>
       <button onClick={() => dialog.current?.close()}>Close</button>

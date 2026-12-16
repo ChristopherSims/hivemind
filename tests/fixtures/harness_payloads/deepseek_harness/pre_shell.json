@@ -1,0 +1,11 @@
+{
+  "hook_event_name": "PreToolUse",
+  "session_id": "fixture-session",
+  "cwd": "<WORKSPACE>",
+  "turn_id": "turn-1",
+  "tool_name": "Bash",
+  "tool_use_id": "bash-1",
+  "tool_input": {
+    "command": "echo nope"
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "hook_event_name": "SessionStart",
+  "session_id": "fixture-session",
+  "cwd": "<WORKSPACE>",
+  "transcript_path": "<WORKSPACE>/.claude/transcript.jsonl",
+  "permission_mode": "default"
+}

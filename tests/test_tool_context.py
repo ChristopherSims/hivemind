@@ -155,6 +155,49 @@ def test_idempotency_claims_match_handler_contracts(full_app):
     assert trigger["retry_safety"].startswith("No Idempotency-Key is accepted")
 
 
+def test_phone_pairing_metadata_is_explicit_and_accurate(full_app):
+    catalog = tool_context.manifest(full_app)
+    operations = {item["id"]: item for item in catalog["operations"]}
+    ids = (
+        "GET /v1/phone-pairing",
+        "POST /v1/phone-pairing",
+        "POST /v1/phone-pairing/redeem",
+        "GET /v1/phone-pairing/phones",
+        "DELETE /v1/phone-pairing/phones/{phone_id}",
+        "DELETE /v1/phone-pairing",
+    )
+    default_side = "May change canonical state; obey revisions, claims, controls and command idempotency."
+    default_retry = "Preserve the exact payload and Idempotency-Key. Reconcile uncertain effects before retrying."
+    for operation_id in ids:
+        entry = OPERATIONS[operation_id]
+        assert isinstance(entry, dict), operation_id
+        assert entry.get("side_effects") and entry.get("retry_safety"), operation_id
+        descriptor = operations[operation_id]
+        assert descriptor["side_effects"] != default_side, operation_id
+        assert descriptor["retry_safety"] != default_retry, operation_id
+        assert "No Idempotency-Key is accepted" in descriptor["retry_safety"], operation_id
+        assert "idempotent by idempotency-key" not in descriptor["description"].lower(), operation_id
+    assert "pair independently" in operations["GET /v1/phone-pairing"]["context"]
+    status = operations["GET /v1/phone-pairing"]
+    assert "reported paired only while" in status["description"]
+    assert "No canonical state change" in status["side_effects"]
+    issue = operations["POST /v1/phone-pairing"]
+    assert "120" in issue["description"] and "five redemption attempts" in issue["description"]
+    assert "process-local pending pairing code" in issue["side_effects"]
+    redeem = operations["POST /v1/phone-pairing/redeem"]
+    assert "inserts an admin phone session row" in redeem["side_effects"]
+    assert "single-use with at most five attempts" in redeem["retry_safety"]
+    phones = operations["GET /v1/phone-pairing/phones"]
+    assert "No state change" in phones["side_effects"] and "expired phone rows" in phones["side_effects"]
+    disconnect_one = operations["DELETE /v1/phone-pairing/phones/{phone_id}"]
+    assert "pending pairing code" in disconnect_one["description"]
+    assert "are not affected" in disconnect_one["description"]
+    assert "clears its bound completed pairing status" in disconnect_one["side_effects"]
+    disconnect_all = operations["DELETE /v1/phone-pairing"]
+    assert "Expired phone rows are pruned but not counted" in disconnect_all["description"]
+    assert "other desktop sessions keep their own pending codes" in disconnect_all["side_effects"]
+
+
 def test_get_handlers_that_write_sql_have_explicit_side_effect_overrides(full_app):
     routes = {method + " " + route.path: route for route, method in _routes(full_app)}
     operations = {item["id"]: item for item in tool_context.manifest(full_app)["operations"]}
@@ -178,7 +221,8 @@ def test_get_handlers_that_write_sql_have_explicit_side_effect_overrides(full_ap
     assert "GET /v1/session" in writing
     session = operations["GET /v1/session"]
     assert "CSRF token" in session["side_effects"]
-    assert "new token" in session["retry_safety"]
+    assert "instance header" in session["retry_safety"]
+    assert "latest legacy token" in session["retry_safety"]
 
 
 def test_feature_descriptions_cover_every_descriptor_module(full_app):

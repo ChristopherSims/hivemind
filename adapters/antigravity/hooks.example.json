@@ -1,0 +1,43 @@
+{
+  "hivemind": {
+    "enabled": true,
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "\"ABSOLUTE_VENV_PYTHON\" \"ABSOLUTE_PATH_TO_NORMALIZE_HOOK_PY\" --config \"ABSOLUTE_PRIVATE_CONFIG\"",
+        "timeout": 20
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"ABSOLUTE_VENV_PYTHON\" \"ABSOLUTE_PATH_TO_NORMALIZE_HOOK_PY\" --config \"ABSOLUTE_PRIVATE_CONFIG\"",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"ABSOLUTE_VENV_PYTHON\" \"ABSOLUTE_PATH_TO_NORMALIZE_HOOK_PY\" --config \"ABSOLUTE_PRIVATE_CONFIG\"",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "\"ABSOLUTE_VENV_PYTHON\" \"ABSOLUTE_PATH_TO_NORMALIZE_HOOK_PY\" --config \"ABSOLUTE_PRIVATE_CONFIG\"",
+        "timeout": 20
+      }
+    ]
+  }
+}

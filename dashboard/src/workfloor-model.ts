@@ -15,6 +15,44 @@ export const WORKFLOOR_STATE_LABEL: Record<WorkfloorState, string> = {
 };
 export type WorkfloorFilter = "all" | WorkfloorState;
 
+export const FLOOR_LAYOUT_KEY = "hivemind.floor.layout";
+export type WorkfloorLayout = "immersive" | "balanced" | "compact";
+
+function layoutMode(value: string | null): WorkfloorLayout | null {
+  return value === "immersive" || value === "balanced" || value === "compact" ? value : null;
+}
+
+/** Per-profile layout key; falls back to the legacy shared key when no profile hash exists. */
+export function floorLayoutKey(userHash?: string): string {
+  return userHash ? `${FLOOR_LAYOUT_KEY}.${userHash}` : FLOOR_LAYOUT_KEY;
+}
+
+/**
+ * Read the floor layout for this profile, importing the legacy shared preference into the
+ * per-profile key the first time the new key is absent so existing users keep their layout.
+ */
+export function readFloorLayout(userHash?: string): WorkfloorLayout {
+  try {
+    if (userHash) {
+      const key = floorLayoutKey(userHash);
+      const own = localStorage.getItem(key);
+      if (own !== null) return layoutMode(own) ?? "balanced";
+      const legacy = layoutMode(localStorage.getItem(FLOOR_LAYOUT_KEY));
+      if (legacy) {
+        try {
+          localStorage.setItem(key, legacy);
+          try { localStorage.removeItem(FLOOR_LAYOUT_KEY); } catch { /* leave legacy */ }
+        } catch { /* storage unavailable: use the imported value for this session */ }
+        return legacy;
+      }
+      return "balanced";
+    }
+    return layoutMode(localStorage.getItem(FLOOR_LAYOUT_KEY)) ?? "balanced";
+  } catch {
+    return "balanced";
+  }
+}
+
 /**
  * Derivation order: a measured problem wins, then a non-terminal run, then
  * heartbeat-online idle, then offline, and anything unmeasured stays unknown.

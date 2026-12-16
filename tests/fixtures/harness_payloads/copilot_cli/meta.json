@@ -1,0 +1,65 @@
+{
+  "harness": "copilot_cli",
+  "live_validation": false,
+  "verified_versions": [],
+  "source": "adapters research report 2026-12-16 (documented shapes; redacted, placeholder paths)",
+  "notes": "Copilot CLI hooks JSON camelCase dialect (also accepts PascalCase events with snake_case fields). VERIFY: full preToolUse/postToolUse outcome JSON schema, matcher-group handler field names, native tool names. Contract-level only; no live validation.",
+  "fixtures": {
+    "session_start": {
+      "kind": "session_start",
+      "tool_name": "",
+      "call_id": null,
+      "is_error": null,
+      "cwd": "<WORKSPACE>",
+      "tool_input_contains": null
+    },
+    "pre_edit": {
+      "kind": "pre",
+      "tool_name": "edit",
+      "call_id": "<CALL_ID>",
+      "is_error": null,
+      "cwd": "<WORKSPACE>",
+      "tool_input_contains": "<WORKSPACE>/src/header/index.ts"
+    },
+    "post_edit": {
+      "kind": "post",
+      "tool_name": "edit",
+      "call_id": "<CALL_ID>",
+      "is_error": false,
+      "cwd": "<WORKSPACE>",
+      "tool_input_contains": "<WORKSPACE>/src/header/index.ts"
+    },
+    "post_failure": {
+      "kind": "post",
+      "tool_name": "edit",
+      "call_id": "<CALL_ID>",
+      "is_error": true,
+      "cwd": "<WORKSPACE>",
+      "tool_input_contains": "<WORKSPACE>/src/header/index.ts"
+    },
+    "pre_read": {
+      "kind": "pre",
+      "tool_name": "view",
+      "call_id": "read-1",
+      "is_error": null,
+      "cwd": "<WORKSPACE>",
+      "tool_input_contains": "<WORKSPACE>/src/header/index.ts"
+    },
+    "pre_shell": {
+      "kind": "pre",
+      "tool_name": "bash",
+      "call_id": "bash-1",
+      "is_error": null,
+      "cwd": "<WORKSPACE>",
+      "tool_input_contains": "echo nope"
+    },
+    "unknown_tool": {
+      "kind": "pre",
+      "tool_name": "CustomMutation",
+      "call_id": "unknown-1",
+      "is_error": null,
+      "cwd": "<WORKSPACE>",
+      "tool_input_contains": null
+    }
+  }
+}

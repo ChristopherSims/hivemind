@@ -222,6 +222,12 @@ FAMILY_GUIDANCE = (
      "reported, not proof of work or absence of side effects."),
     (r"^/v1/streams$", "Dashboard invalidation stream",
      "Per-project SSE invalidation and revocation frames for the dashboard; frames carry no content."),
+    (r"^/v1/phone-pairing", "Phone pairing and paired devices",
+     "Local desktop admin pairing and revocation only. Pairing state is keyed to the issuing desktop "
+     "session so concurrent desktop sessions pair independently; codes are single-use, short-lived and "
+     "exchanged over HTTPS. Paired phone sessions carry the pairing desktop's authority, status is "
+     "paired only while that phone session is live, and a desktop admin can end its own paired "
+     "sessions without widening access."),
     (r"^/v1/session$|^/v1/me$", "Authentication and principal identity",
      "Human session login/logout/restore and principal identity. Bearer and trusted-loopback session "
      "exchange rules apply; sessions are only for admin, human and observer principals."),
@@ -251,18 +257,86 @@ GENERIC_GUIDANCE = (
 
 OPERATIONS = {
     # -- authentication, discovery and maintenance -------------------------
-    "GET /v1/phone-pairing": (
-        "Read phone pairing status", "Only the issuing desktop session can see its current pairing attempt."),
-    "POST /v1/phone-pairing": (
-        "Create a one-time pairing code", "A local desktop admin session can authorize one phone for two minutes."),
-    "POST /v1/phone-pairing/redeem": (
-        "Redeem a phone pairing code", "Over HTTPS, exchange a single-use code for a secure admin session cookie."),
-    "GET /v1/phone-pairing/phones": (
-        "List paired phones", "Return active phone sessions belonging to this desktop admin, newest first."),
-    "DELETE /v1/phone-pairing/phones/{phone_id}": (
-        "Disconnect a paired phone", "End one paired session without cancelling a pending pairing code."),
-    "DELETE /v1/phone-pairing": (
-        "Disconnect paired phones", "A desktop admin can cancel pairing and end their paired phone sessions."),
+    "GET /v1/phone-pairing": {
+        "summary": "Read phone pairing status",
+        "description": (
+            "Return paired, pending or inactive for only the calling local desktop admin session. A "
+            "completed pairing is reported paired only while its paired phone session exists and has "
+            "not expired; expired or revoked pairings fall back to pending or inactive."),
+        "read_only": True,
+        "side_effects": (
+            "No canonical state change. May prune this desktop session's expired pending or completed "
+            "pairing record in process memory."),
+        "retry_safety": (
+            "Safe to poll. No Idempotency-Key is accepted; re-read state after issuing, redeeming or "
+            "disconnecting a phone."),
+    },
+    "POST /v1/phone-pairing": {
+        "summary": "Create a one-time pairing code",
+        "description": (
+            "A local desktop admin session can create one single-use eight-digit code valid for 120 "
+            "seconds with at most five redemption attempts. Issuing replaces only that desktop "
+            "session's pending code and clears its completed pairing status."),
+        "side_effects": (
+            "Stores one process-local pending pairing code keyed to the calling desktop session and "
+            "clears that session's completed pairing status; no canonical database rows change."),
+        "retry_safety": (
+            "No Idempotency-Key is accepted. Every call creates a new code and invalidates this "
+            "desktop session's earlier code, so do not blindly retry; issue again deliberately."),
+    },
+    "POST /v1/phone-pairing/redeem": {
+        "summary": "Redeem a phone pairing code",
+        "description": (
+            "Over HTTPS only, exchange a matching single-use code for a secure admin phone session "
+            "cookie for the issuing desktop's principal. Invalid, expired, exhausted or already used "
+            "codes return 401; wrong codes consume one of five attempts."),
+        "side_effects": (
+            "On success consumes the pending code, inserts an admin phone session row, and binds the "
+            "issuing desktop session's completed pairing status to that phone session."),
+        "retry_safety": (
+            "No Idempotency-Key is accepted. The code is single-use with at most five attempts in 120 "
+            "seconds; after an uncertain response do not replay the same code, inspect pairing "
+            "status or issue a fresh code."),
+    },
+    "GET /v1/phone-pairing/phones": {
+        "summary": "List paired phones",
+        "description": (
+            "Return active, unexpired phone sessions belonging to this desktop admin's principal, "
+            "newest first, each with a derived public id and paired_at timestamp."),
+        "read_only": True,
+        "side_effects": (
+            "No state change. Reads active, unexpired phone sessions and omits expired phone rows."),
+        "retry_safety": (
+            "Safe to read; recheck after revoking a phone or after session expiry. No Idempotency-Key "
+            "is accepted."),
+    },
+    "DELETE /v1/phone-pairing/phones/{phone_id}": {
+        "summary": "Disconnect a paired phone",
+        "description": (
+            "Delete one active paired phone session belonging to this desktop admin's principal and "
+            "clear the completed pairing status bound to that phone. A pending pairing code and other "
+            "paired phones, including ones paired by another desktop session, are not affected."),
+        "side_effects": (
+            "Deletes the matching phone session row, ending that phone's access, and clears its "
+            "bound completed pairing status; pending codes are untouched."),
+        "retry_safety": (
+            "No Idempotency-Key is accepted. Repeating a successful disconnect returns 404 "
+            "paired_phone_not_found; list paired phones before retrying."),
+    },
+    "DELETE /v1/phone-pairing": {
+        "summary": "Disconnect paired phones",
+        "description": (
+            "Cancel the calling desktop session's pending pairing code and delete all phone sessions "
+            "for this admin principal, returning the count of active unexpired phones disconnected. "
+            "Expired phone rows are pruned but not counted."),
+        "side_effects": (
+            "Clears this desktop session's process-local pending code, deletes all phone session rows "
+            "for the principal, and clears completed pairing status bound to those phones; other "
+            "desktop sessions keep their own pending codes."),
+        "retry_safety": (
+            "No Idempotency-Key is accepted. A repeat returns disconnected 0, and expired rows are "
+            "not counted; recheck the phone list to confirm current state."),
+    },
     "GET /v1/session": {
         "summary": "Read a human session CSRF token",
         "description": (

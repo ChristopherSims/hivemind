@@ -17,7 +17,7 @@ retrieval without a separate service.
 ```bash
 docker run -d --name hivemind -p 127.0.0.1:8765:8765 -v hivemind-data:/data \
   ghcr.io/christophersims/hivemind:latest
-curl -s http://127.0.0.1:8765/healthz          # {"status":"ok","version":"0.1.2"}
+curl -s http://127.0.0.1:8765/healthz          # {"status":"ok","version":"0.1.4"}
 ```
 
 The first start initializes `/data` (store and owner credential) and says so on stderr. Read the
@@ -234,10 +234,22 @@ holder. Keep it on loopback.
 
 ## Compose
 
-Default Compose also starts [Android HTTPS](../android/README.md) on all IPv4 interfaces at port 8443. Use **Pair phone** on the desktop for one-time mobile authorization. Desktop auto-login stays on loopback port 8765. Keep the mobile port on a trusted LAN. Set `HIVEMIND_MOBILE_BIND=127.0.0.1` for loopback-only publishing.
+Default Compose also starts [Android HTTPS](../android/README.md) on all IPv4 interfaces at port
+8443. Caddy terminates TLS for the mobile listener, rejects non-private remote addresses,
+proxies mobile traffic outside local trust, and refuses anonymous `POST /v1/session`, so a
+phone gets an owner session only by redeeming a one-time pairing code from a local desktop
+admin session. Use **Pair phone** on the desktop for that one-time authorization: the QR and
+eight-digit code appear immediately, expire after two minutes or one successful pairing, and
+the paired phone session lasts up to one year. The same dialog lists paired phones and lets you
+disconnect one or all of them. Desktop auto-login stays on loopback port 8765. Keep the mobile
+port on a trusted LAN and never forward it from the internet; set
+`HIVEMIND_MOBILE_BIND=127.0.0.1` for loopback-only publishing. Keep the `mobile-tls` volume
+across restarts. `android/compose.yaml` remains only as a compatibility override for existing
+installs that pin an IP-specific certificate with `HIVEMIND_LAN_IP`. No certificate
+installation or server IP setting is required on Android.
 
 ```bash
-docker compose up -d                          # API + dashboard
+docker compose up -d                          # API + dashboard + mobile HTTPS
 docker compose --profile embeddings up -d     # + the embedding service (builds the model image)
 HIVEMIND_TOKEN=<token> docker compose --profile mcp-http up -d
 ```
@@ -367,6 +379,9 @@ Use `--role nexus` for anything new. A plain `agent` credential attempting `nexu
 | `HIVEMIND_TOKEN` | unset | Owner token for the MCP modes; required unless `HIVEMIND_CONFIG` is set |
 | `HIVEMIND_CONFIG` | unset | Explicit MCP config file (wins over the env pair) |
 | `HIVEMIND_MCP_HOST` / `_PORT` / `_PATH` | `127.0.0.1` / `8766` / `/mcp` | `mcp-http` listener |
+| `HIVEMIND_MOBILE_BIND` | `0.0.0.0` (Compose host) | Host address Compose publishes the mobile HTTPS port on; set `127.0.0.1` for local-only access |
+| `HIVEMIND_PAIR_HOST` | unset | Optional host hint shown in **Pair phone**; Compose sets it from `HIVEMIND_LAN_IP`, `COMPUTERNAME` or `HOSTNAME` when available |
+| `HIVEMIND_PAIR_PROXY` | set to `1` by Compose | Lets pairing read the mobile proxy certificate fingerprint for QR pairing |
 | `HF_HOME` | `/opt/hf` | Hugging Face cache; the model is baked here in the embeddings image |
 
 ## Build from source

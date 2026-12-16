@@ -90,6 +90,12 @@ test("Nexus delegation warns about sticky authority and revokes by revision", as
   await expect(card.getByRole("alert")).toContainText("Broad authority will not return");
   await card.getByRole("button", {name: "Confirm revoke"}).click();
   await expect(card).toContainText("revoked");
+  // Leave the shared fixture's agent roster as it was for the live specs that follow.
+  const removed = await request.delete(`/v1/agents/${agent.id}`, {
+    headers: {Authorization: `Bearer ${data.token}`, "Idempotency-Key": crypto.randomUUID()},
+    data: {expected_revision: agent.revision},
+  });
+  expect(removed.ok(), `Agent cleanup status ${removed.status()}`).toBeTruthy();
 });
 
 test("human operators lack worker controls; observers lack administration", async ({page}) => {

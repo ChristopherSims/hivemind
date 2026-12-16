@@ -11,6 +11,7 @@ import {
   normalizeChatText,
   type WorkfloorChatItem,
 } from "../src/workfloor-chat";
+import {operatorLabel} from "../src/api";
 
 const DASHBOARD = fileURLToPath(new URL("..", import.meta.url));
 const HARNESS_PORT = 5229;
@@ -693,6 +694,12 @@ test.describe("workfloor chat helpers", () => {
       .toEqual({fromLabel: "Ada", toLabel: "Bram", text: "Hi"});
     expect(chatLineParts(chatItem(3, {kind: "agent_chat", from: "ada", to: null, text: "Note"}), nameOf))
       .toEqual({fromLabel: "Ada", toLabel: "CHAT", text: "Note"});
+  });
+
+  test("operatorLabel uses Operator for legacy rows and short hashes for other profiles", () => {
+    expect(operatorLabel(undefined)).toBe("Operator");
+    expect(operatorLabel({})).toBe("Operator");
+    expect(operatorLabel({user_hash: "abcdef123456"})).toBe("#ABCDEF");
   });
 
   test("mentionLabels and messageTextWithMentions resolve @NAME through nameOf", () => {

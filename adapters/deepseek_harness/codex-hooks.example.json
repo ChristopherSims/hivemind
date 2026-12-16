@@ -1,0 +1,52 @@
+{
+  "description": "DeepSeek Harness Codex hooks bridge example. LIMIT: the Codex bridge forwards tool_input as {command} only; do not use for file-path guards.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"ABSOLUTE_VENV_PYTHON\" -m hivemind.hooks --config \"ABSOLUTE_PRIVATE_CONFIG\"",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"ABSOLUTE_VENV_PYTHON\" -m hivemind.hooks --config \"ABSOLUTE_PRIVATE_CONFIG\"",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"ABSOLUTE_VENV_PYTHON\" -m hivemind.hooks --config \"ABSOLUTE_PRIVATE_CONFIG\"",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"ABSOLUTE_VENV_PYTHON\" -m hivemind.hooks --config \"ABSOLUTE_PRIVATE_CONFIG\"",
+            "timeout": 20
+          }
+        ]
+      }
+    ]
+  }
+}

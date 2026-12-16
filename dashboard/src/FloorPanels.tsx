@@ -78,7 +78,7 @@ function timeline(snapshot: StudioSnapshot, history: WorkfloorHistoryRow[], mess
   for (const m of messages) {
     const dest = m.to ? cards.get(m.to)?.name ?? m.to : "floor";
     entries.push({id: m.kind === "operator" ? m.to ?? "" : m.from, at: Date.parse(m.created_at),
-      label: m.kind === "operator" ? "Message from " + (m.user_hash ? operatorLabel(m) : "operator") : "Message to " + dest});
+      label: m.kind === "operator" ? "Message from " + operatorLabel(m) : "Message to " + dest});
   }
   return entries.filter(e => cards.has(e.id) && Number.isFinite(e.at)).sort((a,b) => b.at - a.at);
 }

@@ -1,0 +1,65 @@
+{
+  "harness": "codex",
+  "live_validation": false,
+  "verified_versions": [],
+  "source": "adapters research report 2026-12-16 (documented shapes; redacted, placeholder paths)",
+  "notes": "Codex CLI snake_case hook payload with turn_id. apply_patch input uses the bounded Begin Patch envelope. VERIFY: native read tool name (read_file assumed), is_error field presence (explicit flag only; absent means unknown), exact structured output schema. Contract-level only; no live validation.",
+  "fixtures": {
+    "session_start": {
+      "kind": "session_start",
+      "tool_name": "",
+      "call_id": null,
+      "is_error": null,
+      "cwd": "<WORKSPACE>",
+      "tool_input_contains": null
+    },
+    "pre_edit": {
+      "kind": "pre",
+      "tool_name": "apply_patch",
+      "call_id": "<CALL_ID>",
+      "is_error": null,
+      "cwd": "<WORKSPACE>",
+      "tool_input_contains": "src/header/index.ts"
+    },
+    "post_edit": {
+      "kind": "post",
+      "tool_name": "apply_patch",
+      "call_id": "<CALL_ID>",
+      "is_error": false,
+      "cwd": "<WORKSPACE>",
+      "tool_input_contains": "src/header/index.ts"
+    },
+    "post_failure": {
+      "kind": "post",
+      "tool_name": "apply_patch",
+      "call_id": "<CALL_ID>",
+      "is_error": true,
+      "cwd": "<WORKSPACE>",
+      "tool_input_contains": "src/header/index.ts"
+    },
+    "pre_read": {
+      "kind": "pre",
+      "tool_name": "read_file",
+      "call_id": "read-1",
+      "is_error": null,
+      "cwd": "<WORKSPACE>",
+      "tool_input_contains": "<WORKSPACE>/src/header/index.ts"
+    },
+    "pre_shell": {
+      "kind": "pre",
+      "tool_name": "shell",
+      "call_id": "shell-1",
+      "is_error": null,
+      "cwd": "<WORKSPACE>",
+      "tool_input_contains": "echo nope"
+    },
+    "unknown_tool": {
+      "kind": "pre",
+      "tool_name": "CustomMutation",
+      "call_id": "unknown-1",
+      "is_error": null,
+      "cwd": "<WORKSPACE>",
+      "tool_input_contains": null
+    }
+  }
+}

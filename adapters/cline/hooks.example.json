@@ -1,0 +1,24 @@
+{
+  "hooks": {
+    "TaskStart": {
+      "event": "TaskStart",
+      "target": ".clinerules/hooks/TaskStart",
+      "script": "hivemind-hook.example.sh"
+    },
+    "TaskResume": {
+      "event": "TaskResume",
+      "target": ".clinerules/hooks/TaskResume",
+      "script": "hivemind-hook.example.sh"
+    },
+    "PreToolUse": {
+      "event": "PreToolUse",
+      "target": ".clinerules/hooks/PreToolUse",
+      "script": "hivemind-hook.example.sh"
+    },
+    "PostToolUse": {
+      "event": "PostToolUse",
+      "target": ".clinerules/hooks/PostToolUse",
+      "script": "hivemind-hook.example.sh"
+    }
+  }
+}

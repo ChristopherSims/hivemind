@@ -1,0 +1,13 @@
+{
+  "base_url": "http://127.0.0.1:8765",
+  "token": "<private agent credential, never commit>",
+  "project_id": "<project id>",
+  "agent_id": "<agent id>",
+  "harness": "antigravity",
+  "workspace_root": "<absolute dedicated worktree root>",
+  "state_dir": "<absolute private adapter state directory>",
+  "scope_ids": ["<canonical scope ID>"],
+  "intent": "Implement the website header",
+  "flush_interval_seconds": 5,
+  "restrict_reads_to_workspace": true
+}

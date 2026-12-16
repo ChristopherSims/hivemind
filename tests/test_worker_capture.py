@@ -403,6 +403,11 @@ def test_background_thread_gap_drives_automatic_pause(world, tmp_path):
     lifecycle.start()
     # The watcher's own loop scans AND drains; accounting still observes the gap.
     assert wait_for(lambda: lifecycle.pending_signals().get("capture_gaps", 0) >= 1)
+    # Every poll of this truncated workspace emits another gap: stop the loop
+    # after observing the background delivery so the ack below can be checked
+    # against the consumed snapshot instead of a moving ledger.
+    assert lifecycle._watcher is not None
+    lifecycle._watcher.stop()
     controls = wc.AutomaticControls(
         LenientClient(world, token), world.project, agent["id"], run["id"],
         tmp_path / "thread-controls.json", adapter=AckingAdapter(),
@@ -661,6 +666,10 @@ def test_long_turn_background_gap_pauses_at_checkpoint_boundary(world, tmp_path)
     assert worker._pending_control(check_policy=True) is None
     # The watcher's own thread emits and drains the truncated-scan gap.
     assert wait_for(lambda: lifecycle.pending_signals().get("capture_gaps", 0) >= 1)
+    # Further truncated polls would keep emitting gaps; stop the loop so the
+    # post-ack ledger assertion is deterministic.
+    assert lifecycle._watcher is not None
+    lifecycle._watcher.stop()
     # The long-turn boundary runs the policy check itself: durable pause intent.
     control = worker._pending_control(check_policy=True)
     assert control == {"action": "pause", "policy_hold": "pause_applied"}

@@ -1,0 +1,11 @@
+# Merge under mcp_servers: in the Hermes profile config.yaml. Replace the two
+# placeholders with absolute paths; keep the private config outside the repo.
+# Optional per-server filters such as tools.include / tools.exclude must use
+# exact IDs from the installed Hivemind worker_mcp catalog (VERIFY IDs before
+# adding filters).
+mcp_servers:
+  hivemind:
+    command: ABSOLUTE_VENV_PYTHON
+    args: ["-m", "hivemind.worker_mcp"]
+    env:
+      HIVEMIND_CONFIG: ABSOLUTE_PRIVATE_CONFIG

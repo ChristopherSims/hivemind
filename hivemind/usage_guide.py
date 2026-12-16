@@ -47,10 +47,12 @@ from .storage import digest
 # ---------------------------------------------------------------------------
 
 WHAT_IT_IS = (
-    "Hivemind is a local-first, single-owner, loopback-only reference implementation of "
+    "Hivemind is a local-first, single-owner reference implementation of "
     "governed agent memory and coordination: a FastAPI + SQLite backend (hivemind/), a "
     "same-origin React 19 + Vite dashboard (dashboard/), Python and TypeScript SDKs (sdk/), "
-    "runtime adapters (adapters/), a container image and docs (docs/). The public surface is "
+    "runtime adapters (adapters/), a container image and docs (docs/). Desktop access is "
+    "loopback-only by default; default Docker Compose adds an authenticated mobile HTTPS "
+    "proxy on port 8443 for paired phones on a trusted LAN. The public surface is "
     "the /v1 HTTP API plus the hivemind CLI and MCP."
 )
 
@@ -80,10 +82,11 @@ PRINCIPLES = [
     },
     {
         "id": "reference_shape",
-        "rule": "Local-first, single-owner, loopback-only reference implementation.",
+        "rule": "Local-first, single-owner reference implementation with a loopback desktop by default.",
         "detail": (
-            "One owner, local loopback service, SQLite canonical store. The dashboard's "
-            "Workfloor view is the flagship human surface."
+            "One owner, local loopback service (default Docker Compose adds authenticated mobile "
+            "HTTPS on port 8443 for paired phones on a trusted LAN), SQLite canonical store. The "
+            "dashboard's Workfloor view is the flagship human surface."
         ),
     },
 ]

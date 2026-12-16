@@ -1,0 +1,14 @@
+{
+  "taskId": "fixture-session",
+  "clineVersion": "3.0.77",
+  "timestamp": 1765843200000,
+  "workspacePath": "<WORKSPACE>",
+  "hookName": "PreToolUse",
+  "preToolUse": {
+    "tool": "execute_command",
+    "parameters": {
+      "command": "echo nope",
+      "requires_approval": false
+    }
+  }
+}

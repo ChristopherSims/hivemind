@@ -25,7 +25,7 @@ volume across restarts.
 
 1. Install the APK and open Hivemind. No certificate installation is required.
 2. Open http://127.0.0.1:8765 on the Docker host. Select **Pair phone**
-   to display both codes. Keep the QR and eight digits private. Both grant
+   to display the QR and eight-digit code. Keep both private. They grant
    owner access and expire together after two minutes or one successful pairing.
 3. On the same trusted Wi-Fi, tap **Scan pairing QR code** in Hivemind, allow
    camera access and point at the QR. The app checks the server certificate
@@ -40,7 +40,8 @@ The browser gathers local addresses or temporary .local names while the
 dialog stays open. Compose also provides a host hint when available. If the
 browser or network blocks discovery, expand **Help the phone find this computer**
 and enter the host LAN IP on the desktop to update the QR. If camera access is
-unavailable, enter the server IP and eight-digit code on the phone instead.
+unavailable, enter the server IP on the app's address screen, connect, and enter
+the eight-digit pairing code on the phone's dashboard login instead.
 
 On the desktop, **Pair phone** lists unexpired phone sessions with a short
 ID and local pairing time, newest first. Select **Disconnect** beside a session

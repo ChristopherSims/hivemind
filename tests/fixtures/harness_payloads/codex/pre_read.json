@@ -1,0 +1,11 @@
+{
+  "hook_event_name": "PreToolUse",
+  "session_id": "fixture-session",
+  "cwd": "<WORKSPACE>",
+  "turn_id": "turn-1",
+  "tool_name": "read_file",
+  "tool_use_id": "read-1",
+  "tool_input": {
+    "path": "<WORKSPACE>/src/header/index.ts"
+  }
+}

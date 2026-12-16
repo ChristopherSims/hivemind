@@ -1,0 +1,12 @@
+{
+  "type": "tool.execute.before",
+  "sessionID": "fixture-session",
+  "cwd": "<WORKSPACE>",
+  "tool": "edit",
+  "callID": "<CALL_ID>",
+  "args": {
+    "filePath": "<WORKSPACE>/src/header/index.ts",
+    "oldString": "a",
+    "newString": "b"
+  }
+}

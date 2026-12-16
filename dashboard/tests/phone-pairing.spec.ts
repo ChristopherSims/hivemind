@@ -117,3 +117,52 @@ test("disconnect one paired phone without changing the active code", async ({pag
   await expect(page.getByRole("button", {name:"Disconnect Phone 456DEF"})).toBeEnabled();
   await expect(page.getByText("01234567")).toBeVisible();
 });
+
+test("a pending pairing code can be cancelled when no phones are paired", async ({page}) => {
+  await page.setViewportSize({width: 1280, height: 900});
+  let codeActive = false;
+  let issues = 0;
+  let deletes = 0;
+  const errors: string[] = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await page.route("**/*", route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (!path.startsWith("/v1/")) {
+      return route.fulfill({path: resolve("dist", path === "/" ? "index.html" : path.slice(1))});
+    }
+    if (path === "/v1/session") return route.fulfill({json: {data: {role: "admin", csrf_token: "fixture"}}});
+    if (path === "/v1/phone-pairing/phones") return route.fulfill({json: {data: []}});
+    if (path === "/v1/phone-pairing") {
+      if (request.method() === "DELETE") {
+        deletes++;
+        codeActive = false;
+        return route.fulfill({json: {data: {disconnected: 0}}});
+      }
+      if (request.method() === "POST") {
+        issues++;
+        codeActive = true;
+        return route.fulfill({json: {data: {
+          pairing_id: "pending-" + issues, code: "01234567", expires_in: 120,
+          host: "192.168.1.20", fingerprint: "A".repeat(43) + "=",
+        }}});
+      }
+      return route.fulfill({json: {data: codeActive
+        ? {pairing_id: "pending-" + issues, status: "pending"}
+        : {pairing_id: null, status: "inactive"}}});
+    }
+    return route.fulfill({json: {data: []}});
+  });
+  await page.goto("http://127.0.0.1:8765/");
+  await page.getByRole("button", {name: "Pair phone"}).click();
+  await expect(page.getByText("01234567")).toBeVisible();
+  const disconnectAll = page.getByRole("button", {name: "Disconnect all phones"});
+  await expect(disconnectAll).toBeEnabled();
+  page.once("dialog", dialog => { void dialog.accept(); });
+  await disconnectAll.click();
+  await expect.poll(() => deletes).toBe(1);
+  await expect(page.getByText("01234567")).toHaveCount(0);
+  await expect(page.getByText("Disconnected phones: 0. Pending code cancelled.")).toBeVisible();
+  await expect(disconnectAll).toBeDisabled();
+  expect(errors).toEqual([]);
+});

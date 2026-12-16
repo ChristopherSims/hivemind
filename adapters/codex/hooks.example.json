@@ -1,0 +1,39 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"{{HIVEMIND_PYTHON}}\" -m hivemind.hooks --harness codex",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"{{HIVEMIND_PYTHON}}\" -m hivemind.hooks --harness codex",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"{{HIVEMIND_PYTHON}}\" -m hivemind.hooks --harness codex",
+            "timeout": 20
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "hook_event_name": "PostToolUse",
+  "session_id": "fixture-session",
+  "cwd": "<WORKSPACE>",
+  "turn_id": "turn-1",
+  "tool_name": "Edit",
+  "tool_use_id": "<CALL_ID>",
+  "tool_input": {
+    "file_path": "<WORKSPACE>/src/header/index.ts"
+  },
+  "is_error": true
+}

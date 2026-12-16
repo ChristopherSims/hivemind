@@ -1,0 +1,11 @@
+{
+  "hook_event_name": "preToolUse",
+  "sessionId": "fixture-session",
+  "cwd": "<WORKSPACE>",
+  "timestamp": 1765843200000,
+  "toolName": "view",
+  "toolUseId": "read-1",
+  "toolInput": {
+    "path": "<WORKSPACE>/src/header/index.ts"
+  }
+}

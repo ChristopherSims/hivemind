@@ -1,0 +1,10 @@
+{
+  "type": "tool.execute.before",
+  "sessionID": "fixture-session",
+  "cwd": "<WORKSPACE>",
+  "tool": "read",
+  "callID": "read-1",
+  "args": {
+    "filePath": "<WORKSPACE>/src/header/index.ts"
+  }
+}

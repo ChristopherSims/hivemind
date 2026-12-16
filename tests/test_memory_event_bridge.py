@@ -495,7 +495,7 @@ def test_local_repository_watcher_seam_and_bounded_fallback(builder, tmp_path):
 
     repository = tmp_path / "repo"
     first_commit = make_repository(repository)
-    world = builder(watcher=watcher)
+    world = builder(watcher=watcher, bridge_policy=canonical_only_policy())
     key = world.bind(repository)
     token = world.credential(world.agent())
     memory = world.memory("The export uses UTC timestamps", "Format", token=token,

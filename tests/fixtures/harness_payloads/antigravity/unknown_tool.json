@@ -1,0 +1,16 @@
+{
+  "hookEventName": "PreToolUse",
+  "conversationId": "fixture-session",
+  "cwd": "<WORKSPACE>",
+  "workspacePaths": [
+    "<WORKSPACE>"
+  ],
+  "stepIdx": 0,
+  "toolCall": {
+    "id": "unknown-1",
+    "name": "custom_tool",
+    "args": {
+      "Target": "x"
+    }
+  }
+}

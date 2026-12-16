@@ -1,0 +1,13 @@
+{
+  "hook_event_name": "postToolUse",
+  "sessionId": "fixture-session",
+  "cwd": "<WORKSPACE>",
+  "timestamp": 1765843200000,
+  "toolName": "edit",
+  "toolUseId": "<CALL_ID>",
+  "toolInput": {
+    "file_path": "<WORKSPACE>/src/header/index.ts",
+    "old_string": "a",
+    "new_string": "b"
+  }
+}

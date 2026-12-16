@@ -33,6 +33,9 @@ pattern = "(?i)^(?P<version>.+?)$"
 [tool.hatch.build.targets.wheel]
 packages = ["hivemind"]
 
+[tool.hatch.build.targets.wheel.force-include]
+"adapters" = "hivemind/adapters_assets"
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 

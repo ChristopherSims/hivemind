@@ -1,14 +1,30 @@
-"""Droid stdin hooks and JSON bridge for the Oh my Pi extension."""
+"""Command-hook bridge and JSON bridge for host harness hooks/extensions.
+
+Hosts run ``python -m hivemind.hooks --config <private JSON>`` with one native
+hook payload on stdin. The trusted config selects the harness (``harness`` with
+legacy ``runtime`` fallback); payload fields can never select a dialect. A
+denial is always exit code 2 with a generic stderr line; the bridge never emits
+a host "allow" decision and never echoes credentials, paths, or raw errors.
+"""
 import argparse
+import hashlib
 import json
 import os
 import sys
-import hashlib
 from pathlib import Path
 
-
+from .harness.dialects import normalize_event
+from .harness.registry import resolve_harness
+from .harness.tools import canonical_tool, mutation_paths_for, read_target
 from .sdk import Capture, Client, ControlledAdapter, excluded
 from .storage import digest, uid
+
+DENY_MESSAGE = (
+    "Hivemind denied this operation. Read the current assignment and obtain a valid work claim."
+)
+ERROR_MESSAGE = (
+    "Hivemind could not validate this operation. Check service, claim, and adapter health."
+)
 
 
 def file_hash(path):
@@ -22,47 +38,24 @@ def file_hash(path):
 
 
 def mutation_paths(name, tool_input):
-    if name.lower() in ("edit", "write", "create") and isinstance(tool_input, dict):
-        path = tool_input.get("file_path", tool_input.get("path"))
-        if isinstance(path, str) and path:
-            return [path]
-    if name.lower() == "applypatch":
-        patch = tool_input if isinstance(tool_input, str) else (
-            tool_input.get("patch", tool_input.get("input")) if isinstance(tool_input, dict) else None)
-        if not isinstance(patch, str):
-            raise RuntimeError("Patch input shape is not supported")
-        lines = patch.strip().splitlines()
-        if not lines or lines[0] != "*** Begin Patch" or lines[-1] != "*** End Patch":
-            raise RuntimeError("Patch envelope is not supported")
-        paths = []
-        prefixes = ("*** Add File: ", "*** Update File: ", "*** Delete File: ", "*** Move to: ")
-        for line in lines[1:-1]:
-            prefix = next((p for p in prefixes if line.startswith(p)), None)
-            if prefix:
-                path = line[len(prefix):].strip()
-                if not path:
-                    raise RuntimeError("Empty patch path")
-                paths.append(path)
-            elif line.startswith("***") and line != "*** End of File":
-                raise RuntimeError("Unknown patch directive")
-        if paths and len(paths) <= 64:
-            return list(dict.fromkeys(paths))
-    raise RuntimeError("Controlled mode blocks tools without enforceable file paths")
+    """Legacy single-tool path extraction kept for worker permissions and tests."""
+    from .harness.registry import get_harness
+    spec = get_harness("droid")
+    return mutation_paths_for(spec, canonical_tool(spec, name), tool_input)
 
 
-def check_read_scope(config, name, tool_input):
+def check_read_scope(config, name, tool_input, spec=None):
     if not config.get("restrict_reads_to_workspace"):
         return
-    if not isinstance(tool_input, dict):
-        raise RuntimeError("Read input shape is not supported")
-    path = {
-        "read": tool_input.get("file_path", tool_input.get("path")),
-        "ls": tool_input.get("directory_path", "."),
-        "glob": tool_input.get("folder", "."),
-        "grep": tool_input.get("path", "."),
-    }.get(name.lower())
+    if spec is None:
+        from .harness.registry import get_harness
+        spec = get_harness("droid")
+    canonical = canonical_tool(spec, name)
+    if canonical is None:
+        canonical = name.lower() if isinstance(name, str) else ""
+    path = read_target(spec, canonical, tool_input)
     if path is None:
-        raise RuntimeError("Read path is required")
+        return  # Network read tools carry no local path.
     root = Path(config["workspace_root"]).resolve()
     target = Path(path)
     target = (root / target).resolve() if not target.is_absolute() else target.resolve()
@@ -71,9 +64,17 @@ def check_read_scope(config, name, tool_input):
         raise RuntimeError("Read path is excluded")
 
 
+def _canonical_or_native(spec, name):
+    canonical = canonical_tool(spec, name)
+    return canonical if canonical is not None else name
+
+
 def invoke(config, payload):
+    spec = resolve_harness(config)
+    event = normalize_event(spec, payload)
+    pre = event.kind == "pre"
     monitored = config.get("permission_monitor") is not None
-    pre = payload.get("hook_event_name", payload.get("type")) in ("PreToolUse", "tool_call")
+    tool_input = event.tool_input
     try:
         if monitored and pre:
             from .worker_permissions import read_violation
@@ -83,46 +84,48 @@ def invoke(config, payload):
                 raise PermissionError("Worker already has a safety incident")
         if pre and config.get("agent_permissions") is not None:
             from .worker_permissions import WorkerPermissions
-            WorkerPermissions(**config["agent_permissions"]).check(config,
-                payload.get("tool_name", payload.get("toolName", "")),
-                payload.get("tool_input", payload.get("input", {})))
-        return _invoke(config, payload)
+            # MCP allowlist matching stays on the exact native tool id; all other
+            # tools are checked under the canonical governed vocabulary.
+            if event.tool_name in config.get("allowed_mcp_tools", []):
+                permission_name = event.tool_name
+            else:
+                permission_name = canonical_tool(spec, event.tool_name) or event.tool_name
+            WorkerPermissions(**config["agent_permissions"]).check(
+                config, permission_name, tool_input)
+        return _invoke(config, payload, spec, event)
     # Exception types vary by caller's httpx flavor (httpx vs namespace-collision aliases);
     # deny by presence, re-raise unchanged.
-    except Exception as denial:  # noqa: BLE001 — wrapper always re-raises
+    except Exception as denial:  # noqa: BLE001 -- wrapper always re-raises
         if monitored and pre:
             from .worker_permissions import signal_violation
             signal_violation(config)
-        # R4: denied mutations leave a canonical advisory trace — an agent-reported
+        # R4: denied mutations leave a canonical advisory trace -- an agent-reported
         # status event the ledger already types (no permission granted, no retry).
         if pre and config.get("record_denied_mutations", True):
             try:
                 from .sdk import Capture
                 state_dir = Path(config["state_dir"]).resolve()
-                session_id = payload.get("session_id", "default")
-                session_key = hashlib.sha256(session_id.encode()).hexdigest()
+                session_key = hashlib.sha256(event.session_id.encode()).hexdigest()
                 state_file = state_dir / f"{session_key}.json"
                 if state_file.exists():
                     denied_state = json.loads(state_file.read_text())
                     run_id = denied_state.get("run_id")
                     if run_id:
-                        import sys as _sys
-                        print("R4-trace run", run_id, file=_sys.stderr)
                         connection = Client(config["base_url"], config["token"])
                         capture = Capture(connection, config["project_id"],
                                           config["agent_id"], run_id,
                                           state_dir / f"{session_key}-spool.sqlite",
                                           start=False)
                         try:
+                            tool_label = str(event.tool_name or "")[:64]
                             capture.observe("agent.status_reported", {"text":
-                                f"mutation denied: {payload.get('tool_name', payload.get('toolName', ''))} "
-                                f"— {type(denial).__name__}"}, attribution="reported")
+                                f"mutation denied: {tool_label} -- {type(denial).__name__}"},
+                                attribution="reported")
                         finally:
                             capture.db.close()
                             connection.close()
-            except Exception as _r4error:  # noqa: BLE001 — advisory tracing must never mask the denial
-                import sys as _sys
-                print("R4-swallowed", type(_r4error).__name__, str(_r4error)[:120], file=_sys.stderr)
+            except Exception:  # noqa: BLE001 -- advisory tracing must never mask the denial
+                pass
         raise
 
 
@@ -130,7 +133,7 @@ def checkpoint_task(client, config, task_id, paths, call_id, run_id=None):
     """R5: file a self-reported progress checkpoint for the run's bound task.
 
     Only fires with a live execution this run owns (server-checked). The status
-    stays ``running`` — a checkpoint reports progress, never independent
+    stays ``running`` -- a checkpoint reports progress, never independent
     verification. Failure is advisory (the caller records the error name).
     """
     from .storage import uid
@@ -157,14 +160,15 @@ def checkpoint_task(client, config, task_id, paths, call_id, run_id=None):
     }, key="auto-" + call_id)
 
 
-def _invoke(config, payload):
+def _invoke(config, payload, spec, event):
     client = Client(config["base_url"], config["token"])
-    runtime = config.get("runtime", "droid")
-    session_id = payload.get("session_id", "default")
+    runtime_label = config.get("runtime") if isinstance(config.get("runtime"), str) else None
+    if not runtime_label:
+        runtime_label = spec.id
+    session_id = event.session_id
     # A separate session mapping keeps multiple runs independent.
     state_dir = Path(config["state_dir"]).resolve()
     state_dir.mkdir(parents=True, exist_ok=True)
-    import hashlib
     session_key = hashlib.sha256(session_id.encode()).hexdigest()
     mapping = state_dir / f"{session_key}.json"
     if mapping.exists():
@@ -222,9 +226,10 @@ def _invoke(config, payload):
         # Provisioned (non-managed) worker sessions still know their assigned task.
         adapter.state["task_id"] = config["provisioned_task_id"]
         adapter.persist()
-    event = payload.get("hook_event_name", payload.get("type"))
-    name = payload.get("tool_name", payload.get("toolName", ""))
-    tool_input = payload.get("tool_input", payload.get("input", {}))
+    name = event.tool_name
+    tool_input = event.tool_input
+    canonical = canonical_tool(spec, name)
+    gateway_name = canonical if canonical is not None else name
     # Opt-in governed tool gateway: applies the trusted operator GatewayPolicy
     # before any tool executes. Strictness comes only from the config file,
     # never from the payload. Existing checks below are preserved unchanged.
@@ -232,7 +237,7 @@ def _invoke(config, payload):
     if gateway_config is not None:
         if not isinstance(gateway_config, dict) or type(gateway_config.get("enabled")) is not bool:
             raise RuntimeError("Gateway configuration requires an explicit boolean enabled flag")
-        if gateway_config["enabled"] and event in ("PreToolUse", "tool_call"):
+        if gateway_config["enabled"] and event.kind == "pre":
             from .control_capture import GatewayPolicy, ToolGateway
             allowed_tools = gateway_config.get("allowed_tools")
             policy = GatewayPolicy(
@@ -244,29 +249,36 @@ def _invoke(config, payload):
                 restrict_reads_to_workspace=config.get("restrict_reads_to_workspace",
                                                        True) is True)
             decision = ToolGateway(policy, workspace_root=config["workspace_root"]).evaluate(
-                name, tool_input, calls_made=state.get("tool_call_count", 0))
+                gateway_name, tool_input, calls_made=state.get("tool_call_count", 0))
             if not decision.allowed:
                 client.close()
                 raise RuntimeError("Gateway policy denied this tool request")
     call_key = digest({"name": name, "input": tool_input})
-    explicit_call = payload.get("toolCallId") or payload.get("tool_use_id")
-    if event in ("PreToolUse", "tool_call"):
+    explicit_call = event.call_id
+    if event.kind == "pre":
         call_id = explicit_call or uid("call")
         state.setdefault("pending_tool_ids", {})[call_key] = call_id
-    else:
+    elif event.kind == "post":
         call_id = explicit_call or state.get("pending_tool_ids", {}).pop(call_key, None) or uid("partial")
-    if event in ("PreToolUse", "tool_call") and config.get("max_tool_calls") is not None:
+    else:
+        call_id = explicit_call or uid("partial")
+    if event.kind == "pre" and config.get("max_tool_calls") is not None:
         state["tool_call_count"] = state.get("tool_call_count", 0) + 1
         mapping.write_text(json.dumps(state))
         if state["tool_call_count"] > config["max_tool_calls"]:
             client.close()
             raise RuntimeError("Live integration tool-call budget exhausted")
-    mutating = name.lower() not in ("read", "grep", "glob", "ls", "websearch", "fetchurl")
+    mutating = canonical not in ("read", "grep", "glob", "ls", "websearch", "fetchurl")
     approved_mcp = name in config.get("allowed_mcp_tools", [])
-    approved_discovery = name == "ToolSearch" and config.get("allow_tool_discovery", False)
+    approved_discovery = (
+        (name == "ToolSearch" or canonical == "toolsearch")
+        and config.get("allow_tool_discovery", False)
+    )
     allowed_names = config.get("allowed_tool_names")
-    if event in ("PreToolUse", "tool_call") and allowed_names is not None and (
-            name not in allowed_names and not approved_mcp):
+    if event.kind == "pre" and allowed_names is not None and (
+            name not in allowed_names
+            and (canonical is None or canonical not in allowed_names)
+            and not approved_mcp):
         client.close()
         raise RuntimeError("Tool is not in the administrator-configured allowlist")
     if approved_mcp:
@@ -277,9 +289,9 @@ def _invoke(config, payload):
         # still goes through the exact tool allowlist and normal host approvals.
         mutating = False
     output = {}
-    if event in ("PreToolUse", "tool_call"):
-        if not mutating and not approved_mcp and name.lower() in ("read", "grep", "glob", "ls"):
-            check_read_scope(config, name, tool_input)
+    if event.kind == "pre":
+        if canonical in ("read", "grep", "glob", "ls") and not approved_mcp:
+            check_read_scope(config, name, tool_input, spec=spec)
         if state.get("calls"):
             client.close()
             raise RuntimeError("An earlier controlled edit has not reached its completion boundary")
@@ -293,7 +305,7 @@ def _invoke(config, payload):
         if mutating:
             root = Path(config["workspace_root"]).resolve()
             observations = []
-            for path in mutation_paths(name, tool_input):
+            for path in mutation_paths_for(spec, canonical, tool_input):
                 target = Path(path)
                 target = (root / target).resolve() if not target.is_absolute() else target.resolve()
                 relative = target.relative_to(root)
@@ -313,32 +325,33 @@ def _invoke(config, payload):
         if context.get("cancelled"):
             raise RuntimeError("Run cancelled")
         output_context = None
-        if context.get("task_id"):
-            from .context_assembly import session_context_note
-            output_context = session_context_note(
-                client, config, request=({
-                    "project_id": config["project_id"], "agent_id": config["agent_id"],
-                    "run_id": run_id, "task_id": context["task_id"]}),
-                task_id=context["task_id"], state=state)
-        elif config.get("session_context"):
-            from .context_assembly import session_context_note
-            output_context = session_context_note(
-                client, config, request=({
-                    "project_id": config["project_id"], "agent_id": config["agent_id"],
-                    "run_id": run_id, "task_id": None}),
-                task_id=context.get("task_id"), state=state)
+        if event.kind in spec.context_events:
+            if context.get("task_id"):
+                from .context_assembly import session_context_note
+                output_context = session_context_note(
+                    client, config, request=({
+                        "project_id": config["project_id"], "agent_id": config["agent_id"],
+                        "run_id": run_id, "task_id": context["task_id"]}),
+                    task_id=context["task_id"], state=state)
+            elif config.get("session_context"):
+                from .context_assembly import session_context_note
+                output_context = session_context_note(
+                    client, config, request=({
+                        "project_id": config["project_id"], "agent_id": config["agent_id"],
+                        "run_id": run_id, "task_id": None}),
+                    task_id=context.get("task_id"), state=state)
         if output_context:
             output = {"additionalContext": output_context}
     capture = Capture(client, config["project_id"], config["agent_id"], run_id,
                       state_dir / f"{session_key}-spool.sqlite", start=False)
     try:
-        if event in ("PreToolUse", "tool_call"):
+        if event.kind == "pre":
             capture.observe("tool.started", {"call_id": call_id, "name": name}, attribution="confirmed")
-        elif event in ("PostToolUse", "tool_result"):
+        elif event.kind == "post":
             # Completion is observed; success is unknown when the host exposes no reliable flag.
-            capture.observe("tool.completed", {"call_id": call_id,
-                "success": not payload["isError"] if runtime == "oh-my-pi" and "isError" in payload else None},
-                attribution="confirmed")
+            success = None if event.is_error is None else not event.is_error
+            capture.observe("tool.completed", {"call_id": call_id, "success": success},
+                            attribution="confirmed")
             previous = state.get("calls", {}).pop(call_id, None)
             if previous:
                 root = Path(config["workspace_root"]).resolve()
@@ -354,7 +367,10 @@ def _invoke(config, payload):
                         change = "created" if file["before"] is None else "deleted" if after is None else "modified"
                         capture.observe("file.changed", {"path": file["path"], "change": change},
                                         attribution="confirmed")
-                if changed or runtime == "oh-my-pi" and payload.get("isError") is False:
+                success_confirmed = (
+                    spec.flags.get("tool_result_error_flag", False) and event.is_error is False
+                )
+                if changed or success_confirmed:
                     adapter.confirm_transition()
                     # R5: adapter-side automatic checkpoint. A confirmed scoped write on
                     # a run with a bound task execution files a self-reported checkpoint
@@ -366,8 +382,9 @@ def _invoke(config, payload):
                         except Exception as checkpoint_error:  # noqa: BLE001
                             state["last_checkpoint_error"] = repr(checkpoint_error)[:200]
                 mapping.write_text(json.dumps(state))
-        elif event in ("SessionStart", "session_start"):
-            capture.observe("agent.status_reported", {"text": f"{runtime} runtime connected"}, critical=True)
+        elif event.kind == "session_start":
+            capture.observe("agent.status_reported", {"text": f"{runtime_label} runtime connected"},
+                            critical=True)
         # Periodic drain daemon handles the five-second cadence. Hook invocations only spool.
     finally:
         mapping.write_text(json.dumps(state))
@@ -376,31 +393,80 @@ def _invoke(config, payload):
     return output
 
 
+def wrap_output(spec, event, output):
+    """Wrap the computed context note in the host's documented output shape."""
+    if not output:
+        return None
+    if "additionalContext" not in output:
+        return output
+    text = output.get("additionalContext") or ""
+    if not text or event.kind not in spec.context_events:
+        return None
+    fmt = spec.output_format
+    if fmt == "droid_hook_specific":
+        if event.kind != "pre":
+            return None
+        return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": text}}
+    if fmt == "claude_hook_specific":
+        return {"hookSpecificOutput": {"hookEventName": event.native_event,
+                                       "additionalContext": text}}
+    if fmt == "raw_context":
+        return {"additionalContext": text}
+    if fmt == "hermes_context":
+        return {"context": text}
+    if fmt == "cline_stdout":
+        return {"contextModification": text}
+    return None
+
+
+def deny_output(spec):
+    """Host-shaped denial payloads where the host documents a structured deny.
+
+    These are emitted in addition to exit code 2 and the generic stderr line,
+    and never contain an allow/approve decision or any payload/credential data.
+    """
+    if spec is None:
+        return None
+    fmt = spec.deny_output_format
+    if fmt == "cline_cancel":
+        return {"cancel": True, "errorMessage": DENY_MESSAGE}
+    if fmt == "cursor_deny":
+        return {"permission": "deny", "userMessage": DENY_MESSAGE}
+    if fmt == "antigravity_deny":
+        return {"decision": "deny", "reason": DENY_MESSAGE}
+    return None
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", default=os.environ.get("HIVEMIND_CONFIG"))
+    parser.add_argument("--harness", default=None)
     args = parser.parse_args()
     if not args.config:
-        parser.error("--config or HIVEMIND_CONFIG is required")
+        print(ERROR_MESSAGE, file=sys.stderr)
+        return 2
+    spec = None
     try:
         config = json.loads(Path(args.config).read_text(encoding="utf-8"))
+        spec = resolve_harness(config, override=args.harness)
         from filelock import FileLock
         payload = json.load(sys.stdin)
-        session = payload.get("session_id", "default")
-        key = hashlib.sha256(session.encode()).hexdigest()
+        event = normalize_event(spec, payload)
+        key = hashlib.sha256(event.session_id.encode()).hexdigest()
         state_dir = Path(config["state_dir"])
         state_dir.mkdir(parents=True, exist_ok=True)
         with FileLock(str(state_dir / f"{key}.lock"), timeout=10):
             output = invoke(config, payload)
-        if output:
-            if config.get("runtime", "droid") == "droid" and payload.get("hook_event_name") == "PreToolUse":
-                output = {"hookSpecificOutput": {"hookEventName": "PreToolUse",
-                                                 "additionalContext": output.get("additionalContext", "")}}
-            print(json.dumps(output))
+        wrapped = wrap_output(spec, event, output)
+        if wrapped:
+            print(json.dumps(wrapped))
         return 0
     except Exception:
-        # Fail closed without printing raw credential-bearing requests or local paths.
-        print("Hivemind could not validate this operation. Check service, claim, and adapter health.", file=sys.stderr)
+        # Fail closed without printing raw credential-bearing requests, payloads or local paths.
+        denied = deny_output(spec)
+        if denied:
+            print(json.dumps(denied))
+        print(ERROR_MESSAGE, file=sys.stderr)
         return 2
 
 

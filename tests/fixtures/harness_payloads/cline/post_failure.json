@@ -1,0 +1,17 @@
+{
+  "taskId": "fixture-session",
+  "clineVersion": "3.0.77",
+  "timestamp": 1765843200000,
+  "workspacePath": "<WORKSPACE>",
+  "hookName": "PostToolUse",
+  "postToolUse": {
+    "tool": "replace_in_file",
+    "parameters": {
+      "path": "<WORKSPACE>/src/header/index.ts",
+      "diff": "------- SEARCH\nold\n=======\nnew\n+++++++ REPLACE"
+    },
+    "result": "error",
+    "success": false,
+    "durationMs": 12
+  }
+}

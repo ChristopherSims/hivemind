@@ -4,7 +4,7 @@ export type Operator = {user_hash?: string; instance_hash?: string};
 export let currentOperator: Operator = {};
 
 export function operatorLabel(author?: Operator) {
-  if (!author?.user_hash) return "Human";
+  if (!author?.user_hash) return "Operator";
   if (author.user_hash !== currentOperator.user_hash) return "#" + author.user_hash.slice(0, 6).toUpperCase();
   return !author.instance_hash || author.instance_hash === currentOperator.instance_hash
     ? "YOU" : "YOU #" + author.instance_hash.slice(0, 4).toUpperCase();
@@ -20,13 +20,77 @@ export class ApiError extends Error {
 }
 
 // Two pages opened together must not each replace the browser's session cookie.
+// When Web Locks are unavailable (insecure context or older browser), fall back to a
+// best-effort localStorage lease and re-check the session after creating it so a racing
+// tab cannot leave this page with a CSRF token bound to another tab's session cookie.
+const SESSION_LOCK_KEY = "hivemind.session.lock.v1";
+const SESSION_LOCK_LEASE_MS = 4000;
+const SESSION_LOCK_WAIT_MS = 5000;
+
+function sleep(ms: number) {
+  return new Promise<void>(resolve => setTimeout(resolve, ms));
+}
+
+async function withLocalStorageLock<T>(run: () => Promise<T>): Promise<T> {
+  const owner = crypto.randomUUID();
+  let held = false;
+  const deadline = Date.now() + SESSION_LOCK_WAIT_MS;
+  try {
+    while (Date.now() < deadline) {
+      if (typeof localStorage === "undefined") break;
+      const now = Date.now();
+      let current: {owner?: unknown; expires?: unknown} | null = null;
+      let raw: string | null = null;
+      try { raw = localStorage.getItem(SESSION_LOCK_KEY); } catch { break; }
+      if (raw) {
+        try { current = JSON.parse(raw) as {owner?: unknown; expires?: unknown}; }
+        catch { current = null; }
+      }
+      const expired = !current || typeof current.expires !== "number" || current.expires <= now;
+      if (!expired) {
+        await sleep(25 + Math.floor(Math.random() * 25));
+        continue;
+      }
+      const record = JSON.stringify({owner, expires: now + SESSION_LOCK_LEASE_MS});
+      try { localStorage.setItem(SESSION_LOCK_KEY, record); } catch { break; }
+      let confirmed = false;
+      try { confirmed = localStorage.getItem(SESSION_LOCK_KEY) === record; } catch { /* ignore */ }
+      if (confirmed) { held = true; break; }
+    }
+  } catch { /* storage denied: proceed with reconciliation only */ }
+  try {
+    return await run();
+  } finally {
+    if (held) {
+      try {
+        const raw = localStorage.getItem(SESSION_LOCK_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw) as {owner?: unknown};
+          if (parsed.owner === owner) localStorage.removeItem(SESSION_LOCK_KEY);
+        }
+      } catch { /* ignore */ }
+    }
+  }
+}
+
 export async function openBrowserSession(credential?: string) {
-  type Session = {role: string; csrf_token: string};
+  type Session = {role: string; csrf_token: string} & Operator;
+  async function reconcile(created: Session): Promise<Session> {
+    try {
+      const current = await api<Session>("session");
+      if (current && typeof current.csrf_token === "string" && current.csrf_token) return current;
+    } catch { /* keep the created session when the re-check cannot read it */ }
+    return created;
+  }
   async function open() {
     try { return await api<Session>("session"); }
-    catch { return api<Session>("session", "POST", {}, credential); }
+    catch {
+      const created = await api<Session>("session", "POST", {}, credential);
+      return reconcile(created);
+    }
   }
-  return navigator.locks ? navigator.locks.request("hivemind.session", open) : open();
+  const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
+  return locks ? locks.request("hivemind.session", open) : withLocalStorageLock(open);
 }
 
 export type ApiOptions = {

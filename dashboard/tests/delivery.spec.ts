@@ -15,10 +15,10 @@ async function login(page: Page, observer = false) {
 
 test("explicit reader accounting survives reload without acknowledging agent delivery", async ({page, request}) => {
   const data = await login(page);
-  await expect(page.getByLabel("Unread conversations")).toHaveText("1 unread");
+  await expect(page.getByLabel("Unread conversations")).toHaveText("2 unread");
   await page.getByRole("button", {name: "Mark displayed conversations read"}).click();
   await expect(page.getByLabel("Unread conversations")).toHaveText("0 unread");
-  await expect(page.locator(".delivery-detail")).toContainText("Read by you");
+  await expect(page.locator(".delivery-detail").first()).toContainText("Read by you");
   await page.reload();
   await expect(page.getByLabel("Unread conversations")).toHaveText("0 unread");
   const inbox = await request.get(`/v1/agents/${data.agents[0].id}/inbox?project_id=${data.project_id}`,

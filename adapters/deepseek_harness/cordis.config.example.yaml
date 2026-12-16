@@ -1,0 +1,19 @@
+# Example Cordis plugin mounts for DeepSeek Harness (developer preview).
+# Pin @deepseek-ai/dsh and bridge package versions; VERIFY the config file
+# location and mount schema for your installed profile.
+- name: '@deepseek-ai/dsh-hooks-claude-code'
+  config:
+    configPath: ./claude-hooks.example.json
+    projectDir: .
+    defaultTimeoutMs: 20000
+    stderrSummaryMaxChars: 500
+
+# Alternative (command-level blocking only; tool_input is {command}):
+# - name: '@deepseek-ai/dsh-hooks-codex'
+#   config:
+#     configPath: ./codex-hooks.example.json
+#     model: deepseek-v4
+
+# Native plugin template (VERIFY plugin package path and ToolExecution fields):
+# - name: './cordis-plugin.ts'
+#   config: {}

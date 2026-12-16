@@ -21,8 +21,9 @@ import {
   type WorkfloorAttachment, type WorkfloorChatItem,
 } from "./workfloor-chat";
 import {
-  attentionReason, buildRooms, hashId, deskSprite, filterMatches, pixelSprite, plateStatus, roomName, spriteRects,
+  attentionReason, buildRooms, hashId, deskSprite, filterMatches, floorLayoutKey, pixelSprite, plateStatus, readFloorLayout, roomName, spriteRects,
   stateCounts, stateSince, taskElapsed, taskStartAt, windowPlan, ROOM_ORDER,
+  type WorkfloorLayout,
   NEON_BANG_HEIGHT, NEON_BANG_PAL, NEON_BANG_ROWS, NEON_BANG_WIDTH,
   NEON_PLANT_HEIGHT, NEON_PLANT_L_ROWS, NEON_PLANT_PAL, NEON_PLANT_R_ROWS, NEON_PLANT_WIDTH,
   NEON_WIN_HEIGHT, NEON_WIN_PAL_DIM, NEON_WIN_PAL_LIT, NEON_WIN_ROWS, NEON_WIN_WIDTH,
@@ -380,14 +381,8 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
   onError, onOpenAgent, chatPollMs = 3000, overviewHref}: WorkfloorProps) {
   const studio = useStudio({
     project, refreshVersion, permissionKey: JSON.stringify([role, permissionKey]), onError});
-  const layoutKey = currentOperator.user_hash ? "hivemind.floor.layout." + currentOperator.user_hash : "hivemind.floor.layout";
-  const [layout, setLayout] = useState(() => {
-    try {
-      const saved = localStorage.getItem(layoutKey);
-      if (saved === "compact" || saved === "immersive") return saved;
-    } catch { /* Storage may be unavailable. */ }
-    return "balanced";
-  });
+  const layoutKey = floorLayoutKey(currentOperator.user_hash);
+  const [layout, setLayout] = useState<WorkfloorLayout>(() => readFloorLayout(currentOperator.user_hash));
   const [scale, setScale] = useState(100);
   const [tools, setTools] = useState(false);
   const [find, setFind] = useState(false);
@@ -874,7 +869,10 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
     }
     if (fresh.length === 0) return;
     if (dockMode === "collapsed" || thread || search || channel !== "all") {
-      setUnread(n => n + fresh.filter(m => m.kind !== "operator" || (m.instance_hash && m.instance_hash !== currentOperator.instance_hash)).length);
+      // Only a message confirmed from this page's own instance is already seen here.
+      // Legacy operator rows without an instance hash still count as unread.
+      setUnread(n => n + fresh.filter(m => !(m.kind === "operator"
+        && m.instance_hash && m.instance_hash === currentOperator.instance_hash)).length);
     }
     let courierIndex = 0;
     for (const item of fresh) {
@@ -1109,7 +1107,7 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
     setPanel(false);
     sectionRef.current?.scrollTo(0, 0);
   };
-  const changeLayout = (next: string) => {
+  const changeLayout = (next: WorkfloorLayout) => {
     setLayout(next);
     setPanel(null);
     setSelected("");
@@ -1258,7 +1256,7 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
           )}
           {tools && <div className="wf-settings">
             <div className="wf-row">
-              {["immersive", "balanced", "compact"].map(mode => <button key={mode}
+              {(["immersive", "balanced", "compact"] as const).map(mode => <button key={mode}
                 aria-pressed={layout === mode} onClick={() => changeLayout(mode)}>{mode}</button>)}
               <button aria-label="Close settings" onClick={() => setTools(false)}><X size={16}/></button>
             </div>

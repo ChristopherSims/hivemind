@@ -1,0 +1,67 @@
+{
+  "harness": "oh_my_pi",
+  "live_validation": true,
+  "verified_versions": [
+    "18.3.2"
+  ],
+  "source": "adapters research report 2026-12-16 (documented shapes; redacted, placeholder paths)",
+  "notes": "Oh my Pi extension shape (type/toolName/input/toolCallId/isError) forwarded by adapters/oh-my-pi/hivemind.ts. isError is the reliable host success flag. Extension types validated against installed Oh my Pi 18.3.2 previously.",
+  "fixtures": {
+    "session_start": {
+      "kind": "session_start",
+      "tool_name": "",
+      "call_id": null,
+      "is_error": null,
+      "cwd": "<WORKSPACE>",
+      "tool_input_contains": null
+    },
+    "pre_edit": {
+      "kind": "pre",
+      "tool_name": "edit",
+      "call_id": "<CALL_ID>",
+      "is_error": null,
+      "cwd": "<WORKSPACE>",
+      "tool_input_contains": "<WORKSPACE>/src/header/index.ts"
+    },
+    "post_edit": {
+      "kind": "post",
+      "tool_name": "edit",
+      "call_id": "<CALL_ID>",
+      "is_error": false,
+      "cwd": "<WORKSPACE>",
+      "tool_input_contains": "<WORKSPACE>/src/header/index.ts"
+    },
+    "post_failure": {
+      "kind": "post",
+      "tool_name": "edit",
+      "call_id": "<CALL_ID>",
+      "is_error": true,
+      "cwd": "<WORKSPACE>",
+      "tool_input_contains": "<WORKSPACE>/src/header/index.ts"
+    },
+    "pre_read": {
+      "kind": "pre",
+      "tool_name": "read",
+      "call_id": null,
+      "is_error": null,
+      "cwd": "<WORKSPACE>",
+      "tool_input_contains": "<WORKSPACE>/src/header/index.ts"
+    },
+    "pre_shell": {
+      "kind": "pre",
+      "tool_name": "Execute",
+      "call_id": null,
+      "is_error": null,
+      "cwd": "<WORKSPACE>",
+      "tool_input_contains": "echo nope"
+    },
+    "unknown_tool": {
+      "kind": "pre",
+      "tool_name": "custom_mutation",
+      "call_id": null,
+      "is_error": null,
+      "cwd": "<WORKSPACE>",
+      "tool_input_contains": null
+    }
+  }
+}

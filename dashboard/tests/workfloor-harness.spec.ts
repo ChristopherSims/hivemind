@@ -665,6 +665,146 @@ test.describe("workfloor (isolated harness)", () => {
     expect(agent.description).toBe("My second edit");
   });
 
+  test("shared agent edits report no changes and Use shared skips a matching write", async ({page}) => {
+    await stub(page);
+    let agent = {display_name:"Ada", description:"Initial", zone:"Build", revision:1};
+    let writes = 0;
+    await page.route("**/v1/agents/agent-w1", route => {
+      if (route.request().method() === "PATCH") {
+        const body = route.request().postDataJSON();
+        writes++;
+        agent = {...body, revision: agent.revision + 1};
+      }
+      return route.fulfill({json:{data:agent}});
+    });
+    await page.goto(HARNESS + "?role=admin");
+    await expect(page.locator(".station")).toHaveCount(12);
+    await page.locator('.station[data-id="agent-w1"]').click();
+    const panel = page.getByLabel("Agent inspector");
+    await panel.getByText("Settings & notes").click();
+    await panel.getByText("Edit shared settings").click();
+    await panel.getByText("Save shared settings").click();
+    await expect(panel.getByText("No changes to save.")).toBeVisible();
+    expect(writes).toBe(0);
+    await expect(panel.getByText("Shared settings saved.")).toHaveCount(0);
+
+    await panel.getByText("Edit shared settings").click();
+    await panel.getByLabel("Description").fill("My edit");
+    agent = {...agent, description:"Their edit", revision:2};
+    await panel.getByText("Save shared settings").click();
+    await expect(panel.getByText(/Shared description/)).toContainText("Their edit");
+    await panel.getByText("Use shared").click();
+    await expect(panel.getByLabel("Description")).toHaveValue("Their edit");
+    await panel.getByText("Save shared settings").click();
+    await expect(panel.getByText("No changes to save.")).toBeVisible();
+    expect(writes).toBe(0);
+    expect(agent.description).toBe("Their edit");
+  });
+
+  test("Use shared keeps an unrelated draft field and patches it", async ({page}) => {
+    await stub(page);
+    let agent = {display_name:"Ada", description:"Initial", zone:"Build", revision:1};
+    let writes = 0;
+    let lastBody: Record<string, unknown> = {};
+    await page.route("**/v1/agents/agent-w1", route => {
+      if (route.request().method() === "PATCH") {
+        const body = route.request().postDataJSON();
+        writes++;
+        lastBody = body;
+        agent = {...body, revision: agent.revision + 1};
+      }
+      return route.fulfill({json:{data:agent}});
+    });
+    await page.goto(HARNESS + "?role=admin");
+    await expect(page.locator(".station")).toHaveCount(12);
+    await page.locator('.station[data-id="agent-w1"]').click();
+    const panel = page.getByLabel("Agent inspector");
+    await panel.getByText("Settings & notes").click();
+    await panel.getByText("Edit shared settings").click();
+    await panel.getByLabel("Description").fill("My edit");
+    await panel.getByLabel("Room").fill("Review");
+    agent = {...agent, description:"Their edit", revision:2};
+    await panel.getByText("Save shared settings").click();
+    await panel.getByText("Use shared").click();
+    await panel.getByText("Save shared settings").click();
+    await expect(panel.getByText("Shared settings saved.")).toBeVisible();
+    expect(writes).toBe(1);
+    expect(lastBody).toMatchObject({description:"Their edit", zone:"Review", expected_revision:2});
+    expect(agent).toMatchObject({description:"Their edit", zone:"Review"});
+  });
+
+  test("personal note conflict Keep mine writes the draft before a reload", async ({page}) => {
+    await page.setViewportSize({width:390, height:844});
+    await stub(page);
+    await page.route("**/v1/session", route => route.fulfill({
+      json:{data:{user_hash:"profile-a", instance_hash:"page"}}}));
+    const open = async () => {
+      await page.goto(HARNESS + "?identity&role=admin");
+      await expect(page.locator(".station")).toHaveCount(12);
+      await page.locator('.station[data-id="agent-w1"]').click();
+      await page.getByText("Settings & notes").click();
+    };
+    await open();
+    const key = "hivemind.note.profile-a.agent-w1";
+    const note = page.getByLabel("My note (this browser only)");
+    await note.fill("First note");
+    await page.getByText("Save note", {exact:true}).click();
+    await expect(page.getByText("Note saved on this device.")).toBeVisible();
+    await page.evaluate(storageKey => localStorage.setItem(storageKey, "Other tab note"), key);
+    await note.fill("Mine after conflict");
+    await page.getByText("Save note", {exact:true}).click();
+    await expect(page.locator(".wf-conflict")).toContainText("Other tab note");
+    await page.locator(".wf-conflict").getByText("Keep mine").click();
+    expect(await page.evaluate(storageKey => localStorage.getItem(storageKey), key))
+      .toBe("Mine after conflict");
+    await expect(page.locator(".wf-conflict")).toHaveCount(0);
+    await open();
+    await expect(note).toHaveValue("Mine after conflict");
+  });
+
+  test("legacy operator messages without instance hashes still count as unread", async ({page}) => {
+    const feed = chatStub();
+    await stub(page);
+    await stubChat(page, feed);
+    await page.route("**/v1/session", route => route.fulfill({
+      json:{data:{user_hash:"user-a", instance_hash:"page-a"}}}));
+    await page.goto(HARNESS + "?identity&role=admin");
+    await expect(page.locator(".station")).toHaveCount(12);
+    await expect(page.locator(".legend")).not.toContainText("new");
+    feed.polls.push([
+      chatItem(1, {kind:"operator", from:"operator", to:"agent-w1", text:"Legacy operator"}),
+      chatItem(2, {kind:"operator", from:"operator", to:null, text:"Other tab",
+        user_hash:"user-a", instance_hash:"other-page"}),
+      chatItem(3, {kind:"operator", from:"operator", to:null, text:"This page",
+        user_hash:"user-a", instance_hash:"page-a"}),
+    ]);
+    await expect(page.locator(".legend")).toContainText("2 new");
+    await expect(page.locator(".cd-line")).toHaveCount(3);
+  });
+
+  test("floor layout migrates from the legacy shared key to the profile key", async ({page}) => {
+    await stub(page);
+    await page.route("**/v1/session", route => route.fulfill({
+      json:{data:{user_hash:"abc123", instance_hash:"page-x"}}}));
+    await page.addInitScript(() => {
+      localStorage.setItem("hivemind.floor.layout", "compact");
+    });
+    await page.goto(HARNESS + "?identity&role=admin");
+    await expect(page.locator(".station")).toHaveCount(12);
+    await expect(page.locator(".wf-neon")).toHaveAttribute("data-layout", "compact");
+    const stored = await page.evaluate(() => ({
+      perUser: localStorage.getItem("hivemind.floor.layout.abc123"),
+      legacy: localStorage.getItem("hivemind.floor.layout"),
+    }));
+    expect(stored).toEqual({perUser: "compact", legacy: null});
+    await page.getByLabel("Layout settings").click();
+    await page.getByText("immersive", {exact:true}).click();
+    expect(await page.evaluate(() => ({
+      perUser: localStorage.getItem("hivemind.floor.layout.abc123"),
+      legacy: localStorage.getItem("hivemind.floor.layout"),
+    }))).toEqual({perUser: "immersive", legacy: null});
+  });
+
   test("header and comms share the Activity pixel controls without clipping", async ({page}) => {
     await stub(page);
     await stubChat(page, chatStub([chatItem(1)]));

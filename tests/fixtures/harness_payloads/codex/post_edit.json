@@ -1,0 +1,12 @@
+{
+  "hook_event_name": "PostToolUse",
+  "session_id": "fixture-session",
+  "cwd": "<WORKSPACE>",
+  "turn_id": "turn-1",
+  "tool_name": "apply_patch",
+  "tool_use_id": "<CALL_ID>",
+  "tool_input": {
+    "input": "*** Begin Patch\n*** Update File: src/header/index.ts\n@@\n-old\n+new\n*** End Patch"
+  },
+  "is_error": false
+}

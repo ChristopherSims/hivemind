@@ -1,9 +1,34 @@
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+import time
 
 from fastapi.testclient import TestClient
 
-from hivemind.api import create_app
+from hivemind.api import create_app, hash_token, session_hash
 from hivemind.cli import initialize
+
+
+def login_desktop(client):
+    csrf = client.post("/v1/session").json()["data"]["csrf_token"]
+    client.headers.update({"X-CSRF-Token": csrf})
+    return client
+
+
+def login_headers(client):
+    response = client.post("/v1/session")
+    cookie = response.cookies.get("hivemind_session")
+    return {"Cookie": "hivemind_session=" + cookie,
+            "X-CSRF-Token": response.json()["data"]["csrf_token"]}
+
+
+def redeem_code(client, code):
+    response = client.post("https://192.168.0.5:8443/v1/phone-pairing/redeem",
+                           json={"code": code})
+    return response, response.cookies.get("hivemind_session")
+
+
+def phone_call(client, cookie, method, path):
+    return client.request(method, path, headers={"Cookie": "hivemind_session=" + cookie})
 
 
 def test_phone_pairing(tmp_path, monkeypatch):
@@ -84,3 +109,159 @@ def test_phone_pairing(tmp_path, monkeypatch):
         assert desktop.delete("/v1/session").status_code == 200
         assert redeem(code).status_code == 401
         phone.close()
+
+
+def test_desktop_pairing_state_is_per_session_and_disconnect_clears_only_target(tmp_path):
+    initialize(tmp_path)
+    app = create_app(tmp_path, workers=False, trust_local=True)
+    path = "/v1/phone-pairing"
+    phones_path = path + "/phones"
+    with TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 8000)) as client:
+        client.cookies.extract_cookies = lambda response: None
+        desktop1 = login_headers(client)
+        desktop2 = login_headers(client)
+        first = client.post(path, headers=desktop1).json()["data"]
+        second = client.post(path, headers=desktop2).json()["data"]
+        assert first["pairing_id"] != second["pairing_id"]
+        assert client.get(path, headers=desktop1).json()["data"] == {
+            "status": "pending", "pairing_id": first["pairing_id"]}
+        assert client.get(path, headers=desktop2).json()["data"] == {
+            "status": "pending", "pairing_id": second["pairing_id"]}
+
+        # Reissuing on one desktop replaces only that desktop's code.
+        retry = client.post(path, headers=desktop1).json()["data"]
+        assert retry["pairing_id"] != first["pairing_id"]
+        assert client.get(path, headers=desktop1).json()["data"] == {
+            "status": "pending", "pairing_id": retry["pairing_id"]}
+        assert client.get(path, headers=desktop2).json()["data"] == {
+            "status": "pending", "pairing_id": second["pairing_id"]}
+        stale, _ = redeem_code(client, first["code"])
+        assert stale.status_code == 401
+        assert client.get(path, headers=desktop2).json()["data"] == {
+            "status": "pending", "pairing_id": second["pairing_id"]}
+        paired, phone1_cookie = redeem_code(client, retry["code"])
+        assert paired.status_code == 200
+        assert client.get(path, headers=desktop1).json()["data"] == {
+            "status": "paired", "pairing_id": retry["pairing_id"]}
+        assert client.get(path, headers=desktop2).json()["data"] == {
+            "status": "pending", "pairing_id": second["pairing_id"]}
+        paired2, phone2_cookie = redeem_code(client, second["code"])
+        assert paired2.status_code == 200
+        assert client.get(path, headers=desktop2).json()["data"] == {
+            "status": "paired", "pairing_id": second["pairing_id"]}
+        assert client.get(path, headers=desktop1).json()["data"] == {
+            "status": "paired", "pairing_id": retry["pairing_id"]}
+
+        first_id = hash_token("pairing-id:" + session_hash(phone1_cookie))[:32]
+        second_id = hash_token("pairing-id:" + session_hash(phone2_cookie))[:32]
+        assert {item["id"] for item in client.get(phones_path, headers=desktop1).json()["data"]} == {
+            first_id, second_id}
+        assert client.delete(phones_path + "/" + first_id, headers=desktop1).status_code == 200
+        assert phone_call(client, phone1_cookie, "GET", "/v1/session").status_code == 401
+        assert phone_call(client, phone2_cookie, "GET", "/v1/session").status_code == 200
+        assert client.get(path, headers=desktop1).json()["data"] == {
+            "pairing_id": None, "status": "inactive"}
+        assert client.get(path, headers=desktop2).json()["data"] == {
+            "status": "paired", "pairing_id": second["pairing_id"]}
+        assert [item["id"] for item in client.get(phones_path, headers=desktop1).json()["data"]] == [
+            second_id]
+        assert client.delete(phones_path + "/" + second_id, headers=desktop1).status_code == 200
+        assert client.get(path, headers=desktop2).json()["data"] == {
+            "pairing_id": None, "status": "inactive"}
+        assert client.get(phones_path, headers=desktop1).json()["data"] == []
+
+
+def test_expired_phone_session_clears_paired_status_and_disconnect_count(tmp_path):
+    initialize(tmp_path)
+    app = create_app(tmp_path, workers=False, trust_local=True)
+    store = app.state.store
+    path = "/v1/phone-pairing"
+    with TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 8000)) as client:
+        client.cookies.extract_cookies = lambda response: None
+        desktop = login_headers(client)
+        first = client.post(path, headers=desktop).json()["data"]
+        paired, phone1_cookie = redeem_code(client, first["code"])
+        assert paired.status_code == 200
+        assert client.get(path, headers=desktop).json()["data"] == {
+            "status": "paired", "pairing_id": first["pairing_id"]}
+        expired_hash = session_hash(phone1_cookie)
+        with store.transaction():
+            store.db.execute("UPDATE sessions SET expires=? WHERE hash=?",
+                             (time.time() - 5, expired_hash))
+        assert client.get(path, headers=desktop).json()["data"] == {
+            "pairing_id": None, "status": "inactive"}
+        assert client.get(path + "/phones", headers=desktop).json()["data"] == []
+
+        second = client.post(path, headers=desktop).json()["data"]
+        paired2, phone2_cookie = redeem_code(client, second["code"])
+        assert paired2.status_code == 200
+        visible = client.get(path + "/phones", headers=desktop).json()["data"]
+        assert len(visible) == 1
+        # The expired phone row still exists until cleanup, but only visible phones count.
+        assert client.delete(path, headers=desktop).json()["data"]["disconnected"] == len(visible)
+        assert client.get(path + "/phones", headers=desktop).json()["data"] == []
+        assert client.get(path, headers=desktop).json()["data"] == {
+            "pairing_id": None, "status": "inactive"}
+        assert phone_call(client, phone2_cookie, "GET", "/v1/session").status_code == 401
+
+
+def test_concurrent_redeem_and_other_desktop_issue_keep_completion(tmp_path):
+    initialize(tmp_path)
+    app = create_app(tmp_path, workers=False, trust_local=True)
+    path = "/v1/phone-pairing"
+    with TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 8000)) as client:
+        client.cookies.extract_cookies = lambda response: None
+        desktop1 = login_headers(client)
+        desktop2 = login_headers(client)
+        for _ in range(6):
+            first = client.post(path, headers=desktop1).json()["data"]
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                redeem = pool.submit(redeem_code, client, first["code"])
+                issue = pool.submit(client.post, path, headers=desktop2)
+                redeem_response, _ = redeem.result()
+                issue_response = issue.result()
+            assert redeem_response.status_code == 200
+            assert issue_response.status_code == 200
+            second = issue_response.json()["data"]
+            assert client.get(path, headers=desktop1).json()["data"] == {
+                "status": "paired", "pairing_id": first["pairing_id"]}
+            assert client.get(path, headers=desktop2).json()["data"] == {
+                "status": "pending", "pairing_id": second["pairing_id"]}
+            paired2, _ = redeem_code(client, second["code"])
+            assert paired2.status_code == 200
+            assert client.get(path, headers=desktop2).json()["data"] == {
+                "status": "paired", "pairing_id": second["pairing_id"]}
+            assert client.get(path, headers=desktop1).json()["data"] == {
+                "status": "paired", "pairing_id": first["pairing_id"]}
+            assert client.delete(path, headers=desktop1).status_code == 200
+            assert client.delete(path, headers=desktop2).status_code == 200
+
+
+def test_concurrent_desktop_issues_and_redeems_stay_attributed(tmp_path):
+    initialize(tmp_path)
+    app = create_app(tmp_path, workers=False, trust_local=True)
+    path = "/v1/phone-pairing"
+    with TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 8000)) as client:
+        client.cookies.extract_cookies = lambda response: None
+        desktop1 = login_headers(client)
+        desktop2 = login_headers(client)
+        for _ in range(6):
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                issue1 = pool.submit(client.post, path, headers=desktop1)
+                issue2 = pool.submit(client.post, path, headers=desktop2)
+                first = issue1.result().json()["data"]
+                second = issue2.result().json()["data"]
+            assert first["pairing_id"] != second["pairing_id"]
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                redeem1 = pool.submit(redeem_code, client, first["code"])
+                redeem2 = pool.submit(redeem_code, client, second["code"])
+                response1, _ = redeem1.result()
+                response2, _ = redeem2.result()
+                assert response1.status_code == 200
+                assert response2.status_code == 200
+            assert client.get(path, headers=desktop1).json()["data"] == {
+                "status": "paired", "pairing_id": first["pairing_id"]}
+            assert client.get(path, headers=desktop2).json()["data"] == {
+                "status": "paired", "pairing_id": second["pairing_id"]}
+            assert client.delete(path, headers=desktop1).status_code == 200
+            assert client.delete(path, headers=desktop2).status_code == 200

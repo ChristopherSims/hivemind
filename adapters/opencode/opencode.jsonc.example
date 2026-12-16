@@ -1,0 +1,24 @@
+// OpenCode V2 configuration example. Merge these keys into your existing
+// ~/.config/opencode/opencode.jsonc or project ./opencode.jsonc; do not
+// overwrite unrelated settings. No secrets belong here.
+{
+  "$schema": "https://opencode.ai/config.json",
+  "plugins": [
+    {
+      "package": "./.opencode/plugins/hivemind",
+      "options": {}
+    }
+  ],
+  // VERIFY the MCP entry shape against the installed OpenCode version.
+  // Keep the private config path out of committed files where possible.
+  "mcp": {
+    "hivemind": {
+      "type": "local",
+      "command": ["ABSOLUTE_VENV_PYTHON", "-m", "hivemind.worker_mcp"],
+      "environment": {
+        "HIVEMIND_CONFIG": "ABSOLUTE_PRIVATE_CONFIG"
+      },
+      "enabled": true
+    }
+  }
+}

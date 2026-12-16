@@ -1,0 +1,10 @@
+name: hivemind
+version: 0.1.0
+description: Thin Hivemind hook bridge for Hermes Agent plugin hooks
+provides_hooks:
+  - pre_tool_call
+  - post_tool_call
+  - on_session_start
+requires_env:
+  - HIVEMIND_CONFIG
+  - HIVEMIND_PYTHON

@@ -26,7 +26,7 @@ The envelope wraps `data` with these top-level fields:
 | --- | --- |
 | `schema_version` | `1` |
 | `name`, `summary`, `what_it_is` | Product identity and scope |
-| `principles` | Untrusted model output, idempotent evidence-backed commands, opt-in automation, loopback-only single-owner reference shape |
+| `principles` | Untrusted model output, idempotent evidence-backed commands, opt-in automation, single-owner local-first reference shape (loopback API/desktop by default; default Compose adds authenticated mobile HTTPS on 8443 for paired phones on a trusted LAN) |
 | `workflow` | Ordered change workflow (read first, minimal change, implement, test including denial paths, docs/specs, verify for real, local commit only, report) |
 | `verification_matrix` | Gates per change type |
 | `environment` | Python/venv note, Windows git-bash quirks, commands for pytest, ruff, `serve_ui.py`, `hivemind serve`, dashboard build/Playwright, spec export and Docker build |

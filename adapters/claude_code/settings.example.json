@@ -1,0 +1,51 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"{{HIVEMIND_PYTHON}}\" -m hivemind.hooks --harness claude_code",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"{{HIVEMIND_PYTHON}}\" -m hivemind.hooks --harness claude_code",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"{{HIVEMIND_PYTHON}}\" -m hivemind.hooks --harness claude_code",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"{{HIVEMIND_PYTHON}}\" -m hivemind.hooks --harness claude_code",
+            "timeout": 20
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "hook_event_name": "pre_tool_call",
+  "session_id": "fixture-session",
+  "cwd": "<WORKSPACE>",
+  "tool_name": "terminal",
+  "tool_call_id": "shell-1",
+  "tool_input": {
+    "command": "echo nope"
+  },
+  "extra": {}
+}

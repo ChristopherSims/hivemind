@@ -1,0 +1,10 @@
+{
+  "type": "tool.execute.before",
+  "sessionID": "fixture-session",
+  "cwd": "<WORKSPACE>",
+  "tool": "bash",
+  "callID": "bash-1",
+  "args": {
+    "command": "echo nope"
+  }
+}

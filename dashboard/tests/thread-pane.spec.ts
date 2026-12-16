@@ -137,6 +137,8 @@ test.describe("focused thread pane (isolated harness)", () => {
     // The root lives on the second page: the newest 200 posts fill page one.
     await expect(pane.locator('[data-post-id="post-0000"]')).toBeVisible();
     await expect(pane.locator('[data-post-id="post-0000"]')).toHaveAttribute("data-selected", "true");
+    // Legacy human rows without sender hashes use the shared Operator fallback.
+    await expect(pane.locator('[data-post-id="post-0000"] .message-heading')).toContainText("Operator");
     expect(requests.length).toBe(2);
     expect(requests[1]).toContain("before=");
     // The pane never replaces the main timeline.

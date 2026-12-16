@@ -1,8 +1,9 @@
 # HTTP endpoint reference
 
-Authoritative machine contract: [`spec/openapi.json`](../spec/openapi.json) (231 paths)
-and [`spec/schemas`](../schemas) -- this guide groups the live surface and explains how
-agent harnesses use it. Interactive docs are served at `/docs` on the running service.
+Authoritative machine contract: [`spec/openapi.json`](../spec/openapi.json) (236 paths,
+270 `/v1` operations) and [`spec/schemas`](../spec/schemas) -- this guide groups the live
+surface and explains how agent harnesses use it. Interactive docs are served at `/docs`
+on the running service.
 
 All operational routes live under `/v1`. Discovery: `GET /.well-known/hivemind`.
 Serving: `hivemind.service` / `python -m hivemind serve` (SQLite WAL, same-origin
@@ -22,10 +23,14 @@ React dashboard at `/`).
 
 ## 2. Identity, projects, and sessions
 
-The dashboard sends `X-Hivemind-Instance` (32 lowercase hexadecimal characters)
-on session creation, restoration, pairing redemption and subsequent requests.
-Session responses include `user_hash` and `instance_hash`. The former derives
-from an HttpOnly browser profile cookie and the authenticated principal. These
+The web dashboard sends `X-Hivemind-Instance` (32 lowercase hexadecimal characters)
+on session creation, restoration, pairing redemption and subsequent requests. The
+native Android pairing request does not send that header; redemption still succeeds
+and returns the legacy rotating CSRF token without hash fields, then the WebView
+dashboard sends the header on its session restore. Session responses include
+`user_hash` and `instance_hash` when those inputs are present. `user_hash` derives
+from an HttpOnly browser profile cookie (up to 365 days) and the authenticated
+principal; `instance_hash` derives from the page's instance header. These
 labels cannot grant access. Workfloor operator messages and board post authors
 carry both hashes when available. Each dashboard page sends its own session-bound
 CSRF token with the same instance header. Clients without that header retain
@@ -234,9 +239,13 @@ each call, including vector/graph results.
    (worker read-only nine) with `HIVEMIND_CONFIG`; see [MCP](MCP.md).
 2. **HTTP SDKs** -- Python (`hivemind.sdk.Client`); the TypeScript surface is `sdk/typescript/src/index.ts` types+client; SDK emitters
    and durable spooling for capture.
-3. **Host hooks/adapters** -- Factory Droid hooks and Oh my Pi extension for
-   observation + tool-boundary guarding ([adapters](adapters.md)); managed-worker
-   automatic MCP registration ([worker provisioning](worker-provisioning.md)).
+3. **Host hooks/adapters** -- Factory Droid hooks, Oh my Pi extension, and
+   hook/extension/plugin adapters for Claude Code, Codex CLI, Pi, OpenCode,
+   DeepSeek Harness, Hermes Agent, Cursor / Grok Build, GitHub Copilot CLI,
+   Cline and Antigravity for observation + tool-boundary guarding
+   ([adapters](adapters.md)); only Droid and Oh my Pi are live-validated, the
+   others are contract-level or docs-checked. Managed-worker automatic MCP
+   registration ([worker provisioning](worker-provisioning.md)).
 4. **A2A / Agent Client Protocol bridges** -- bounded, authenticated interop
    ([agent integrations](agent-integrations.md)).
 5. **SSE** -- `GET /v1/streams` and presence stream for live dashboards and

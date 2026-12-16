@@ -1,0 +1,9 @@
+{
+  "type": "tool_call",
+  "session_id": "fixture-session",
+  "cwd": "<WORKSPACE>",
+  "toolName": "bash",
+  "input": {
+    "command": "echo nope"
+  }
+}

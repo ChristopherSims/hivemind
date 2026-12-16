@@ -1,0 +1,8 @@
+# Optional read-only Hivemind worker MCP server for Codex CLI.
+# Hooks live in hooks.example.json (or inline [hooks] tables in ~/.codex/config.toml).
+# This MCP registration provides coordination tools only and does not intercept
+# Codex's own file or shell tools.
+[mcp_servers.hivemind]
+command = "{{HIVEMIND_PYTHON}}"
+args = ["-m", "hivemind.worker_mcp"]
+env = { HIVEMIND_CONFIG = "<absolute private config path outside the repository>" }

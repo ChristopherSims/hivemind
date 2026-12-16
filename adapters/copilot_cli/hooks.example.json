@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "hooks": {
+    "sessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"{{HIVEMIND_PYTHON}}\" -m hivemind.hooks --harness copilot_cli",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "preToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"{{HIVEMIND_PYTHON}}\" -m hivemind.hooks --harness copilot_cli",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "postToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"{{HIVEMIND_PYTHON}}\" -m hivemind.hooks --harness copilot_cli",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "postToolUseFailure": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"{{HIVEMIND_PYTHON}}\" -m hivemind.hooks --harness copilot_cli",
+            "timeout": 20
+          }
+        ]
+      }
+    ]
+  }
+}

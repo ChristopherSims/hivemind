@@ -50,13 +50,15 @@ function SharedSettings({agent, refresh}: {agent: string; refresh: () => void}) 
         setNotice("Another editor changed the same fields. Choose each value, then save.");
         return;
       }
-      if (fields.some(field => latest[field] !== merged[field])) {
+      const changed = fields.some(field => latest[field] !== merged[field]);
+      if (changed) {
         await api(path, "PATCH", {expected_revision: latest.revision, display_name: merged.display_name,
           description: merged.description, zone: merged.zone.trim() || null});
         refresh();
       }
       setDraft(undefined);
-      setNotice("Shared settings saved.");
+      setConflicts([]);
+      setNotice(changed ? "Shared settings saved." : "No changes to save.");
     } catch (error) {
       setNotice(error instanceof ApiError && error.status === 412
         ? "Settings changed during save. Save again to compare versions."
@@ -121,8 +123,21 @@ function LocalNote({storageKey}: {storageKey: string}) {
     {notice && <p role="status">{notice}</p>}
     {other !== undefined && <div className="wf-conflict">
       <p>{other || "(empty)"}</p>
-      <button onClick={() => {setSaved(other); setOther(undefined); setNotice("");}}>Keep mine</button>
-      <button onClick={() => {setSaved(other); setText(other); setOther(undefined); setNotice("");}}>Use saved</button>
+      <button onClick={() => {
+        try {
+          if (text) localStorage.setItem(storageKey, text);
+          else localStorage.removeItem(storageKey);
+          setSaved(text);
+          setOther(undefined);
+          setNotice("Note saved on this device.");
+        } catch { setNotice("Browser storage unavailable. Note not saved."); }
+      }}>Keep mine</button>
+      <button onClick={() => {
+        setSaved(other);
+        setText(other);
+        setOther(undefined);
+        setNotice("");
+      }}>Use saved</button>
     </div>}
     <button disabled={other !== undefined || text === saved} onClick={save}>Save note</button>
   </>;

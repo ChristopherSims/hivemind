@@ -1,0 +1,10 @@
+{
+  "type": "tool_call",
+  "session_id": "fixture-session",
+  "cwd": "<WORKSPACE>",
+  "toolName": "edit",
+  "input": {
+    "file_path": "<WORKSPACE>/src/header/index.ts"
+  },
+  "toolCallId": "<CALL_ID>"
+}
