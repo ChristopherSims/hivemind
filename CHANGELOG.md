@@ -103,6 +103,23 @@ describes the request/response contract, not this release.
   opens this full view in the same tab, and the full view's HUD top bar carries an **Overview**
   link back to the project overview (`/projects/{id}/board`), so the two are a toggle.
 
+### Changed
+
+- **Local trust is ON by default in `hivemind serve` and the Docker image.** A trusted local peer
+  (loopback, or the Docker bridge gateway as a single address) can open an admin dashboard session
+  without pasting the owner token out of the box. This only changes how the dashboard credential is
+  presented: same session row, owner principal, CSRF check and expiry, and `/v1` stays bearer-only
+  for agents and scripts. `--no-trust-local` or `HIVEMIND_TRUST_LOCAL=0` (also `false`/`no`/`off`)
+  turns it off; `--trust-local` and `HIVEMIND_TRUST_LOCAL=1`/`true` remain accepted for backwards
+  compatibility. Precedence: explicit CLI flag beats the environment variable, which beats the
+  default (on); an unrecognized non-empty env value fails closed (off) with a warning. Startup logs
+  a clear warning when trust-local is on while bound to a non-loopback address (including the
+  container's internal `0.0.0.0` bind; the published port remains the boundary, so keep it pinned
+  to 127.0.0.1 or opt out on untrusted networks). The Dockerfile sets `HIVEMIND_TRUST_LOCAL=1`,
+  `docker-compose.yml` keeps its default-1 wiring, and `scripts/serve_ui.py` now passes
+  `trust_local=True` directly (no owner credential embedded in the page; `--no-auto-login` sets
+  `trust_local=False`).
+
 ## [0.1.3] - 2026-12-14
 
 The orchestrator role, local-trust dashboard sessions, and the container healthcheck fix. These
@@ -118,7 +135,8 @@ landed after `0.1.2` was recorded but before anything was published, so `VERSION
   unaffected. The trusted set is loopback plus, in a container, the docker bridge gateway as a
   single address -- `docker-proxy` forwards from the host, so the peer is 172.17.0.1 and never
   127.0.0.1, while another container on that bridge has its own address and is not trusted. Off by
-  default in the image and CLI; on in `docker-compose.yml`, whose port is pinned to loopback. The
+  default in the image and CLI at the time; on in `docker-compose.yml`, whose port is pinned to
+  loopback (now ON by default in `hivemind serve` and the image; see Unreleased). The
   server logs each session it opens this way.
 - **`--role nexus`**, a first-class orchestrator credential. Being an orchestrator already existed as
   a grant plus a lease (`issue-token --coordinator` then `nexus:acquire`), and `agent_studio` already

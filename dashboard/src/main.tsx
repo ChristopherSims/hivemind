@@ -111,12 +111,14 @@ function isTimelineView(tab: string) {
 }
 
 function bootstrapCredential(): string {
-  // Two sources, one meaning: a credential this page was handed at load time by
-  // scripts/serve_ui.py, so the login screen never appears.
+  // Two sources, one meaning: a credential this page was handed at load time (a meta tag or
+  // the browser test harness's injected global), so the login screen never appears.
   //
-  // The meta tag is what the dev server uses: the app sends `script-src 'self'`, so an inline
-  // script would sit in the DOM and never run. The global is what tests set with
-  // addInitScript, so the browser suite can drive the same path without rewriting the page.
+  // The meta tag is for a server that hands the page a credential at load time: the app sends
+  // `script-src 'self'`, so an inline script would sit in the DOM and never run. The global is
+  // what tests set with addInitScript, so the browser suite can drive the same path without
+  // rewriting the page. The local dev server no longer needs either: it trusts loopback and the
+  // app falls back to POST /v1/session {} below.
   //
   // Either way it lives in memory for the same lifetime as a typed token -- nothing is
   // stored, so a reload performs the handshake again.

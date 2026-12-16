@@ -3,13 +3,12 @@ import {readFileSync} from "node:fs";
 import {resolve} from "node:path";
 
 /**
- * scripts/serve_ui.py serves the dashboard with the owner credential injected as
- * window.__HIVEMIND_BOOTSTRAP_TOKEN__, so a developer checkout never shows the login screen.
- *
- * The injection is a convenience, not a bypass: it hands the page the same credential a human
- * would type, and the server still authorizes every request through one path. These tests pin
- * both halves -- the gate disappears when the credential is there, and it stays (with an
- * error) when it is wrong.
+ * The dashboard accepts a bootstrap credential at load time: a
+ * meta[name="hivemind-bootstrap-credential"] tag or the test harness global
+ * window.__HIVEMIND_BOOTSTRAP_TOKEN__ (injected here with addInitScript). It is a convenience,
+ * not a bypass: the page gets the same credential a human would type, and the server still
+ * authorizes every request through one path. These tests pin both halves -- the gate disappears
+ * when the credential is there, and it stays (with an error) when it is wrong.
  */
 const fixture = () => JSON.parse(readFileSync(resolve("../.hivemind-test/browser.json"), "utf8"));
 

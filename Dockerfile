@@ -65,12 +65,18 @@ RUN set -eu; extras="--extra mcp"; \
 # --- runtime ----------------------------------------------------------------
 FROM python:${PYTHON_VERSION}-slim-bookworm AS runtime
 ARG WITH_EMBEDDINGS=0
+# Local trust is ON by default in the image (and in `hivemind serve` itself): a trusted local
+# peer -- in a container the docker bridge gateway, i.e. the host publishing the port -- may open
+# an admin dashboard session without pasting the owner token. Set HIVEMIND_TRUST_LOCAL=0 (or pass
+# --no-trust-local when overriding CMD) to require the token. Do not publish the port beyond
+# loopback while local trust is on.
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONPATH=/app \
     PATH=/opt/venv/bin:$PATH \
     HIVEMIND_DATA_DIR=/data \
-    HIVEMIND_DASHBOARD_DIST=/app/dashboard/dist
+    HIVEMIND_DASHBOARD_DIST=/app/dashboard/dist \
+    HIVEMIND_TRUST_LOCAL=1
 # git is not optional: the repository and worker surfaces shell out to it.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends git ca-certificates \

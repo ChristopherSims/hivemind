@@ -265,16 +265,18 @@ tabs, or roster. The backend route is registered only when `--enable-ui` is acti
 
 `dashboard/src/standalone-workfloor.tsx` boots auth the same way as the shell: reuse a session
 cookie with `GET /v1/session`, fall back to `POST /v1/session {}` when the server trusts local
-peers, or sign in with the injected bootstrap credential from
-`meta[name="hivemind-bootstrap-credential"]` without storing it. It loads `GET /v1/projects` to
+peers, or sign in with a bootstrap credential injected at page load (the
+`meta[name="hivemind-bootstrap-credential"]` tag or the browser test harness's
+`window.__HIVEMIND_BOOTSTRAP_TOKEN__` global) without storing it. It loads `GET /v1/projects` to
 verify the requested project id is accessible and shows an "Unknown workspace" error instead of an
 empty floor when it is not. The Workfloor receives a `refreshVersion` counter bumped every 4
 seconds (cleared on unmount), so the floor refreshes without opening a stream. Clicking a station
 navigates to `/projects/{project_id}/agents/{agent_id}` in the full shell.
 
-`scripts/serve_ui.py` includes `workfloor.html` in its source staleness check and injects the
-bootstrap meta tag for `GET`/`HEAD` requests whose path is `/` or starts with `/workfloor/`, keeping
-the credential out of every other response. Coverage lives in `tests/test_standalone_workfloor.py`
+`scripts/serve_ui.py` includes `workfloor.html` in its source staleness check and passes
+`trust_local=True` to `create_app`, so loopback clients open a session without a token and no
+credential is embedded in the served HTML; `--no-auto-login` passes `trust_local=False` to require
+the login screen. Coverage lives in `tests/test_standalone_workfloor.py`
 (route gate, `no-store` document, `503` when the build is missing) and
 `dashboard/tests/standalone-workfloor.spec.ts` (no shell chrome, HUD title, no horizontal overflow
 at 1280x900, interval refresh, reload).

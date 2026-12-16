@@ -1,4 +1,5 @@
 import argparse
+import ipaddress
 import json
 import os
 import secrets
@@ -58,6 +59,60 @@ def initialize(directory, title="Local project"):
     return destination
 
 
+TRUST_LOCAL_TRUTHY = {"1", "true", "yes", "on"}
+TRUST_LOCAL_FALSY = {"0", "false", "no", "off"}
+
+
+def parse_trust_local_env(value):
+    """Interpret HIVEMIND_TRUST_LOCAL: True/False, or None when unset/empty (use the default)."""
+    text = (value or "").strip().lower()
+    if not text:
+        return None
+    if text in TRUST_LOCAL_TRUTHY:
+        return True
+    if text in TRUST_LOCAL_FALSY:
+        return False
+    print(f"hivemind: WARNING: unrecognized HIVEMIND_TRUST_LOCAL={value!r}; "
+          "treating local trust as OFF (use 1/true or 0/false)", file=sys.stderr)
+    return False
+
+
+def resolve_trust_local(cli_flag=None, environ=None):
+    """Resolve whether local trust is on.
+
+    Precedence: an explicit CLI flag (--trust-local / --no-trust-local) wins; otherwise
+    HIVEMIND_TRUST_LOCAL (1/true/yes/on enables, 0/false/no/off disables, unrecognized is
+    treated as off with a warning); otherwise trust-local is ON by default.
+    """
+    if cli_flag is not None:
+        return bool(cli_flag)
+    source = os.environ if environ is None else environ
+    env_value = parse_trust_local_env(source.get("HIVEMIND_TRUST_LOCAL"))
+    return True if env_value is None else env_value
+
+
+def is_loopback_bind(host):
+    """Whether ``host`` is a loopback bind address (127.0.0.1, ::1, localhost)."""
+    text = (host or "").strip()
+    if not text:
+        return False
+    if text.lower() == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(text.strip("[]")).is_loopback
+    except ValueError:
+        return False
+
+
+def warn_if_trust_local_non_loopback(trust_local, host):
+    """Warn loudly when local trust is on while bound to a non-loopback address."""
+    if trust_local and not is_loopback_bind(host):
+        print(f"hivemind: WARNING: local trust is ON while bound to non-loopback host '{host}'. "
+              "Any client that can reach this address is treated as the admin owner; do not expose "
+              "a trust-local server on an untrusted network. Use --no-trust-local or "
+              "HIVEMIND_TRUST_LOCAL=0 to require the owner token.", file=sys.stderr)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Hivemind local reference service")
     parser.add_argument("--data-dir", default=".hivemind-data")
@@ -67,15 +122,30 @@ def main():
     embed = sub.add_parser("embed-serve", help="Serve the local embedding model over HTTP for the API")
     embed.add_argument("--host", default="0.0.0.0")
     embed.add_argument("--port", type=int, default=8767)
-    serve = sub.add_parser("serve")
+    serve = sub.add_parser(
+        "serve",
+        help="Run the API and dashboard server (local trust is ON by default)",
+        description="Run the API and dashboard server. Local trust is ON by default: a trusted "
+                    "local peer (loopback, or the Docker bridge gateway as a single address) may "
+                    "open an admin dashboard session without pasting the owner token, so any "
+                    "client that reaches the trusted peer set is treated as the admin owner. "
+                    "Use --no-trust-local or HIVEMIND_TRUST_LOCAL=0 on untrusted networks. "
+                    "Agent/human bearer tokens still apply to /v1 and trust-local only changes "
+                    "token-less dashboard session creation from trusted peers.")
     serve.add_argument("--port", type=int, default=8765)
     serve.add_argument("--host", default="127.0.0.1",
                        help="Bind address; 0.0.0.0 is required inside a container")
     serve.add_argument("--open", action="store_true", help="Open the dashboard (requires --enable-ui)")
     serve.add_argument("--enable-ui", action="store_true", help="Enable the parked dashboard UI")
-    serve.add_argument("--trust-local", action="store_true",
-                       help="Let a local peer (loopback, or this container's host) open a dashboard "
-                            "session without pasting the owner token. Also HIVEMIND_TRUST_LOCAL=1")
+    serve.add_argument("--trust-local", dest="trust_local", action="store_true", default=None,
+                       help="Force local trust ON (already the default). A trusted local peer "
+                            "(loopback, or the Docker bridge gateway) can open an admin dashboard "
+                            "session without the owner token; kept for backwards compatibility. "
+                            "Precedence: explicit CLI flag > HIVEMIND_TRUST_LOCAL > ON by default.")
+    serve.add_argument("--no-trust-local", dest="trust_local", action="store_false",
+                       help="Disable local trust: dashboard sessions require the owner token. "
+                            "Overrides HIVEMIND_TRUST_LOCAL. Recommended on untrusted networks or "
+                            "when publishing beyond loopback.")
     serve.add_argument("--embeddings", action="store_true")
     serve.add_argument("--agent-integrations", help="Explicit private operator integration JSON")
     issue = sub.add_parser("issue-token")
@@ -598,7 +668,8 @@ def main():
                 encoder = HttpEncoder(url) if url else Gemma()
             from .model_wiring import integration_options
             options = integration_options(args.agent_integrations) if args.agent_integrations else None
-            trust_local = args.trust_local or os.environ.get("HIVEMIND_TRUST_LOCAL") == "1"
+            trust_local = resolve_trust_local(args.trust_local)
+            warn_if_trust_local_non_loopback(trust_local, args.host)
             app = create_app(directory, encoder, capability_options=options, enable_ui=args.enable_ui,
                              trust_local=trust_local)
             if args.open:

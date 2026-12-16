@@ -13,7 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from hivemind.api import create_app, default_gateway
-from hivemind.cli import initialize
+from hivemind.cli import initialize, resolve_trust_local
 
 LOOPBACK = ("127.0.0.1", 50000)
 ELSEWHERE = ("10.9.8.7", 50000)
@@ -41,10 +41,23 @@ def test_a_trusted_peer_opens_a_session_without_a_token(app_for):
     assert "hivemind_session" in response.cookies
 
 
-def test_local_trust_is_off_unless_asked(app_for):
+def test_local_trust_can_be_explicitly_disabled(app_for):
+    """Opting out still refuses a token-less session from loopback."""
     response, _ = session_for(app_for(False), LOOPBACK)
     assert response.status_code == 401
     assert response.json()["error"]["code"] == "bearer_required"
+
+
+def test_local_trust_resolution_is_on_by_default():
+    """The CLI default is ON; explicit flags win over env, and 0/false opt out."""
+    assert resolve_trust_local(None, {}) is True
+    assert resolve_trust_local(None, {"HIVEMIND_TRUST_LOCAL": ""}) is True
+    assert resolve_trust_local(None, {"HIVEMIND_TRUST_LOCAL": "0"}) is False
+    assert resolve_trust_local(None, {"HIVEMIND_TRUST_LOCAL": "false"}) is False
+    assert resolve_trust_local(None, {"HIVEMIND_TRUST_LOCAL": "1"}) is True
+    assert resolve_trust_local(None, {"HIVEMIND_TRUST_LOCAL": "true"}) is True
+    assert resolve_trust_local(True, {"HIVEMIND_TRUST_LOCAL": "0"}) is True
+    assert resolve_trust_local(False, {"HIVEMIND_TRUST_LOCAL": "1"}) is False
 
 
 def test_an_untrusted_peer_is_refused_even_with_trust_on(app_for):

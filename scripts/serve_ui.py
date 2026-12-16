@@ -17,8 +17,6 @@ copy: `PYTHONPATH` is pointed at the repo root so `python -m hivemind` resolves 
 from __future__ import annotations
 
 import argparse
-import html
-import json
 import os
 import shutil
 import subprocess
@@ -65,105 +63,6 @@ def needs_build() -> tuple[bool, str]:
 def run(command: list[str], cwd: Path) -> None:
     print(f"+ {' '.join(command)}", flush=True)
     subprocess.run(command, cwd=cwd, check=True)
-
-
-def owner_token(directory: Path) -> str:
-    """The owner credential from `<data-dir>/owner.json`, or "" when it cannot be read.
-
-    This file is the same secret `hivemind serve` expects you to paste. The dev script reads
-    it so the credential can be delivered by the page instead of typed; it is never logged,
-    never written anywhere, and never leaves this machine.
-    """
-    try:
-        payload = json.loads((directory / "owner.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError) as error:
-        print(f"Could not read the owner credential ({error}); run without --auto-login.",
-              file=sys.stderr)
-        return ""
-    token = payload.get("token")
-    return token.strip() if isinstance(token, str) else ""
-
-
-BOOTSTRAP_GLOBAL = "__HIVEMIND_BOOTSTRAP_TOKEN__"
-BOOTSTRAP_META = "hivemind-bootstrap-credential"
-
-
-class InjectCredential:
-    """Adds the owner credential to the dashboard's own pages as they are served.
-
-    Why a middleware and not a cookie or a logged-in API: the dashboard's rule is that the
-    credential is never persisted -- not in localStorage, sessionStorage, a cookie, or the
-    URL -- and the server has exactly one authorization path. Injecting it into the page the
-    dev script serves keeps both: same credential, same Authorization header, delivered once
-    per page load, nothing stored.
-
-    It is delivered as a META tag, not a script: the app sends `script-src 'self'`, so an
-    inline <script> is present in the DOM and never executes. That failure is silent -- the
-    login screen just stays -- which is exactly the kind of thing this repo refuses to do
-    (relaxing the CSP would have "fixed" it).
-
-    The page is only ever served on 127.0.0.1 by this script. Anything that can load it can
-    read the owner token, which is why this is opt-in and loudly announced.
-    """
-
-    def __init__(self, app, token: str):
-        self.app = app
-        self.token = token
-        self.tag = (f'<meta name="{BOOTSTRAP_META}" '
-                    f'content="{html.escape(token, quote=True)}">').encode()
-
-    @staticmethod
-    def _is_document(scope) -> bool:
-        # Only the HTML documents that run the app: the single-page shell at "/", every deep
-        # link the SPA owns (/projects/...) and the standalone Workfloor (/workfloor/...).
-        # Deep links matter because reloading or reopening a project view boots the shell in
-        # place; without the credential there a missing or expired session cookie would leave
-        # the login screen. JSON, /docs and static assets are passed through untouched: a
-        # rewritten Content-Length on a binary response corrupts it.
-        path = scope.get("path") or ""
-        return (path == "/" or path.startswith(("/projects/", "/workfloor/"))) and \
-            scope.get("method") in ("GET", "HEAD")
-
-    async def __call__(self, scope, receive, send):
-        if scope["type"] != "http" or not self._is_document(scope):
-            await self.app(scope, receive, send)
-            return
-        start: dict | None = None
-        body = bytearray()
-        async for message in _collect(self.app, scope, receive):
-            if message["type"] == "http.response.start":
-                start = dict(message)
-            elif message["type"] == "http.response.body":
-                body.extend(message.get("body", b""))
-        if start is None:
-            return
-        headers = [(name, value) for name, value in start["headers"]
-                   if name.lower() not in (b"content-length", b"content-encoding")]
-        rewritten = self._inject(bytes(body)) if b"text/html" in dict(start["headers"]).get(
-            b"content-type", b"") else bytes(body)
-        headers.append((b"content-length", str(len(rewritten)).encode()))
-        start["headers"] = headers
-        await send(start)
-        await send({"type": "http.response.body", "body": rewritten})
-
-    def _inject(self, body: bytes) -> bytes:
-        marker = b"</head>"
-        if marker in body:
-            return body.replace(marker, self.tag + marker, 1)
-        # No head to hang it from: put it first, so the app still finds it either way.
-        return self.tag + body
-
-
-async def _collect(app, scope, receive):
-    """Replays the wrapped app's messages; the caller needs them buffered to rewrite them."""
-    messages = []
-
-    async def send(message):
-        messages.append(message)
-
-    await app(scope, receive, send)
-    for message in messages:
-        yield message
 
 
 MINIMUM_NPM = 7  # lockfileVersion 2+; npm older than this cannot read a modern lockfile
@@ -248,8 +147,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="Load the semantic encoder (slower start, needs the model)")
     parser.add_argument("--agent-integrations", help="Private operator integration JSON")
     parser.add_argument("--no-auto-login", action="store_true",
-                        help="Serve the login screen instead of signing in with the owner "
-                             "credential from owner.json")
+                        help="Do not trust loopback clients (trust_local=False): require the "
+                             "login screen and a credential")
     args = parser.parse_args(argv)
 
     directory = (ROOT / args.data_dir).resolve()
@@ -281,19 +180,20 @@ def main(argv: list[str] | None = None) -> int:
         else:
             print(f"Skipping the build: {reason}", flush=True)
 
-    token = "" if args.no_auto_login else owner_token(directory)
-    if token:
-        print("Auto-login is ON: the owner credential is embedded in the page served on "
-              "127.0.0.1, so anything that can load it can read it.\n"
-              "Pass --no-auto-login to be asked for the credential instead.", flush=True)
-    elif not args.no_auto_login:
-        print("No usable owner credential; the login screen will ask for one.", file=sys.stderr)
+    trust_local = not args.no_auto_login
+    if trust_local:
+        print("Auto-login is ON (trust-local): loopback clients on 127.0.0.1 can open a "
+              "session without a token; no credential is embedded in the page.\n"
+              "Pass --no-auto-login to require the login screen.", flush=True)
+    else:
+        print("Auto-login is OFF: the login screen will ask for the owner credential.",
+              flush=True)
 
     # The checkout wins over an installed copy: this is a tool for iterating on the source.
     # sys.path is edited rather than PYTHONPATH because the import has to happen in this
-    # process -- the injection middleware wraps the app object, which a child could not hand
-    # back. An inherited PYTHONPATH is ignored on purpose: one from an unrelated venv puts
-    # its site-packages first and imports a pydantic built for another interpreter.
+    # process -- the serving loop runs here, not in a child. An inherited PYTHONPATH is
+    # ignored on purpose: one from an unrelated venv puts its site-packages first and
+    # imports a pydantic built for another interpreter.
     if str(ROOT) not in sys.path:
         sys.path.insert(0, str(ROOT))
     os.environ.setdefault("HF_HOME", str(directory / "models"))
@@ -308,9 +208,8 @@ def main(argv: list[str] | None = None) -> int:
 
     options = integration_options(args.agent_integrations) if args.agent_integrations else None
     encoder = Gemma() if args.embeddings else None
-    app = create_app(directory, encoder, capability_options=options, enable_ui=True)
-    if token:
-        app = InjectCredential(app, token)
+    app = create_app(directory, encoder, capability_options=options, enable_ui=True,
+                     trust_local=trust_local)
     if not args.no_open:
         webbrowser.open(f"http://127.0.0.1:{args.port}/")
     print(f"Serving http://127.0.0.1:{args.port}/ (Ctrl+C to stop)", flush=True)

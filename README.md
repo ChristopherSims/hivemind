@@ -130,9 +130,14 @@ in this workspace. Initialize your local project, then start the service:
 .\.venv\Scripts\hivemind.exe serve --embeddings --enable-ui --open
 ```
 
-The service listens at `http://127.0.0.1:8765`. Sign in using the token in the private
-`.hivemind-data/owner.json` file. Do not paste that token into source files, URLs, or agent prompts.
-Initialization refuses to overwrite an existing project.
+The service listens at `http://127.0.0.1:8765`. **Local trust is ON by default**: a trusted local
+peer (loopback, or in a container the docker bridge gateway as a single address) can open an admin
+dashboard session without pasting the owner token, so anything that can reach the service on this
+machine is treated as the owner. Use `--no-trust-local` or `HIVEMIND_TRUST_LOCAL=0` to require the
+token from the private `.hivemind-data/owner.json` file; agent and human `/v1` API callers still
+need bearer tokens either way. Do not expose a trust-local server on an untrusted network, and do
+not paste the token into source files, URLs, or agent prompts. Initialization refuses to overwrite
+an existing project.
 
 ### Run it in a container
 
@@ -141,12 +146,14 @@ docker run -d --name hivemind -p 127.0.0.1:8765:8765 -v hivemind-data:/data \
   ghcr.io/christophersims/hivemind:latest
 ```
 
-State lives in the `hivemind-data` volume and the first start initializes it. The same image serves
-the dashboard, the MCP stdio server (`... image mcp`) and MCP over HTTP (`... image mcp-http`); the
-`-embeddings` tag carries `google/embeddinggemma-2` and serves it as its own process
-(`... image embed`). [`docs/containers.md`](docs/containers.md) has the client configuration, the
-embedding wiring and the security position on the HTTP transport. On first boot of an empty
-volume the entrypoint also seeds the demo [example workspace](#example-workspace);
+State lives in the `hivemind-data` volume and the first start initializes it. The image also has
+local trust on by default (the port is published to `127.0.0.1` only; set
+`-e HIVEMIND_TRUST_LOCAL=0` or pass `--no-trust-local` to require the owner token). The same image
+serves the dashboard, the MCP stdio server (`... image mcp`) and MCP over HTTP (`... image
+mcp-http`); the `-embeddings` tag carries `google/embeddinggemma-2` and serves it as its own
+process (`... image embed`). [`docs/containers.md`](docs/containers.md) has the client
+configuration, the embedding wiring and the security position on the HTTP transport. On first boot
+of an empty volume the entrypoint also seeds the demo [example workspace](#example-workspace);
 `HIVEMIND_EXAMPLE=0` turns that off.
 
 ### Fresh installation
@@ -181,16 +188,17 @@ serves it on `http://127.0.0.1:8765` and opens a browser. `--port 8800`, `--no-o
 `--no-build` serves the existing bundle as-is and `--rebuild` forces a build. On a fresh dev store
 it also seeds the demo [example workspace](#example-workspace); set `HIVEMIND_EXAMPLE=0` to skip it.
 
-**Auto-login is on by default.** The script reads the owner credential from
-`<data-dir>/owner.json` and hands it to the page it serves, so the login screen never
-appears. Nothing is stored: same credential, same `Authorization` header, one delivery per
-page load. The tag is a `<meta>` element, not a script, because the app sends
-`script-src 'self'` -- an inline script would be in the DOM and never execute, leaving the
-gate up with no error anywhere. Pass `--no-auto-login` to be asked for the credential.
+**Auto-login is on by default via trust-local.** The script passes `trust_local=True` to the API
+directly: the dashboard opens a normal admin session from `127.0.0.1` with `POST /v1/session`
+and no token, and no credential is embedded in the page. Same session row, owner principal, CSRF
+check and expiry as a token login. Pass `--no-auto-login` (which sets `trust_local=False`) to
+require the login screen and the credential from `<data-dir>/owner.json`.
 
-This means anything that can load that page can read the owner token, which is acceptable
-only because the page is served on `127.0.0.1` by a development script. `hivemind serve`
-does not do this.
+Because the development script serves on `127.0.0.1` only, only local clients reach that trusted
+peer set. Do not bind it or a trust-local `hivemind serve` to a LAN interface. `hivemind serve`
+has the same trust-local default (with `--no-trust-local` / `HIVEMIND_TRUST_LOCAL=0` to opt out);
+see [containers](docs/containers.md#no-login-screen-for-a-local-dashboard) for the security
+boundary.
 
 Do not serve a bundle you did not just build. `hivemind serve --enable-ui` serves whatever
 is in `dashboard/dist`, so a source edit with no `npm run build` serves the previous bundle:

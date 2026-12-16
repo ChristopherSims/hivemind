@@ -29,19 +29,27 @@ docker exec hivemind python -c "import json;print(json.load(open('/data/owner.js
 
 ### No login screen for a local dashboard
 
-Open http://127.0.0.1:8765 and the board appears. No token, no form.
+Open http://127.0.0.1:8765 and the board appears. No token, no form. This works out of the box
+because local trust is **ON by default** in the image, in `hivemind serve`, and in
+`docker-compose.yml`:
 
 ```bash
 docker run -d --name hivemind -p 127.0.0.1:8765:8765 -v hivemind-data:/data \
-  -e HIVEMIND_TRUST_LOCAL=1 \
   ghcr.io/christophersims/hivemind:latest
 ```
 
-`--trust-local` (or `HIVEMIND_TRUST_LOCAL=1`) lets a peer the operator has declared their own open a
-normal session without presenting the token. What it changes is only **how the credential is
-presented**: the session is the same row in the same table, for the same owner principal, with the
-same CSRF check and the same 8-hour expiry. `/v1` stays bearer-only, so agents keep presenting
+`--trust-local` (or `HIVEMIND_TRUST_LOCAL=1`) still works for backwards compatibility and forces
+local trust on. Local trust lets a peer the operator has declared their own open a normal session
+without presenting the token. What it changes is only **how the credential is presented**: the
+session is the same row in the same table, for the same owner principal, with the same CSRF check
+and the same 8-hour expiry. `/v1` stays bearer-only, so agents (and scripts) keep presenting
 credentials -- the humans' convenience does not widen the agents' authority.
+
+**Opting out.** Pass `--no-trust-local` to `hivemind serve`, or set `HIVEMIND_TRUST_LOCAL=0`
+(`false`/`no`/`off` also disable it; `1`/`true`/`yes`/`on` enable it). Precedence: an explicit CLI
+flag wins over the environment variable, which wins over the default (on). An unrecognized
+non-empty `HIVEMIND_TRUST_LOCAL` value is treated as off with a warning. With local trust off, the
+dashboard login screen requires the owner token from `owner.json` inside the container.
 
 **It trusts the publish boundary, so the boundary is the security control.** In a container the
 peer is the docker bridge gateway (172.17.0.1), not 127.0.0.1 -- `docker-proxy` forwards from the
@@ -53,15 +61,18 @@ That means:
 - publish to `127.0.0.1` and nobody but this machine can connect -- so "can reach the port" and "is
   the owner" are the same thing;
 - publish to `0.0.0.0` or a LAN address and **everyone who can reach the port is the owner.** Turn
-  trust off (`HIVEMIND_TRUST_LOCAL=0`) in the same edit, or put an authenticating proxy in front;
+  trust off (`HIVEMIND_TRUST_LOCAL=0` or `--no-trust-local`) in the same edit, or put an
+  authenticating proxy in front;
 - set `HIVEMIND_TRUSTED_NETWORKS` (space or comma separated CIDRs) only when your topology needs an
   address the defaults do not cover.
 
-The server prints a line at startup naming the trusted networks, and logs every session it opens
-this way, so `docker logs hivemind` shows who was handed owner access.
+The server prints a line at startup naming the trusted networks, logs a warning when local trust is
+on while bound to a non-loopback address (including the container's internal `0.0.0.0` bind -- the
+published port is the boundary), and logs every session it opens this way, so
+`docker logs hivemind` shows who was handed owner access.
 
-Off by default in the image and the CLI. On in `docker-compose.yml`, whose port is already pinned to
-127.0.0.1.
+On by default in the image, the CLI (`hivemind serve`), and `docker-compose.yml`, whose port is
+already pinned to 127.0.0.1.
 
 `/data` is owned by uid 10001, so use a named volume. A host bind mount on Linux arrives
 root-owned and the container will fail to write to it.

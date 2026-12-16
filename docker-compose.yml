@@ -19,9 +19,10 @@ services:
       # Point the API at the embedding service when that profile is running; leave empty to keep
       # embeddings off, which is the default because it is the honest default.
       HIVEMIND_EMBEDDING_URL: ${HIVEMIND_EMBEDDING_URL:-}
-      # No login screen: the port below is published to 127.0.0.1 only, so anything that can open a
-      # connection is already at this keyboard, and the API treats that peer as the owner. Set to 0
-      # to require the owner token from /data/owner.json.
+      # No login screen: local trust is ON by default in the image and CLI, and the port below is
+      # published to 127.0.0.1 only, so anything that can open a connection is already at this
+      # keyboard, and the API treats that peer as the owner. Set to 0 to require the owner token
+      # from /data/owner.json (or pass --no-trust-local when overriding the command).
       #
       # This trusts the PUBLISH BOUNDARY. If you change `ports:` to publish on 0.0.0.0 or a LAN
       # address, set this to 0 in the same edit -- otherwise everyone who can reach the port is the

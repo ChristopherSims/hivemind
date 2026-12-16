@@ -1,12 +1,16 @@
-"""The build decision behind scripts/serve_ui.py, tested without node.
+"""The dev-server script `scripts/serve_ui.py`, tested without node or a socket.
 
-The rule that matters: a bundle older than any source file is stale, because serving it
-means serving code nobody just wrote. These tests pin the comparison rather than the
-implementation that performs it.
+Two rules matter here. The bundle-staleness comparison: a bundle older than any source file
+is stale, because serving it means serving code nobody just wrote. And the login-free dev
+loop: the script asks the app for `trust_local=True` (loopback clients open a session with
+no token) and never embeds an owner credential in the served page; `--no-auto-login` turns
+that off so the login screen is shown. `owner.json` still gates startup as the
+"workspace is initialized" check.
 """
-import asyncio
 import importlib.util
 import os
+import sys
+import types
 from pathlib import Path
 
 import pytest
@@ -22,6 +26,9 @@ def module(tmp_path, monkeypatch):
     monkeypatch.setattr(loaded, "DASHBOARD", tmp_path)
     monkeypatch.setattr(loaded, "DIST", tmp_path / "dist")
     monkeypatch.setattr(loaded, "ROOT", tmp_path)
+    # main() inserts ROOT into sys.path; keep that local to the test and restore the list.
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    monkeypatch.setenv("HF_HOME", os.environ.get("HF_HOME", str(tmp_path / "models")))
     return loaded
 
 
@@ -56,7 +63,7 @@ def test_a_stale_asset_is_enough_to_rebuild(module):
     # The bundle as a whole is only as new as its OLDEST artifact: a half-written build must
     # not pass for a complete one.
     write(module.DIST / "index.html", mtime=500)
-    write(module.DIST / "assets" / "index.js", mtime=3_000)
+    write(module.DIST / "assets" / "index.js", mtime=2_000)
     write(module.DASHBOARD / "src" / "main.tsx", mtime=1_000)
     stale, _ = module.needs_build()
     assert stale is True
@@ -98,86 +105,88 @@ def test_missing_npm_is_reported_not_crashed(module, monkeypatch):
     assert module.npm_command("run", "build") is None
 
 
-class Response:
-    """A minimal ASGI app that answers with one body, so the middleware can be driven
-    without a socket."""
+def prepare_main(module, tmp_path, monkeypatch, initialized: bool = True):
+    """Stub the heavy hivemind imports of `main` and record what it passes where."""
+    data_dir = tmp_path / ".hivemind-data"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    if initialized:
+        (data_dir / "owner.json").write_text('{"token": "owner-token"}', encoding="utf-8")
 
-    def __init__(self, body: bytes, content_type: bytes = b"text/html; charset=utf-8"):
-        self.body = body
-        self.content_type = content_type
+    sentinel = object()
+    calls: dict = {}
+    api = types.ModuleType("hivemind.api")
 
-    async def __call__(self, scope, receive, send):
-        await send({"type": "http.response.start", "status": 200, "headers": [
-            (b"content-type", self.content_type),
-            (b"content-length", str(len(self.body)).encode()),
-        ]})
-        await send({"type": "http.response.body", "body": self.body})
+    def create_app(*args, **kwargs):
+        calls["create_app"] = (args, kwargs)
+        return sentinel
 
+    api.create_app = create_app  # type: ignore[attr-defined]
+    indexes = types.ModuleType("hivemind.indexes")
+    indexes.Gemma = lambda: "encoder"  # type: ignore[attr-defined]
+    wiring = types.ModuleType("hivemind.model_wiring")
+    wiring.integration_options = lambda value: {"options": value}  # type: ignore[attr-defined]
+    serving = types.ModuleType("hivemind.serving")
 
-def drive(app, path: str = "/") -> tuple[dict, bytes]:
-    sent: list[dict] = []
+    def serve(app, **kwargs):
+        calls["serve"] = (app, kwargs)
 
-    async def receive():
-        return {"type": "http.request", "body": b"", "more_body": False}
+    serving.serve = serve  # type: ignore[attr-defined]
+    for name, fake in (("hivemind.api", api), ("hivemind.indexes", indexes),
+                       ("hivemind.model_wiring", wiring), ("hivemind.serving", serving)):
+        monkeypatch.setitem(sys.modules, name, fake)
 
-    async def send(message):
-        sent.append(message)
-
-    asyncio.run(app({"type": "http", "path": path, "method": "GET", "headers": []},
-                    receive, send))
-    start = next(message for message in sent if message["type"] == "http.response.start")
-    body = b"".join(message.get("body", b"") for message in sent
-                    if message["type"] == "http.response.body")
-    return start, body
-
-
-def test_the_credential_is_injected_into_the_shell(module):
-    page = b"<!doctype html><html><head><title>Hivemind</title></head><body></body></html>"
-    start, body = drive(module.InjectCredential(Response(page), "owner-token-value"))
-    assert b'<meta name="hivemind-bootstrap-credential" content="owner-token-value">' in body
-    assert body.index(b"hivemind-bootstrap-credential") < body.index(b"</head>")
-    # No script: the app sends `script-src 'self'`, so an inline one would never execute and
-    # the gate would simply stay -- a silent failure.
-    assert b"<script" not in body
-    # The length the browser is told must be the length it receives, or the page truncates.
-    assert dict(start["headers"])[b"content-length"] == str(len(body)).encode()
-    assert dict(start["headers"])[b"content-type"].startswith(b"text/html")
+    seeded: list[Path] = []
+    monkeypatch.setattr(module, "seed_example_workspace", lambda directory: seeded.append(directory))
+    return data_dir, sentinel, calls, seeded
 
 
-def test_json_and_other_paths_are_passed_through(module):
-    payload = b'{"csrf_token": "not-a-page"}'
-    app = module.InjectCredential(Response(payload, b"application/json"), "owner-token-value")
-    for path in ("/v1/session", "/", "/projects/proj-1/workfloor",
-                 "/v1/projects/proj-1/workfloor-messages"):
-        start, body = drive(app, path)
-        assert body == payload
-        assert dict(start["headers"])[b"content-length"] == str(len(payload)).encode()
+def test_default_uses_trust_local_and_never_wraps_the_app(module, tmp_path, monkeypatch, capsys):
+    data_dir, sentinel, calls, seeded = prepare_main(module, tmp_path, monkeypatch)
+
+    assert module.main(["--no-open", "--no-build", "--port", "8793"]) == 0
+
+    args, kwargs = calls["create_app"]
+    assert args[0] == data_dir
+    assert args[1] is None
+    assert kwargs["enable_ui"] is True
+    assert kwargs["trust_local"] is True
+    # The served app is exactly what create_app returned: no injection middleware in front.
+    app, serve_kwargs = calls["serve"]
+    assert app is sentinel
+    assert serve_kwargs == {"host": "127.0.0.1", "port": 8793, "log_level": "info"}
+    assert seeded == [data_dir]
+    out = capsys.readouterr().out
+    assert "trust-local" in out
+    assert "no credential is embedded in the page" in out
+    assert "--no-auto-login" in out
 
 
-def test_the_credential_is_injected_into_every_shell_deep_link(module):
-    # A reload or bookmark on a project view boots the SPA shell at that path; the dev
-    # auto-login must be present there too, not only on "/" and the standalone Workfloor.
-    page = b"<!doctype html><html><head><title>Hivemind</title></head><body></body></html>"
-    app = module.InjectCredential(Response(page), "owner-token-value")
-    for path in ("/", "/projects/proj-1/board", "/projects/proj-1/workfloor",
-                 "/projects/proj-1/agents/agent-1", "/projects/proj-1/runs/run-1",
-                 "/workfloor/proj-1"):
-        _, body = drive(app, path)
-        assert b'<meta name="hivemind-bootstrap-credential" content="owner-token-value">' in body, path
-    for path in ("/docs", "/openapi.json", "/assets/main-abc123.js"):
-        _, body = drive(app, path)
-        assert b"hivemind-bootstrap-credential" not in body, path
+def test_no_auto_login_turns_trust_local_off(module, tmp_path, monkeypatch, capsys):
+    _, _, calls, _ = prepare_main(module, tmp_path, monkeypatch)
+
+    assert module.main(["--no-open", "--no-build", "--no-auto-login"]) == 0
+
+    assert calls["create_app"][1]["trust_local"] is False
+    out = capsys.readouterr().out
+    assert "Auto-login is OFF" in out
+    assert "login screen" in out
 
 
-def test_the_credential_cannot_escape_its_attribute(module):
-    # The value comes from a local file, but a quote or a bracket in it must not be able to
-    # end the attribute and become markup.
-    page = b"<html><head></head></html>"
-    _, body = drive(module.InjectCredential(Response(page), 'a"b<c>d&e'))
-    assert b'content="a&quot;b&lt;c&gt;d&amp;e"' in body
-    assert b'a"b<c>' not in body
+def test_missing_owner_json_still_blocks_startup(module, tmp_path, monkeypatch, capsys):
+    # owner.json is the "workspace is initialized" guard, independent of how login works.
+    _, _, calls, seeded = prepare_main(module, tmp_path, monkeypatch, initialized=False)
+
+    assert module.main(["--no-open", "--no-build"]) == 2
+
+    assert "create_app" not in calls
+    assert "serve" not in calls
+    assert seeded == []
+    assert "init" in capsys.readouterr().err
 
 
-def test_a_page_without_a_head_still_gets_the_credential(module):
-    _, body = drive(module.InjectCredential(Response(b"<html><body>x</body></html>"), "t"))
-    assert body.startswith(b"<meta name=")
+def test_script_contains_no_meta_credential_injection(module):
+    source = SCRIPT.read_text(encoding="utf-8")
+    for needle in ("InjectCredential", "hivemind-bootstrap-credential",
+                   "__HIVEMIND_BOOTSTRAP_TOKEN__", "owner_token", "BOOTSTRAP_META",
+                   "BOOTSTRAP_GLOBAL", "_collect"):
+        assert needle not in source, needle
