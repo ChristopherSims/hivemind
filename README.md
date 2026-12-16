@@ -1,11 +1,13 @@
 # Hivemind
 
-![Hivemind: connected white agent nodes around a gold Nexus, on a green code-rain background](docs/assets/hivemind-banner.png)
+<p align="center"><img src="docs/assets/hivemind-banner.png" alt="Hivemind: connected white agent nodes around a gold Nexus, on a green code-rain background"></p>
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-gold?style=flat-square)](LICENSE)
-[![Version](https://img.shields.io/badge/version-0.1.2-orange?style=flat-square)](VERSION)
-[![Python: 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776AB?style=flat-square&logo=python&logoColor=white)](pyproject.toml)
-[![Agent integrations](https://img.shields.io/badge/Agents-Factory%20%7C%20Oh%20my%20Pi-22c55e?style=flat-square)](docs/adapters.md)
+<p align="center">
+<a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-gold?style=flat-square" alt="License: MIT"></a>
+<a href="VERSION"><img src="https://img.shields.io/badge/version-0.1.2-orange?style=flat-square" alt="Version"></a>
+<a href="pyproject.toml"><img src="https://img.shields.io/badge/Python-3.12%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python: 3.12+"></a>
+<a href="docs/adapters.md"><img src="https://img.shields.io/badge/Agents-Factory%20%7C%20Oh%20my%20Pi-22c55e?style=flat-square" alt="Agent integrations"></a>
+</p>
 
 **Coordinated agents. Shared memory. Governed execution.**
 
@@ -221,15 +223,15 @@ is typed, and the last workspace in a data directory cannot be deleted (the API 
 
 ### Workfloor
 
-![Hivemind Workfloor in the Neon theme: the seeded Example workspace as a neon night floor with four rooms -- Build 3, Coordination 2, Review 3 and Research 4 -- each holding pixel people at desks with speech bubbles and two-row nameplates showing role, a progress bar or state label, and on-task time, above a comms history bar and a dock composer with + attachment and @ mention controls](docs/assets/workfloor-neon.png)
+<p align="center"><img src="docs/assets/workfloor-neon.png" alt="Hivemind Workfloor in the Neon theme: the seeded Example workspace as a neon night floor with four rooms -- Build 3, Coordination 2, Review 3 and Research 4 -- each holding pixel people at desks with speech bubbles and two-row nameplates showing role, a progress bar or state label, and on-task time, above a comms history bar and a dock composer with + attachment and @ mention controls"></p>
 
-*The Workfloor in the Neon theme (standalone view), showing the seeded Example workspace grouped
+<p align="center"><em>The Workfloor in the Neon theme (standalone view), showing the seeded Example workspace grouped
 into Build, Coordination, Review and Research: state counts read working 4, attention 2, idle 2,
 offline 2, unknown 2. Each station's two-row nameplate shows the status square, agent name and
-two-word role, then a self-reported progress bar or state label (`PROGRESS UNKNOWN`, `ATTENTION`,
-`IDLE`, `OFFLINE`, `UNKNOWN`) plus `ON TASK` elapsed time when known; below the state key sit the
-scrollable comms history bar and the persistent dock composer with its `+` attachment control and
-`@` mention field.*
+two-word role, then a self-reported progress bar or state label (<code>PROGRESS UNKNOWN</code>, <code>ATTENTION</code>,
+<code>IDLE</code>, <code>OFFLINE</code>, <code>UNKNOWN</code>) plus <code>ON TASK</code> elapsed time when known; below the state key sit the
+scrollable comms history bar and the persistent dock composer with its <code>+</code> attachment control and
+<code>@</code> mention field.</em></p>
 
 **Workfloor** (`/projects/{id}/workfloor`) is a dashboard tab that turns the existing studio
 projection into a live Neon night floor of rooms and pixel stations. Each agent's state is
@@ -279,32 +281,32 @@ or sidebar, refreshing every few seconds. The dashboard top bar carries a **Work
 that opens this full view in the same tab; in the full view the HUD top bar shows **Overview**,
 which returns to the main dashboard overview (`/projects/{id}/board`).
 
-![Workfloor message send: the persistent dock composer with an @Jae mention chip and an attached image, SEND, and the flying YOU -> JAE packet tracked by the camera before it lands as a bubble above Jae's station with the new YOU -> JAE comms line](docs/assets/workfloor-message-send.gif)
+<p align="center"><img src="docs/assets/workfloor-message-send.gif" alt="Workfloor message send: the persistent dock composer with an @Jae mention chip and an attached image, SEND, and the flying YOU -> JAE packet tracked by the camera before it lands as a bubble above Jae's station with the new YOU -> JAE comms line"></p>
 
-*Sending from the bottom dock composer: focus the composer, type `@` to pick an agent mention,
-attach a small image with `+`, press SEND, and the message packet flies from the send button
+<p align="center"><em>Sending from the bottom dock composer: focus the composer, type <code>@</code> to pick an agent mention,
+attach a small image with <code>+</code>, press SEND, and the message packet flies from the send button
 to the target station. The camera follows the in-flight packet, then settles where the
-`YOU -> <NAME>` bubble lands and the comms dock line updates.*
+<code>YOU -> &lt;NAME></code> bubble lands and the comms dock line updates.</em></p>
 
-![Workfloor agent-to-agent message: the whole Workfloor window, the NEXUS -> BRAM courier packet flying between the Nexus and Bram stations while the camera follows it, then landing as a FROM NEXUS bubble above Bram's station and the new NEXUS -> BRAM comms line in the dock](docs/assets/workfloor-agent-message.gif)
+<p align="center"><img src="docs/assets/workfloor-agent-message.gif" alt="Workfloor agent-to-agent message: the whole Workfloor window, the NEXUS -> BRAM courier packet flying between the Nexus and Bram stations while the camera follows it, then landing as a FROM NEXUS bubble above Bram's station and the new NEXUS -> BRAM comms line in the dock"></p>
 
-*An agent-to-agent message (a real durable `POST /v1/messages` envelope from Nexus to Bram
-picked up by the Workfloor feed): a `NEXUS -> BRAM` courier packet flies between the two
-stations while the camera tracks it in flight. It lands as an incoming `FROM NEXUS` bubble
+<p align="center"><em>An agent-to-agent message (a real durable <code>POST /v1/messages</code> envelope from Nexus to Bram
+picked up by the Workfloor feed): a <code>NEXUS -> BRAM</code> courier packet flies between the two
+stations while the camera tracks it in flight. It lands as an incoming <code>FROM NEXUS</code> bubble
 above Bram's station and flashes the receiver, then the camera eases back out as the page
-scrolls to the comms dock, where the new `NEXUS -> BRAM` line is appended.*
+scrolls to the comms dock, where the new <code>NEXUS -> BRAM</code> line is appended.</em></p>
 
-![Workfloor demo visitor added: the whole Workfloor window, then the camera zooming into Nova's new station in Build while its spawn animation plays](docs/assets/workfloor-agent-added.gif)
+<p align="center"><img src="docs/assets/workfloor-agent-added.gif" alt="Workfloor demo visitor added: the whole Workfloor window, then the camera zooming into Nova's new station in Build while its spawn animation plays"></p>
 
-*The example workspace's looping demo visitor being added (Nova in Build): the capture starts on
+<p align="center"><em>The example workspace's looping demo visitor being added (Nova in Build): the capture starts on
 the whole Workfloor window, zooms into the new station while its spawn animation plays, then
-eases back out to the floor.*
+eases back out to the floor.</em></p>
 
-![Workfloor demo visitor deleted: the whole Workfloor window, then the camera zooming into Nova's ghost station in Build while its despawn animation plays and the station disappears](docs/assets/workfloor-agent-deleted.gif)
+<p align="center"><img src="docs/assets/workfloor-agent-deleted.gif" alt="Workfloor demo visitor deleted: the whole Workfloor window, then the camera zooming into Nova's ghost station in Build while its despawn animation plays and the station disappears"></p>
 
-*The same demo visitor being deleted: the camera zooms in from the whole Workfloor window as the
+<p align="center"><em>The same demo visitor being deleted: the camera zooms in from the whole Workfloor window as the
 ghost station plays its despawn animation, holds on the empty slot once it is gone, then eases
-back out to the floor.*
+back out to the floor.</em></p>
 
 ### Example workspace
 
