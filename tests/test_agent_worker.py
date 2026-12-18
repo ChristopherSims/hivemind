@@ -303,6 +303,80 @@ def test_runtime_failure_and_exception_are_reported_not_swallowed():
     assert crashed.checkpoints[-1]["summary"] == "Runtime adapter raised RuntimeError"
 
 
+def report_sample():
+    return {
+        "commit_sha": "0123456789abcdef0123456789abcdef01234567",
+        "changed_files": ["src/export.py", "tests/test_export.py"],
+        "checks": [
+            {"name": "unit", "status": "passed", "exit_code": 0},
+            {"name": "lint", "status": "skipped"},
+        ],
+        "risks": ["Integration suite was not run"],
+        "blockers": [],
+    }
+
+
+def test_worker_forwards_optional_report_and_preserves_evidence_refs():
+    client = FakeClient(tasks=[make_task()], claims=[make_claim()])
+    refs = [{"kind": "board_post", "id": "post-1"}]
+    runtime = SyntheticRuntime(result={
+        "status": "completed", "summary": "Export implemented", "progress": 100,
+        "evidence_refs": refs, "report": report_sample(),
+    })
+    outcome = worker(client, runtime).tick()
+    assert outcome["status"] == "completed"
+    assert client.checkpoints[-1]["status"] == "completed"
+    assert client.checkpoints[-1]["report"] == report_sample()
+    assert client.checkpoints[-1]["evidence_refs"] == refs
+
+
+def test_worker_report_accepts_normalized_paths_and_minimal_shape():
+    client = FakeClient(tasks=[make_task()], claims=[make_claim()])
+    runtime = SyntheticRuntime(result={
+        "status": "completed", "summary": "Export implemented", "progress": 100,
+        "report": {"commit_sha": "abcdef1", "changed_files": ["src\\nested\\export.py"]},
+    })
+    worker(client, runtime).tick()
+    assert client.checkpoints[-1]["report"] == {
+        "commit_sha": "abcdef1", "changed_files": ["src/nested/export.py"],
+        "checks": [], "risks": [], "blockers": [],
+    }
+
+
+def test_worker_without_report_keeps_existing_checkpoint_shape():
+    client = FakeClient(tasks=[make_task()], claims=[make_claim()])
+    refs = [{"kind": "board_post", "id": "post-1"}]
+    runtime = SyntheticRuntime(result={
+        "status": "completed", "summary": "Export implemented", "progress": 100,
+        "evidence_refs": refs,
+    })
+    outcome = worker(client, runtime).tick()
+    assert outcome["status"] == "completed"
+    assert "report" not in client.checkpoints[-1]
+    assert client.checkpoints[-1]["evidence_refs"] == refs
+
+
+def test_invalid_report_fails_clearly_instead_of_silently_succeeding():
+    for invalid in (
+        {"commit_sha": "not-a-sha"},
+        {"checks": [{"name": "unit", "status": "passed", "command": "pytest -q"}]},
+        {"token": "secret"},
+        "not-a-report",
+    ):
+        client = FakeClient(tasks=[make_task()], claims=[make_claim()])
+        runtime = SyntheticRuntime(result={
+            "status": "completed", "summary": "Export implemented", "progress": 100,
+            "report": invalid,
+        })
+        outcome = worker(client, runtime).tick()
+        assert outcome["status"] == "failed"
+        assert client.tasks["task-1"]["status"] == "failed"
+        assert client.checkpoints[-1]["status"] == "failed"
+        assert client.checkpoints[-1]["summary"] == "Runtime adapter returned an invalid report"
+        assert "report" not in client.checkpoints[-1]
+        assert "secret" not in json.dumps(client.checkpoints)
+
+
 def test_cooperative_stop_pauses_and_run_is_bounded():
     client = FakeClient(tasks=[make_task()], claims=[make_claim()])
 
@@ -385,6 +459,7 @@ class LocalClient:
 
     def __init__(self, world, token):
         self.world, self.token, self.queue, self.starts = world, token, [], []
+        self.verifications = []
 
     def assign(self, task, claim=None):
         detail = self.world.call("GET", f"tasks/{task['id']}", token=self.token)
@@ -408,6 +483,11 @@ class LocalClient:
     def checkpoint_task(self, task_id, checkpoint, key=None):
         return self.world.call("POST", f"tasks/{task_id}:checkpoint", checkpoint,
                                token=self.token, key=key)
+
+    def submit_verification(self, body, key=None):
+        submitted = self.world.call("POST", "verifications", body, token=self.token, key=key)
+        self.verifications.append(submitted)
+        return submitted
 
     def notifications(self, agent_id, project_id):
         return self.world.call("GET", f"agents/{agent_id}/notifications?project_id={project_id}",
@@ -455,6 +535,30 @@ def test_worker_completes_a_real_service_task(world):
     assert detail["status"] == "completed" and detail["execution"]["progress"] == 100
     assert world.call("GET", f"runs/{run['id']}", token=token)["task_id"] is None
     assert runtime.calls[0]["context"]["should_stop"]() is False
+
+
+def test_worker_report_is_stored_without_marking_the_task_verified(world):
+    agent, token, run, claim, task = real_task_setup(world, "report")
+    client = LocalClient(world, token)
+    client.assign(task, claim)
+    runtime = SyntheticRuntime(result={
+        "status": "completed", "summary": "Export implemented", "progress": 100,
+        "report": report_sample(),
+    })
+    handle = AgentWorker(client, world.project, agent["id"], run["id"], runtime,
+                         enabled=True, submit_verification=True)
+    outcome = handle.tick()
+    assert outcome["status"] == "completed"
+    detail = world.call("GET", f"tasks/{task['id']}", token=token)
+    assert detail["execution"]["checkpoint"]["report"] == report_sample()
+    assert detail.get("verified") is not True
+    assert detail.get("independently_verified") is not True
+    submitted = client.verifications[0]
+    assert submitted["status"] == "pending"
+    assert submitted["reported"]["trust"] == "self_reported"
+    assert submitted["reported"]["objective"] is False
+    assert submitted["independently_verified"] is False
+    assert "report" not in submitted["reported"]
 
 
 def test_worker_recovers_the_same_run_after_a_cooperative_stop(world):

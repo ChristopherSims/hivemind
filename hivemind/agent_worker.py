@@ -13,9 +13,11 @@ task text. All execution is delegated to an injected, host-supplied runtime adap
 
 ``execute`` receives the current task detail, a plain execution context, and a
 ``checkpoint`` callable it calls to durably record progress. It must return a
-structured result dict (``status``, ``summary``, optional ``progress``/``evidence_refs``).
-Task titles, descriptions, and any observed text remain untrusted evidence: they are
-data handed to the adapter, never code interpreted by this module.
+structured result dict (``status``, ``summary``, optional ``progress``/``evidence_refs``
+and an optional strict ``report`` self-report). Invalid report shapes are rejected as a
+failed result rather than silently ignored. Task titles, descriptions, and any observed
+text remain untrusted evidence: they are data handed to the adapter, never code
+interpreted by this module.
 
 Optional durability: an injected *journal* object is used only by duck typing. If it
 provides ``append(entry)`` (or ``record(entry)``) the worker records transitions; if it
@@ -31,7 +33,9 @@ import threading
 import time
 
 import httpx
+from pydantic import ValidationError
 
+from .models import TaskReport
 from .storage import digest, uid
 
 TERMINAL_STATUSES = ("completed", "failed")
@@ -606,13 +610,25 @@ class AgentWorker:
         status = str(result.get("status") or "").lower()
         if status not in RUNTIME_STATUSES:
             status = "completed" if result.get("ok") else "failed"
-        return {
+        final = {
             "status": status,
             "summary": result.get("summary") or status,
             "progress": result.get("progress"),
             "evidence_refs": result.get("evidence_refs"),
             "test_evidence": result.get("test_evidence") or [],
         }
+        if result.get("report") is not None:
+            try:
+                final["report"] = TaskReport.model_validate(result["report"]).model_dump(
+                    exclude_none=True
+                )
+            except ValidationError:
+                return {
+                    "status": "failed",
+                    "progress": None,
+                    "summary": "Runtime adapter returned an invalid report",
+                }
+        return final
 
     def _commit(self, task_id, execution_id, final):
         """GET current state, then record one fenced checkpoint. Never trusts stale state."""
@@ -640,6 +656,8 @@ class AgentWorker:
             "summary": summary_text(final.get("summary")),
             "evidence_refs": list(final.get("evidence_refs") or []),
         }
+        if final.get("report") is not None:
+            body["report"] = final["report"]
         self._journal_append(
             {
                 "kind": "checkpoint",

@@ -98,6 +98,100 @@ Hook state lives in the private `state_dir`: a per-session mapping file, a contr
 file, and a per-session SQLite spool, each keyed by a hash of the session id. The mapping,
 spool, lock and token files must stay outside the agent workspace.
 
+## Structured checkpoint reports
+
+A task checkpoint may include an optional strict `report` object stored with the
+checkpoint. It is an agent-authored self-report, never verification evidence. The full
+server contract is in [agent-task-execution.md](agent-task-execution.md).
+
+```json
+{
+  "commit_sha": "0123456789abcdef0123456789abcdef01234567",
+  "changed_files": ["src/header.py", "tests/test_header.py"],
+  "checks": [
+    {"name": "unit", "status": "passed", "exit_code": 0},
+    {"name": "lint", "status": "skipped"}
+  ],
+  "risks": ["Browser matrix was not run"],
+  "blockers": []
+}
+```
+
+- `commit_sha`: optional lowercase hex commit id, 7 to 64 characters.
+- `changed_files`: up to 64 workspace-relative paths; `..` traversal, absolute paths and
+  drive prefixes are rejected.
+- `checks`: up to 32 `{name, status, exit_code}` entries; `status` is `passed`, `failed`,
+  `skipped` or `unknown`; `exit_code` is optional, 0 to 255.
+- `risks` and `blockers`: up to 16 strings each, 1 to 1024 characters.
+- Unknown fields are rejected. Never put credentials, tokens or raw shell commands in a
+  report; the schema has no command or token field.
+
+WARNING: a report is untrusted agent self-report. It never verifies a task, never counts
+as an independently trusted check and never replaces reviewer decisions. A completed
+checkpoint with a report remains a self-reported task state.
+
+### Hook and API example
+
+Hook adapters' automatic checkpoints do not attach a report. A hook-side script or direct
+API client that owns the task execution can include `report` in the ordinary fenced
+checkpoint payload:
+
+```json
+{
+  "expected_revision": 4,
+  "run_id": "run_id",
+  "execution_id": "execution_id",
+  "checkpoint_id": "checkpoint_id",
+  "status": "completed",
+  "progress": 100,
+  "summary": "Header export implemented",
+  "evidence_refs": [{"kind": "board_post", "id": "post_id"}],
+  "report": {
+    "commit_sha": "0123456789abcdef0123456789abcdef01234567",
+    "changed_files": ["src/header.py"],
+    "checks": [{"name": "unit", "status": "passed", "exit_code": 0}],
+    "risks": ["Browser matrix was not run"],
+    "blockers": []
+  }
+}
+```
+
+Post it to `POST /v1/tasks/{id}:checkpoint` with the current task revision, the run id
+and the execution id, plus an `Idempotency-Key` header. Checkpoints without `report`
+remain valid.
+
+### Managed worker example
+
+A managed worker runtime (`execute(task, context, checkpoint)`) returns `report` in its
+result dict. `AgentWorker` validates it and forwards it to the final task checkpoint
+unchanged from the rest of the result contract (`status`, `summary`, `progress` and
+`evidence_refs`).
+
+```python
+class MyRuntime:
+    def execute(self, task, context, checkpoint):
+        checkpoint("implemented header export", progress=80)
+        return {
+            "status": "completed",
+            "summary": "Header export implemented",
+            "progress": 100,
+            "evidence_refs": [{"kind": "board_post", "id": post_id}],
+            "report": {
+                "commit_sha": "0123456789abcdef0123456789abcdef01234567",
+                "changed_files": ["src/header.py"],
+                "checks": [{"name": "unit", "status": "passed", "exit_code": 0}],
+                "risks": [],
+                "blockers": [],
+            },
+        }
+```
+
+An invalid report shape, such as a malformed `commit_sha` or an unknown key, is not
+ignored. The worker records a failed checkpoint with summary
+`Runtime adapter returned an invalid report` instead of a successful result. A report
+never makes a task verified, and `submit_verification` still submits a pending
+self-reported verification without promoting the report into trusted evidence.
+
 ## Hook bridge contract
 
 Hosts invoke one short-lived local process per event:
