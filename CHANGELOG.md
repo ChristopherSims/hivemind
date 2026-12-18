@@ -52,6 +52,20 @@ describes the request/response contract, not this release.
   `tests/test_standup.py`, and Playwright harness/app specs for the three views cover
   auth, validation, idempotency, revisions, images, move/delete, geometry and overflow.
 
+### Changed
+
+- **Android client rewritten in Kotlin + Jetpack Compose with native tab surfaces.**
+  `android/app` replaces the Java `build.py` toolchain: the connect screen and pairing QR
+  scanner (CameraX + ZXing) plus native tabs after pairing -- Dashboard (WebView), Chat
+  (Workfloor feed and operator composer) and Agents (one showcase card per agent from
+  `agent-studio` with an honest presence/task/progress/capture readout and a Message
+  action). Native API calls use the paired session cookie, CSRF token and the saved server
+  pin. Pure-JVM tests cover server validation, certificate pinning, pairing payloads, chat
+  merge/labels and agent display rules; instrumentation tests cover the connect screen, tab
+  shell, chat and agents tabs. Build with `./gradlew copyPreviewApk` (platform 37.1,
+  build-tools 36.0.0, JDK 17+); the preview signing key and update path are unchanged.
+  The preview APK is now versionCode 6 / 0.1.5.
+
 ## [0.1.5] - 2026-12-16
 
 The mobile and shared-workspace release: Android private-IP HTTPS without a CA, default Compose

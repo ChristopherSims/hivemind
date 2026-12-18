@@ -32,6 +32,28 @@ android {
 
     // Ship the existing android/Apache-2.0.txt as assets/zxing-LICENSE.txt (ZXing attribution).
     sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/assets").get().asFile)
+
+    signingConfigs {
+        create("preview") {
+            val key = File(System.getProperty("user.home"), ".android/hivemind-preview.p12")
+            val passFile = File(System.getProperty("user.home"), ".android/hivemind-preview.pass")
+            require(key.exists() && passFile.exists()) {
+                "Missing preview keystore or passphrase in ${key.parentFile}"
+            }
+            storeFile = key
+            storeType = "PKCS12"
+            storePassword = passFile.readText().trim()
+            keyAlias = "preview"
+            keyPassword = passFile.readText().trim()
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("preview")
+        }
+    }
 }
 
 val copyZxingLicense = tasks.register<Copy>("copyZxingLicense") {

@@ -62,6 +62,10 @@ Core principles:
     `ChatFileLink.tsx`, `ChatMedia.tsx`, `api.ts`.
   - `tests/` -- Playwright specs; `tests/harness/` -- isolated Vite harness pages with
     route stubs (`workfloor-harness.tsx`, `workfloor-chat-harness.tsx`).
+- `android/` -- Kotlin + Jetpack Compose Android client (Gradle module in `android/app`):
+  connect/pairing screens, WebView dashboard, native Chat and Agents tabs, pinned native
+  API client. From `android/`: `./gradlew testDebugUnitTest connectedDebugAndroidTest`;
+  build the signed preview APK with `./gradlew copyPreviewApk`.
 - `tests/` -- pytest suite (offline; `conftest.py` provides `World` fixture + git identity).
 - `scripts/` -- `serve_ui.py` (dev dashboard server), `export_schemas.py`, provisioning
   and live integration helpers.

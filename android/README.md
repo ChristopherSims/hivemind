@@ -1,8 +1,8 @@
 # Hivemind for Android
 
 [Download the preview APK](hivemind.apk) for Android 11 or newer. The app displays
-the dashboard served by your Docker host in Android System WebView. Keep WebView
-updated. The server supplies the UI, projects, Workfloor and chat. No workspace
+the dashboard served by your Docker host in Android System WebView and adds native
+Chat and Agents tabs. Keep WebView updated. The server supplies the UI, projects, Workfloor and chat. No workspace
 or login credential is bundled. You need a live connection.
 
 ## Start the server
@@ -63,18 +63,48 @@ confirming a deliberate key replacement, clear Hivemind's app storage in
 Android Settings to reset all saved keys and sessions. For connection errors,
 check the host IP, Wi-Fi isolation, device clock and firewall.
 
+## App surfaces
+
+The app is a Kotlin + Jetpack Compose client. After pairing it opens three tabs
+(a navigation rail on tablets, a bottom bar on phones) with a project picker:
+
+- **Dashboard** - the server-supplied dashboard in a WebView with the same URL
+  allow-list and public-key pinning as before.
+- **Chat** - native Workfloor chat feed (3 second polling) with Floor or
+  per-agent targeting and an operator composer.
+- **Agents** - one showcase card per agent from `agent-studio`: presence, role,
+  current task, self-reported progress (`Progress unknown` when absent), activity,
+  capture health and runtime binding; tap a card to message that agent in Chat.
+
+Native API calls use the paired session cookie, a CSRF token from `GET /v1/session`
+and the saved server public-key pin.
+
 ## Build and verify
 
-The build uses ZXing Core 3.5.3 under the [Apache 2.0 license](Apache-2.0.txt).
-It downloads the checksum-pinned decoder once into the Android SDK directory.
+The app is built with Gradle (wrapper included: Gradle 9.9.4, AGP 9.5.3, Compose
+compiler 2.4.21) and uses ZXing Core 3.5.4 under the [Apache 2.0 license](Apache-2.0.txt).
 
-Set `ANDROID_HOME` to the Android SDK with platform 35 and Build Tools 35.0.0.
-Put a JDK (tested with 25) on PATH. Run `python android/build.py` from the repo
-root. It runs the Java validation tests, builds the APK and checks the signature.
-The first build generates a local preview key and passphrase in
-`~/.android/hivemind-preview.{p12,pass}`. Keep both private and backed up.
-Android updates require the original signing key. A different signer requires
-uninstalling the installed copy first. Increment versionCode for releases.
+Set `ANDROID_HOME` to an Android SDK with platform `android-37.1` (install with
+`sdkmanager "platforms;android-37.1"`) and build tools 36.0.0 or newer. Put a
+JDK 17+ (tested with 25) on PATH. From `android/` run:
+
+    ./gradlew testDebugUnitTest connectedDebugAndroidTest
+    ./gradlew copyPreviewApk
+
+`copyPreviewApk` signs the release APK with `~/.android/hivemind-preview.p12`
+(passphrase in `~/.android/hivemind-preview.pass`) and writes `android/hivemind.apk`.
+Keep both files private and backed up. Android updates require the original
+signing key; a different signer requires uninstalling the installed copy first.
+If the key files are missing, create them once:
+
+    python -c "import pathlib,secrets; pathlib.Path.home().joinpath('.android/hivemind-preview.pass').write_text(secrets.token_urlsafe(32))"
+    keytool -genkeypair -keystore ~/.android/hivemind-preview.p12 -storetype PKCS12 -storepass:file ~/.android/hivemind-preview.pass -alias preview -keyalg RSA -keysize 3072 -validity 10000 -dname "CN=Hivemind Android Preview"
+
+Connected tests need a device or emulator; the development showcase AVD is
+`Hivemind_Tablet_API_37` (2560x1600, 250 dpi, about 12.1 inches, landscape).
+
+Preview 0.1.5 APK SHA-256
+`fd2b6376facf5bd45e7e832394011eccc218925560459dce854d91047400d601`.
 
 Preview 0.1.4 APK SHA-256
 `2e891c7397bbca061b633356a6f369ed53236b0f48eaceaf719ee69df25d7d41`.
