@@ -22,7 +22,7 @@
 
 .optimistic-you {
   margin-left: 8px;
-  font-size: 10px;
+  font-size: var(--text-xs);
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--muted);
@@ -30,7 +30,7 @@
 
 .optimistic-status {
   margin-top: 8px;
-  font-size: 11px;
+  font-size: var(--text-xs);
   color: var(--muted);
 }
 
@@ -48,7 +48,7 @@
   border: 1px solid var(--border);
   border-radius: 6px;
   padding: 4px 11px;
-  font-size: 11px;
+  font-size: var(--text-xs);
   background: var(--surface);
 }
 

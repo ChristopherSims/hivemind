@@ -10,7 +10,7 @@
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--surface);
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 .board-unread-toolbar .board-unread-count {
   font-weight: 650;
@@ -21,15 +21,15 @@
 .board-unread-toolbar .board-unread-count[data-complete="unknown"] { color: var(--muted); }
 .board-unread-toolbar .board-unread-note {
   color: var(--muted);
-  font-size: 10px;
+  font-size: var(--text-xs);
   line-height: 1.4;
 }
 .board-unread-toolbar .board-unread-error {
   color: var(--danger);
-  font-size: 10px;
+  font-size: var(--text-xs);
 }
 .board-unread-toolbar button {
-  font-size: 11px;
+  font-size: var(--text-xs);
   border: 1px solid var(--border);
   padding: 5px 9px;
   background: var(--raised);
@@ -49,7 +49,7 @@
   border-radius: 999px;
   background: var(--info-surface);
   color: var(--info);
-  font-size: 10px;
+  font-size: var(--text-xs);
   font-weight: 650;
   font-variant-numeric: tabular-nums;
   line-height: 1;
@@ -58,7 +58,7 @@
 
 /* Per-post marker: read posts are quiet, unread posts invite one explicit act. */
 .board-post-read-control {
-  font-size: 10px;
+  font-size: var(--text-xs);
   border: 1px solid transparent;
   padding: 2px 6px;
   background: none;

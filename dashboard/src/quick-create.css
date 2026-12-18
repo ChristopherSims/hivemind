@@ -4,15 +4,15 @@
 .qc form, .qc[data-open="true"] { min-width: 0; }
 
 .qc-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.qc-head h3 { margin: 0; font-size: 14px; font-weight: var(--font-weight-title); }
+.qc-head h3 { margin: 0; font-size: var(--text-base); font-weight: var(--font-weight-title); }
 .qc-close { display: inline-flex; align-items: center; justify-content: center;
   width: 28px; height: 28px; border: 1px solid var(--border); border-radius: var(--radius-control);
   background: var(--surface); color: var(--muted); cursor: pointer; }
 .qc-close:hover { color: var(--text); border-color: var(--border-strong); }
 
-.qc-note { margin: 0; font-size: 11px; line-height: 1.5; color: var(--muted); max-width: 66ch; }
+.qc-note { margin: 0; font-size: var(--text-xs); line-height: 1.5; color: var(--muted); max-width: 66ch; }
 
-.qc-field { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--muted); }
+.qc-field { display: flex; flex-direction: column; gap: 4px; font-size: var(--text-xs); color: var(--muted); }
 .qc-field > span { text-transform: uppercase; letter-spacing: 0.04em; }
 .qc-field small { text-transform: none; letter-spacing: 0; }
 .qc-field input, .qc-field textarea {
@@ -27,12 +27,12 @@
 
 .qc-error { margin: 0; padding: 8px 10px; border-radius: var(--radius-control);
   border: 1px solid var(--danger-border); background: var(--danger-surface);
-  color: var(--danger); font-size: 12px; line-height: 1.5; }
+  color: var(--danger); font-size: var(--text-sm); line-height: 1.5; }
 .qc-error--validation { border-color: var(--warning-border); background: var(--warning-surface);
   color: var(--warning); }
-.qc-error-note { display: block; margin-top: 4px; font-size: 11px; opacity: 0.9; }
+.qc-error-note { display: block; margin-top: 4px; font-size: var(--text-xs); opacity: 0.9; }
 
-.qc-notice { margin: 0; font-size: 12px; color: var(--accent-text); }
+.qc-notice { margin: 0; font-size: var(--text-sm); color: var(--accent-text); }
 
 .qc-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .qc-actions .primary:disabled, .qc .outline-button:disabled { opacity: 0.55; cursor: not-allowed; }

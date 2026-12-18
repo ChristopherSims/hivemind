@@ -1,19 +1,19 @@
 .chat-image { margin: 10px 0; display: flex; flex-direction: column; gap: 6px; max-width: min(100%, 480px); }
 .chat-image img { display: block; max-width: 100%; height: auto; border: 1px solid var(--border);
   border-radius: var(--radius-control); background: var(--raised); }
-.chat-image figcaption { font-size: 10px; color: var(--muted); overflow-wrap: anywhere; }
+.chat-image figcaption { font-size: var(--text-xs); color: var(--muted); overflow-wrap: anywhere; }
 .chat-image-failed, .chat-image-invalid { display: inline-flex; align-items: center; gap: 6px;
   padding: 8px 10px; border: 1px dashed var(--border-strong); border-radius: var(--radius-control);
-  font-size: 12px; color: var(--muted); max-width: 100%; }
+  font-size: var(--text-sm); color: var(--muted); max-width: 100%; }
 .chat-image-failed .ui-icon, .chat-image-invalid .ui-icon { width: 14px; height: 14px; flex-shrink: 0; }
 .chat-image-attach { display: inline-flex; align-items: center; gap: 6px; }
 .chat-image-attach input[type="file"] { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .chat-image-pending { display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px;
-  border: 1px dashed var(--border); border-radius: 999px; font-size: 11px; color: var(--muted); }
-.chat-image-error { margin: 4px 0 0; font-size: 11px; color: var(--danger); }
+  border: 1px dashed var(--border); border-radius: 999px; font-size: var(--text-xs); color: var(--muted); }
+.chat-image-error { margin: 4px 0 0; font-size: var(--text-xs); color: var(--danger); }
 .chat-image-pending-list { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .chat-image-pending { display: inline-flex; align-items: center; gap: 6px; padding: 3px 6px 3px 3px;
-  border: 1px solid var(--border); border-radius: 999px; background: var(--raised); font-size: 11px; }
+  border: 1px solid var(--border); border-radius: 999px; background: var(--raised); font-size: var(--text-xs); }
 .chat-image-pending img { border-radius: 50%; object-fit: cover; }
 .chat-image-pending button { display: inline-flex; padding: 2px; color: var(--muted); }
 
@@ -21,50 +21,50 @@
 .chat-file-attach { display: flex; flex-direction: column; gap: 6px; }
 .chat-file-attach > label { display: inline-flex; align-items: center; gap: 6px;
   padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--radius-control);
-  background: var(--bg); font-size: 12px; cursor: pointer; width: fit-content; }
+  background: var(--bg); font-size: var(--text-sm); cursor: pointer; width: fit-content; }
 .chat-file-attach > label[aria-disabled="true"] { opacity: 0.6; cursor: not-allowed; }
 .chat-file-attach input[type="file"] { display: none; }
 .chat-file-pending-list { list-style: none; margin: 0; padding: 0; display: flex;
   flex-direction: column; gap: 4px; }
 .chat-file-pending { display: flex; align-items: center; gap: 8px; padding: 4px 8px;
   border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); }
-.chat-file-pending > span { font-size: 12px; overflow: hidden; text-overflow: ellipsis;
+.chat-file-pending > span { font-size: var(--text-sm); overflow: hidden; text-overflow: ellipsis;
   white-space: nowrap; max-width: 220px; }
-.chat-file-pending small { font-size: 10px; color: var(--muted); margin-left: auto; }
+.chat-file-pending small { font-size: var(--text-xs); color: var(--muted); margin-left: auto; }
 .chat-file-pending button { border: 0; background: none; color: var(--muted); cursor: pointer;
   display: inline-flex; padding: 2px; }
 
 /* A file segment in a message: a labelled download row, never a preview. */
 .chat-file { display: inline-flex; align-items: center; gap: 6px; margin: 4px 0;
   padding: 5px 9px; border: 1px solid var(--border); border-radius: var(--radius-control);
-  background: var(--surface); font-size: 12px; max-width: 100%; }
+  background: var(--surface); font-size: var(--text-sm); max-width: 100%; }
 .chat-file a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-file .ui-icon { width: 13px; height: 13px; color: var(--muted); flex-shrink: 0; }
-.chat-file-invalid { color: var(--muted); font-size: 11px; }
+.chat-file-invalid { color: var(--muted); font-size: var(--text-xs); }
 
 /* Audio/video: a player, but only for types the server verified as media. */
 .chat-media { margin: 6px 0; display: flex; flex-direction: column; gap: 4px; max-width: 100%; }
 .chat-media video { display: block; width: 100%; max-width: 480px; border-radius: var(--radius-control);
   background: #000; }
 .chat-media audio { width: 100%; max-width: 420px; }
-.chat-media figcaption { display: flex; align-items: center; gap: 5px; font-size: 10px;
+.chat-media figcaption { display: flex; align-items: center; gap: 5px; font-size: var(--text-xs);
   color: var(--muted); }
 .chat-media figcaption .ui-icon { width: 12px; height: 12px; }
-.chat-media-pending, .chat-media-invalid { font-size: 11px; color: var(--muted);
+.chat-media-pending, .chat-media-invalid { font-size: var(--text-xs); color: var(--muted);
   padding: 5px 8px; border: 1px dashed var(--border); border-radius: var(--radius-control); }
 .chat-media-attach { display: flex; flex-direction: column; gap: 6px; }
 .chat-media-attach > label { display: inline-flex; align-items: center; gap: 6px;
   padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--radius-control);
-  background: var(--bg); font-size: 12px; cursor: pointer; width: fit-content; }
+  background: var(--bg); font-size: var(--text-sm); cursor: pointer; width: fit-content; }
 .chat-media-attach > label[aria-disabled="true"] { opacity: 0.6; cursor: not-allowed; }
 .chat-media-attach input[type="file"] { display: none; }
 .chat-media-pending-list { list-style: none; margin: 0; padding: 0; display: flex;
   flex-direction: column; gap: 4px; }
 .chat-media-pending { display: flex; align-items: center; gap: 8px; padding: 4px 8px;
   border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); }
-.chat-media-pending > span { font-size: 12px; overflow: hidden; text-overflow: ellipsis;
+.chat-media-pending > span { font-size: var(--text-sm); overflow: hidden; text-overflow: ellipsis;
   white-space: nowrap; max-width: 220px; }
-.chat-media-pending small { font-size: 10px; color: var(--muted); margin-left: auto; }
+.chat-media-pending small { font-size: var(--text-xs); color: var(--muted); margin-left: auto; }
 .chat-media-pending button { border: 0; background: none; color: var(--muted); cursor: pointer;
   display: inline-flex; padding: 2px; }
 .studio-files .studio-clip { border: 0; background: none; padding: 0; align-items: stretch; }

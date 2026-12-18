@@ -45,7 +45,7 @@
 
 .virtual-timeline-status {
   margin: 8px 0;
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--muted, #7d8b96);
 }
 
@@ -60,7 +60,7 @@
   z-index: 1;
   margin: 0 0 8px;
   padding: 4px 0;
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 600;
   letter-spacing: .04em;
   text-transform: uppercase;

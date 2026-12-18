@@ -170,3 +170,20 @@ test("type scale tokens exist with the documented px values", () => {
   }
   expect(found).toEqual(expected);
 });
+
+const SHELL_SHEETS = ["style.css", "board-unread.css", "contracts.css",
+  "delivery-inspector.css", "quick-create.css", "optimistic-posts.css", "agent-details.css",
+  "workspace-delete.css", "virtual-timeline.css", "mention-composer.css",
+  "mention-feedback.css", "chat-images.css", "composer-attach.css", "task-budget.css",
+  "agent-mention-prefill.css", "standalone-workfloor.css"];
+
+test("shell stylesheets keep informative font sizes at 11px or above", () => {
+  const offenders: string[] = [];
+  for (const file of SHELL_SHEETS) {
+    const css = readFileSync(resolve("src", file), "utf8");
+    for (const match of css.matchAll(/font(?:-size)?:\s*(?:[a-z]+\s+)*([0-9.]+)px/g)) {
+      if (parseFloat(match[1]) < 11) offenders.push(`${file}: ${match[0].trim()}`);
+    }
+  }
+  expect(offenders).toEqual([]);
+});

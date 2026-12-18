@@ -22,7 +22,7 @@
 .composer-attach-menu button {
   display: flex; align-items: center; gap: 9px; width: 100%;
   padding: 8px 10px; border: 0; border-radius: 6px;
-  background: transparent; color: var(--text); font-size: 12px; text-align: left;
+  background: transparent; color: var(--text); font-size: var(--text-sm); text-align: left;
 }
 .composer-attach-menu button:hover:not(:disabled) { background: var(--accent-surface); color: var(--accent-text); }
 

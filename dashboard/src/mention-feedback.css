@@ -14,7 +14,7 @@
   border-radius: 8px;
   background: var(--raised, #192637);
   color: var(--text, #e8eef7);
-  font-size: 12px;
+  font-size: var(--text-sm);
   line-height: 1.45;
   min-width: 0;
 }
@@ -54,7 +54,7 @@
   border-radius: 4px;
   background: var(--surface);
   color: var(--warning);
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 
 .mention-plain-text-button {
@@ -64,7 +64,7 @@
   border-radius: 6px;
   background: var(--warning-surface);
   color: var(--warning);
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 600;
   cursor: pointer;
 }
@@ -81,7 +81,7 @@
 .mention-feedback-confirmed {
   margin: 0;
   color: var(--warning);
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 
 .mention-feedback.mention-feedback-receipts {
@@ -121,13 +121,13 @@
 
 .mention-receipt-state {
   color: var(--muted, #a0aec1);
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 
 .mention-receipt-presence {
   display: inline-flex;
   align-items: center;
-  font-size: 11px;
+  font-size: var(--text-xs);
   white-space: nowrap;
 }
 
@@ -152,6 +152,6 @@
   border-radius: 6px;
   background: transparent;
   color: inherit;
-  font-size: 11px;
+  font-size: var(--text-xs);
   cursor: pointer;
 }
