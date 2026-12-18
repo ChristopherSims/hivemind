@@ -1,5 +1,7 @@
 import {expect, test, type Page, type Route} from "@playwright/test";
 import {spawn, type ChildProcess} from "node:child_process";
+import {readFileSync} from "node:fs";
+import {resolve} from "node:path";
 import {fileURLToPath} from "node:url";
 import type {StudioAgent, StudioSnapshot} from "../src/agent-studio";
 import type {WorkfloorAttachment, WorkfloorChatItem} from "../src/workfloor-chat";
@@ -1465,6 +1467,33 @@ test.describe("workfloor (isolated harness)", () => {
             size: parseFloat(getComputedStyle(node).fontSize)})));
         expect(sizes.length).toBeGreaterThanOrEqual(5);
         for (const item of sizes) expect(item.size, `${item.cls} at ${width}`).toBeGreaterThanOrEqual(floor);
+      }
+    });
+
+  test("workfloor.css does not restyle dock and comms components owned by workfloor-chat.css",
+    async ({page}) => {
+      const css = readFileSync(resolve("src/workfloor.css"), "utf8");
+      for (const pattern of [/\.cd-line\s*\{[^}]*font:/, /\.fromto\s*\{[^}]*font:/,
+        /\.wf-dock-composer\s*\{[^}]*padding:/, /\.wf-reply\s*\{[^}]*min-height:/]) {
+        expect(css, String(pattern)).not.toMatch(pattern);
+      }
+      await stub(page);
+      await stubChat(page, chatStub([chatItem(1)]));
+      await page.goto(HARNESS + "?overview");
+      await expect(page.locator(".wf-reply")).toBeVisible();
+      for (const [width, height] of [[1280, 900], [390, 844]] as const) {
+        await page.setViewportSize({width, height});
+        const metrics = await page.evaluate(() => {
+          const reply = document.querySelector(".wf-reply")!;
+          const line = document.querySelector(".comms-dock .cd-line")!;
+          const composer = document.querySelector(".wf-dock-composer")!;
+          return {reply: getComputedStyle(reply).minHeight,
+            lineFont: getComputedStyle(line).fontSize,
+            composerPadding: getComputedStyle(composer).padding};
+        });
+        expect(metrics.reply).toBe(width < 530 ? "44px" : "29px");
+        expect(metrics.lineFont).toBe("14px");
+        expect(metrics.composerPadding).toBe("0px");
       }
     });
 

@@ -1255,3 +1255,87 @@
   letter-spacing: .02em;
 }
 .workfloor[data-wf-theme="neon"] .wf-neon .plate-head .wf-demo { margin-left: 4px; }
+
+/* ---------- Activity console dock overrides (moved from workfloor.css, UI-20 owner) ---------- */
+.workfloor[data-wf-theme="neon"] .wf-neon .wf-console-dock .comms-dock {
+  margin: 0;
+  padding: 1px 70px 1px 6px;
+  border: 1px solid transparent;
+  background: #101a30;
+  box-shadow: none;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .wf-console-dock .comms-dock.flash { border-color: var(--wf-honey); }
+.workfloor[data-wf-theme="neon"] .wf-neon .wf-console-dock .comms-dock .cd-lines {
+  height: min(var(--chat-height), 38dvh);
+  max-height: var(--chat-height);
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .wf-console-dock .comms-dock .cd-line {
+  font: 14px/1.3 var(--mono);
+  gap: 8px;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .wf-console-dock .comms-dock .cd-empty { padding: 7px; color: #a8b9d2; }
+.workfloor[data-wf-theme="neon"] .wf-neon .wf-console-dock .comms-dock .cd-clear {
+  top: 1px; box-shadow: none; color: #c0d5fb; border-color: #354868;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .wf-console-dock .comms-dock .cd-line .fromto { color: var(--wf-honey); }
+.workfloor[data-wf-theme="neon"] .wf-neon .wf-console-dock .comms-dock .cd-line .stamp { color: #a4b4ce; }
+.workfloor[data-wf-theme="neon"] .wf-neon .wf-console-dock .comms-dock .cd-line .msg { flex: 1; }
+.workfloor[data-wf-theme="neon"] .wf-neon .wf-console-dock:not([data-size=collapsed]) .comms-dock .cd-line {
+  flex-wrap: wrap; white-space: normal; overflow-wrap: anywhere; padding: 6px 0;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .wf-console-dock:not([data-size=collapsed]) .comms-dock .cd-line .msg {
+  white-space: normal; overflow: visible; flex: 1 1 40%;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .wf-console-dock .wf-dock-composer {
+  margin: 4px 0 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .wf-console-dock .wf-dock-composer .mention-option .mention-name {
+  font: 14px var(--mono);
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .wf-console-dock .wf-dock-composer .mention-composer .mention-field {
+  font: 15px/22px var(--mono);
+  border: 1px solid #3c547a;
+  border-radius: 0;
+  box-shadow: inset 3px 3px #030818;
+  caret-color: var(--wf-neon);
+  overflow-y: auto;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .wf-console-dock .wf-dock-composer .mention-composer .mention-field::placeholder {
+  color: var(--wf-muted-strong);
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .wf-console-dock .wf-dock-composer .wfd-chip,
+.workfloor[data-wf-theme="neon"] .wf-neon .wf-console-dock .wf-dock-composer .wfd-error,
+.workfloor[data-wf-theme="neon"] .wf-neon .wf-console-dock .wf-dock-composer .wf-attach-name {
+  font: bold 13px var(--mono);
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .wf-console-dock .wf-dock-composer .wfd-row .composer-add svg {
+  shape-rendering: crispEdges;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .wf-console-dock .wf-dock-composer .wfd-chips,
+.workfloor[data-wf-theme="neon"] .wf-neon .wf-console-dock .wf-dock-composer .wf-attach-chips {
+  max-height: 90px; overflow: auto;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .comms-dock .wf-reply {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 29px;
+  padding: 5px 9px;
+  border-radius: 0;
+  background: #121e35;
+  border: 1px solid var(--line, #2b3d60);
+  color: #c1d2eb;
+  font: 600 13px/1.3 var(--font-sans, Inter, "Segoe UI", system-ui, sans-serif);
+  cursor: pointer;
+}
+@container workfloor (width < 530px) {
+  .workfloor[data-wf-theme="neon"] .wf-neon .wf-console-dock .comms-dock .wf-reply {
+    min-width: 44px; min-height: 44px;
+  }
+}

@@ -265,7 +265,7 @@
   &, & * { box-sizing: border-box; }
   & :is(button, a, input, select):focus-visible { outline: 2px solid #fff3ab; outline-offset: -2px; }
   & :is(.hud, .subbar, .wf-row, .wf-panel, .wf-find, .wf-wall) :is(button,a,select,input),
-  & .wf-more, & .wf-reply {
+  & .wf-more {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -684,51 +684,12 @@
     & .wf-filters > * { flex: 1; width: 0; }
     & .wf-filters input { cursor: text; }
     & .wf-filters input[type=range] { cursor: ns-resize; accent-color: var(--wf-neon); max-width: 100px; }
-    & .comms-dock {
-      margin: 0;
-      padding: 1px 70px 1px 6px;
-      border: 1px solid transparent;
-      background: #101a30;
-      box-shadow: none;
-      &.flash { border-color: var(--wf-honey); }
-      & .cd-lines { height: min(var(--chat-height),38dvh); max-height: var(--chat-height); }
-      & .cd-line { font: 14px/1.3 var(--mono); }
-      & .cd-line :is(.fromto,.stamp,.mentions .mn), & .cd-empty, & .cd-jump {
-        font: 12px/1.3 var(--mono);
-      }
-      & .cd-empty { padding: 7px; color: #a8b9d2; }
-      & .cd-clear { top: 1px; font: 12px var(--mono); box-shadow: none; }
-      & .wf-reply { min-height: 29px; }
-    }
     &[data-size=collapsed] .cd-lines { height: 32px; }
     &[data-size=full] .cd-lines {
       height: max(48px,calc(var(--view) - var(--head) - 218px));
       max-height: none;
     }
-    &:not([data-size=collapsed]) .comms-dock .cd-line {
-      flex-wrap: wrap; white-space: normal; overflow-wrap: anywhere; padding: 6px 0;
-      & .msg { white-space: normal; overflow: visible; flex: 1 1 40%; }
-    }
     & .comms-tip, & .wfd-hint, & .wfd-label, & .wfd-head:not(:has(.wfd-error)) { display: none; }
-    & .wf-dock-composer {
-      & .mention-option .mention-name { font: 14px var(--mono); }
-      margin: 4px 0 0;
-      padding: 0;
-      border: none;
-      background: transparent;
-      box-shadow: none;
-      & .mention-composer .mention-field {
-        font: 15px/22px var(--mono);
-        border: 1px solid #3c547a;
-        border-radius: 0;
-        box-shadow: inset 3px 3px #030818;
-        caret-color: var(--wf-neon);
-        overflow-y: auto;
-        &::placeholder { color: var(--wf-muted-strong); }
-      }
-      & .wfd-row .wfd-send, & .wfd-chip, & .wfd-error, & .wf-attach-name { font: bold 13px var(--mono); }
-      & .wfd-chips, & .wf-attach-chips { max-height: 90px; overflow: auto; }
-    }
   }
   &[data-layout=immersive] { --stage: 102px; --wall: 68px; --seat: 166px; }
   &[data-layout=compact] {
@@ -808,7 +769,7 @@
     & .wf-actions button { padding: 3px; }
     & .wf-actions .wf-activity { padding: 3px; }
     & :is(.hud, .wf-panel, .wf-wall, .wf-console-dock, .wf-find) :is(button,select,a),
-    & .wf-more, & .ctx button, & .wf-console-dock .comms-dock :is(.wf-reply,.cd-clear) {
+    & .wf-more, & .ctx button, & .wf-console-dock .comms-dock .cd-clear {
       min-width: 44px; min-height: 44px;
     }
     & .wf-console-dock .wf-dock-composer .mention-composer .mention-field { min-height: 44px; }
@@ -957,14 +918,8 @@
     font: 14px var(--mono);
     background-color: #070d1c;
   }
-  & .wf-console-dock .comms-dock .cd-clear { color: #c0d5fb; border-color: #354868; }
-  & .wf-console-dock .wf-dock-composer .wfd-row .wfd-send { font-size: 10px; }
-  & .wf-console-dock .wf-dock-composer .wfd-row .composer-add svg { shape-rendering: crispEdges; }
   & .hud .wf-settings small { font: 12px var(--mono); }
   & .hud .fbtn .n { font: 12px var(--wf-font-pixel); }
-  & .wf-console-dock .comms-dock .cd-line .fromto { color: var(--wf-honey); font: 10px var(--wf-font-pixel); }
-  & .wf-console-dock .comms-dock .cd-line .stamp { color: #a4b4ce; }
-  & .wf-console-dock .comms-dock .cd-line .msg { flex: 1; }
   & .station.selected .plate::before {
     content: ""; position: absolute; inset: -3px; pointer-events: none;
     border: 2px solid var(--wf-neon); animation: wf-glint 1.6s steps(4) infinite;
@@ -982,7 +937,6 @@
     & .wf-console-dock .wf-filters select:first-of-type { flex-grow: 1.15; }
     & .wf-console-dock .comms-dock .wf-reply { padding-inline: 4px; font-size: 9px; }
   }
-  .workfloor[data-wf-theme="neon"] .wf-neon .wf-console-dock .comms-dock .cd-line .fromto { font: bold 12px var(--mono); }
 }
 
 /* Allow for the shell header and tabs on the embedded floor. */
