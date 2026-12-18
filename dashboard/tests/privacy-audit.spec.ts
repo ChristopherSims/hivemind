@@ -624,4 +624,27 @@ test.describe("privacy & audit screens (isolated harness)", () => {
     await expect(page.getByTestId("pa-preview")).toContainText("DELETE post_1");
     await expect(page.getByTestId("pa-preview")).not.toContainText("DELETE mem_1");
   });
+
+  test("selected privacy tab uses shell accent tokens and clears AA contrast", async ({page}) => {
+    await installMocks(page);
+    await page.goto(HARNESS);
+    const tabs = page.locator(".pa-tabs button");
+    await expect(tabs.first()).toBeVisible();
+    const selected = page.locator(".pa-tabs button.selected").first();
+    const style = await selected.evaluate(el => {
+      const cs = getComputedStyle(el);
+      return {color: cs.color, bg: cs.backgroundColor, shadow: cs.boxShadow};
+    });
+    expect(style.bg).toBe("rgb(33, 40, 66)");
+    expect(style.color).toBe("rgb(184, 198, 255)");
+    expect(style.shadow).toContain("inset");
+    await page.getByRole("tab", {name: "Retention & deletion"}).click();
+    const input = await page.locator(".pa-panel input, .pa-panel select").first().evaluate(el => {
+      const cs = getComputedStyle(el);
+      return {radius: cs.borderTopLeftRadius, padding: cs.padding, minWidth: cs.minWidth};
+    });
+    expect(input.radius).toBe("12px");
+    expect(input.padding).toBe("9px 12px");
+    expect(input.minWidth).not.toBe("320px");
+  });
 });

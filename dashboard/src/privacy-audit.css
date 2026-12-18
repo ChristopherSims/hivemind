@@ -1,45 +1,31 @@
-/* Privacy & audit screens. Mirrors the dashboard's existing panel vocabulary. */
+/* Privacy & audit screens. Mirrors the dashboard's panel vocabulary and shell tokens. */
 .pa-root { padding: 16px 24px 48px; min-width: 0; }
-.pa-tabs { display: flex; gap: 8px; margin: 12px 0 20px; }
-.pa-tabs button {
-  border: 1px solid var(--line, #2c3242); background: transparent; color: inherit;
-  padding: 6px 14px; border-radius: 999px; cursor: pointer;
-}
-.pa-tabs button.selected { background: var(--accent, #4f7cff); border-color: transparent; color: #fff; }
+.pa-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 20px; }
+.pa-tabs button { border: 1px solid var(--border); background: transparent; color: var(--text);
+  padding: 6px 14px; border-radius: var(--radius-pill); font-size: var(--text-sm); cursor: pointer; }
+.pa-tabs button.selected { background: var(--accent-surface); color: var(--accent-text);
+  border-color: var(--accent-border); box-shadow: inset 0 0 0 1px var(--accent-border), var(--shadow-card); }
 .pa-panel h2 { font-size: var(--text-lg); margin: 20px 0 8px; }
 .pa-panel ul { list-style: none; margin: 0; padding: 0; }
-.pa-panel li {
-  border: 1px solid var(--line, #2c3242); border-radius: 10px;
-  padding: 10px 14px; margin-bottom: 8px;
-}
+.pa-panel li { border: 1px solid var(--border); border-radius: var(--radius-tile); padding: 10px 14px;
+  margin-bottom: 8px; background: var(--surface); }
 .pa-warning { color: var(--warning); }
 .pa-status { color: var(--success); }
 .pa-disabled { opacity: 0.75; }
 .pa-grants { margin-top: 6px; font-size: var(--text-md); }
-.pa-link {
-  background: none; border: none; color: var(--accent, #4f7cff);
-  cursor: pointer; padding: 0 4px; text-decoration: underline;
-}
-.pa-danger {
-  border: 1px solid #b0533f; background: transparent; color: #b0533f;
-  padding: 6px 14px; border-radius: 8px; cursor: pointer;
-}
+.pa-link { background: none; border: none; color: var(--accent-text);
+  cursor: pointer; padding: 0 4px; text-decoration: underline; }
+.pa-danger { border: 1px solid var(--danger-border); background: var(--danger-surface);
+  color: var(--danger); padding: 6px 14px; border-radius: var(--radius-control); cursor: pointer; }
 .pa-danger:disabled { opacity: 0.4; cursor: default; }
-.pa-preview {
-  border: 1px solid var(--line, #2c3242); border-radius: 10px;
-  padding: 12px 16px; margin-top: 12px;
-}
+.pa-preview { border: 1px solid var(--hairline); border-radius: var(--radius-tile);
+  padding: 12px 16px; margin-top: 12px; box-shadow: var(--shadow-card); }
 .pa-preview ul { list-style: disc; padding-left: 20px; }
-.pa-preview li { border: none; padding: 0; margin-bottom: 4px; }
-.pa-panel label { display: block; margin: 12px 0 8px; font-size: var(--text-md); }
-.pa-panel input, .pa-panel select {
-  display: block; margin-top: 4px; min-width: 320px; padding: 6px 8px;
-  background: transparent; color: inherit; border: 1px solid var(--line, #2c3242);
-  border-radius: 6px;
-}
+.pa-preview li { border: none; padding: 0; margin-bottom: 4px; background: none; }
+.pa-panel label { display: block; margin: 12px 0 8px; font-size: var(--text-sm); color: var(--muted); }
+.pa-panel input, .pa-panel select { display: block; width: 100%; min-width: 0; max-width: 100%;
+  margin: 4px 0 0; padding: 9px 12px; border: 1px solid var(--border);
+  border-radius: var(--radius-control); background: var(--surface); color: var(--text);
+  font-size: var(--text-base); }
 .pa-panel button { cursor: pointer; }
 .pa-panel button:disabled { cursor: default; opacity: 0.5; }
-
-/* Soft surface pass: hairline edges, roomier radius, one shadow scale. */
-.pa-preview { border-color: var(--hairline); border-radius: var(--radius-tile); box-shadow: var(--shadow-card); }
-.pa-badge, .pa-tabs button { border-radius: var(--radius-pill); }
