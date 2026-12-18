@@ -1,11 +1,19 @@
 package org.hivemind.workfloor
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredHeight
+import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.hivemind.workfloor.api.CurrentTask
@@ -80,5 +88,27 @@ class AgentsTabTest {
         }
         compose.waitForIdle()
         compose.onNodeWithText("No agents in this workspace yet.").assertExists()
+    }
+
+    @Test fun tabletGridUsesThreeColumnsAndTallerCards() {
+        val agents = listOf(
+            testAgent("a1", "Nova"), testAgent("a2", "Echo"), testAgent("a3", "Iris"),
+        )
+        val repo = TestRepository(studio = StudioSnapshot(agents, 3, 0L))
+        val controller = StudioController(repo, { "p1" }, Dispatchers.IO)
+        runBlocking { controller.poll() }
+        compose.setContent {
+            HivemindTheme {
+                Box(Modifier.requiredWidth(1000.dp).requiredHeight(800.dp)) {
+                    AgentsTab(controller, onMessage = {})
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("agents_grid").assertExists()
+        val card = compose.onNodeWithTag("agent_card_a1").getUnclippedBoundsInRoot()
+        // One dp of slack for pixel rounding at 250 dpi.
+        assertTrue("agent card width ${card.width} exceeds 340.dp", card.width <= 340.dp + 1.dp)
+        assertTrue("agent card height ${card.height} is below 230.dp", card.height >= 230.dp - 1.dp)
     }
 }

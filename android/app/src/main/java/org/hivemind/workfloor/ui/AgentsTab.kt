@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -110,7 +111,7 @@ fun AgentsTab(
             else -> BoxWithConstraints(Modifier.fillMaxSize()) {
                 if (maxWidth >= 840.dp) {
                     LazyVerticalGrid(
-                        columns = GridCells.Adaptive(340.dp),
+                        columns = GridCells.Fixed(3),
                         modifier = Modifier.fillMaxSize().testTag("agents_grid"),
                         contentPadding = PaddingValues(4.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -148,7 +149,7 @@ fun AgentsTab(
 private fun AgentCard(agent: StudioAgent, onClick: () -> Unit) {
     val accent = accentColor(agentColorToken(agent))
     Card(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).testTag("agent_card_" + agent.id),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 230.dp).clickable(onClick = onClick).testTag("agent_card_" + agent.id),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
     ) {
         Column(Modifier.padding(14.dp)) {
