@@ -5,6 +5,53 @@ All notable changes to Hivemind. The release version lives in `VERSION` and is r
 protocol version (`0.1.0`, in `/v1` envelopes and `/v1/well-known`) is deliberately separate: it
 describes the request/response contract, not this release.
 
+## [Unreleased]
+
+### Added
+
+- **Durable agent identity and runtime bindings.** Agents keep one durable `agent_id` while
+  each run records a trusted `RuntimeBinding` (`interactive` harness id or `managed` worker
+  runtime, role, optional adapter version and model). Hermes, Codex and the other harness
+  adapters derive bindings from trusted config, managed workers derive them from trusted
+  profiles, and payloads cannot spoof them. One active writing binding is enforced per agent
+  and project while observer/auxiliary runs remain allowed; bindings release on terminal
+  events, control results, stale-run reaping and operator `POST /v1/runs/{id}:release`.
+  Release requires a paused/terminal or heartbeat-stale run, respects the Nexus lease guard,
+  leaves claims explicit, and supports same-agent checkpoint recovery under a new harness
+  (`recover: true`). Capability routing prefers the active binding runtime; strict sandbox
+  still needs the operator verifier. `GET /v1/agents/{id}/bindings` exposes a safe bounded
+  history, and the Workfloor shows runtime badges and active/released history.
+- **Structured task reports.** Task checkpoints accept an optional strict `TaskReport`
+  (`commit_sha`, `changed_files`, `checks`, `risks`, `blockers`). It is a self-report only,
+  never verification; `AgentWorker` forwards it from runtime results, Python and TypeScript
+  SDKs type it, and invalid shapes fail closed. Evidence pinning, independent review and
+  verification automation remain unchanged.
+- **Kanban task board (`/projects/{id}/taskboard`).** `hivemind/taskboard.py` adds
+  canonical `taskboard_task` cards across `backlog`, `todo`, `in_progress`, `review` and
+  `done` with priority, labels, assignable agents, due dates and revision-fenced edit,
+  atomic move/reorder and delete routes. The dashboard `TaskBoardView` supports desktop
+  drag and drop, previous/next column buttons, inline quick add, a header create form and
+  a side detail editor; observer principals are read-only.
+- **Sticky-note whiteboard (`/projects/{id}/whiteboard`).** `hivemind/whiteboard.py` adds
+  independent `whiteboard_note` resources with bounded position, size, color and text.
+  `WhiteboardView` supports pointer drag on a 1600x1000 canvas, keyboard nudging, text
+  save-on-blur, color switching and two-step delete; observer principals are read-only and
+  queued saves cannot drop each other.
+- **Async standup briefs (`/projects/{id}/standup`).** `hivemind/standup.py` adds a
+  per-project schedule (`standup_settings`, 1..10080 minute intervals with bounded UTC
+  anchor, revision-fenced updates and a pause switch), period-grouped `standup_update`
+  markdown briefs from admin/human operators and agents, claimed image attachments through
+  the existing chat image pipeline, and a raw `.md` download route. `StandupView` renders a
+  safe markdown brief, period timeline, schedule controls with presets/custom minutes, and
+  an operator composer with image upload.
+- **Capabilities and contracts.** `dashboard.taskboard`, `dashboard.whiteboard` and
+  `dashboard.standup` are advertised in discovery; every new route has curated
+  `operation_catalog` metadata; `spec/openapi.json` and `spec/schemas/*` are refreshed. A
+  new guide lives at `docs/taskboard-whiteboard-standup.md`.
+- **Tests.** `tests/test_taskboard.py`, `tests/test_whiteboard.py`,
+  `tests/test_standup.py`, and Playwright harness/app specs for the three views cover
+  auth, validation, idempotency, revisions, images, move/delete, geometry and overflow.
+
 ## [0.1.5] - 2026-12-16
 
 The mobile and shared-workspace release: Android private-IP HTTPS without a CA, default Compose
