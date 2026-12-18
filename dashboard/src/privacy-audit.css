@@ -6,14 +6,14 @@
   padding: 6px 14px; border-radius: 999px; cursor: pointer;
 }
 .pa-tabs button.selected { background: var(--accent, #4f7cff); border-color: transparent; color: #fff; }
-.pa-panel h2 { font-size: 15px; margin: 20px 0 8px; }
+.pa-panel h2 { font-size: var(--text-lg); margin: 20px 0 8px; }
 .pa-panel ul { list-style: none; margin: 0; padding: 0; }
 .pa-panel li {
   border: 1px solid var(--line, #2c3242); border-radius: 10px;
   padding: 10px 14px; margin-bottom: 8px;
 }
 .pa-badge {
-  display: inline-block; font-size: 11px; padding: 1px 8px; margin-left: 6px;
+  display: inline-block; font-size: var(--text-xs); padding: 1px 8px; margin-left: 6px;
   border: 1px solid var(--line, #2c3242); border-radius: 999px; vertical-align: middle;
 }
 .pa-badge.pa-ok { color: #3fb27f; border-color: #3fb27f; }
@@ -21,7 +21,7 @@
 .pa-warning { color: var(--warning); }
 .pa-status { color: var(--success); }
 .pa-disabled { opacity: 0.75; }
-.pa-grants { margin-top: 6px; font-size: 13px; }
+.pa-grants { margin-top: 6px; font-size: var(--text-md); }
 .pa-link {
   background: none; border: none; color: var(--accent, #4f7cff);
   cursor: pointer; padding: 0 4px; text-decoration: underline;
@@ -37,7 +37,7 @@
 }
 .pa-preview ul { list-style: disc; padding-left: 20px; }
 .pa-preview li { border: none; padding: 0; margin-bottom: 4px; }
-.pa-panel label { display: block; margin: 12px 0 8px; font-size: 13px; }
+.pa-panel label { display: block; margin: 12px 0 8px; font-size: var(--text-md); }
 .pa-panel input, .pa-panel select {
   display: block; margin-top: 4px; min-width: 320px; padding: 6px 8px;
   background: transparent; color: inherit; border: 1px solid var(--line, #2c3242);

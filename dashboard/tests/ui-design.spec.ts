@@ -199,3 +199,17 @@ test("shell stylesheets keep informative font sizes at 11px or above", () => {
 const PLANNING_SHEETS = ["standup.css", "timers.css", "taskboard.css", "whiteboard.css",
   "goal-board.css", "handoff-inbox.css", "git-surface.css", "task-run-workspace.css"];
 SHELL_SHEETS.push(...PLANNING_SHEETS);
+
+const OPS_SHEETS = ["agent-studio.css", "thread-pane.css", "conflict-control-console.css",
+  "operations-dashboard.css", "credential-management.css", "context-explorer.css",
+  "privacy-audit.css"];
+SHELL_SHEETS.push(...OPS_SHEETS);
+
+test("non-Workfloor stylesheets keep at most 90 literal px font sizes", () => {
+  let literals = 0;
+  for (const file of SHELL_SHEETS) {
+    const css = readFileSync(resolve("src", file), "utf8");
+    literals += [...css.matchAll(/font(?:-size)?:\s*(?:[a-z]+\s+)*([0-9.]+)px/g)].length;
+  }
+  expect(literals).toBeLessThanOrEqual(90);
+});

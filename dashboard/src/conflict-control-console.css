@@ -7,7 +7,7 @@
 
 .conflict-console-header h1 {
   margin: 0 0 var(--space-1);
-  font-size: 20px;
+  font-size: var(--text-xl);
 }
 
 .conflict-console-lease {
@@ -44,7 +44,7 @@
 
 .conflict-console-panel h2 {
   margin: 0 0 var(--space-3);
-  font-size: 15px;
+  font-size: var(--text-lg);
 }
 
 .conflict-console-card {
@@ -118,7 +118,7 @@
 
 .conflict-console-dialog h2 {
   margin-top: 0;
-  font-size: 16px;
+  font-size: var(--text-lg);
 }
 
 .conflict-console-field {
