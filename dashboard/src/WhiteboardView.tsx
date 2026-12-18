@@ -167,7 +167,6 @@ export function WhiteboardView({project, role, refreshVersion = 0, permissionKey
         return saved;
       } catch (cause) {
         const message = errorMessage(cause);
-        setError(message);
         onErrorRef.current?.(message);
         // Drop the rejected draft, then resync canonical state before any
         // queued mutation for this note runs.
@@ -178,6 +177,7 @@ export function WhiteboardView({project, role, refreshVersion = 0, permissionKey
           return next;
         });
         await load();
+        setError(message);
         return null;
       }
     });
