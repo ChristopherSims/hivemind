@@ -26,6 +26,7 @@ import {
   type EditFilter, type StudioAgent, type StudioAssignment, type StudioFilter, type StudioSnapshot,
 } from "./agent-studio";
 import "./agent-studio.css";
+import "./primitives.css";
 
 export type AgentStudioProps = {
   project: string;
@@ -205,11 +206,11 @@ export function AgentStudio({project, role, refreshVersion = 0, permissionKey = 
   const open = unassigned(snapshot?.assignments ?? []);
 
   return <div className="studio" data-testid="agent-studio" data-project={project} data-role={role}>
-    <header className="studio-header">
-      <div>
+    <header className="surface-head studio-header">
+      <div className="surface-head-text studio-header-text">
         <p className="eyebrow">LIVE AGENT STUDIO</p>
         <h1>Who is working, and what the runtime reports.</h1>
-        {snapshot && <p className="studio-sample" data-testid="studio-generated-at">
+        {snapshot && <p className="surface-head-note studio-sample" data-testid="studio-generated-at">
           Sampled {ageLabel(snapshot.generated_at * 1000, Date.now())} · presence from heartbeat
           recency only ({snapshot.presence_thresholds_seconds.online_within}s online /
           {" "}{snapshot.presence_thresholds_seconds.stale_within}s stale).</p>}

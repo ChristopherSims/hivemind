@@ -17,6 +17,7 @@ import {
   warningTitle, windowNote, type OperationsSummary,
 } from "./operations-dashboard";
 import "./operations-dashboard.css";
+import "./primitives.css";
 
 export type OperationsDashboardAgent = {
   id: string;
@@ -132,11 +133,11 @@ export function OperationsDashboard({project, role, agents = [], refreshVersion 
 
   return <div className="operations-dashboard" data-testid="operations-dashboard"
               data-project={project} data-role={role}>
-    <header className="operations-header">
-      <div>
+    <header className="surface-head operations-header">
+      <div className="surface-head-text operations-header-text">
         <p className="eyebrow">PROJECT OPERATIONS</p>
         <h1>Measured health, and what is unknown.</h1>
-        {summary && <p className="operations-sample" data-testid="operations-generated-at">
+        {summary && <p className="surface-head-note operations-sample" data-testid="operations-generated-at">
           Sampled {sampleTimeLabel(summary.generated_at_unix_seconds)} · scope {summary.scope} ·
           role {summary.role}</p>}
       </div>

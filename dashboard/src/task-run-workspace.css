@@ -1,7 +1,7 @@
 /* Task/run workspace (dashboard/src/TaskRunWorkspace.tsx). */
 .trw { display: flex; flex-direction: column; gap: 16px; padding: 28px 32px; color: inherit; flex: 1; min-height: 0; overflow: auto; }
 .trw-header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 16px; }
-.trw-header h2 { margin: 0; font-size: var(--text-lg); }
+.trw-header h2 { margin: 0; }
 .trw-counts { display: flex; gap: 12px; margin: 0; }
 .trw-counts div { display: flex; gap: 4px; align-items: baseline; }
 .trw-counts dt { font-size: var(--text-sm); opacity: 0.7; text-transform: uppercase; }

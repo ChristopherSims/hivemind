@@ -333,4 +333,16 @@ test.describe("operations dashboard (isolated harness)", () => {
     await expect(warnings).toHaveCount(2);
     await expect(warnings.first()).toContainText("Undeliverable messages");
   });
+
+  test("operations header uses the shared surface-head primitive", async ({page}) => {
+    await installFake(page, {"proj-1": summary()});
+    await page.goto(HARNESS);
+    const head = page.locator(".surface-head");
+    await expect(head).toBeVisible();
+    const metrics = await head.locator("h1").evaluate(el => {
+      const cs = getComputedStyle(el);
+      return {fontSize: cs.fontSize, weight: cs.fontWeight, lineHeight: cs.lineHeight};
+    });
+    expect(metrics).toEqual({fontSize: "24px", weight: "600", lineHeight: "30px"});
+  });
 });

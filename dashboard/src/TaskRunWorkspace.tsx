@@ -48,6 +48,7 @@ import {classifyCreateFailure, failureCopy, mintKey, nextSubmission,
   type CreateFailure, type FrozenSubmission} from "./quick-create";
 import {ContractsPanel} from "./ContractsPanel";
 import "./task-run-workspace.css";
+import "./primitives.css";
 
 export interface TaskRunWorkspaceProps {
   project: string;
@@ -537,8 +538,10 @@ export function TaskRunWorkspace(props: TaskRunWorkspaceProps) {
   if (!page) return null;
 
   return <section className="trw" data-testid="task-run-workspace">
-    <header className="trw-header">
-      <h2>Tasks &amp; runs</h2>
+    <header className="surface-head trw-header">
+      <div className="surface-head-text trw-header-text">
+        <h2>Tasks &amp; runs</h2>
+      </div>
       <dl className="trw-counts" data-testid="trw-counts">
         <div><dt>Total</dt><dd>{page.counts.total}{page.counts.truncated ? "+" : ""}</dd></div>
         {statuses.map(status => <div key={status}>

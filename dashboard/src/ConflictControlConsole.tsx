@@ -10,6 +10,7 @@ import {
   type PreparedHoldResolution, type SteerTarget,
 } from "./conflict-control-console";
 import "./conflict-control-console.css";
+import "./primitives.css";
 
 export * from "./conflict-control-console";
 
@@ -258,20 +259,22 @@ export function ConflictControlConsole({
 
   return <section className="conflict-console" aria-label="Conflict and control console"
     data-testid="conflict-console" data-project={project}>
-    <header className="conflict-console-header">
-      <h1>Conflicts & control</h1>
-      <p className="muted">Canonical work-claim overlaps, arbitration records, holds, and
-        control requests. A request is not an applied outcome; presence is never an
-        acknowledgment.</p>
-      {snapshot?.lease
-        ? <p className="conflict-console-lease" data-testid="console-lease">
-            Coordination lease held by {nameOf(snapshot.lease.agent_id)} · epoch {snapshot.lease.coordinator_epoch}</p>
-        : <p className="conflict-console-lease muted" data-testid="console-lease-empty">
-            No active coordination lease visible. Control requests are disabled.</p>}
-      {snapshot && !snapshot.issuer_hint.principal_may_issue
-        && snapshot.issuer_hint.lease_visible
-        && <p className="conflict-console-redaction" data-testid="console-issuer-hint">
-          {snapshot.issuer_hint.explanation}</p>}
+    <header className="surface-head conflict-console-header">
+      <div className="surface-head-text conflict-console-header-text">
+        <h1>Conflicts &amp; control</h1>
+        <p className="muted">Canonical work-claim overlaps, arbitration records, holds, and
+          control requests. A request is not an applied outcome; presence is never an
+          acknowledgment.</p>
+        {snapshot?.lease
+          ? <p className="conflict-console-lease" data-testid="console-lease">
+              Coordination lease held by {nameOf(snapshot.lease.agent_id)} · epoch {snapshot.lease.coordinator_epoch}</p>
+          : <p className="conflict-console-lease muted" data-testid="console-lease-empty">
+              No active coordination lease visible. Control requests are disabled.</p>}
+        {snapshot && !snapshot.issuer_hint.principal_may_issue
+          && snapshot.issuer_hint.lease_visible
+          && <p className="conflict-console-redaction" data-testid="console-issuer-hint">
+            {snapshot.issuer_hint.explanation}</p>}
+      </div>
     </header>
 
     {error && <p className="conflict-console-error" role="alert" data-testid="console-error">{error}</p>}
