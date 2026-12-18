@@ -79,6 +79,17 @@ The app is a Kotlin + Jetpack Compose client. After pairing it opens three tabs
 Native API calls use the paired session cookie, a CSRF token from `GET /v1/session`
 and the saved server public-key pin.
 
+## Tablet showcase
+
+Captured on the 12.1-inch tablet AVD (`Hivemind_Tablet_API_37`, 2560x1600) against the
+Example workspace:
+
+![Connect screen](../docs/assets/android-tablet-connect.png)
+
+![Native Chat tab](../docs/assets/android-tablet-chat.png)
+
+![Native Agents tab](../docs/assets/android-tablet-agents.png)
+
 ## Build and verify
 
 The app is built with Gradle (wrapper included: Gradle 9.9.4, AGP 9.5.3, Compose
@@ -104,7 +115,7 @@ Connected tests need a device or emulator; the development showcase AVD is
 `Hivemind_Tablet_API_37` (2560x1600, 250 dpi, about 12.1 inches, landscape).
 
 Preview 0.1.5 APK SHA-256
-`e4f196c0a423277b402ec40e13b0c2f173e489bf35f3b80b4c46b645edcfbfe3`.
+`2ae7f9a5295fdc36a9a7f5e3f92d62c5c353e545ebf31022ab9425b0e2c6116d`.
 
 Preview 0.1.4 APK SHA-256
 `2e891c7397bbca061b633356a6f369ed53236b0f48eaceaf719ee69df25d7d41`.

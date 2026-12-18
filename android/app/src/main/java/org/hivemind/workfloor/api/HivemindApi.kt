@@ -28,6 +28,22 @@ class HivemindApi(
     constructor(server: Server, savedKey: String?, cookieProvider: () -> String?) :
         this(server.origin, { PinnedTls(server, savedKey).configure(it) }, cookieProvider)
 
+    companion object {
+        /**
+         * Reads the saved pin at request time: the WebView may persist the pin after this
+         * client is created (manual-IP connect path), so a frozen null would fail closed forever.
+         */
+        fun pinned(
+            server: Server,
+            savedKeyProvider: () -> String?,
+            cookieProvider: () -> String?,
+        ): HivemindApi = HivemindApi(
+            server.origin,
+            { connection -> PinnedTls(server, savedKeyProvider()).configure(connection) },
+            cookieProvider,
+        )
+    }
+
     @Volatile
     private var csrfToken: String? = null
 

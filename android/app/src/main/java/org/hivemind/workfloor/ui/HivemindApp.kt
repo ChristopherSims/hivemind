@@ -73,7 +73,10 @@ fun HivemindApp(viewModel: AppViewModel, store: PairingStore) {
         is AppUiState.Connected -> {
             val server = current.server
             val repository = remember(server) {
-                HivemindApi(server, store.key(server.origin)) {
+                HivemindApi.pinned(
+                    server,
+                    { store.key(server.origin) },
+                ) {
                     CookieManager.getInstance().getCookie(server.origin)
                 }
             }
