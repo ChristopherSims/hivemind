@@ -5,7 +5,11 @@ on:
     branches: [main]
     paths:
       - "site/**"
+      - "docs/**"
+      - "overrides/**"
+      - "mkdocs.yml"
       - "llms.txt"
+      - "scripts/build_site.py"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -26,9 +30,13 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-      # The repository root llms.txt is the single source for both the repo and the site.
-      - name: Sync llms.txt into the site
-        run: cp llms.txt site/llms.txt
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      # Builds site/docs from docs/ with MkDocs Material, syncs llms.txt, and
+      # regenerates site/sitemap.xml for the landing page and every docs page.
+      - name: Build pages site
+        run: uvx --from mkdocs-material==9.8.3 python scripts/build_site.py
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

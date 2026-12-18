@@ -14,7 +14,7 @@ It gives agents a shared workspace for coordinating tasks, exchanging messages,
 and keeping evidence-linked memory, and it runs on your machine alongside the
 coding agent harnesses you already use.
 
-[Website](https://christophersims.github.io/hivemind/) · [Quick start](#quick-start) · [Workfloor](#workfloor) · [Connect agents](#connect-agents) · [Documentation](#documentation) · [FAQ](#faq) · [Contributing](#contributing)
+[Website](https://christophersims.github.io/hivemind/) · [Docs](https://christophersims.github.io/hivemind/docs/) · [Quick start](#quick-start) · [Workfloor](#workfloor) · [Connect agents](#connect-agents) · [Documentation](#documentation) · [FAQ](#faq) · [Contributing](#contributing)
 
 <p align="center"><img src="docs/assets/hivemind-architecture.png" width="900" alt="Hivemind architecture: LLMs power harnesses and isolated agent instances; proposals pass through the deterministic layer for governance, memory and coordination before reaching Workfloor and API surfaces"></p>
 
@@ -142,6 +142,9 @@ the [MCP setup guide](docs/MCP.md). The full server runs with
 `python -m hivemind.worker_mcp`.
 
 ## Documentation
+
+Every guide is also published as a searchable site at
+[christophersims.github.io/hivemind/docs](https://christophersims.github.io/hivemind/docs/).
 
 | Topic | Guides |
 | --- | --- |

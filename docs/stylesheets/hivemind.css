@@ -1,0 +1,41 @@
+/* Hivemind docs theme: dark ink background with gold accents. */
+:root {
+  --md-primary-fg-color: #0e1218;
+  --md-primary-fg-color--light: #18202a;
+  --md-primary-fg-color--dark: #0a0e13;
+  --md-accent-fg-color: #e0b25a;
+  --md-typeset-a-color: #e0b25a;
+}
+
+[data-md-color-scheme="slate"] {
+  --md-default-bg-color: #0e1218;
+  --md-default-bg-color--light: #141a22;
+  --md-default-bg-color--lighter: #18202a;
+  --md-default-bg-color--lightest: #1f2934;
+  --md-default-fg-color: #e9eef4;
+  --md-default-fg-color--light: #9aa7b5;
+  --md-default-fg-color--lighter: #7c8b9b;
+  --md-code-bg-color: #0a0e13;
+  --md-code-fg-color: #e9eef4;
+}
+
+.md-header,
+.md-tabs {
+  background-color: #0e1218;
+}
+
+.md-typeset a:hover {
+  color: #ecc06a;
+}
+
+.md-typeset code {
+  border: 1px solid #2a3440;
+}
+
+/* The docs sidebar already starts with the Home page; hide the sticky site
+   label on wide screens so it does not overlap the first nav item. */
+@media screen and (min-width: 76.25em) {
+  .md-nav--primary > .md-nav__title[for="__drawer"] {
+    display: none;
+  }
+}

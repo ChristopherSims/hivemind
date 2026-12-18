@@ -1,0 +1,145 @@
+site_name: Hivemind
+site_description: Documentation for Hivemind, an open-source local-first coordination plane for AI coding agents.
+site_url: https://christophersims.github.io/hivemind/docs/
+repo_url: https://github.com/ChristopherSims/hivemind
+repo_name: ChristopherSims/hivemind
+edit_uri: edit/main/docs/
+copyright: MIT licensed. Hivemind is a local-first coordination plane for AI agents.
+
+# scripts/build_site.py stages docs into .site-build/docs (rewriting links that
+# escape docs/ to GitHub) and generates the index page from the nav below.
+docs_dir: .site-build/docs
+site_dir: site/docs
+use_directory_urls: true
+
+theme:
+  name: material
+  language: en
+  font: false
+  logo: assets/favicon.svg
+  favicon: assets/favicon.svg
+  custom_dir: overrides
+  palette:
+    - scheme: slate
+      primary: black
+      accent: amber
+  features:
+    - navigation.sections
+    - navigation.top
+    - navigation.tracking
+    - navigation.indexes
+    - content.code.copy
+    - content.action.edit
+    - search.highlight
+    - search.suggest
+
+extra_css:
+  - stylesheets/hivemind.css
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - tables
+  - toc:
+      permalink: true
+  - md_in_html
+  - pymdownx.highlight
+  - pymdownx.inlinehilite
+  - pymdownx.superfences
+  - pymdownx.details
+
+validation:
+  links:
+    not_found: warn
+    anchors: warn
+    absolute_links: warn
+    unrecognized_links: warn
+
+plugins:
+  - search
+
+nav:
+  - Home: index.md
+  - "Getting started":
+      - "Container images": containers.md
+      - "Local operations": operations.md
+      - "Limitations": limitations.md
+      - "Licensing notes": licensing.md
+  - "API and context":
+      - "HTTP endpoint reference": endpoints.md
+      - "Usage guide endpoint": usage-guide.md
+      - "Built-in context for agents": agent-tool-context.md
+      - "Integrated agent capabilities": agent-capabilities.md
+      - "MCP facade": MCP.md
+  - "Agents and harnesses":
+      - "Harness adapters": adapters.md
+      - "Agent integration operations": agent-integrations.md
+      - "Agent activity roster": agent-activity-roster.md
+      - "Agent activity subscriptions": activity-subscriptions.md
+      - "Persistent execution worker": agent-worker.md
+      - "Worker provisioning": worker-provisioning.md
+      - "Worker capture and automatic controls": worker-capture.md
+      - "Worker feature wiring": worker-feature-configuration.md
+      - "Concurrent worker messaging": worker-messaging-concurrency.md
+      - "Worker recovery": worker-recovery.md
+      - "Runtime lifecycle reconciliation": runtime-lifecycle.md
+      - "Runtime messaging": runtime-messaging.md
+      - "Runtime context consumption": runtime-context-consumption.md
+      - "Vendor session recovery": vendor-session-recovery.md
+      - "A2A and ACP protocol runtimes": protocol-runtimes.md
+  - "Tasks and coordination":
+      - "Durable agent task execution": agent-task-execution.md
+      - "Bounded task scheduling": task-scheduling.md
+      - "Capability-based workload routing": capability-routing.md
+      - "Governed blocked-task resolution": blocked-task-resolution.md
+      - "Objective task verification": task-verification.md
+      - "Durable agent restart journal": agent-recovery.md
+      - "Tracked agent conversations": agent-conversations.md
+      - "Message delivery and unread accounting": message-delivery.md
+      - "Task-specific context assembly": agent-context.md
+      - "Structured handoffs": structured-handoffs.md
+      - "Artifact contracts": artifact-contracts.md
+      - "Coordinated operations": coordinated-operations.md
+      - "Goal orchestration": goal-orchestration.md
+      - "Evidence-driven recovery automation": recovery-automation.md
+      - "Background operation policy": coordination-policy.md
+  - Memory:
+      - "Memory lifecycle": memory-lifecycle.md
+      - "Memory lifecycle automation": memory-lifecycle-automation.md
+      - "Background memory pipeline": memory-pipeline.md
+      - "Event-driven memory maintenance": event-driven-memory.md
+      - "Governed memory providers": memory-provider-integration.md
+      - "Agent memory automation": agent-memory-automation.md
+      - "Retrieval and memory evidence": retrieval-memory-validation.md
+      - "Scalable retrieval": scalable-retrieval.md
+  - "Git and automation":
+      - "Local Git collaboration and Nexus merges": git-collaboration.md
+      - "Hardened Git operations": git-operations.md
+      - "Autonomous Nexus merge loop": nexus-git-automation.md
+      - "Autonomous worker Git workflow": git-worker-automation.md
+      - "Independent reviewer runtime": git-reviewer-runtime.md
+      - "Autonomous agent integration": autonomous-agents.md
+      - "Scoped Nexus delegation": scoped-nexus-and-integrations.md
+      - "Team and board access": team-board-access.md
+  - Dashboard:
+      - "Live agent studio (Workfloor)": dashboard-live-studio.md
+      - "Dashboard administration": dashboard-administration.md
+      - "Dashboard search and pagination": dashboard-search.md
+      - "Chat images": chat-images.md
+      - "Dashboard feature plan": dashboard-feature-plan.md
+  - "Security and isolation":
+      - "OS isolation policies": os-isolation.md
+      - "Approved Windows identity and ACL test": windows-isolation-test.md
+      - "Control capture": control-capture.md
+      - "Restore-hold release": restore-release.md
+      - "Runtime safety and recovery": runtime-safety-validation.md
+  - "Testing and telemetry":
+      - "Validation record": validation.md
+      - "Test notes": tests.md
+      - "Real Factory integration test": factory-integration.md
+      - "Real Factory coordination test": factory-coordination.md
+      - "Real Factory ingestion-crash test": factory-crash.md
+      - "OpenTelemetry traces": telemetry.md
+      - "Task budgets": task-budgets.md
+      - "Vendor budget adapters": vendor-budget-adapters.md

@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+
+{% block extrahead %}
+  {% if page and page.canonical_url %}
+  {% set page_title = page.title ~ " - " ~ config.site_name %}
+  {% set page_description = page.meta.description if page.meta and page.meta.description else config.site_description %}
+  {% set page_url = page.canonical_url %}
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="{{ config.site_name }}">
+  <meta property="og:title" content="{{ page_title }}">
+  <meta property="og:description" content="{{ page_description }}">
+  <meta property="og:url" content="{{ page_url }}">
+  <meta property="og:image" content="https://christophersims.github.io/hivemind/assets/banner.webp">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="{{ page_title }}">
+  <meta name="twitter:description" content="{{ page_description }}">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "TechArticle",
+    "headline": {{ page_title | tojson }},
+    "description": {{ page_description | tojson }},
+    "url": {{ page_url | tojson }},
+    "mainEntityOfPage": {"@type": "WebPage", "@id": {{ page_url | tojson }}},
+    "isPartOf": {
+      "@type": "WebSite",
+      "name": "Hivemind",
+      "url": "https://christophersims.github.io/hivemind/"
+    },
+    "author": {
+      "@type": "Person",
+      "name": "ChristopherSims",
+      "url": "https://github.com/ChristopherSims"
+    },
+    "license": "https://opensource.org/licenses/MIT"
+  }
+  </script>
+  {% endif %}
+{% endblock %}

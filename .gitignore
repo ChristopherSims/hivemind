@@ -16,6 +16,10 @@ node_modules/
 dashboard/dist/
 *.tsbuildinfo
 
+# Generated docs site build (scripts/build_site.py) and staged markdown
+/site/docs/
+/.site-build/
+
 # Test runtime: playwright output, browser stores, and the fixture's token
 test-results/
 playwright-report/

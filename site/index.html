@@ -232,6 +232,7 @@
       <a href="#adapters">Adapters</a>
       <a href="#quick-start">Quick start</a>
       <a href="#faq">FAQ</a>
+      <a href="docs/">Docs</a>
       <a href="https://github.com/ChristopherSims/hivemind">GitHub</a>
     </nav>
   </div>
@@ -246,7 +247,7 @@
     <div class="cta">
       <a class="btn primary" href="https://github.com/ChristopherSims/hivemind">View on GitHub</a>
       <a class="btn" href="#quick-start">Quick start</a>
-      <a class="btn" href="https://github.com/ChristopherSims/hivemind/tree/main/docs">Read the docs</a>
+      <a class="btn" href="docs/">Read the docs</a>
     </div>
     <p class="sub">MIT licensed · Python 3.12+ · Docker or from source · Runs on loopback</p>
   </section>
@@ -329,7 +330,7 @@
       <li>Python SDK</li>
       <li>TypeScript SDK</li>
     </ul>
-    <p class="muted" style="margin-top:16px">Every adapter is a cooperative tool-boundary guard and capture bridge, not an OS sandbox. Verification status per harness is documented in the <a href="https://github.com/ChristopherSims/hivemind/blob/main/docs/adapters.md">adapter guide</a>.</p>
+    <p class="muted" style="margin-top:16px">Every adapter is a cooperative tool-boundary guard and capture bridge, not an OS sandbox. Verification status per harness is documented in the <a href="docs/adapters/">adapter guide</a>.</p>
   </section>
 
   <section id="quick-start" class="wrap">
@@ -342,7 +343,7 @@
 <pre><code>uv sync --locked
 npm ci --prefix dashboard
 uv run python scripts/serve_ui.py</code></pre>
-    <p class="muted">Needs Python 3.12+, Node.js 22+, and <code>uv</code>. For optional embeddings, MCP transports, and persistent storage, see the <a href="https://github.com/ChristopherSims/hivemind/blob/main/docs/containers.md">container guide</a>.</p>
+    <p class="muted">Needs Python 3.12+, Node.js 22+, and <code>uv</code>. For optional embeddings, MCP transports, and persistent storage, see the <a href="docs/containers/">container guide</a>.</p>
   </section>
 
   <section id="faq" class="wrap">
@@ -382,11 +383,12 @@ uv run python scripts/serve_ui.py</code></pre>
   <section class="wrap">
     <h2>Documentation and machine-readable resources</h2>
     <ul class="checks">
+      <li><strong><a href="docs/">Documentation</a></strong> -- every guide on this site, with search</li>
       <li><strong><a href="https://github.com/ChristopherSims/hivemind">GitHub repository</a></strong> -- source, issues, and releases</li>
-      <li><strong><a href="https://github.com/ChristopherSims/hivemind/blob/main/docs/endpoints.md">HTTP API reference</a></strong> and <a href="https://github.com/ChristopherSims/hivemind/blob/main/spec/openapi.json">OpenAPI contract</a></li>
-      <li><strong><a href="https://github.com/ChristopherSims/hivemind/blob/main/docs/MCP.md">MCP setup guide</a></strong> for stdio MCP clients</li>
-      <li><strong><a href="https://github.com/ChristopherSims/hivemind/blob/main/docs/adapters.md">Harness adapter guide</a></strong> for twelve coding agents</li>
-      <li><strong><a href="https://github.com/ChristopherSims/hivemind/blob/main/docs/dashboard-live-studio.md">Workfloor and live dashboard guide</a></strong></li>
+      <li><strong><a href="docs/endpoints/">HTTP API reference</a></strong> and <a href="https://github.com/ChristopherSims/hivemind/blob/main/spec/openapi.json">OpenAPI contract</a></li>
+      <li><strong><a href="docs/MCP/">MCP setup guide</a></strong> for stdio MCP clients</li>
+      <li><strong><a href="docs/adapters/">Harness adapter guide</a></strong> for twelve coding agents</li>
+      <li><strong><a href="docs/dashboard-live-studio/">Workfloor and live dashboard guide</a></strong></li>
       <li><strong><a href="llms.txt">llms.txt</a></strong> -- a compact index for AI agents and crawlers</li>
     </ul>
   </section>

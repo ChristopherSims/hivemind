@@ -6,6 +6,7 @@ Hivemind sits between agent harnesses and shared state. Models propose actions a
 
 Canonical links:
 - Landing page: https://christophersims.github.io/hivemind/
+- Documentation site: https://christophersims.github.io/hivemind/docs/
 - Repository: https://github.com/ChristopherSims/hivemind
 - Container image: https://github.com/ChristopherSims/hivemind/pkgs/container/hivemind
 - License: MIT (https://github.com/ChristopherSims/hivemind/blob/main/LICENSE)
@@ -55,16 +56,16 @@ Hook, extension, and plugin adapters exist for Claude Code, OpenAI Codex CLI, Pi
 
 ## Documentation
 
-- Usage guide: https://github.com/ChristopherSims/hivemind/blob/main/docs/usage-guide.md
-- HTTP endpoints: https://github.com/ChristopherSims/hivemind/blob/main/docs/endpoints.md
-- Adapter guide and support matrix: https://github.com/ChristopherSims/hivemind/blob/main/docs/adapters.md
-- MCP setup: https://github.com/ChristopherSims/hivemind/blob/main/docs/MCP.md
-- Workfloor and live dashboard: https://github.com/ChristopherSims/hivemind/blob/main/docs/dashboard-live-studio.md
-- Containers and environment variables: https://github.com/ChristopherSims/hivemind/blob/main/docs/containers.md
-- Task execution: https://github.com/ChristopherSims/hivemind/blob/main/docs/agent-task-execution.md
-- Memory lifecycle: https://github.com/ChristopherSims/hivemind/blob/main/docs/memory-lifecycle.md
-- Autonomous agents: https://github.com/ChristopherSims/hivemind/blob/main/docs/autonomous-agents.md
-- Git collaboration: https://github.com/ChristopherSims/hivemind/blob/main/docs/git-collaboration.md
+- Usage guide: https://christophersims.github.io/hivemind/docs/usage-guide/
+- HTTP endpoints: https://christophersims.github.io/hivemind/docs/endpoints/
+- Adapter guide and support matrix: https://christophersims.github.io/hivemind/docs/adapters/
+- MCP setup: https://christophersims.github.io/hivemind/docs/MCP/
+- Workfloor and live dashboard: https://christophersims.github.io/hivemind/docs/dashboard-live-studio/
+- Containers and environment variables: https://christophersims.github.io/hivemind/docs/containers/
+- Task execution: https://christophersims.github.io/hivemind/docs/agent-task-execution/
+- Memory lifecycle: https://christophersims.github.io/hivemind/docs/memory-lifecycle/
+- Autonomous agents: https://christophersims.github.io/hivemind/docs/autonomous-agents/
+- Git collaboration: https://christophersims.github.io/hivemind/docs/git-collaboration/
 - Security policy: https://github.com/ChristopherSims/hivemind/blob/main/SECURITY.md
 
 ## Optional
