@@ -52,7 +52,7 @@
 .thread-pane-body > .muted { font-size: var(--text-sm); }
 .thread-post {
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-control);
   padding: 12px 14px;
   margin: 0 0 10px;
   background: var(--raised);
@@ -96,7 +96,7 @@
 /* The shared MentionComposer keeps its own field styling; the pane supplies the frame. */
 .thread-pane-input {
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--raised);
   padding: 2px 10px;
 }

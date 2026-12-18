@@ -1,5 +1,7 @@
 import {test, expect, Page, Route} from "@playwright/test";
 import {spawn, ChildProcess} from "node:child_process";
+import {readFileSync} from "node:fs";
+import {resolve} from "node:path";
 import {fileURLToPath} from "node:url";
 
 // The credential screen is exercised in an isolated vite dev server so it can be
@@ -368,4 +370,21 @@ test.describe("credential management screen (isolated harness)", () => {
     await expect(row.getByTestId("credential-impact")).toHaveCount(0);
     expect(await page.evaluate(() => document.body.innerHTML.includes("mock-once-token"))).toBeFalsy();
   });
+});
+
+test("credential, context and thread stylesheets use shell radii and no raw hex", () => {
+  const files = ["credential-management.css", "context-explorer.css", "thread-pane.css"];
+  const allowedRadii = new Set(["50%", "999px", "10px", "var(--radius-control)",
+    "var(--radius-tile)", "var(--radius-panel)", "var(--radius-pill)"]);
+  for (const file of files) {
+    const css = readFileSync(resolve("src", file), "utf8");
+    expect(css.match(/#[0-9a-fA-F]{3,8}\b/g), `${file} raw hex`).toBeNull();
+    for (const match of css.matchAll(/border(?:-[a-z]+)?-radius:\s*([^;]+);/g)) {
+      expect(allowedRadii.has(match[1].trim()), `${file}: ${match[0]}`).toBeTruthy();
+    }
+  }
+  const credit = readFileSync(resolve("src/credential-management.css"), "utf8");
+  expect(credit).toContain("border-radius: var(--radius-tile)");
+  expect(credit).toContain("border-radius: var(--radius-control)");
+  expect(credit).toContain("font-size: var(--text-3xl)");
 });
