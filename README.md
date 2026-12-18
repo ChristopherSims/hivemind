@@ -150,6 +150,7 @@ Every guide is also published as a searchable site at
 | --- | --- |
 | Deployment | [Containers](docs/containers.md) · [Runtime integrations](docs/agent-integrations.md) · [Limitations](docs/limitations.md) |
 | Dashboard | [Administration](docs/dashboard-administration.md) · [Search](docs/dashboard-search.md) · [Board access](docs/team-board-access.md) · [Task board, whiteboard and standup](docs/taskboard-whiteboard-standup.md) · [Timers](docs/timers.md) |
+| Reviews | [Improvement reviews](docs/reviews/README.md) (UI/look, UX/design, AI integrations) |
 | Agent workflows | [Usage](docs/usage-guide.md) · [Tool context](docs/agent-tool-context.md) · [Capabilities](docs/agent-capabilities.md) · [HTTP endpoints](docs/endpoints.md) |
 | Coordination | [Task execution](docs/agent-task-execution.md) · [Message delivery](docs/message-delivery.md) · [Worker provisioning](docs/worker-provisioning.md) |
 | Automation | [Autonomous agents](docs/autonomous-agents.md) · [Nexus permissions](docs/scoped-nexus-and-integrations.md) · [Git automation](docs/nexus-git-automation.md) |

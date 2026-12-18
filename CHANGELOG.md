@@ -23,6 +23,7 @@ describes the request/response contract, not this release.
 
 ### Added
 
+- **Improvement review docs.** Three evidence-backed reviews (UI/look, UX/design, AI integrations) over commit `13d6861` with 55 findings, a prioritized top-10 backlog, captured dashboard screenshots under `docs/reviews/assets/`, and a linked index at `docs/reviews/README.md`.
 - **Scheduled agent timers.** Users (admin/human operators) and agents can create interval timers
   (1..43200 minutes) that check in on all project agents or a selected set. Each due fire creates
   one canonical queued task per target agent, assigned to that agent, carrying editable markdown
