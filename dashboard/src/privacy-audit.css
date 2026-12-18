@@ -1,5 +1,5 @@
 /* Privacy & audit screens. Mirrors the dashboard's existing panel vocabulary. */
-.pa-root { padding: 16px 24px 48px; max-width: 960px; }
+.pa-root { padding: 16px 24px 48px; min-width: 0; }
 .pa-tabs { display: flex; gap: 8px; margin: 12px 0 20px; }
 .pa-tabs button {
   border: 1px solid var(--line, #2c3242); background: transparent; color: inherit;

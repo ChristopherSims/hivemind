@@ -1,10 +1,10 @@
 /* Goal board: state is carried by text plus a tone token, never color alone. */
 
-/* The tab is a page, not a fragment: it owns its gutter and a readable measure. Without the
-   gutter the header's actions sat flush against the workspace edge and the last button was
+/* The tab is a page, not a fragment: it owns its gutter and fills the workspace width. Without
+   the gutter the header's actions sat flush against the workspace edge and the last button was
    clipped by the scrollbar. */
 .goals-view { display: flex; flex-direction: column; gap: 18px;
-  padding: 24px 32px 40px; max-width: 1180px; min-width: 0; }
+  padding: 24px 32px 40px; min-width: 0; }
 .goals-view > .goal-board,
 .goals-view > .handoff-inbox { display: flex; flex-direction: column; gap: 14px;
   padding: 16px 18px 18px; border: 1px solid var(--border);

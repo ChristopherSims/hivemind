@@ -1,5 +1,5 @@
 /* Repository panel: three facts, a recorded-action list, and merge requests. */
-.git-surface { margin: 0 auto; max-width: 1080px; padding: 0 4px; }
+.git-surface { padding: 24px 32px 40px; min-width: 0; }
 .git-surface h3 { margin: 0 0 10px; font-size: 15px; }
 .git-surface h4 {
   margin: 18px 0 6px; font-size: 12px; text-transform: uppercase;
