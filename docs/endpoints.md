@@ -1,7 +1,7 @@
 # HTTP endpoint reference
 
-Authoritative machine contract: [`spec/openapi.json`](../spec/openapi.json) (253 paths,
-292 `/v1` operations) and [`spec/schemas`](../spec/schemas) -- this guide groups the live
+Authoritative machine contract: [`spec/openapi.json`](../spec/openapi.json) (252 paths,
+291 `/v1` operations) and [`spec/schemas`](../spec/schemas) -- this guide groups the live
 surface and explains how agent harnesses use it. Interactive docs are served at `/docs`
 on the running service.
 
