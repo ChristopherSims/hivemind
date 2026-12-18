@@ -61,7 +61,7 @@ the legacy rotating CSRF token behavior.
 
 | Endpoint | Purpose |
 | --- | --- |
-| `POST /v1/runs` | Start an authorized run (one per runtime/session) |
+| `POST /v1/runs` | Start an authorized run, optionally bound to an interactive harness or managed runtime (one per runtime/session) |
 | `GET /v1/runs/{id}` | Run context |
 | `DELETE /v1/runs/{id}`, `DELETE /v1/agents/{id}` | Admin-only revision-checked cleanup; agent delete revokes its tokens, deletes immediately when idle (`200`), or queues one admin `cancel` control per active run (`202`, `pending: true`, `control_ids`) and finalizes once the harness settles the run |
 | `POST /v1/runs/{id}/heartbeat` | Presence and capture health |

@@ -18750,6 +18750,16 @@
               }
             ],
             "title": "Runtime"
+          },
+          "runtime_binding": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RuntimeBinding"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -18796,6 +18806,77 @@
         ],
         "title": "RunTaskContext",
         "description": "Worker consumption fence: the exact current run, task, execution, revision."
+      },
+      "RuntimeBinding": {
+        "properties": {
+          "runtime": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Runtime"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "interactive",
+              "managed"
+            ],
+            "title": "Mode"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "writer",
+              "observer",
+              "auxiliary"
+            ],
+            "title": "Role",
+            "default": "writer"
+          },
+          "adapter_version": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adapter Version"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "capabilities": {
+            "items": {
+              "type": "string",
+              "maxLength": 128,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 32,
+            "title": "Capabilities"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "runtime",
+          "mode"
+        ],
+        "title": "RuntimeBinding"
       },
       "RuntimeDeclaration": {
         "properties": {

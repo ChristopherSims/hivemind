@@ -1,0 +1,74 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "runtime": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Runtime",
+      "type": "string"
+    },
+    "mode": {
+      "enum": [
+        "interactive",
+        "managed"
+      ],
+      "title": "Mode",
+      "type": "string"
+    },
+    "role": {
+      "default": "writer",
+      "enum": [
+        "writer",
+        "observer",
+        "auxiliary"
+      ],
+      "title": "Role",
+      "type": "string"
+    },
+    "adapter_version": {
+      "anyOf": [
+        {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Adapter Version"
+    },
+    "model": {
+      "anyOf": [
+        {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Model"
+    },
+    "capabilities": {
+      "items": {
+        "maxLength": 128,
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 32,
+      "title": "Capabilities",
+      "type": "array"
+    }
+  },
+  "required": [
+    "runtime",
+    "mode"
+  ],
+  "title": "RuntimeBinding",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
