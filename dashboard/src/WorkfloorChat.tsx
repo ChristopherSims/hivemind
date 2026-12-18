@@ -365,8 +365,10 @@ export function StationMenu({x, y, name, onSend, onOpen, onCopy, onClose, canDel
   }, [x, y, confirming, error, busy]);
 
   useEffect(() => {
-    if (confirming) cancelRef.current?.focus();
-    else firstRef.current?.focus();
+    // Keep opening the menu from scrolling the contained .workfloor section: that scroll
+    // fires the host's scroll listener, which would close the menu it just opened.
+    if (confirming) cancelRef.current?.focus({preventScroll: true});
+    else firstRef.current?.focus({preventScroll: true});
   }, [confirming]);
 
   useEffect(() => {

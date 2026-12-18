@@ -693,8 +693,8 @@
     & .wf-filters > * { flex: 1; width: 0; }
     & .wf-filters input { cursor: text; }
     & .wf-filters input[type=range] { cursor: ns-resize; accent-color: var(--wf-neon); max-width: 100px; }
-    &[data-size=collapsed] .cd-lines { height: 32px; }
-    &[data-size=full] .cd-lines {
+    &[data-size=collapsed] .comms-dock .cd-lines { height: 32px; }
+    &[data-size=full] .comms-dock .cd-lines {
       height: max(48px,calc(var(--view) - var(--head) - 218px));
       max-height: none;
     }
@@ -782,7 +782,7 @@
       min-width: 44px; min-height: 44px;
     }
     & .wf-console-dock .wf-dock-composer .mention-composer .mention-field { min-height: 44px; }
-    & .wf-console-dock[data-size=collapsed] .cd-lines { height: 44px; }
+    & .wf-console-dock[data-size=collapsed] .comms-dock .cd-lines { height: 44px; }
     & .wf-wall { padding-inline: 6px; }
     & .wf-wall .sign { font-size: 9px; }
     & .wf-console-dock .legend .stamp { display: none; }

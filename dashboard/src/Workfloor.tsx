@@ -449,6 +449,8 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
 
   const sectionRef = useRef<HTMLElement | null>(null);
   const mapRef = useRef<HTMLElement | null>(null);
+  /** Section scroll offset when the station menu opened, to ignore stale scroll events. */
+  const menuScrollTopRef = useRef<number | null>(null);
   /** Feed ids already handled, so a replayed poll never re-fires a bubble or courier. */
   const seenIdsRef = useRef<Set<string>>(new Set());
   const fxTokenRef = useRef<Record<string, number>>({});
@@ -1099,16 +1101,24 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
 
   const handleStationContext = (agentId: string, event: React.MouseEvent<HTMLButtonElement>) => {
     event.preventDefault();
+    menuScrollTopRef.current = sectionRef.current?.scrollTop ?? null;
     setMenu({agentId, x: event.clientX, y: event.clientY});
   };
   const handleStationMenuKey = (agentId: string, x: number, y: number) => {
+    menuScrollTopRef.current = sectionRef.current?.scrollTop ?? null;
     setMenu({agentId, x, y});
   };
   const handleSectionScroll = () => {
-    if (menu || composer) {
-      setMenu(null);
-      closeComposer();
+    if (!menu && !composer) return;
+    // A scroll can finish just before the menu opens and deliver its event after the menu
+    // mounts; only close when the section position actually moved since the menu opened.
+    const section = sectionRef.current;
+    if (menu && !composer && menuScrollTopRef.current !== null
+        && section && section.scrollTop === menuScrollTopRef.current) {
+      return;
     }
+    setMenu(null);
+    closeComposer();
   };
 
   const focusInput = () => requestAnimationFrame(() => {
