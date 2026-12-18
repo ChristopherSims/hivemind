@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -175,6 +176,7 @@ private fun ChatRow(item: WorkfloorMessage, names: Map<String, String>) {
         val body = listOf(mentions, item.text).filter { it.isNotEmpty() }.joinToString(" ")
         Column(
             Modifier
+                .widthIn(max = 620.dp)
                 .fillMaxWidth(0.78f)
                 .clip(shape)
                 .background(if (isOperator) androidx.compose.ui.graphics.Color(0xFF123A54) else androidx.compose.ui.graphics.Color(0xFF141C36))
