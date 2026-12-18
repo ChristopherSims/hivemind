@@ -225,8 +225,8 @@ export function TimersView({project, role, refreshVersion = 0, permissionKey = "
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 412) {
         onErrorRef.current?.(errorMessage(cause));
-        setError("The timer changed elsewhere. Reloaded the latest state.");
         await load();
+        setError("The timer changed elsewhere. Reloaded the latest state.");
       } else {
         setError(noteFailure(cause));
       }
@@ -254,8 +254,8 @@ export function TimersView({project, role, refreshVersion = 0, permissionKey = "
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 412) {
         onErrorRef.current?.(errorMessage(cause));
-        setError("The timer changed elsewhere. Reloaded the latest state.");
         await load();
+        setError("The timer changed elsewhere. Reloaded the latest state.");
       } else {
         setError(noteFailure(cause));
       }
@@ -285,8 +285,8 @@ export function TimersView({project, role, refreshVersion = 0, permissionKey = "
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 412) {
         onErrorRef.current?.(errorMessage(cause));
-        setError("The timer changed elsewhere. Reloaded the latest state.");
         await load();
+        setError("The timer changed elsewhere. Reloaded the latest state.");
       } else {
         setError(noteFailure(cause));
       }
@@ -320,8 +320,8 @@ export function TimersView({project, role, refreshVersion = 0, permissionKey = "
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 412) {
         onErrorRef.current?.(errorMessage(cause));
-        setError("The timer changed elsewhere. Reloaded the latest state.");
         await load();
+        setError("The timer changed elsewhere. Reloaded the latest state.");
       } else {
         setError(noteFailure(cause));
       }

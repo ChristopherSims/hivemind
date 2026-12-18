@@ -505,6 +505,8 @@ test.describe("timers (isolated harness)", () => {
       .toBe(getsBefore + 1);
     await expect(page.locator('[data-testid="timer-card"][data-timer="timer_1"] .timer-card-title'))
       .toHaveText("Renamed elsewhere");
+    // The conflict message must survive the reload that follows the 412 (not be cleared by it).
+    await expect(page.getByTestId("timers-error")).toContainText("The timer changed elsewhere");
     await expect(page.getByTestId("timer-title")).toHaveValue("My edit");
 
     // Resubmitting sends the refreshed revision.
@@ -684,7 +686,7 @@ async function stub(page: Page, state: StubState): Promise<Stubbed> {
       const fireRecord: TimerFire = {
         id: fireId, timer_id: found.id, project_id: found.project_id, trigger: "manual",
         scheduled_for: null, fired_at: firedAt, status: plan.status, reason: plan.reason,
-        task_count: taskCount, task_ids: tasks.map(task => task.id), targets: [],
+        task_ids: tasks.map(task => task.id), targets: [],
         skipped_agents: [], instructions_sha256: "b".repeat(64),
       };
       self.payload.fires = [fireRecord, ...self.payload.fires];

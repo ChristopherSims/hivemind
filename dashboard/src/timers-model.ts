@@ -24,7 +24,7 @@ export type TimerFireTarget = {task_id: string; agent_id: string; agent_name: st
 export type TimerFire = {
   id: string; timer_id: string; project_id: string; trigger: "schedule" | "manual";
   scheduled_for: string | null; fired_at: string; status: "fired" | "skipped";
-  reason: string | null; task_ids: string[]; task_count: number; targets: TimerFireTarget[];
+  reason: string | null; task_ids: string[]; task_count?: number; targets: TimerFireTarget[];
   skipped_agents: {agent_id: string; reason: string}[]; instructions_sha256: string;
 };
 export type TimerPreset = {
