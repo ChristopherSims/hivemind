@@ -92,14 +92,6 @@
   align-items: baseline;
   font-size: var(--text-md);
 }
-.context-explorer-kind {
-  text-transform: uppercase;
-  font-size: var(--text-xs);
-  letter-spacing: 0.06em;
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: var(--info-surface);
-}
 .context-explorer-score { margin-left: auto; font-size: var(--text-xs); opacity: 0.7; }
 .context-explorer-snippet {
   margin: 6px 0 0;

@@ -12,12 +12,6 @@
   border: 1px solid var(--line, #2c3242); border-radius: 10px;
   padding: 10px 14px; margin-bottom: 8px;
 }
-.pa-badge {
-  display: inline-block; font-size: var(--text-xs); padding: 1px 8px; margin-left: 6px;
-  border: 1px solid var(--line, #2c3242); border-radius: 999px; vertical-align: middle;
-}
-.pa-badge.pa-ok { color: #3fb27f; border-color: #3fb27f; }
-.pa-badge.pa-off { color: #b0533f; border-color: #b0533f; }
 .pa-warning { color: var(--warning); }
 .pa-status { color: var(--success); }
 .pa-disabled { opacity: 0.75; }

@@ -26,6 +26,7 @@ import {
   normalizeRetention, policySummary, retentionOrder,
 } from "./privacy-audit";
 import "./privacy-audit.css";
+import "./primitives.css";
 
 export type PrivacyAuditAgent = {
   id: string;
@@ -325,7 +326,7 @@ export function PrivacyAuditScreens({project, role, agents = [], refreshVersion 
         <ul className="pa-teams">{permissions.teams.map(team =>
           <li key={team.id} data-testid="pa-team">
             <strong>{team.title ?? team.id}</strong>
-            <span className={`pa-badge ${team.active ? "pa-ok" : "pa-off"}`}>
+            <span className={`pa-badge chip ${team.active ? "chip--ok" : "chip--danger"}`}>
               {team.active ? "active" : "inactive"}</span>
             <span className="muted"> {team.member_agent_ids.length} member
               {team.member_agent_ids.length === 1 ? "" : "s"} · revision {team.revision}</span>
@@ -333,7 +334,7 @@ export function PrivacyAuditScreens({project, role, agents = [], refreshVersion 
         <h2>Resource policies</h2>
         <ul className="pa-resources">{permissions.resources.map(item =>
           <li key={item.resource_id} data-testid="pa-resource" data-resource-id={item.resource_id}>
-            <div><code>{item.resource_id}</code> <span className="pa-badge">{item.kind}</span>
+            <div><code>{item.resource_id}</code> <span className="pa-badge chip">{item.kind}</span>
               {item.title && <span> {item.title}</span>}
               <span className="muted"> · revision {item.revision}</span></div>
             <div className="muted">{policySummary(item.policy)}</div>
@@ -356,7 +357,7 @@ export function PrivacyAuditScreens({project, role, agents = [], refreshVersion 
           return <li key={name} data-testid={`pa-cap-${name}`}
             className={capability.supported ? "" : "pa-disabled"}>
             <div><strong>{name.replaceAll("_", " ")}</strong>
-              <span className={`pa-badge ${capability.supported ? "pa-ok" : "pa-off"}`}>
+              <span className={`pa-badge chip ${capability.supported ? "chip--ok" : "chip--danger"}`}>
                 {capability.supported ? "supported" : "not supported"}</span></div>
             {capability.mechanism && <p className="muted">{capability.mechanism}</p>}
             {capability.semantics && <p className="muted">{capability.semantics}</p>}
@@ -441,8 +442,8 @@ export function PrivacyAuditScreens({project, role, agents = [], refreshVersion 
         <ul className="pa-audit">{audit.events.map(event =>
           <li key={event.id} data-testid="pa-audit-event">
             <span className="muted">{event.time}</span> <strong>{event.operation}</strong>
-            {" · "}<code>{event.resource_id}</code> <span className="pa-badge">{event.resource_kind}</span>
-            {event.resource_deleted && <span className="pa-badge pa-off">deleted</span>}
+            {" · "}<code>{event.resource_id}</code> <span className="pa-badge chip">{event.resource_kind}</span>
+            {event.resource_deleted && <span className="pa-badge chip chip--danger">deleted</span>}
             <span className="muted"> · by {event.principal_role}</span>
           </li>)}</ul>
       </>}

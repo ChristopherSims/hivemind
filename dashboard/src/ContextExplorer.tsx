@@ -24,6 +24,7 @@ import {
   type ExploreMode, type ExploreResponse, type ExploreStatus, type ExplorerAgent,
 } from "./context-explorer";
 import "./context-explorer.css";
+import "./primitives.css";
 
 export type ContextExplorerProps = {
   project: string;
@@ -192,7 +193,7 @@ export function ContextExplorer(props: ContextExplorerProps) {
           data-testid="context-explorer-result" data-resource-id={item.resource_id}
           data-kind={item.kind} data-revision={item.revision}>
           <header>
-            <span className="context-explorer-kind">{item.kind}</span>
+            <span className="context-explorer-kind chip chip--info">{item.kind}</span>
             {item.title && <strong className="context-explorer-title">{item.title}</strong>}
             <span className="context-explorer-score">score {item.score.toFixed(4)}</span>
           </header>

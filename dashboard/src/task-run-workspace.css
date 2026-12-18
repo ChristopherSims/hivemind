@@ -17,8 +17,6 @@
 .trw-task:hover { border-color: var(--border-strong); }
 .trw-task--selected { border-color: var(--accent-border); background: var(--accent-surface); }
 .trw-title { font-weight: 600; }
-.trw-badge { font-size: var(--text-xs); padding: 1px 6px; border-radius: 999px;
-  border: 1px solid rgba(127, 127, 127, 0.4); text-transform: uppercase; letter-spacing: 0.02em; }
 .trw-status-running { border-color: var(--info); color: var(--info); }
 .trw-status-failed { border-color: var(--danger); color: var(--danger); }
 .trw-status-completed { border-color: var(--success); color: var(--success); }

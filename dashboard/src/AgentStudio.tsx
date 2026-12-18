@@ -141,7 +141,7 @@ function AgentPreview({project, agents}: {project: string; agents: StudioAgent[]
     aria-label="Operator-configured preview">
     <header className="studio-panel-head">
       <h2><Clapperboard className="ui-icon" aria-hidden="true"/>Preview canvas</h2>
-      <span className="studio-badge" data-tone="operator">Operator-configured · untrusted app output</span>
+      <span className="studio-badge chip chip--warn" data-tone="operator">{"Operator-configured \u00B7 untrusted app output"}</span>
     </header>
     <div className="studio-preview-bar">
       <label>Agent

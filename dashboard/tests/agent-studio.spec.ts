@@ -481,4 +481,20 @@ test.describe("live studio (isolated harness)", () => {
     await expect(page.getByTestId("agent-studio")).toHaveAttribute("data-project", "proj-2");
     await expect(page.getByTestId("studio-generated-at")).toBeVisible();
   });
+
+  test("studio badge and header status trigger share the pill primitives", async ({page}) => {
+    await installFake(page, {"proj-1": snapshot()});
+    await page.goto(HARNESS);
+    const trigger = await page.locator(".agent-status-trigger").first().evaluate(el => {
+      const cs = getComputedStyle(el);
+      return {radius: cs.borderTopLeftRadius, background: cs.backgroundColor};
+    });
+    expect(trigger.radius).toBe("999px");
+    expect(trigger.background).not.toBe("rgb(25, 29, 38)");
+    const badge = await page.locator(".studio-badge").first().evaluate(el => {
+      const cs = getComputedStyle(el);
+      return {fontSize: cs.fontSize, radius: cs.borderTopLeftRadius, padding: cs.padding};
+    });
+    expect(badge).toEqual({fontSize: "11px", radius: "999px", padding: "2px 8px"});
+  });
 });

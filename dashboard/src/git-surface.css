@@ -18,9 +18,6 @@
 .git-action { font-size: var(--text-md); text-transform: capitalize; }
 .git-detail { font-size: var(--text-xs); color: var(--muted); }
 .git-time { margin-left: auto; font-size: var(--text-xs); color: var(--muted); }
-.git-status {
-  font-size: var(--text-xs); padding: 1px 6px; border-radius: 999px;
-  border: 1px solid var(--border); margin-left: auto;
-}
+.git-status { margin-left: auto; }
 .git-note { color: var(--muted); max-width: 60ch; }
 .git-error { color: var(--danger); }

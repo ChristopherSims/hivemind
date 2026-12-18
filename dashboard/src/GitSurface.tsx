@@ -16,6 +16,7 @@ import {
   shortOid,
 } from "./git-surface";
 import "./git-surface.css";
+import "./primitives.css";
 
 const AUDIT_LIMIT = 50;
 
@@ -142,7 +143,7 @@ export function GitSurface({project, onError}: {
         <ul className="git-list" data-testid="git-requests">
           {requests.map(request => <li key={request.id}>
             <span>{mergeRequestLabel(request)}</span>
-            <span className="git-status">{request.status ?? "unknown"}</span>
+            <span className="git-status chip">{request.status ?? "unknown"}</span>
           </li>)}
         </ul>
       </>}

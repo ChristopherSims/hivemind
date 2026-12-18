@@ -606,7 +606,7 @@ export function TaskRunWorkspace(props: TaskRunWorkspaceProps) {
               className={`trw-task${task.id === selectedId ? " trw-task--selected" : ""}`}
               data-testid={`trw-task-${task.id}`}
               onClick={() => void select(task.id === selectedId ? null : task.id)}>
-              <span className={`trw-badge trw-status-${task.status}`}>{progressLabel(task)}</span>
+              <span className={`trw-badge chip trw-status-${task.status}`}>{progressLabel(task)}</span>
               <span className="trw-title">{task.title}</span>
               {task.plan_id && <span className="trw-plan">
                 {planTitle(task, page.plans) ?? "Plan"}{task.plan_key ? ` · ${task.plan_key}` : ""}
@@ -723,7 +723,7 @@ export function TaskRunWorkspace(props: TaskRunWorkspaceProps) {
         <ul>
           {page.blocked_requests.map(request => <li key={request.id}>
             <span className="trw-title">{tasksById.get(request.task_id)?.title ?? "A visible task"}</span>
-            <span className="trw-badge">{request.state}</span>
+            <span className="trw-badge chip">{request.state}</span>
             {request.action && <code>{request.action}</code>}
             {canOperate && (request.state === "open" || request.state === "acknowledged") && <>
               {request.state === "open" && <button type="button" disabled={actionBusy}
