@@ -1239,3 +1239,19 @@
   .workfloor[data-wf-theme="neon"] .wf-neon .wf-attach-name { max-width: 104px; }
   .workfloor[data-wf-theme="neon"] .wf-neon .composer .wf-attach-chips { max-height: 50px; }
 }
+
+/* Demo marker: honey outline on a plum plate, matching the Android ChatTab DEMO tag. */
+.workfloor[data-wf-theme="neon"] .wf-neon .wf-demo {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  padding: 1px 5px;
+  border: 2px solid var(--wf-honey);
+  background: #2b2536;
+  color: #fff3ab;
+  font-family: var(--wf-fp);
+  font-size: 9px;
+  line-height: 1.2;
+  letter-spacing: .02em;
+}
+.workfloor[data-wf-theme="neon"] .wf-neon .plate-head .wf-demo { margin-left: 4px; }

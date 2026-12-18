@@ -368,6 +368,23 @@ test.describe("workfloor chat (isolated harness)", () => {
     expect((hi + .05) / (lo + .05)).toBeGreaterThanOrEqual(4.5);
   });
 
+  test("demo chip uses the honey outline treatment", async ({page}) => {
+    await openView(page, "comms");
+    await setItems(page, [chatItem(1, {demo: true}), chatItem(2)]);
+    const chips = page.getByTestId("wf-demo");
+    await expect(chips).toHaveCount(1);
+    const style = await chips.first().evaluate(el => {
+      const cs = getComputedStyle(el);
+      return {font: cs.fontFamily, size: cs.fontSize, color: cs.color,
+        bg: cs.backgroundColor, border: cs.borderTopColor};
+    });
+    expect(style.font).toContain("Press Start");
+    expect(parseFloat(style.size)).toBeGreaterThanOrEqual(8);
+    expect(style.color).toBe("rgb(255, 243, 171)");
+    expect(style.bg).toBe("rgb(43, 37, 54)");
+    expect(style.border).toBe("rgb(242, 204, 143)");
+  });
+
   test("StationMenu renders role=menu with three items, focuses the first and closes on Escape",
     async ({page}) => {
       await openView(page, "menu");

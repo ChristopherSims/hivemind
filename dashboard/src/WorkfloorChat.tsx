@@ -292,6 +292,7 @@ export function CommsBar({items, names, colors, flashKey, onClear, reply, filter
                     </span>
                   )}
                   <span className="stamp">{chatStamp(item.created_at)}</span>
+                  {item.demo === true && <span className="wf-demo" data-testid="wf-demo">DEMO</span>}
                   {reply && <button className="wf-reply" onClick={() => reply(item)}>Reply</button>}
                 </div>
               );
