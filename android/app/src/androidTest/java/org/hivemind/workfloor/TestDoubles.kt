@@ -14,10 +14,14 @@ class TestRepository(
     var page: WorkfloorPage = WorkfloorPage(emptyList(), null),
     var studio: StudioSnapshot = StudioSnapshot(emptyList(), 0, 0L),
 ) : HivemindRepository {
-    val sent = mutableListOf<Triple<String, String?, String>>()
+    val sent = mutableListOf<Triple<String, String?, String?>>()
     var nextSent: WorkfloorMessage? = null
+    var failOnSession: Exception? = null
 
-    override fun refreshSession(): String = "csrf"
+    override fun refreshSession(): String {
+        failOnSession?.let { throw it }
+        return "csrf"
+    }
 
     override fun projects(): List<Project> = projectsList
 
@@ -59,3 +63,19 @@ fun testAgent(
     toolNames = toolNames, currentToolName = null, editCount = editCount,
     recentActivityLabel = null, summary = summary, summaryOrigin = summaryOrigin,
 )
+
+
+class TestStore : PairingStore {
+    private var currentIp: String? = null
+    private var currentProject: String? = null
+    val savedProjects = mutableListOf<String>()
+    val keys = mutableMapOf<String, String>()
+
+    override fun ip(): String? = currentIp
+    override fun saveIp(ip: String) { currentIp = ip }
+    override fun clearIp() { currentIp = null }
+    override fun key(origin: String): String? = keys[origin]
+    override fun saveKey(origin: String, key: String): Boolean { keys[origin] = key; return true }
+    override fun project(): String? = currentProject
+    override fun saveProject(id: String): Boolean { currentProject = id; savedProjects += id; return true }
+}

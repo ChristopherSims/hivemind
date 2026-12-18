@@ -1,0 +1,84 @@
+package org.hivemind.workfloor
+
+import androidx.compose.material3.Text
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import org.hivemind.workfloor.api.ApiException
+import org.hivemind.workfloor.api.Project
+import org.hivemind.workfloor.api.StudioController
+import org.hivemind.workfloor.api.StudioSnapshot
+import org.hivemind.workfloor.api.WorkfloorPage
+import org.hivemind.workfloor.ui.AppShell
+import org.hivemind.workfloor.ui.HivemindTheme
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+
+class AppShellTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test fun showsTabsProjectPickerAndSwitchesDestinations() {
+        val nova = testAgent("a1", "Nova")
+        val repo = TestRepository(
+            projectsList = listOf(Project("p1", "Alpha")),
+            page = WorkfloorPage(emptyList(), null),
+            studio = StudioSnapshot(listOf(nova), 1, 0L),
+        )
+        val store = TestStore()
+        compose.setContent {
+            HivemindTheme {
+                AppShell(
+                    server = Server("192.168.1.20"),
+                    repository = repo,
+                    store = store,
+                    onSessionLost = {},
+                    dashboard = { id -> Text("stub-dashboard:$id") },
+                    chatPollMillis = null,
+                    studioPollMillis = null,
+                )
+            }
+        }
+        compose.waitUntil(4000) { store.savedProjects.isNotEmpty() }
+        compose.waitForIdle()
+        compose.onNodeWithText("Alpha").assertExists()
+        compose.onNodeWithText("Dashboard").assertExists()
+        compose.onNodeWithText("Chat").assertExists()
+        compose.onNodeWithText("Agents").assertExists()
+        compose.onNodeWithText("stub-dashboard:p1").assertExists()
+
+        compose.onNodeWithTag("tab_chat").performClick()
+        compose.waitUntil(4000) {
+            compose.onAllNodesWithText("Message the floor").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Message the floor").assertExists()
+
+        compose.onNodeWithTag("tab_agents").performClick()
+        compose.waitUntil(4000) {
+            compose.onAllNodesWithText("Nova").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Nova").assertExists()
+    }
+
+    @Test fun sessionLossCallsOnSessionLost() {
+        val repo = TestRepository().apply { failOnSession = ApiException(401, "authentication_required") }
+        var lost: String? = null
+        compose.setContent {
+            HivemindTheme {
+                AppShell(
+                    server = Server("192.168.1.20"),
+                    repository = repo,
+                    store = TestStore(),
+                    onSessionLost = { lost = it },
+                    dashboard = { Text("stub") },
+                    chatPollMillis = null,
+                    studioPollMillis = null,
+                )
+            }
+        }
+        compose.waitUntil(4000) { lost != null }
+        assertEquals(StudioController.SESSION_MESSAGE, lost)
+    }
+}

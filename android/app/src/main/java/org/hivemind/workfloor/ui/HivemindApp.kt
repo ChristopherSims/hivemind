@@ -4,11 +4,13 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.webkit.CookieManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -17,7 +19,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -25,6 +26,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.hivemind.workfloor.AppUiState
 import org.hivemind.workfloor.AppViewModel
 import org.hivemind.workfloor.PairingStore
+import org.hivemind.workfloor.api.HivemindApi
+import java.net.URLEncoder
 
 @Composable
 fun HivemindApp(viewModel: AppViewModel, store: PairingStore) {
@@ -50,25 +53,61 @@ fun HivemindApp(viewModel: AppViewModel, store: PairingStore) {
 
     when (val current = state) {
         is AppUiState.Connect -> {
-            var inputError by remember { mutableStateOf<String?>(null) }
-            ConnectScreen(
-                message = current.message,
-                initialAddress = store.ip().orEmpty(),
-                inputError = inputError,
-                onScan = startScan,
-                onConnect = { address ->
-                    inputError =
-                        if (viewModel.onConnect(address)) null
-                        else "Use a private IPv4 address without a port"
+            if (current.busy) {
+                BusyScreen(current.message)
+            } else {
+                var inputError by remember { mutableStateOf<String?>(null) }
+                ConnectScreen(
+                    message = current.message,
+                    initialAddress = store.ip().orEmpty(),
+                    inputError = inputError,
+                    onScan = startScan,
+                    onConnect = { address ->
+                        inputError =
+                            if (viewModel.onConnect(address)) null
+                            else "Use a private IPv4 address without a port"
+                    },
+                )
+            }
+        }
+        is AppUiState.Connected -> {
+            val server = current.server
+            val repository = remember(server) {
+                HivemindApi(server, store.key(server.origin)) {
+                    CookieManager.getInstance().getCookie(server.origin)
+                }
+            }
+            AppShell(
+                server = server,
+                repository = repository,
+                store = store,
+                onSessionLost = { message -> viewModel.showConnect(message) },
+                dashboard = { projectId ->
+                    val url = if (projectId.isNotEmpty()) {
+                        server.origin + "/projects/" + URLEncoder.encode(projectId, "UTF-8") + "/workfloor"
+                    } else {
+                        server.origin + "/"
+                    }
+                    DashboardTab(
+                        server = server,
+                        store = store,
+                        onSslFailure = { message -> viewModel.showConnect(message) },
+                        onLoadFailure = { viewModel.showConnect(AppViewModel.CONNECT_FAILED_MESSAGE) },
+                        onBackAtRoot = { viewModel.showConnect(AppViewModel.BACK_MESSAGE) },
+                        url = url,
+                    )
                 },
             )
         }
-        is AppUiState.Connected -> DashboardTab(
-            server = current.server,
-            store = store,
-            onSslFailure = { message -> viewModel.showConnect(message) },
-            onLoadFailure = { viewModel.showConnect(AppViewModel.CONNECT_FAILED_MESSAGE) },
-            onBackAtRoot = { viewModel.showConnect(AppViewModel.BACK_MESSAGE) },
-        )
+    }
+}
+
+@Composable
+private fun BusyScreen(message: String) {
+    Box(
+        modifier = Modifier.fillMaxSize().background(HivemindBackground).systemBarsPadding(),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text = message, color = HivemindOnBackground, fontSize = 16.sp)
     }
 }

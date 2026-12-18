@@ -23,7 +23,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -195,6 +194,6 @@ fun DashboardTab(
     }
     AndroidView(
         factory = { session.view },
-        modifier = modifier.fillMaxSize().systemBarsPadding().imePadding(),
+        modifier = modifier.fillMaxSize().imePadding(),
     )
 }
