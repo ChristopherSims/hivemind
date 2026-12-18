@@ -15,6 +15,8 @@
  * - Anything unmeasured stays unknown; no label here invents a healthy state.
  */
 import {api} from "./api";
+import type {RuntimeBindingSummary} from "./runtime-binding";
+export type {RuntimeBindingSummary} from "./runtime-binding";
 
 export type StudioTool = {name: string; state: string; detail?: string | null};
 
@@ -60,6 +62,8 @@ export type StudioAgent = {
   run_status: string | null;
   /** Measured capture health; distinct from presence and never an inference. */
   capture_health?: CaptureHealth;
+  /** Optional safe runtime binding summary when the payload carries it. */
+  runtime_binding?: RuntimeBindingSummary | null;
   current_task: StudioCurrentTask | null;
   tasks: StudioTaskRef[];
   summary: string | null;

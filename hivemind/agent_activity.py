@@ -7,6 +7,25 @@ from .storage import Problem
 
 MAX_RUNS_PER_AGENT = 32
 TERMINAL = {"completed", "failed", "cancelled"}
+BINDING_SUMMARY_FIELDS = ("runtime", "mode", "role", "state", "model", "adapter_version")
+
+
+def binding_summary(run) -> dict | None:
+    """Safe public runtime binding summary for a run.
+
+    Only the fixed allowlisted scalar fields are projected; credentials, paths,
+    capability lists and internal identifiers never leave the store here.
+    """
+    if not isinstance(run, dict):
+        return None
+    binding = run.get("runtime_binding")
+    if not isinstance(binding, dict):
+        return None
+    summary = {}
+    for field in BINDING_SUMMARY_FIELDS:
+        value = binding.get(field)
+        summary[field] = value if isinstance(value, str) and value.strip() else None
+    return summary if summary["runtime"] is not None else None
 
 
 def last_seen_at(run) -> float | None:
@@ -78,14 +97,15 @@ def activity_roster(service, principal, project_id):
                          "presence": ("unknown" if gap is None else
                                       "offline" if gap >= 30 else "stale" if gap >= 15 else "online"),
                          "last_seen_at": seen, "current_task": task,
-                         "summary": summary, "summary_origin": origin})
+                         "summary": summary, "summary_origin": origin,
+                         "runtime_binding": binding_summary(run)})
         # Prefer a task-bearing live run, then another live run, then latest terminal.
         current = next((r for r in runs if r["current_task"]), None)
         current = current or next((r for r in runs if r["status"] not in TERMINAL), None)
         current = current or (runs[0] if runs else None)
         context = {**(current or {"run_id": None, "status": "idle", "presence": "offline",
                                  "last_seen_at": None, "current_task": None, "summary": None,
-                                 "summary_origin": None}),
+                                 "summary_origin": None, "runtime_binding": None}),
                    "runs": runs, "runs_truncated": len(rows) > MAX_RUNS_PER_AGENT,
                    "authority": "canonical_reported_activity"}
         result.append({**agent, "status": context["status"],

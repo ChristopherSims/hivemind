@@ -7,6 +7,10 @@ import {ChevronDown, Focus, Minus, MoreHorizontal, Plus, X} from "lucide-react";
 import {ActivityGlyph, FloorPanel, FloorSearch} from "./FloorPanels";
 import {ControlGlyph, DeskGear, roomArt, Skyline, Vent} from "./FloorArt";
 import {ageLabel} from "./agent-studio";
+import {
+  bindingInfoFromAgent, bindingInfoFromEntry, fetchAgentActivity,
+  type AgentActivityEntry, type RuntimeBindingInfo,
+} from "./runtime-binding";
 import {api, currentOperator} from "./api";
 import {useStudio} from "./useStudio";
 import {fetchWorkfloorHistory} from "./workfloor-history";
@@ -218,8 +222,9 @@ function NeonStation({card, dim, sinceAt, taskStartedAt, onOpen, onContextMenu, 
   const elapsed = typeof taskStartedAt === "number" ? taskElapsed(taskStartedAt) : null;
   const sinceText = typeof sinceAt === "number" ? ` In state since ${ageLabel(sinceAt)}.` : "";
   const elapsedText = elapsed ? ` On task ${elapsed}.` : "";
+  const runtimeLabel = card.runtimeBadge.label;
   const label = `${card.name}, ${card.roleLabel}: ${WORKFLOOR_STATE_LABEL[card.state]}, `
-    + `${card.state === "attention" ? attentionReason(card) : status.label}${status.kind === "progress" ? " self-reported" : ""}.${elapsedText}${sinceText} ${card.task ?? card.line}`;
+    + `${card.state === "attention" ? attentionReason(card) : status.label}${status.kind === "progress" ? " self-reported" : ""}.${elapsedText}${sinceText} Runtime ${runtimeLabel}. ${card.task ?? card.line}`;
   const sprite = pixelSprite(card.id);
   const desk = deskSprite();
   const AnimFx = anim ? anim.Fx : null;
@@ -264,7 +269,16 @@ function NeonStation({card, dim, sinceAt, taskStartedAt, onOpen, onContextMenu, 
           <span className="plate-head">
             <i className="dot" aria-hidden="true" style={{background: NEON_STATE_COLOR[card.state]}} />
             <b>{card.name}</b>
-            <span className="role">{card.roleLabel.toUpperCase()}</span>
+            <span className="role-line">
+              <span className="role">{card.roleLabel.toUpperCase()}</span>
+              <span className="wf-runtime-badge" data-testid="wf-runtime-badge"
+                data-runtime-state={card.runtimeBadge.kind}
+                data-runtime={card.runtimeBinding.binding?.runtime ?? undefined}
+                title={card.runtimeBadge.detail}
+                aria-label={`Runtime binding: ${card.runtimeBadge.detail}`}>
+                {card.runtimeBadge.label}
+              </span>
+            </span>
           </span>
           <span className={`plate-status plate-status-${status.kind}`} data-status={status.kind}>
             {(status.kind === "progress" || status.kind === "indeterminate") && (
@@ -402,6 +416,7 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
   const [filter, setFilter] = useState<WorkfloorFilter>("all");
   const [since, setSince] = useState<Record<string, number>>({});
   const [historyRows, setHistoryRows] = useState<WorkfloorHistoryRow[]>([]);
+  const [agentActivity, setAgentActivity] = useState<Map<string, AgentActivityEntry>>(new Map());
 
   /* ----- messaging state: comms dock, menu, composer and FX layer ----- */
   const [dockHistory, setDockHistory] = useState<WorkfloorChatItem[]>([]);
@@ -467,7 +482,26 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
   }, [project, refreshVersion, permissionKey]);
 
   const snapshot = studio.snapshot;
-  const rooms = useMemo(() => buildRooms(snapshot?.agents ?? []), [snapshot]);
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchAgentActivity(project, controller.signal)
+      .then(entries => {
+        if (controller.signal.aborted) return;
+        setAgentActivity(new Map((Array.isArray(entries) ? entries : [])
+          .map(entry => [entry.id, entry])));
+      })
+      .catch(() => {
+        // Binding metadata is an enhancement; an unreadable roster stays Unknown.
+        if (!controller.signal.aborted) setAgentActivity(new Map());
+      });
+    return () => controller.abort();
+  }, [project, refreshVersion, permissionKey]);
+  const bindingFor = useCallback((agent: {id: string; runtime_binding?: unknown}): RuntimeBindingInfo => {
+    const entry = agentActivity.get(agent.id);
+    if (entry) return bindingInfoFromEntry(entry);
+    return bindingInfoFromAgent(agent);
+  }, [agentActivity]);
+  const rooms = useMemo(() => buildRooms(snapshot?.agents ?? [], bindingFor), [snapshot, bindingFor]);
   const counts = useMemo(() => stateCounts(rooms), [rooms]);
   const ghostsByRoom = useMemo(() => {
     const map = new Map<string, GhostStation[]>();
@@ -1347,6 +1381,7 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
                   )}
                 </main>
                 {panelOpen && <FloorPanel role={role} refresh={studio.refresh} snapshot={snapshot} history={historyRows} messages={dockHistory}
+                  activity={agentActivity}
                   cards={cardById} selected={cardById.get(selected)} inspect={inspect} close={closePanel}
                   back={() => setSelected("")} message={choose} open={onOpenAgent} task={onOpenTask}
                   menu={handleStationMenuKey} links={links} toggleLinks={() => setLinks(!links)}/>}

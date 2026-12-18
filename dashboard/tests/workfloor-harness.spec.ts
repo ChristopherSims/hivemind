@@ -11,6 +11,7 @@ const STUDIO_ROUTE = "**/v1/projects/*/agent-studio*";
 const HISTORY_ROUTE = "**/v1/projects/*/workfloor-state-history*";
 const CHAT_ROUTE = "**/v1/projects/*/workfloor-messages*";
 const MENTION_ROUTE = "**/v1/projects/*/mention-options*";
+const AGENTS_ROUTE = "**/v1/agents?*";
 const STATE_ORDER = ["working", "attention", "idle", "offline", "unknown"];
 
 let harness: ChildProcess | null = null;
@@ -170,6 +171,29 @@ async function stub(page: Page, body: unknown = snapshot()) {
       states: historyRows(),
     }}),
   }));
+  // Roster activity route mirrors the optional safe runtime binding summary on each agent.
+  await page.route(AGENTS_ROUTE, (route: Route) => {
+    const agents = (body as {agents?: StudioAgent[]} | null)?.agents;
+    const entries = Array.isArray(agents) ? agents.map(agent => {
+      const binding = agent.runtime_binding ?? null;
+      return {
+        id: agent.id,
+        context: {
+          run_id: agent.run_id ?? null,
+          runtime_binding: binding,
+          runs: binding ? [{
+            run_id: agent.run_id ?? `run-${agent.id}`,
+            status: agent.run_status ?? "running",
+            runtime_binding: binding,
+          }] : [],
+        },
+      };
+    }) : [];
+    return route.fulfill({
+      status: 200, contentType: "application/json",
+      body: JSON.stringify({data: entries}),
+    });
+  });
   // Mention-options endpoint used by the dock composer's @ autocomplete.
   await page.route(MENTION_ROUTE, (route: Route) => {
     const url = new URL(route.request().url());
@@ -1107,6 +1131,113 @@ test.describe("workfloor (isolated harness)", () => {
       await expect(failed.locator(".bubble.b-att")).toBeVisible();
       await expect(failed.locator(".bubble")).toContainText("No reported activity");
     });
+
+  test("runtime badge shows Hermes/Codex for active bindings and Unbound for legacy or released runs",
+    async ({page}) => {
+      const base = snapshot();
+      const active = (runtime: string, extra: Record<string, unknown> = {}) => ({
+        runtime, mode: "interactive", role: "writer", state: "active", model: null,
+        adapter_version: null, ...extra,
+      });
+      const agents = base.agents.map(agent => {
+        if (agent.id === "agent-w1") return {...agent, runtime_binding: active("hermes")};
+        if (agent.id === "agent-w2") {
+          return {...agent, runtime_binding: active("codex", {model: "gpt-5", adapter_version: "2.0.1"})};
+        }
+        if (agent.id === "agent-w3") {
+          return {...agent, runtime_binding: {
+            runtime: "hermes", mode: "interactive", role: "writer", state: "released"}};
+        }
+        return agent;
+      });
+      await stub(page, {...base, agents});
+      await page.goto(HARNESS);
+      await expect(page.locator(".station")).toHaveCount(12);
+
+      const badge = (id: string) => page.locator(`.station[data-id="${id}"] [data-testid="wf-runtime-badge"]`);
+      await expect(badge("agent-w1")).toHaveText("Hermes");
+      await expect(badge("agent-w1")).toHaveAttribute("data-runtime-state", "bound");
+      await expect(badge("agent-w1")).toHaveAttribute("title", /Runtime binding active/);
+      await expect(badge("agent-w2")).toHaveText("Codex");
+      await expect(badge("agent-w2")).toHaveAttribute("data-runtime-state", "bound");
+      // Released bindings are not active on the card: the station reads Unbound with history in the title.
+      await expect(badge("agent-w3")).toHaveText("Unbound");
+      await expect(badge("agent-w3")).toHaveAttribute("data-runtime-state", "unbound");
+      await expect(badge("agent-w3")).toHaveAttribute("title", /released/);
+      // A legacy run with no binding never fabricates a runtime.
+      await expect(badge("agent-i1")).toHaveText("Unbound");
+      await expect(badge("agent-i1")).toHaveAttribute("data-runtime-state", "unbound");
+
+      for (const [width, height] of [[1280, 900], [390, 844]] as const) {
+        await page.setViewportSize({width, height});
+        expect(await page.evaluate(() =>
+          document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+        for (const id of ["agent-w1", "agent-w2", "agent-w3"]) {
+          const fits = await badge(id).evaluate(el => {
+            const plate = el.closest(".plate");
+            if (!plate) return false;
+            const rect = el.getBoundingClientRect();
+            const box = plate.getBoundingClientRect();
+            return rect.left >= box.left - 1 && rect.right <= box.right + 1;
+          });
+          expect(fits, `badge ${id} fits inside its plate at ${width}`).toBe(true);
+        }
+      }
+    });
+
+  test("runtime badge stays Unknown when the roster cannot be read", async ({page}) => {
+    await stub(page);
+    await page.unroute(AGENTS_ROUTE);
+    await page.route(AGENTS_ROUTE, (route: Route) => route.fulfill({
+      status: 500, contentType: "application/json",
+      body: JSON.stringify({error: {message: "roster down"}}),
+    }));
+    await page.goto(HARNESS);
+    await expect(page.locator(".station")).toHaveCount(12);
+    const badge = page.locator('.station[data-id="agent-w1"] [data-testid="wf-runtime-badge"]');
+    await expect(badge).toHaveText("Unknown");
+    await expect(badge).toHaveAttribute("data-runtime-state", "unknown");
+    await expect(badge).toHaveAttribute("title", "Runtime binding unknown");
+  });
+
+  test("agent inspector shows the active binding and released history entries", async ({page}) => {
+    const base = snapshot();
+    const hermes = {runtime: "hermes", mode: "interactive", role: "writer", state: "active",
+      model: "model-a", adapter_version: "1.2.3"};
+    const agents = base.agents.map(agent => agent.id === "agent-w1"
+      ? {...agent, runtime_binding: hermes} : agent);
+    await stub(page, {...base, agents});
+    await page.unroute(AGENTS_ROUTE);
+    await page.route(AGENTS_ROUTE, (route: Route) => route.fulfill({
+      status: 200, contentType: "application/json",
+      body: JSON.stringify({data: [{
+        id: "agent-w1",
+        context: {
+          run_id: "run-x", runtime_binding: hermes,
+          runs: [
+            {run_id: "run-x", status: "running", runtime_binding: hermes},
+            {run_id: "run-old", status: "completed", runtime_binding: {
+              runtime: "codex", mode: "interactive", role: "writer", state: "released"}},
+          ],
+        },
+      }]}),
+    }));
+    await page.goto(HARNESS);
+    await expect(page.locator(".station")).toHaveCount(12);
+    await page.locator('.station[data-id="agent-w1"]').click();
+    const panel = page.getByLabel("Agent inspector");
+    const detail = panel.getByTestId("wf-runtime-detail");
+    await expect(detail).toContainText("Runtime · Hermes");
+    await expect(detail).toContainText("interactive");
+    await expect(detail).toContainText("writer");
+    await expect(detail).toContainText("model-a");
+    await expect(detail).toContainText("adapter 1.2.3");
+    const history = panel.getByTestId("wf-runtime-history");
+    await expect(history).toContainText("Hermes");
+    await expect(history).toContainText("Codex");
+    await expect(history).toContainText("released");
+    await expect(history.locator('li[data-binding-state="released"]')).toHaveCount(1);
+  });
 
   test("neon stations open the real agent and keep the informative aria-label", async ({page}) => {
     await openNeon(page);

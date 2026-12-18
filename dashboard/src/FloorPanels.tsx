@@ -6,6 +6,7 @@ import {AgentScreenshots} from "./AgentScreenshots";
 import {ageLabel, type StudioSnapshot} from "./agent-studio";
 import {attentionReason, pixelSprite, spriteRects, roomName, WORKFLOOR_STATE_LABEL, type WorkfloorCard,
   type WorkfloorHistoryRow, type WorkfloorRoom} from "./workfloor-model";
+import {bindingBadge, bindingHistory, runtimeLabel, type AgentActivityEntry} from "./runtime-binding";
 import {chatStamp, type WorkfloorChatItem} from "./workfloor-chat";
 
 export function ActivityGlyph() {
@@ -83,9 +84,10 @@ function timeline(snapshot: StudioSnapshot, history: WorkfloorHistoryRow[], mess
   return entries.filter(e => cards.has(e.id) && Number.isFinite(e.at)).sort((a,b) => b.at - a.at);
 }
 
-export function FloorPanel({role, refresh, snapshot, history, messages, cards, selected, inspect, close, back,
+export function FloorPanel({role, refresh, snapshot, history, messages, activity, cards, selected, inspect, close, back,
   message, open, task, menu, links, toggleLinks}: {
   role: string; refresh: () => void; snapshot: StudioSnapshot; history: WorkfloorHistoryRow[]; messages: WorkfloorChatItem[];
+  activity?: ReadonlyMap<string, AgentActivityEntry>;
   cards: Cards; selected?: WorkfloorCard; inspect: PickAgent; close: () => void; back: () => void;
   message: PickAgent; open: PickAgent; task?: PickAgent; menu: (id: string, x: number, y: number) => void;
   links: boolean; toggleLinks: () => void;
@@ -94,6 +96,8 @@ export function FloorPanel({role, refresh, snapshot, history, messages, cards, s
   const alerts = [...cards.values()].filter(c => c.state === "attention")
     .sort((a,b) => Number(b.agent.status === "failed") - Number(a.agent.status === "failed"));
   const a = selected?.agent;
+  const selectedBadge = selected ? bindingBadge(selected.runtimeBinding) : null;
+  const selectedHistory = selected ? bindingHistory(activity?.get(selected.id)) : [];
   const ref = useRef<HTMLElement>(null);
   useEffect(() => {
     ref.current?.scrollTo(0, 0);
@@ -111,6 +115,33 @@ export function FloorPanel({role, refresh, snapshot, history, messages, cards, s
       <strong data-state={selected.state}>{WORKFLOOR_STATE_LABEL[selected.state]}
         {selected.state === "attention" && " · " + attentionReason(selected)}</strong>
       <p>Heartbeat · {a.presence} {a.run_status && " / Run · " + a.run_status}</p>
+      {selectedBadge && <>
+        <h3>Runtime binding</h3>
+        <p data-testid="wf-runtime-detail" data-runtime-state={selectedBadge.kind}>
+          Runtime · {selectedBadge.label}
+          {selected.runtimeBinding.binding && selected.runtimeBinding.kind === "bound" && <>
+            {selected.runtimeBinding.binding.mode && ` · ${selected.runtimeBinding.binding.mode}`}
+            {selected.runtimeBinding.binding.role && ` · ${selected.runtimeBinding.binding.role}`}
+            {selected.runtimeBinding.binding.model && ` · ${selected.runtimeBinding.binding.model}`}
+            {selected.runtimeBinding.binding.adapter_version && ` · adapter ${selected.runtimeBinding.binding.adapter_version}`}
+          </>}
+          {selected.runtimeBinding.binding && selected.runtimeBinding.kind === "unbound"
+            && ` · last binding ${runtimeLabel(selected.runtimeBinding.binding.runtime)} (${selected.runtimeBinding.binding.state ?? "state unknown"})`}
+        </p>
+        {selectedHistory.length > 0 && (
+          <ul className="wf-runtime-history" data-testid="wf-runtime-history" aria-label="Recent runtime bindings">
+            {selectedHistory.slice(0, 6).map((item, index) => (
+              <li key={`${item.run_id || "run"}-${index}`} data-binding-state={item.binding.state ?? undefined}>
+                <b>{runtimeLabel(item.binding.runtime)}</b> · {item.binding.state ?? "state unknown"}
+                {item.binding.mode ? ` · ${item.binding.mode}` : ""}
+                {item.binding.role ? ` · ${item.binding.role}` : ""}
+                {item.binding.model ? ` · ${item.binding.model}` : ""}
+                {item.binding.adapter_version ? ` · adapter ${item.binding.adapter_version}` : ""}
+              </li>
+            ))}
+          </ul>
+        )}
+      </>}
       <div className="wf-row">
         <button onClick={() => message(a.id)}><MessageSquare size={14}/> Message</button>
         <button onClick={() => open(a.id)}>Open agent</button>

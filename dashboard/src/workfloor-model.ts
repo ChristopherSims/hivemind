@@ -7,6 +7,10 @@ import {
   activityLine, isLive, needsAttention,
   type StudioAgent, type StudioTool,
 } from "./agent-studio";
+import {
+  bindingBadge, bindingInfoFromAgent,
+  type RuntimeBindingBadge, type RuntimeBindingInfo,
+} from "./runtime-binding";
 
 export type WorkfloorState = "working" | "attention" | "idle" | "offline" | "unknown";
 export const WORKFLOOR_STATES: WorkfloorState[] = ["working", "attention", "idle", "offline", "unknown"];
@@ -81,6 +85,8 @@ export type WorkfloorCard = {
   progress: number | null;      // self-reported, never defaulted to 0
   progressKnown: boolean;
   lastActiveAt: string | null;  // recent_activity.at, null when unreported
+  runtimeBinding: RuntimeBindingInfo;
+  runtimeBadge: RuntimeBindingBadge;
 };
 
 export function initialsOf(name: string, fallback: string): string {
@@ -107,9 +113,10 @@ export function roleLabelOf(agent: Pick<StudioAgent, "description" | "effective_
   return agent.effective_role === "nexus" ? "Coordinator" : "Agent";
 }
 
-export function workfloorCard(agent: StudioAgent): WorkfloorCard {
+export function workfloorCard(agent: StudioAgent, runtimeBinding?: RuntimeBindingInfo): WorkfloorCard {
   const name = agent.display_name || agent.id;
   const progress = typeof agent.current_task?.progress === "number" ? agent.current_task.progress : null;
+  const binding = runtimeBinding ?? bindingInfoFromAgent(agent);
   return {
     id: agent.id,
     name,
@@ -126,6 +133,8 @@ export function workfloorCard(agent: StudioAgent): WorkfloorCard {
     progress,
     progressKnown: progress !== null,
     lastActiveAt: agent.recent_activity?.at ?? null,
+    runtimeBinding: binding,
+    runtimeBadge: bindingBadge(binding),
   };
 }
 
@@ -183,12 +192,15 @@ export type WorkfloorRoom = {name: string; cards: WorkfloorCard[]};
 /** Known room order, followed by any other zone names alphabetically. */
 export const ROOM_ORDER = ["Build", "Coordination", "Review", "Research", "Studio"];
 
-export function buildRooms(agents: readonly StudioAgent[]): WorkfloorRoom[] {
+export function buildRooms(
+  agents: readonly StudioAgent[],
+  bindingFor?: (agent: StudioAgent) => RuntimeBindingInfo | undefined,
+): WorkfloorRoom[] {
   const byRoom = new Map<string, WorkfloorCard[]>();
   for (const agent of agents) {
     const room = roomName(agent);
     const list = byRoom.get(room) ?? [];
-    list.push(workfloorCard(agent));
+    list.push(workfloorCard(agent, bindingFor?.(agent)));
     byRoom.set(room, list);
   }
   const rank = (name: string) => {
