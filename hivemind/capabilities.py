@@ -44,6 +44,7 @@ FEATURE_MODULES = (
     "taskboard",
     "whiteboard",
     "standup",
+    "timers",
     "example_workspace",
     "workspace_admin",
     "usage_guide",

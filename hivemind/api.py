@@ -493,6 +493,7 @@ def create_app(directory=".hivemind-data", encoder=None, workers=True, capabilit
                                  *(["dashboard.taskboard"] if getattr(app.state, "taskboard", None) else []),
                                  *(["dashboard.whiteboard"] if getattr(app.state, "whiteboard", None) else []),
                                  *(["dashboard.standup"] if getattr(app.state, "standup", None) else []),
+                                 *(["dashboard.timers"] if getattr(app.state, "timers", None) else []),
                                  *(["dashboard.handoffs"] if getattr(app.state, "structured_handoffs", None) else []),
                                  "resources.team_access",
                                  "agents.tool_context", "telemetry.otlp_traces",
@@ -1631,7 +1632,7 @@ def create_app(directory=".hivemind-data", encoder=None, workers=True, capabilit
     app.add_api_route("/projects/{project_id}/administration", ui, methods=["GET"], include_in_schema=False)
     for view in ("tasks", "coordination", "context", "operations", "privacy", "viewer",
                  "studio", "workfloor", "goals", "repository", "taskboard", "whiteboard",
-                 "standup"):
+                 "standup", "timers"):
         app.add_api_route(f"/projects/{{project_id}}/{view}", ui, methods=["GET"], include_in_schema=False)
     app.add_api_route("/projects/{project_id}/agents/{agent_id}", ui, methods=["GET"], include_in_schema=False)
     app.add_api_route("/projects/{project_id}/runs/{run_id}", ui, methods=["GET"], include_in_schema=False)

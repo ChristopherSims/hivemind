@@ -24,15 +24,17 @@ Routes
 """
 from __future__ import annotations
 
+import json
 import math
 import time
 from datetime import datetime, timezone
 from typing import Annotated, Literal
 
+from fastapi import Depends, Header, Query, Request
 from pydantic import Field, StrictBool, field_validator, model_validator
 
-from .models import ID, Model, UTCDateTime
-from .storage import Problem
+from .models import ID, Model, Revision, UTCDateTime
+from .storage import Problem, digest, uid
 
 TIMER_KIND = "timer"
 FIRE_KIND = "timer_fire"
@@ -252,3 +254,429 @@ def resolve_targets(timer_body, agents):
         else:
             targets.append(agent)
     return targets, skipped
+
+
+def _require_operator(principal):
+    if principal.get("role") not in OPERATOR_ROLES:
+        raise Problem("forbidden", 403)
+
+
+def _require_manager(principal, timer):
+    if principal.get("role") in OPERATOR_ROLES:
+        return
+    if (principal.get("role") == "agent" and principal.get("agent")
+            and principal["agent"] == timer.get("owner_agent_id")):
+        return
+    raise Problem("forbidden", 403)
+
+
+def _live_agents(store, principal, project_id):
+    rows = store.db.execute(
+        "SELECT * FROM resources WHERE kind='agent' AND project=? AND deleted=0 "
+        "ORDER BY seq LIMIT ?", (project_id, SCAN_LIMIT)).fetchall()
+    agents = []
+    for row in rows:
+        if not store.visible(row, principal):
+            continue
+        body = json.loads(row["body"])
+        if body.get("id"):
+            agents.append(body)
+    agents.sort(key=lambda agent: ((agent.get("display_name") or ""), agent["id"]))
+    return agents
+
+
+def _agent_lookup(agents):
+    return {agent["id"]: agent for agent in agents}
+
+
+def _agent_view(agent):
+    return {"id": agent["id"], "display_name": agent.get("display_name"),
+            "zone": agent.get("zone")}
+
+
+def _validate_targets(store, principal, project_id, target_mode, agent_ids):
+    if target_mode != "agents":
+        return
+    for agent_id in agent_ids:
+        try:
+            agent = store.get(agent_id, principal, "agent")
+        except Problem:
+            raise Problem("not_found", 404) from None
+        if agent.get("project_id") != project_id:
+            raise Problem("not_found", 404)
+
+
+def _clean_timer_body(body):
+    keys = ("id", "project_id", "title", "instructions", "interval_minutes", "anchor_at",
+            "target_mode", "agent_ids", "enabled", "next_fire_at", "last_fire",
+            "last_fired_at", "owner_principal_id", "owner_agent_id", "created_at")
+    return {key: body.get(key) for key in keys}
+
+
+def _fire_view(body):
+    return {
+        "id": body.get("id"),
+        "timer_id": body.get("timer_id"),
+        "project_id": body.get("project_id"),
+        "trigger": body.get("trigger"),
+        "scheduled_for": body.get("scheduled_for"),
+        "fired_at": body.get("fired_at"),
+        "status": body.get("status"),
+        "reason": body.get("reason"),
+        "task_ids": list(body.get("task_ids") or []),
+        "targets": list(body.get("targets") or []),
+        "skipped_agents": list(body.get("skipped_agents") or []),
+        "instructions_sha256": body.get("instructions_sha256"),
+    }
+
+
+def _timer_view(saved, principal, agents_by_id, owner_principal_id=None):
+    owner_agent_id = saved.get("owner_agent_id")
+    if owner_agent_id:
+        owner = {
+            "kind": "agent",
+            "agent_id": owner_agent_id,
+            "agent_name": (agents_by_id.get(owner_agent_id) or {}).get("display_name")
+            or owner_agent_id,
+        }
+    else:
+        owner = {"kind": "operator"}
+    role = principal.get("role")
+    can_manage = role in OPERATOR_ROLES or (
+        role == "agent" and principal.get("agent") == owner_agent_id
+        and owner_agent_id is not None)
+    row_owner = owner_principal_id if owner_principal_id is not None else saved.get(
+        "owner_principal_id")
+    can_delete = role == "admin" or (
+        row_owner is not None and principal.get("id") == row_owner)
+    return {
+        "id": saved.get("id"),
+        "project_id": saved.get("project_id"),
+        "title": saved.get("title"),
+        "instructions": saved.get("instructions"),
+        "interval_minutes": saved.get("interval_minutes"),
+        "anchor_at": saved.get("anchor_at"),
+        "target_mode": saved.get("target_mode"),
+        "agent_ids": list(saved.get("agent_ids") or []),
+        "enabled": bool(saved.get("enabled", True)),
+        "next_fire_at": saved.get("next_fire_at"),
+        "last_fire": saved.get("last_fire"),
+        "last_fired_at": saved.get("last_fired_at"),
+        "owner": owner,
+        "can_manage": can_manage,
+        "can_delete": can_delete,
+        "created_at": saved.get("created_at"),
+        "updated_at": saved.get("updated_at"),
+        "revision": saved.get("revision"),
+    }
+
+
+def _fire_sort_key(fire):
+    try:
+        moment = _iso_epoch(fire.get("fired_at") or "")
+    except (ValueError, OSError, OverflowError):
+        moment = float("-inf")
+    return (moment, fire.get("id") or "")
+
+
+def _timers_payload(store, principal, project_id, *, limit, fire_limit, snapshot_cursor=None):
+    timer_rows = store.db.execute(
+        "SELECT * FROM resources WHERE kind=? AND project=? AND deleted=0 "
+        "ORDER BY seq DESC LIMIT ?", (TIMER_KIND, project_id, SCAN_LIMIT + 1)).fetchall()
+    timer_scan_truncated = len(timer_rows) > SCAN_LIMIT
+    timers = []
+    for row in timer_rows[:SCAN_LIMIT]:
+        if not store.visible(row, principal):
+            continue
+        timers.append((row, json.loads(row["body"])))
+    truncated = bool(timer_scan_truncated or len(timers) > limit)
+    timers = timers[:limit]
+    agents_list = _live_agents(store, principal, project_id)
+    agents_by_id = _agent_lookup(agents_list)
+
+    fire_rows = store.db.execute(
+        "SELECT * FROM resources WHERE kind=? AND project=? AND deleted=0 "
+        "ORDER BY seq DESC LIMIT ?", (FIRE_KIND, project_id, SCAN_LIMIT + 1)).fetchall()
+    fire_scan_truncated = len(fire_rows) > SCAN_LIMIT
+    fires = []
+    for row in fire_rows[:SCAN_LIMIT]:
+        if not store.visible(row, principal):
+            continue
+        fires.append(json.loads(row["body"]))
+    fires.sort(key=_fire_sort_key, reverse=True)
+    fires_truncated = bool(fire_scan_truncated or len(fires) > fire_limit)
+    fires = [_fire_view(fire) for fire in fires[:fire_limit]]
+
+    at_epoch = _now()
+    payload = {
+        "project_id": project_id,
+        "timers": [_timer_view(body, principal, agents_by_id, row["owner"])
+                   for row, body in timers],
+        "fires": fires,
+        "agents": [_agent_view(agent) for agent in agents_list],
+        "presets": [dict(preset) for preset in TIMER_PRESETS],
+        "limits": {
+            "timers": limit,
+            "fires": fire_limit,
+            "targets": MAX_TARGETS,
+            "instructions": MAX_MARKDOWN,
+            "interval_minutes": {"min": MIN_INTERVAL_MINUTES, "max": MAX_INTERVAL_MINUTES},
+        },
+        "truncated": truncated,
+        "fires_truncated": fires_truncated,
+        "server_time": at_epoch,
+        "generated_at": at_epoch,
+    }
+    if snapshot_cursor is not None:
+        payload["snapshot_cursor"] = snapshot_cursor
+    return payload
+
+
+def create_timer(service, principal, project_id, body, owner_agent_id=None):
+    store = service.store
+    service.project_access(principal, project_id)
+    _validate_targets(store, principal, project_id, body.target_mode, body.agent_ids)
+    count = store.db.execute(
+        "SELECT count(*) FROM resources WHERE kind=? AND project=? AND deleted=0",
+        (TIMER_KIND, project_id)).fetchone()[0]
+    if count >= MAX_TIMERS:
+        raise Problem("timer_limit", 422)
+    at = _now()
+    anchor = body.anchor_at or _epoch_iso(at)
+    next_fire = next_fire_iso(anchor, body.interval_minutes, at)
+    saved = service.create(principal, TIMER_KIND, {
+        "id": uid("timer"),
+        "project_id": project_id,
+        "title": body.title,
+        "instructions": body.instructions,
+        "interval_minutes": body.interval_minutes,
+        "anchor_at": anchor,
+        "target_mode": body.target_mode,
+        "agent_ids": list(body.agent_ids),
+        "enabled": body.enabled,
+        "next_fire_at": next_fire,
+        "last_fire": None,
+        "last_fired_at": None,
+        "owner_principal_id": principal["id"],
+        "owner_agent_id": owner_agent_id,
+    })
+    agents_by_id = _agent_lookup(_live_agents(store, principal, project_id))
+    return {**_timer_view(saved, principal, agents_by_id), "id": saved["id"]}
+
+
+def fire_timer(service, principal, timer_row, *, trigger, scheduled_for=None, now_epoch=None):
+    from .scheduling import scheduling_defaults
+
+    store = service.store
+    timer = json.loads(timer_row["body"])
+    project_id = timer_row["project"]
+    at = _now() if now_epoch is None else float(now_epoch)
+    fired_at = _epoch_iso(at)
+    fire_id = uid(FIRE_KIND)
+    live_agents = _live_agents(store, principal, project_id)
+    agents_by_id = _agent_lookup(live_agents)
+    targets, skipped_agents = resolve_targets(timer, live_agents)
+
+    tasks = []
+    target_meta = []
+    for agent in targets:
+        task_id = uid("task")
+        saved = service.create(principal, "task", {
+            "id": task_id,
+            "project_id": project_id,
+            "title": timer["title"][:512],
+            "description": timer["instructions"],
+            "scope_ids": [],
+            "required_capabilities": [],
+            "status": "queued",
+            "scheduling": {**scheduling_defaults(), "assigned_agent_id": agent["id"]},
+            "timer": {
+                "timer_id": timer["id"],
+                "fire_id": fire_id,
+                "agent_id": agent["id"],
+                "scheduled_for": scheduled_for,
+                "fired_at": fired_at,
+            },
+        })
+        tasks.append(saved)
+        target_meta.append({
+            "task_id": saved["id"],
+            "agent_id": agent["id"],
+            "agent_name": agent.get("display_name") or agent["id"],
+        })
+
+    status = "fired" if targets else "skipped"
+    reason = None if targets else "no_agents"
+    fire_body = {
+        "id": fire_id,
+        "timer_id": timer["id"],
+        "project_id": project_id,
+        "trigger": trigger,
+        "scheduled_for": scheduled_for,
+        "fired_at": fired_at,
+        "status": status,
+        "reason": reason,
+        "task_ids": [task["id"] for task in tasks],
+        "targets": target_meta,
+        "skipped_agents": skipped_agents,
+        "instructions_sha256": digest(timer["instructions"]),
+    }
+    saved_fire = service.create(principal, FIRE_KIND, fire_body)
+
+    last_fire = {
+        "id": fire_id,
+        "fired_at": fired_at,
+        "trigger": trigger,
+        "status": status,
+        "reason": reason,
+        "task_count": len(tasks),
+    }
+    updated = dict(timer)
+    updated["last_fire"] = last_fire
+    updated["last_fired_at"] = fired_at
+    if trigger == "schedule":
+        updated["next_fire_at"] = next_fire_iso(
+            timer["anchor_at"], timer["interval_minutes"], at)
+    saved_timer = store.save(TIMER_KIND, project_id, timer_row["owner"],
+                             _clean_timer_body(updated), expected=timer_row["revision"])
+    return {
+        "id": fire_id,
+        "timer_id": timer["id"],
+        "timer": _timer_view(saved_timer, principal, agents_by_id, timer_row["owner"]),
+        "fire": _fire_view(saved_fire),
+        "tasks": tasks,
+    }
+
+
+def install(app, service, principal, command, envelope, **options):
+    """Register the timer routes and mark the capability available."""
+    from .capabilities import replace_routes
+    replace_routes(app, __name__)
+    store = service.store
+    app.state.timers = {"available": True}
+
+    @app.get("/v1/projects/{project_id}/timers")
+    async def timers_list(request: Request, project_id: str,
+                           limit: int = Query(DEFAULT_LIMIT, ge=1, le=MAX_LIMIT),
+                           fire_limit: int = Query(DEFAULT_FIRE_LIMIT, ge=1, le=MAX_FIRE_LIMIT),
+                           snapshot_cursor: str | None = Query(None, pattern="^[0-9a-f]{64}$"),
+                           p=Depends(principal)):
+        """Read timers, recent fires, agents and presets; read-only."""
+        with store.lock:
+            p = app.state.authenticate_request(request)
+            service.project_access(p, project_id)
+            cursor = app.state.checked_snapshot(p, project_id, snapshot_cursor)
+            return envelope(_timers_payload(store, p, project_id, limit=limit,
+                                            fire_limit=fire_limit, snapshot_cursor=cursor))
+
+    @app.post("/v1/projects/{project_id}/timers")
+    async def timer_create_operator(project_id: str, body: TimerCreate,
+                                    p=Depends(principal),
+                                    idempotency_key: str | None = Header(None)):
+        """Operator creates a timer; idempotent by Idempotency-Key."""
+        def create():
+            service.project_access(p, project_id)
+            _require_operator(p)
+            return create_timer(service, p, project_id, body)
+        return command(p, "timers:" + project_id, idempotency_key, body, create)
+
+    @app.post("/v1/agents/{agent_id}/timers")
+    async def timer_create_agent(agent_id: str, body: TimerCreate,
+                                 p=Depends(principal),
+                                 idempotency_key: str | None = Header(None)):
+        """The represented agent creates its own timer; idempotent by Idempotency-Key."""
+        def create():
+            service.represent(p, agent_id)
+            agent = store.get(agent_id, p, "agent")
+            project_id = agent["project_id"]
+            service.project_access(p, project_id)
+            return create_timer(service, p, project_id, body, owner_agent_id=agent_id)
+        return command(p, "timers:" + agent_id, idempotency_key, body, create)
+
+    @app.patch("/v1/timers/{timer_id}")
+    async def timer_update(timer_id: str, body: TimerUpdate, p=Depends(principal),
+                           idempotency_key: str | None = Header(None)):
+        """Edit a timer with expected_revision; idempotent by Idempotency-Key."""
+        def update():
+            row = store.raw(timer_id, TIMER_KIND)
+            project_id = row["project"]
+            service.project_access(p, project_id)
+            timer = json.loads(row["body"])
+            _require_manager(p, timer)
+            if row["revision"] != body.expected_revision:
+                raise Problem("revision_conflict", 412)
+            fields = body.model_fields_set
+            updated = dict(timer)
+            for name in ("title", "instructions", "interval_minutes", "anchor_at",
+                         "target_mode", "enabled"):
+                if name not in fields:
+                    continue
+                value = getattr(body, name)
+                if value is None:
+                    raise Problem("invalid_request", 422)
+                updated[name] = value
+            if "agent_ids" in fields:
+                if body.agent_ids is None:
+                    raise Problem("invalid_request", 422)
+                updated["agent_ids"] = list(body.agent_ids)
+            if "target_mode" in fields and updated["target_mode"] == "all":
+                if "agent_ids" in fields and body.agent_ids:
+                    raise Problem("invalid_request", 422)
+                updated["agent_ids"] = []
+            elif "agent_ids" in fields and updated["target_mode"] == "all" and body.agent_ids:
+                raise Problem("invalid_request", 422)
+            if updated["target_mode"] == "agents":
+                if not updated.get("agent_ids"):
+                    raise Problem("invalid_request", 422)
+                if "agent_ids" in fields:
+                    _validate_targets(store, p, project_id, "agents", updated["agent_ids"])
+            schedule_changed = (
+                ("interval_minutes" in fields
+                 and updated["interval_minutes"] != timer.get("interval_minutes"))
+                or ("anchor_at" in fields and updated["anchor_at"] != timer.get("anchor_at"))
+                or ("enabled" in fields and bool(updated["enabled"])
+                    and not bool(timer.get("enabled", True)))
+            )
+            if schedule_changed:
+                updated["next_fire_at"] = next_fire_iso(
+                    updated["anchor_at"], updated["interval_minutes"], _now())
+            saved = store.save(TIMER_KIND, project_id, row["owner"], _clean_timer_body(updated),
+                               expected=body.expected_revision)
+            agents_by_id = _agent_lookup(_live_agents(store, p, project_id))
+            return {**_timer_view(saved, p, agents_by_id, row["owner"]), "id": saved["id"]}
+        return command(p, "timer-update:" + timer_id, idempotency_key, body, update)
+
+    @app.post("/v1/timers/{timer_id}:fire")
+    async def timer_fire_now(timer_id: str, body: TimerFireNow, p=Depends(principal),
+                             idempotency_key: str | None = Header(None)):
+        """Manual fire now; creates assigned tasks, no schedule shift, idempotent."""
+        def fire_manual():
+            row = store.raw(timer_id, TIMER_KIND)
+            service.project_access(p, row["project"])
+            timer = json.loads(row["body"])
+            _require_manager(p, timer)
+            return fire_timer(service, p, row, trigger="manual", scheduled_for=None)
+        return command(p, "timer-fire:" + timer_id, idempotency_key, body, fire_manual)
+
+    @app.delete("/v1/timers/{timer_id}")
+    async def timer_delete(request: Request, timer_id: str, body: Revision,
+                           p=Depends(principal)):
+        """Delete a timer with expected_revision; canonical owner or admin deletion."""
+        with store.lock:
+            p = app.state.authenticate_request(request)
+            row = store.raw(timer_id, TIMER_KIND)
+            service.project_access(p, row["project"])
+            timer = json.loads(row["body"])
+            _require_manager(p, timer)
+            with store.transaction():
+                store.delete(timer_id, p, body.expected_revision)
+        return envelope({"id": timer_id, "deleted": True})
+
+    return {"endpoints": [
+        "GET /v1/projects/{project_id}/timers",
+        "POST /v1/projects/{project_id}/timers",
+        "POST /v1/agents/{agent_id}/timers",
+        "PATCH /v1/timers/{timer_id}",
+        "POST /v1/timers/{timer_id}:fire",
+        "DELETE /v1/timers/{timer_id}",
+    ], "models": [TimerCreate, TimerUpdate, TimerFireNow]}
