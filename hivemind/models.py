@@ -153,6 +153,23 @@ class RunCreate(Model):
     runtime: Literal["factory", "oh_my_pi", "a2a", "acp"] | None = None
 
 
+class RuntimeBinding(Model):
+    runtime: Annotated[str, Field(min_length=1, max_length=128)]
+    mode: Literal["interactive", "managed"]
+    role: Literal["writer", "observer", "auxiliary"] = "writer"
+    adapter_version: Annotated[str, Field(min_length=1, max_length=128)] | None = None
+    model: Annotated[str, Field(min_length=1, max_length=128)] | None = None
+    capabilities: list[Annotated[str, Field(min_length=1, max_length=128)]] = Field(
+        default_factory=list, max_length=32)
+
+    @field_validator("capabilities")
+    @classmethod
+    def unique_capabilities(cls, value):
+        if len(value) != len(set(value)):
+            raise ValueError("Capabilities must not contain duplicates")
+        return value
+
+
 class Heartbeat(Model):
     capture_health: dict = Field(default_factory=lambda: {"state": "healthy"})
 

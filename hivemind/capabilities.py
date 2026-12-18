@@ -19,6 +19,7 @@ FEATURE_MODULES = (
     "goal_orchestration",
     "goal_board",
     "structured_handoffs",
+    "runtime_bindings",
     "capability_routing",
     "task_budgets",
     "artifact_contracts",
