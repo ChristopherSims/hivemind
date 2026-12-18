@@ -350,6 +350,13 @@ def test_hermes_and_codex_sessions_persist_trusted_runtime_binding(world, tmp_pa
     codex_config = {**hermes_config, "harness": "codex",
                     "state_dir": str(tmp_path / "state-codex")}
     hooks.invoke(hermes_config, payload("hermes", "session_start", workspace))
+    hermes_runs = bound_runs(world, agent)
+    assert len(hermes_runs) == 1
+    with world.app.state.store.transaction():
+        row = world.app.state.store.raw(hermes_runs[0]["id"])
+        body = json.loads(row["body"])
+        body["status"] = "cancelled"
+        world.app.state.store.save("run", row["project"], row["owner"], body, expected=row["revision"])
     codex_payload = {**payload("codex", "session_start", workspace),
                      "session_id": "fixture-session-codex"}
     hooks.invoke(codex_config, codex_payload)
