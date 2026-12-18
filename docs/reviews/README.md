@@ -164,7 +164,7 @@ Suggested first follow-up plans:
 ## Review method and limitations
 
 The three lens documents were authored by independent read-only subagents from source files,
-docs, the eight committed screenshots in `assets/`, and four existing Android/Workfloor
+docs, the eight committed screenshots in `assets/`, and existing Android/Workfloor
 screenshots in `docs/assets/`; the AI lens also ran targeted offline pytest files (tool
 context 7 passed, mcp_http + adapters 8 passed, worker budget governance 5 passed, 2690 tests
 collected statically) and read-only code probes. No paid model calls, network provider calls,
