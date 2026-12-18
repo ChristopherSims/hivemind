@@ -25,9 +25,6 @@ class HivemindApi(
     private val configureTls: (HttpsURLConnection) -> Unit,
     private val cookieProvider: () -> String?,
 ) : HivemindRepository {
-    constructor(server: Server, savedKey: String?, cookieProvider: () -> String?) :
-        this(server.origin, { PinnedTls(server) { savedKey }.configure(it) }, cookieProvider)
-
     companion object {
         /**
          * Reads the saved pin at request time: the WebView may persist the pin after this

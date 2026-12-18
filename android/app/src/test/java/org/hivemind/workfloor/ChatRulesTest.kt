@@ -52,13 +52,18 @@ class ChatRulesTest {
     }
 
     @Test fun chatStampFormatsInDeviceLocalTimeOrEmpty() {
-        val formatter = java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss")
-        val local = java.time.Instant.parse("2026-12-18T01:02:03Z")
-            .atZone(java.time.ZoneId.systemDefault()).toLocalTime().format(formatter)
-        assertEquals(local, chatStamp("2026-12-18T01:02:03Z"))
-        assertEquals(local, chatStamp("2026-12-18T01:02:03+00:00"))
-        assertEquals(local, chatStamp("2026-12-18T01:02:03.500Z"))
-        assertEquals("", chatStamp("garbage"))
-        assertEquals("", chatStamp(""))
+        val original = java.util.TimeZone.getDefault()
+        try {
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("America/New_York"))
+            // 01:02:03Z is 20:02:03 the previous day in New York (UTC-5 in December).
+            // The old toLocalTime() kept the Z offset and returned 01:02:03 on any host.
+            assertEquals("20:02:03", chatStamp("2026-12-18T01:02:03Z"))
+            assertEquals("20:02:03", chatStamp("2026-12-18T01:02:03+00:00"))
+            assertEquals("20:02:03", chatStamp("2026-12-18T01:02:03.500Z"))
+            assertEquals("", chatStamp("garbage"))
+            assertEquals("", chatStamp(""))
+        } finally {
+            java.util.TimeZone.setDefault(original)
+        }
     }
 }
