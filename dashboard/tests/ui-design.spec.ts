@@ -213,3 +213,15 @@ test("non-Workfloor stylesheets keep at most 90 literal px font sizes", () => {
   }
   expect(literals).toBeLessThanOrEqual(90);
 });
+
+test("workspace tab strip uses 16 distinct icons", async ({page}) => {
+  const fixture = JSON.parse(readFileSync(resolve("../.hivemind-test/browser.json"), "utf8"));
+  await page.goto("/");
+  await page.getByLabel("Local human credential").fill(fixture.token);
+  await page.getByRole("button", {name: "Open workspace"}).click();
+  await expect(page.locator(".timeline")).toBeVisible();
+  const icons = await page.locator(".tabs button svg").evaluateAll(nodes =>
+    nodes.map(node => node.innerHTML));
+  expect(icons).toHaveLength(16);
+  expect(new Set(icons).size).toBe(16);
+});

@@ -1,5 +1,5 @@
 import React, {Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState} from "react";
-import {LayoutDashboard, MessagesSquare, Brain, Settings2, Search, Send, LogOut, Hexagon, Layers, Activity, Command, Sun, Moon, Monitor, Radio, Flag, GitBranch, SquareKanban, StickyNote, ClipboardList, Timer} from "lucide-react";
+import {LayoutDashboard, MessagesSquare, Brain, Settings2, Search, Send, LogOut, Hexagon, Layers, Activity, Command, Sun, Moon, Monitor, Radio, Flag, GitBranch, SquareKanban, StickyNote, ClipboardList, Timer, ListTree, GitMerge, ShieldCheck} from "lucide-react";
 import {WorkfloorPixelIcon} from "./WorkfloorPixelIcon";
 import {TooltipProvider} from "./ui";
 import "@fontsource-variable/inter/standard.css";
@@ -961,13 +961,13 @@ function App() {
         <button className={tab === "timers" ? "selected" : ""} aria-current={tab === "timers" ? "page" : undefined}
           onClick={() => selectTab("timers")}><Timer className="ui-icon" aria-hidden="true"/>Timers</button>
         <button className={tab === "tasks" ? "selected" : ""} aria-current={tab === "tasks" ? "page" : undefined}
-          onClick={() => selectTab("tasks")}><Layers className="ui-icon" aria-hidden="true"/>Tasks & runs</button>
+          onClick={() => selectTab("tasks")}><ListTree className="ui-icon" aria-hidden="true"/>Tasks & runs</button>
         <button className={tab === "repository" ? "selected" : ""} aria-current={tab === "repository" ? "page" : undefined}
           onClick={() => selectTab("repository")}><GitBranch className="ui-icon" aria-hidden="true"/>Repository</button>
         <button className={tab === "coordination" ? "selected" : ""} aria-current={tab === "coordination" ? "page" : undefined}
-          onClick={() => selectTab("coordination")}><Activity className="ui-icon" aria-hidden="true"/>Coordination</button>
+          onClick={() => selectTab("coordination")}><GitMerge className="ui-icon" aria-hidden="true"/>Coordination</button>
         <button className={tab === "privacy" ? "selected" : ""} aria-current={tab === "privacy" ? "page" : undefined}
-          onClick={() => selectTab("privacy")}><Settings2 className="ui-icon" aria-hidden="true"/>Privacy & audit</button>
+          onClick={() => selectTab("privacy")}><ShieldCheck className="ui-icon" aria-hidden="true"/>Privacy & audit</button>
         {viewerEnabled && <span className="tab-group">
           <button className={tab === "viewer" ? "selected" : ""} aria-current={tab === "viewer" ? "page" : undefined}
             onClick={() => selectTab("viewer")}><Monitor className="ui-icon" aria-hidden="true"/>Viewer</button>
