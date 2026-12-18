@@ -25,4 +25,10 @@ class Server(address: String) {
             false
         }
     }
+
+    override fun equals(other: Any?): Boolean = other is Server && other.origin == origin
+
+    override fun hashCode(): Int = origin.hashCode()
+
+    override fun toString(): String = origin
 }
