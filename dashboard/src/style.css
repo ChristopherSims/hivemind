@@ -99,7 +99,10 @@ aside { padding: 24px 16px; border-right: 1px solid var(--hairline); overflow: a
 .tabs { display: flex; gap: 4px; flex-wrap: wrap; row-gap: 2px; overflow: visible; flex-shrink: 0; padding: 12px 24px; border-bottom: 1px solid var(--hairline); background: color-mix(in srgb, var(--surface) 82%, transparent); font-size: var(--text-sm); white-space: nowrap; scrollbar-width: none; }
 .tabs::-webkit-scrollbar { height: 6px; }
 @media (max-width: 760px) {
-  .tabs { flex-wrap: nowrap; overflow-x: auto; }
+  .tabs { flex-wrap: nowrap; overflow-x: auto; scroll-snap-type: x proximity;
+    -webkit-mask-image: linear-gradient(90deg, #000 88%, transparent);
+    mask-image: linear-gradient(90deg, #000 88%, transparent); }
+  .tabs > button, .tabs > .tab-group { scroll-snap-align: start; }
 }
 .tabs button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: var(--control-height); padding: 9px 14px; font-weight: 500; color: var(--muted); flex-shrink: 0; border-radius: var(--radius-pill); }
 .tabs button:hover:not(:disabled) { background: color-mix(in srgb, var(--raised) 60%, transparent); color: var(--text); }
@@ -273,25 +276,28 @@ aside { padding: 24px 16px; border-right: 1px solid var(--hairline); overflow: a
   .admin-heading { flex-direction: column; }
 }
 @media (max-width: 800px) {
-  /* A three-row header: the fixed 112px grid only placed four children, so everything else
-     auto-flowed into implicit rows and landed on top of the tab strip. Flex wrap cannot do that. */
+  /* Two-row header: brand, workspace select and status on the first row, icon controls on the
+     second. Flex wrap cannot spill extra rows onto the tab strip. */
   .shell { grid-template-rows: auto minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); }
-  .shell > header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 16px; }
+  .shell > header { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 3px 12px; }
+  .shell > header::after { content: ""; flex-basis: 100%; height: 0; order: 1; }
   .shell > header > div { flex: 0 0 auto; }
-  .shell > header .connection { margin-left: auto; }
-  .shell > header .project-label { order: 1; flex: 1 1 100%; margin: 0; display: flex; align-items: center; gap: 8px; }
-  .shell > header .project-label select { flex: 1; width: 0; min-width: 0; max-width: 240px; margin: 0; font-size: var(--text-sm); padding: 8px; }
-  .shell > header > button { order: 2; }
-  .shell > header > button .ui-icon { display: none; }
-  /* Icon-only controls keep their icon: hiding it left an empty pill with nothing in it. */
-  .shell > header .header-icon-btn .ui-icon { display: inline-flex; }
+  .shell > header .connection { margin-left: 0; order: 0; padding: 4px 8px; font-size: var(--text-xs); }
+  .shell > header .project-label { order: 0; flex: 1 1 0; min-width: 0; margin: 0; display: flex;
+    align-items: center; gap: 4px; font-size: var(--text-xs); color: var(--muted); }
+  .shell > header .project-label-text { display: none; }
+  .shell > header .project-label select { flex: 1; width: 0; min-width: 0; max-width: none; margin: 0;
+    font-size: var(--text-xs); padding: 6px 8px; min-height: 40px; }
+  .shell > header > button, .shell > header .header-icon-btn { order: 2; padding: 6px 8px; min-height: 40px; }
+  .shell > header > button > span, .shell > header .header-icon-btn > span { display: none; }
+  .shell > header > button .ui-icon, .shell > header .header-icon-btn .ui-icon { display: inline-flex; }
   .role-badge { display: none; }
-  .brand { font-size: var(--text-lg); }
+  .brand { font-size: 18px; }
   .brand-hex { width: 32px; height: 30px; }
   .workspace { overflow-y: auto; }
   /* Keep the floor's pinned controls within the space left by the mobile shell. */
   .shell:has(.workfloor) { height: 100dvh; }
-  .tabs { padding: 10px; }
+  .tabs { padding: 5px 10px; }
   .timeline-heading { padding: 22px 20px; gap: 14px; flex-wrap: wrap; }
   h1 { font-size: var(--text-2xl); }
   .board-view-controls { justify-content: flex-start; }

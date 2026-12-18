@@ -233,3 +233,26 @@ test("shell and workfloor labels use ASCII except the middot", () => {
     expect([...new Set(bad)].map(ch => ch.codePointAt(0)!.toString(16)), file).toEqual([]);
   }
 });
+
+test("mobile header leaves the page title in the first 200px and cues the tab strip", async ({page}) => {
+  await page.setViewportSize({width: 390, height: 844});
+  const fixture = JSON.parse(readFileSync(resolve("../.hivemind-test/browser.json"), "utf8"));
+  await page.goto("/");
+  await page.getByLabel("Local human credential").fill(fixture.token);
+  await page.getByRole("button", {name: "Open workspace"}).click();
+  await expect(page.locator(".timeline")).toBeVisible();
+  const metrics = await page.evaluate(() => {
+    const header = document.querySelector(".shell > header")!.getBoundingClientRect();
+    const title = document.querySelector(".timeline-heading h1")!.getBoundingClientRect();
+    const tabs = document.querySelector(".tabs")!;
+    const style = getComputedStyle(tabs);
+    return {headerHeight: header.height, titleTop: title.top,
+      overflow: document.documentElement.scrollWidth - innerWidth,
+      snap: style.scrollSnapType, mask: style.maskImage};
+  });
+  expect(metrics.headerHeight).toBeLessThanOrEqual(112);
+  expect(metrics.titleTop).toBeLessThan(200);
+  expect(metrics.overflow).toBeLessThanOrEqual(0);
+  expect(metrics.snap).toContain("x");
+  expect(metrics.mask).not.toBe("none");
+});

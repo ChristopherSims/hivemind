@@ -883,7 +883,7 @@ function App() {
         <path d="M72 8H108L126 39L108 70H72L54 39Z"/>
         <path d="M18 39H54L72 70L54 101H18L0 70Z"/>
       </svg>
-      <label className="project-label">Workspace <select aria-label="Project" value={project} onChange={e => {
+      <label className="project-label"><span className="project-label-text">Workspace</span> <select aria-label="Project" value={project} onChange={e => {
         history.pushState(null, "", viewPath(e.target.value, "board"));
         setProject(e.target.value);
       }}>
@@ -916,12 +916,12 @@ function App() {
         onClick={() => setTheme(t => (t === "dark" ? "light" : "dark"))}>
         {theme === "dark" ? <Sun className="ui-icon" aria-hidden="true"/> : <Moon className="ui-icon" aria-hidden="true"/>}
       </button>
-      <button onClick={async () => {
+      <button aria-label="Sign out" onClick={async () => {
         try {
           await api("session", "DELETE");
           clearSensitiveState(); setAuthenticated(false); setProject(""); setProjects([]); setRole("");
         } catch (e) { setError(String(e)); }
-      }}><LogOut className="ui-icon" aria-hidden="true"/>Sign out</button>
+      }}><LogOut className="ui-icon" aria-hidden="true"/><span>Sign out</span></button>
     </header>
     {/* Shell-level, not pane-level: a failure raised by a surface the reader is not
         looking at still has to reach them. */}
