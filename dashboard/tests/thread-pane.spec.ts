@@ -321,16 +321,19 @@ async function login(page: Page) {
 test("integrated thread pane opens, replies and closes without leaving the board", async ({page, request}) => {
   const data = await login(page);
   const headers = {Authorization: `Bearer ${data.token}`, "Idempotency-Key": crypto.randomUUID()};
+  // Unique per run: the fixture server persists across spec runs, so a fixed string would let an
+  // earlier run's thread answer this run's post lookup.
+  const runMarker = `Integrated thread ${crypto.randomUUID()}`;
   const root = (await (await request.post(`/v1/boards/${data.board_id}/posts`, {headers,
     data: {client_post_id: crypto.randomUUID(), kind: "question",
-      content: {media_type: "text/plain", text: "Integrated thread root"}}})).json()).data;
+      content: {media_type: "text/plain", text: `${runMarker} root`}}})).json()).data;
   await request.post(`/v1/boards/${data.board_id}/posts`, {headers: {...headers, "Idempotency-Key": crypto.randomUUID()},
     data: {client_post_id: crypto.randomUUID(), kind: "answer", parent_post_id: root.id, thread_id: root.thread_id,
-      content: {media_type: "text/plain", text: "Integrated thread reply"}}});
+      content: {media_type: "text/plain", text: `${runMarker} reply`}}});
   const probe = await request.get(`/v1/boards/${data.board_id}/threads/${root.thread_id}/posts`, {headers});
   expect(probe.ok()).toBeTruthy();
   await page.reload();
-  const post = page.locator(".message").filter({hasText: "Integrated thread root"}).first();
+  const post = page.locator(".message").filter({hasText: `${runMarker} root`}).first();
   const trigger = post.locator("[data-thread-pane-trigger]").first();
   await expect(trigger).toBeVisible();
   await trigger.click();
