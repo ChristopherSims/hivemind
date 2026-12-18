@@ -1405,6 +1405,36 @@ test.describe("workfloor (isolated harness)", () => {
       await expect(plateOf("agent-u1").locator(".stext")).toHaveText("UNKNOWN");
     });
 
+  test("indeterminate bar is a full-width hatch with no partial fill, also under reduced motion",
+    async ({page}) => {
+      await page.setViewportSize({width: 1000, height: 900});
+      await stub(page);
+      await page.goto(HARNESS);
+      const bar = page.locator(".sbar.indet").first();
+      await expect(bar).toHaveCount(1);
+      const normal = await bar.evaluate(el => {
+        const cs = getComputedStyle(el);
+        const fill = el.querySelector("i")!;
+        const fcs = getComputedStyle(fill);
+        return {display: cs.display, image: cs.backgroundImage, width: cs.width,
+          fillWidth: fcs.width, fillOpacity: fcs.opacity, fillDisplay: fcs.display};
+      });
+      expect(normal.display).not.toBe("none");
+      expect(normal.image).toContain("repeating-linear-gradient");
+      expect(parseFloat(normal.fillWidth)).toBeCloseTo(parseFloat(normal.width), 0);
+      expect(parseFloat(normal.fillOpacity)).toBeLessThan(0.5);
+      await page.emulateMedia({reducedMotion: "reduce"});
+      const reduced = await bar.evaluate(el => {
+        const cs = getComputedStyle(el);
+        const fill = el.querySelector("i")!;
+        return {image: cs.backgroundImage, opacity: cs.opacity,
+          fillDisplay: getComputedStyle(fill).display};
+      });
+      expect(reduced.image).toContain("repeating-linear-gradient");
+      expect(reduced.fillDisplay).toBe("none");
+      expect(parseFloat(reduced.opacity)).toBeCloseTo(0.45, 2);
+    });
+
   test("ON TASK uses the earliest history row for the current task_id and omits unknown starts",
     async ({page}) => {
       const now = Math.floor(Date.now() / 1000);
