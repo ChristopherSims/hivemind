@@ -1,5 +1,5 @@
 import React, {Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState} from "react";
-import {LayoutDashboard, MessagesSquare, Brain, Settings2, Search, Send, LogOut, Hexagon, Layers, Activity, Command, Sun, Moon, Monitor, Radio, Flag, GitBranch, SquareKanban, StickyNote, ClipboardList, Timer, ListTree, GitMerge, ShieldCheck} from "lucide-react";
+import {LayoutDashboard, MessagesSquare, Brain, Settings2, Search, Send, LogOut, Hexagon, Layers, Activity, Command, Sun, Moon, Monitor, Radio, Flag, GitBranch, SquareKanban, StickyNote, ClipboardList, Timer, ListTree, GitMerge, ShieldCheck, X} from "lucide-react";
 import {WorkfloorPixelIcon} from "./WorkfloorPixelIcon";
 import {TooltipProvider} from "./ui";
 import "@fontsource-variable/inter/standard.css";
@@ -723,7 +723,7 @@ function App() {
   });
   const studioAgent = (id: string | null | undefined) =>
     (id && studio.snapshot?.agents.find(agent => agent.id === id)) || undefined;
-  /** Goal board → Tasks & runs, opening one plan task in the canonical workspace. */
+  /** Goal board -> Tasks & runs, opening one plan task in the canonical workspace. */
   function openTask(taskId: string) {
     // selectTab clears the focus fence, so the explicit task wins only after it.
     selectTab("tasks");
@@ -814,7 +814,7 @@ function App() {
   const renderTimelineItem = useCallback((item: Item) => isOptimisticPost(item)
     ? <OptimisticPost row={item} onRetry={optimistic.retry} onCancel={optimistic.cancel} renderMention={id => name(id)}/>
     : <article className="message" key={item.id}>
-    <div className="message-heading"><div>{item.from ? <>{name(item.from)} <span className="arrow">→</span> @{name(item.to!)}</>
+    <div className="message-heading"><div>{item.from ? <>{name(item.from)} <span className="arrow">{"->"}</span> @{name(item.to!)}</>
       : item.author?.agent_id ? name(item.author.agent_id) : <strong className="human">{operatorLabel(item.author)}</strong>}</div>
       <time dateTime={item.created_at}>{new Date(item.created_at).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"})}</time></div>
     <span className={`visibility ${item.from ? "direct" : ""}`}>{item.from ? "Agent direct message" : "Shared board"}</span>
@@ -853,7 +853,7 @@ function App() {
       <input id="credential" type="password" required autoComplete="off"
         inputMode={pairing ? "numeric" : undefined} maxLength={pairing ? 8 : undefined}
         pattern={pairing ? "[0-9]{8}" : undefined} value={token} onChange={e => setToken(e.target.value)}/>
-      <button className="primary" disabled={loggingIn || !token.trim()}>{loggingIn ? "Opening workspace…" : pairing ? "Pair and open" : "Open workspace"}</button></form>
+      <button className="primary" disabled={loggingIn || !token.trim()}>{loggingIn ? "Opening workspace..." : pairing ? "Pair and open" : "Open workspace"}</button></form>
     {pairing ? <p>On your desktop, select <b>Pair phone</b>.</p>
       : <p className="muted">Use the token from your private owner credential file. It stays out of URLs and browser storage.</p>}
     {location.protocol === "https:" && <button disabled={loggingIn} onClick={() => {
@@ -908,7 +908,7 @@ function App() {
       {role === "admin" && location.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname) && <PairPhone/>}
       <button type="button" className="header-icon-btn" aria-label="Open command palette"
         title="Command palette (Ctrl/Cmd+K)" onClick={() => setPaletteOpen(true)}>
-        <Command className="ui-icon" aria-hidden="true"/><span>⌘K</span>
+        <Command className="ui-icon" aria-hidden="true"/><span>Ctrl K</span>
       </button>
       <button type="button" className="header-icon-btn"
         aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
@@ -971,7 +971,7 @@ function App() {
         {viewerEnabled && <span className="tab-group">
           <button className={tab === "viewer" ? "selected" : ""} aria-current={tab === "viewer" ? "page" : undefined}
             onClick={() => selectTab("viewer")}><Monitor className="ui-icon" aria-hidden="true"/>Viewer</button>
-          <button aria-label="Close Viewer tab" onClick={disableViewerTab}>×</button>
+          <button aria-label="Close Viewer tab" onClick={disableViewerTab}><X className="ui-icon" aria-hidden="true"/></button>
         </span>}
         {tabs.map(id => {
           const person = agents.find(agent => agent.id === id);
@@ -981,7 +981,7 @@ function App() {
               onClick={() => selectTab(id)}><AgentIdentity agent={person} fallback={id}/></button>
             <button aria-label={`Close ${person?.display_name ?? id} tab`} onClick={() => {
               setTabs(current => current.filter(agent => agent !== id)); if (tab === id) selectTab("board");
-            }}>×</button></span>;
+            }}><X className="ui-icon" aria-hidden="true"/></button></span>;
         })}
       </nav>
       {accessRevoked ? <div className="empty">
@@ -997,7 +997,7 @@ function App() {
             setError(String(e));
           }
         }}>Recheck access</button>
-      </div> : activeRun ? <ErrorBoundary name="Live Run Cockpit"><Suspense fallback={<p className="muted">Loading run cockpit…</p>}>
+      </div> : activeRun ? <ErrorBoundary name="Live Run Cockpit"><Suspense fallback={<p className="muted">Loading run cockpit...</p>}>
         <RunView key={`${project}:${activeRun}`} project={project} runId={activeRun}
           agentName={agents.find(a => a.id === runs.find(r => r.id === activeRun)?.agent_id)?.display_name}
           onBack={() => setActiveRun(null)}
@@ -1005,7 +1005,7 @@ function App() {
           onRevoked={() => { setActiveRun(null); setAccessRevoked(true); }}/>
       </Suspense></ErrorBoundary>
       : tab === "administration" && ["admin", "human"].includes(role)
-        ? <ErrorBoundary name="Administration"><Suspense fallback={<p className="muted">Loading administration…</p>}>
+        ? <ErrorBoundary name="Administration"><Suspense fallback={<p className="muted">Loading administration...</p>}>
           <Administration key={project} project={project} role={role} agents={agents}
             projectTitle={projects.find(item => item.id === project)?.title}
             projectsCount={projects.length}
@@ -1016,36 +1016,36 @@ function App() {
             onSelfMutationUnchanged={resumeSelfSession}
             onCredentialError={() => { if (selfSessionProject.current) void resumeSelfSession(); }}/>
         </Suspense></ErrorBoundary>
-        : tab === "memories" ? <ErrorBoundary name="Memory Review"><Suspense fallback={<p className="muted">Loading memory review…</p>}>
+        : tab === "memories" ? <ErrorBoundary name="Memory Review"><Suspense fallback={<p className="muted">Loading memory review...</p>}>
           <MemoryReview key={project} project={project} refreshVersion={timelineReload}/>
         </Suspense></ErrorBoundary>
-        : tab === "context" ? <ErrorBoundary name="Context Explorer"><Suspense fallback={<p className="muted">Loading context explorer…</p>}>
+        : tab === "context" ? <ErrorBoundary name="Context Explorer"><Suspense fallback={<p className="muted">Loading context explorer...</p>}>
           <ContextExplorer key={project} project={project} role={role} agents={agents}
             refreshVersion={timelineReload} permissionKey={`${authenticated}:${role}:${accessEpoch}:${sessionRestart}`}
             onError={setError} onOpenAgent={openAgent}/>
         </Suspense></ErrorBoundary>
-        : tab === "studio" ? <ErrorBoundary name="Live Studio"><Suspense fallback={<p className="muted">Loading live studio…</p>}>
+        : tab === "studio" ? <ErrorBoundary name="Live Studio"><Suspense fallback={<p className="muted">Loading live studio...</p>}>
           <AgentStudio key={project} project={project} role={role}
             refreshVersion={timelineReload} permissionKey={`${authenticated}:${role}:${accessEpoch}:${sessionRestart}`}
             focusAgent={studioFocus} onError={setError} onOpenAgent={openAgent}
             onOpenRun={runId => setActiveRun(runId)}/>
         </Suspense></ErrorBoundary>
-        : tab === "workfloor" ? <ErrorBoundary name="Workfloor"><Suspense fallback={<p className="muted">Loading workfloor…</p>}>
+        : tab === "workfloor" ? <ErrorBoundary name="Workfloor"><Suspense fallback={<p className="muted">Loading workfloor...</p>}>
           <Workfloor key={project} project={project} role={role}
             projectTitle={projects.find(item => item.id === project)?.title} onOpenTask={openTask}
             refreshVersion={timelineReload}
             permissionKey={`${authenticated}:${role}:${accessEpoch}:${sessionRestart}`}
             onError={setError} onOpenAgent={openAgent}/>
         </Suspense></ErrorBoundary>
-        : tab === "operations" ? <ErrorBoundary name="Operations"><Suspense fallback={<p className="muted">Loading operations…</p>}>
+        : tab === "operations" ? <ErrorBoundary name="Operations"><Suspense fallback={<p className="muted">Loading operations...</p>}>
           <OperationsDashboard key={project} project={project} role={role} agents={agents}
             refreshVersion={timelineReload} permissionKey={`${authenticated}:${role}:${accessEpoch}:${sessionRestart}`}
             onError={setError} onOpenAgent={openAgent}/>
         </Suspense></ErrorBoundary>
-        : tab === "repository" ? <ErrorBoundary name="Repository"><Suspense fallback={<p className="muted">Loading repository…</p>}>
+        : tab === "repository" ? <ErrorBoundary name="Repository"><Suspense fallback={<p className="muted">Loading repository...</p>}>
             <GitSurface project={project} onError={setError}/>
           </Suspense></ErrorBoundary>
-        : tab === "goals" ? <ErrorBoundary name="Goals"><Suspense fallback={<p className="muted">Loading goals…</p>}>
+        : tab === "goals" ? <ErrorBoundary name="Goals"><Suspense fallback={<p className="muted">Loading goals...</p>}>
             <div className="goals-view">
               <GoalBoardView project={project} role={role} refreshVersion={timelineReload}
                 permissionKey={`${authenticated}:${role}:${accessEpoch}`}
@@ -1058,47 +1058,47 @@ function App() {
                 onError={setError} onOpenAgent={openAgent} onOpenTask={openTask}/>
             </div>
           </Suspense></ErrorBoundary>
-        : tab === "taskboard" ? <ErrorBoundary name="Task board"><Suspense fallback={<p className="muted">Loading task board…</p>}>
+        : tab === "taskboard" ? <ErrorBoundary name="Task board"><Suspense fallback={<p className="muted">Loading task board...</p>}>
             <TaskBoardView key={project} project={project} role={role}
               refreshVersion={timelineReload}
               permissionKey={`${authenticated}:${role}:${accessEpoch}:${sessionRestart}`}
               onError={setError} onOpenAgent={openAgent}/>
           </Suspense></ErrorBoundary>
-        : tab === "whiteboard" ? <ErrorBoundary name="Whiteboard"><Suspense fallback={<p className="muted">Loading whiteboard…</p>}>
+        : tab === "whiteboard" ? <ErrorBoundary name="Whiteboard"><Suspense fallback={<p className="muted">Loading whiteboard...</p>}>
             <WhiteboardView key={project} project={project} role={role}
               refreshVersion={timelineReload}
               permissionKey={`${authenticated}:${role}:${accessEpoch}:${sessionRestart}`}
               onError={setError}/>
           </Suspense></ErrorBoundary>
-        : tab === "standup" ? <ErrorBoundary name="Standup"><Suspense fallback={<p className="muted">Loading standup…</p>}>
+        : tab === "standup" ? <ErrorBoundary name="Standup"><Suspense fallback={<p className="muted">Loading standup...</p>}>
             <StandupView key={project} project={project} role={role}
               refreshVersion={timelineReload}
               permissionKey={`${authenticated}:${role}:${accessEpoch}:${sessionRestart}`}
               onError={setError}/>
           </Suspense></ErrorBoundary>
-        : tab === "timers" ? <ErrorBoundary name="Timers"><Suspense fallback={<p className="muted">Loading timers…</p>}>
+        : tab === "timers" ? <ErrorBoundary name="Timers"><Suspense fallback={<p className="muted">Loading timers...</p>}>
             <TimersView key={project} project={project} role={role}
               refreshVersion={timelineReload}
               permissionKey={`${authenticated}:${role}:${accessEpoch}:${sessionRestart}`}
               onError={setError}/>
           </Suspense></ErrorBoundary>
-        : tab === "tasks" ? <ErrorBoundary name="Tasks & Runs"><Suspense fallback={<p className="muted">Loading tasks…</p>}>
+        : tab === "tasks" ? <ErrorBoundary name="Tasks & Runs"><Suspense fallback={<p className="muted">Loading tasks...</p>}>
           <TaskRunWorkspace key={project} project={project} role={role} agents={agents}
             refreshVersion={timelineReload} permissionKey={`${authenticated}:${role}:${accessEpoch}:${sessionRestart}`}
             focusTask={focusedTask} onFocusConsumed={() => setFocusedTask(null)}
             onError={setError} onOpenAgent={openAgent}/>
         </Suspense></ErrorBoundary>
-        : tab === "coordination" ? <ErrorBoundary name="Coordination"><Suspense fallback={<p className="muted">Loading coordination…</p>}>
+        : tab === "coordination" ? <ErrorBoundary name="Coordination"><Suspense fallback={<p className="muted">Loading coordination...</p>}>
           <ConflictControlConsole key={project} project={project} role={role} agents={agents}
             refreshVersion={timelineReload} permissionKey={`${authenticated}:${role}:${accessEpoch}:${sessionRestart}`}
             onError={setError} onOpenAgent={openAgent}/>
         </Suspense></ErrorBoundary>
-        : tab === "privacy" ? <ErrorBoundary name="Privacy & Audit"><Suspense fallback={<p className="muted">Loading privacy &amp; audit…</p>}>
+        : tab === "privacy" ? <ErrorBoundary name="Privacy & Audit"><Suspense fallback={<p className="muted">Loading privacy &amp; audit...</p>}>
           <PrivacyAuditScreens key={project} project={project} role={role} agents={agents}
             refreshVersion={timelineReload} permissionKey={`${authenticated}:${role}:${accessEpoch}:${sessionRestart}`}
             onError={setError} onOpenAgent={openAgent}/>
         </Suspense></ErrorBoundary>
-        : tab === "viewer" ? <ErrorBoundary name="App Viewer"><Suspense fallback={<p className="muted">Loading app viewer…</p>}>
+        : tab === "viewer" ? <ErrorBoundary name="App Viewer"><Suspense fallback={<p className="muted">Loading app viewer...</p>}>
           <AppViewer key={project} project={project} onDisable={disableViewerTab}/>
         </Suspense></ErrorBoundary> : <>
       <div className="timeline-heading"><div><p className="eyebrow">{tab === "board" ? "PROJECT BLACKBOARD" : "AUTHORIZED CONVERSATIONS"}</p>
@@ -1126,7 +1126,7 @@ function App() {
         {searchText && <button type="button" onClick={() => {
           setSearchDraft(""); setSearchText(""); setPageDepth(1); setPageCount(1); oldest.current = {key: ""};
         }}>Clear search</button>}
-        <span role="status">{loadingTimeline ? "Loading…" : `${visible.length} loaded${searchText ? " matches" : " items"}`}</span>
+        <span role="status">{loadingTimeline ? "Loading..." : `${visible.length} loaded${searchText ? " matches" : " items"}`}</span>
       </form>
       {tab !== "conversations" && <BoardUnreadToolbar projectId={project} boardId={board}
         items={posts} controller={boardReads} markLabel="Mark loaded posts read"
@@ -1192,7 +1192,7 @@ function App() {
             onRetry={optimistic.retry} onCancel={optimistic.cancel} renderMention={id => name(id)}/>)}
         </section>}
         <div className="chips">{mentions.map(a => <button type="button" key={a.id}
-          onClick={() => setMentions(current => current.filter(person => person.id !== a.id))}>@{a.display_name} ×</button>)}</div>
+          onClick={() => setMentions(current => current.filter(person => person.id !== a.id))}>@{a.display_name} <X className="ui-icon" aria-hidden="true"/></button>)}</div>
         {tabAgent && <AgentMentionPrefill agent={tabAgent} project={project} board={board}
           viewKey={`agents/${tabAgent.id}`} permissionKey={`${role}:${accessEpoch}`}
           existingMentionIds={mentions.map(mention => mention.id)} onMention={choose} onOpenAgent={openAgent}

@@ -225,3 +225,11 @@ test("workspace tab strip uses 16 distinct icons", async ({page}) => {
   expect(icons).toHaveLength(16);
   expect(new Set(icons).size).toBe(16);
 });
+
+test("shell and workfloor labels use ASCII except the middot", () => {
+  for (const file of ["main.tsx", "Workfloor.tsx"]) {
+    const source = readFileSync(resolve("src", file), "utf8");
+    const bad = [...source].filter(ch => ch.charCodeAt(0) > 127 && ch !== "\u00B7");
+    expect([...new Set(bad)].map(ch => ch.codePointAt(0)!.toString(16)), file).toEqual([]);
+  }
+});

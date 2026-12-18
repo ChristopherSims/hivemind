@@ -635,7 +635,7 @@ test("the Workfloor project view shows the comms bar, right-click menu and sends
     await expect(line).toHaveCount(1, {timeout: 10_000});
     await expect(line.locator(".fromto")).toContainText("YOU");
     await expect(line.locator(".fromto")).toContainText(agentName.toUpperCase());
-    await expect(page.locator(".fx-inc.you")).toContainText(`YOU → ${agentName.toUpperCase()}`);
+    await expect(page.locator(".fx-inc.you")).toContainText(`YOU -> ${agentName.toUpperCase()}`);
     await expect(page.locator(".fx-inc.you")).toContainText(text);
 
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();

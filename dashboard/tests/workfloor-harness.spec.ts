@@ -1723,7 +1723,7 @@ test.describe("workfloor (isolated harness)", () => {
 
       const bubble = page.locator(".fx-inc.you");
       await expect(bubble).toHaveCount(1);
-      await expect(bubble).toContainText("YOU → ADA");
+      await expect(bubble).toContainText("YOU -> ADA");
       await expect(bubble).toContainText("Check the token rotation");
       expect(await bubble.evaluate(el => !!el.closest(".wf-fx-layer"))).toBe(true);
       expect(await bubble.evaluate(el => getComputedStyle(el).borderTopColor))
@@ -1898,7 +1898,7 @@ test.describe("workfloor (isolated harness)", () => {
 
       const bubble = page.locator(".fx-inc.you");
       await expect(bubble).toHaveCount(1);
-      await expect(bubble).toContainText("YOU → ADA");
+      await expect(bubble).toContainText("YOU -> ADA");
       await expect(bubble).toContainText("@Ada @Bram Token rotation review");
 
       // Removing the first chip promotes the next mention to the message target.
@@ -2012,7 +2012,7 @@ test.describe("workfloor (isolated harness)", () => {
       await expect(page.locator(".fx-packet")).toHaveCount(0);
       const bubble = page.locator(".fx-inc.you");
       await expect(bubble).toHaveCount(1);
-      await expect(bubble).toContainText("YOU → ADA");
+      await expect(bubble).toContainText("YOU -> ADA");
       await expect(bubble).toContainText("Flight test");
       const line = page.locator(".comms-dock .cd-line").first();
       await expect(line).toHaveClass(/latest/);
@@ -2256,7 +2256,7 @@ test.describe("workfloor (isolated harness)", () => {
       await expect(composer).toHaveCount(0);
       const bubble = page.locator(".fx-inc.you");
       await expect(bubble).toHaveCount(1);
-      await expect(bubble).toContainText("YOU → ADA");
+      await expect(bubble).toContainText("YOU -> ADA");
       await expect(bubble.getByTestId("chat-image")).toHaveCount(1);
       const line = page.locator(".comms-dock .cd-line");
       await expect(line).toHaveCount(1);

@@ -829,7 +829,7 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
       if (gen !== genRef.current) return;
       appendDock(item);
       flashStation(targetId, "fx-flash", 1200);
-      showBubble(targetId, "you", `YOU → ${nameOf(targetId).toUpperCase()}`,
+      showBubble(targetId, "you", `YOU -> ${nameOf(targetId).toUpperCase()}`,
         messageTextWithMentions(item.text, item.mentions, nameOf),
         undefined, BUBBLE_MS.you, item.attachments);
     };
@@ -916,7 +916,7 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
         appendDock(item);
         const target = item.to;
         if (target) {
-          showBubble(target, "you", `${senderLabel(item)} → ${nameOf(target).toUpperCase()}`,
+          showBubble(target, "you", `${senderLabel(item)} -> ${nameOf(target).toUpperCase()}`,
             messageTextWithMentions(item.text, item.mentions, nameOf),
             undefined, BUBBLE_MS.you, item.attachments);
         }
@@ -1245,7 +1245,7 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
       selected, stationFx, bubbleAgentIds, wide, cardById]);
 
   const status = phase === "loading"
-    ? <p className="wf-state" role="status">Loading workfloor…</p>
+    ? <p className="wf-state" role="status">Loading workfloor...</p>
     : phase === "error"
       ? <div className="wf-error" role="alert">
           <p>{studio.error}</p>
@@ -1331,7 +1331,11 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
                 <span>{rooms.length} {rooms.length === 1 ? "ROOM" : "ROOMS"} · {total} AGENTS{snapshot.truncated.agents && " (LIMITED)"}</span>
                 {focus && <button onClick={() => focusRoom("")}>All rooms <X size={13}/></button>}
                 <a className="wf-standalone-link" href={`/workfloor/${encodeURIComponent(project)}`}
-                  target="_blank" rel="noreferrer">OPEN STANDALONE ↗</a>
+                  target="_blank" rel="noreferrer">OPEN STANDALONE{" "}
+                  <svg className="ui-icon" width="12" height="12" viewBox="0 0 16 16" fill="none"
+                    stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+                    <path d="M5 11L11 5M6 5h5v5"/>
+                  </svg></a>
               </div>
               <div className="wf-center">
                 <main className="map" data-fit={filter === "all" && !focus && rooms.length === 4 && scale <= 100} aria-label="Studio floor" ref={mapRef}>
