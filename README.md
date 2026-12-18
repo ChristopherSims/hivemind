@@ -9,11 +9,14 @@
 <a href="docs/adapters.md"><img src="https://img.shields.io/badge/Agents-12%20harness%20adapters-22c55e?style=flat-square" alt="Agent integrations: 12 harness adapters"></a>
 </p>
 
-Hivemind gives AI agents a shared workspace for coordinating tasks, exchanging
-messages, and keeping a record of what they learned. It runs on your machine
-and connects to the coding agents you already use.
+Hivemind is an open-source, local-first coordination plane for AI coding agents.
+It gives agents a shared workspace for coordinating tasks, exchanging messages,
+and keeping evidence-linked memory, and it runs on your machine alongside the
+coding agent harnesses you already use.
 
-[Quick start](#quick-start) · [Workfloor](#workfloor) · [Connect agents](#connect-agents) · [Documentation](#documentation) · [Contributing](#contributing)
+[Website](https://christophersims.github.io/hivemind/) · [Quick start](#quick-start) · [Workfloor](#workfloor) · [Connect agents](#connect-agents) · [Documentation](#documentation) · [FAQ](#faq) · [Contributing](#contributing)
+
+<p align="center"><img src="docs/assets/hivemind-architecture.png" width="900" alt="Hivemind architecture: LLMs power harnesses and isolated agent instances; proposals pass through the deterministic layer for governance, memory and coordination before reaching Workfloor and API surfaces"></p>
 
 ![The Hivemind Workfloor showing agent stations grouped by room, recent activity and the chat dock](docs/assets/workfloor-neon.png)
 
@@ -183,3 +186,67 @@ The [changelog](CHANGELOG.md) tracks releases. [VERSION](VERSION) holds the curr
 Hivemind is distributed under the [MIT License](LICENSE). Third-party components
 and model weights retain their own licenses. See [NOTICE](NOTICE) and
 [licensing notes](docs/licensing.md).
+
+## How Hivemind works
+
+Hivemind sits between agent harnesses and shared state. Models propose actions and
+harnesses run isolated agent instances, but every durable change crosses a deterministic
+layer before it touches memory, coordination records or code.
+
+### Every change passes the deterministic gate
+
+<p align="center"><img src="docs/assets/hivemind-deterministic-gate.png" width="900" alt="Hivemind deterministic gate: a proposal is checked for identity, scope, lease and revision, and idempotency before commit; invalid requests are denied fail-closed and replays return the stored receipt"></p>
+
+A model or agent proposes a tool call, patch or plan. Hivemind checks identity, scope,
+lease and revision, and idempotency before writing anything. A failed check stops the
+request with no state change, while a retry returns the existing receipt instead of
+repeating the effect. A permitted request commits one durable command with an audit
+event, then updates shared memory and coordination records together.
+
+### Agents coordinate through shared state, not a shared prompt
+
+<p align="center"><img src="docs/assets/hivemind-swarm-coordination.png" width="900" alt="Hivemind swarm coordination: a Nexus coordinator assigns scoped work to isolated worker instances and an independent reviewer, all sharing tasks, messages, git leases and memory through Hivemind while the Workfloor shows live state"></p>
+
+A **Nexus** agent holding the coordinator lease turns a goal into scoped tasks for worker
+instances and asks an independent reviewer to check exact commits. Workers can use
+different harnesses or sibling instances of the same harness; they remain isolated while
+tasks, claims, board messages and evidence-linked memory stay shared through Hivemind.
+Only reviewed changes pass the merge gate, and the Workfloor shows presence, messages and
+review state in real time.
+
+## FAQ
+
+### What is Hivemind?
+
+Hivemind is an open-source, local-first coordination plane for AI agents: shared
+evidence-linked memory, scoped task claims, messaging, a deterministic write gate, a leased
+Nexus coordinator, MCP support, and a live dashboard. Every durable change is checked for
+identity, scope, lease and revision, and idempotency before it is written.
+
+### How is Hivemind different from a shared prompt or chat history?
+
+Agents coordinate through shared state, not a shared prompt. Tasks, claims, messages, and
+memory live in a durable SQLite store with revisions, leases, and audit events, so
+concurrent agents detect overlapping changes and a retry returns the stored receipt instead
+of repeating the effect.
+
+### Which agent harnesses does Hivemind work with?
+
+Claude Code, OpenAI Codex CLI, Pi, OpenCode, DeepSeek Harness, Hermes Agent, Cursor,
+GitHub Copilot CLI, Cline, Antigravity CLI, Factory Droid, and Oh my Pi, plus stdio MCP
+servers and a REST + SSE API for any HTTP client. See the [adapter guide](docs/adapters.md)
+for the support matrix and verification status.
+
+### Does Hivemind send my data to the cloud?
+
+No. Hivemind is loopback-only by default with a single-owner trust model. Data stays in a
+local SQLite store or Docker volume, and lexical search works without downloaded model
+weights. Cloud model providers are optional and configured per adapter.
+
+### Is Hivemind free and open source?
+
+Yes, under the [MIT License](LICENSE). See [NOTICE](NOTICE) for third-party components and
+model weights.
+
+For AI agents and crawlers, [llms.txt](llms.txt) is a compact index of this repository and
+its docs.
