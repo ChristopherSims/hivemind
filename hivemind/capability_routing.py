@@ -31,6 +31,10 @@ Evidence (all canonical, all currently authorized):
   in-flight bound work (CAS ``expected_revision``; mid-flight changes are
   rejected), so a currently bound different runtime cannot be re-claimed as
   approved eligibility.
+- Active runtime bindings: a run's active ``runtime_binding.runtime`` is the
+  effective run runtime and takes precedence over legacy ``run.runtime``;
+  released or missing bindings fall back to the legacy field only. Binding
+  metadata is provenance, never sandbox proof.
 - Strict sandbox: the declaration flag is *advisory intent only*. A task's
   strict-sandbox requirement is satisfiable solely by the trusted operator's
   run-bound ``sandbox_verifier`` hook, which must enforce launch-attestation
@@ -59,6 +63,7 @@ from pydantic import Field, StrictBool, ValidationError, field_validator, model_
 from . import models as m
 from .agent_activity import MAX_RUNS_PER_AGENT, activity_roster
 from .control_capture import _TOOL_MAP as CANONICAL_TOOLS
+from .harness.registry import harness_ids
 from .models import ID
 from .runtime_registry import RUNTIME_FACTORIES
 from .scheduling import Scheduling
@@ -73,6 +78,10 @@ ELIGIBLE_RUN_STATUSES = ("running", "idle")
 PENDING_CONTROL_STATES = ("queued", "acknowledged", "applying")
 WORKER_RUN_PURPOSE = "task_worker"
 GATE_DEFER_SECONDS = 30.0
+
+# Approved routing runtime names: managed runtime factories plus the harness ids
+# accepted by interactive runtime bindings. Active bindings use the same names.
+APPROVED_RUNTIMES = frozenset(RUNTIME_FACTORIES) | frozenset(harness_ids())
 
 # Runtimes whose registry limits declare strict OS sandbox controls unsupported
 # ("a2a": strict OS sandbox controls unsupported; "acp": no native
@@ -151,10 +160,10 @@ class RoutingPolicy:
         _strict_bool(allow_busy_agents, "allow_busy_agents")
         _strict_bool(require_declaration, "require_declaration")
         _strict_bool(require_worker_run, "require_worker_run")
-        if not isinstance(allowed_runtimes, (tuple, list)) or len(allowed_runtimes) > len(RUNTIME_FACTORIES):
+        if not isinstance(allowed_runtimes, (tuple, list)) or len(allowed_runtimes) > len(APPROVED_RUNTIMES):
             raise ValueError("allowed_runtimes must be a bounded list of approved runtime names")
         for name in allowed_runtimes:
-            if name not in RUNTIME_FACTORIES:
+            if name not in APPROVED_RUNTIMES:
                 raise ValueError(f"Unknown approved runtime name: {name!r}")
         if len(set(allowed_runtimes)) != len(allowed_runtimes):
             raise ValueError("allowed_runtimes must be unique")
@@ -333,7 +342,7 @@ class CapabilityRouting:
                     "network": record.get("network") is True,
                     "revision": record.get("revision")}
         runtime = agent.get("runtime")
-        if isinstance(runtime, str) and runtime in RUNTIME_FACTORIES:
+        if isinstance(runtime, str) and runtime in APPROVED_RUNTIMES:
             # Canonical agent metadata carries the runtime name only; tool and
             # sandbox constraints stay undeclared and therefore unsatisfiable.
             return {"source": "agent_metadata", "runtime": runtime, "tools": [],
@@ -374,7 +383,7 @@ class CapabilityRouting:
         self._enabled()
         self.service.represent(principal, agent_id)
         agent = self.store.get(agent_id, principal, "agent")
-        if request.runtime not in RUNTIME_FACTORIES:
+        if request.runtime not in APPROVED_RUNTIMES:
             raise Problem("unsupported_runtime", 422)
         unknown = [tool for tool in request.tools if tool not in CANONICAL_TOOLS]
         if unknown:
@@ -410,7 +419,7 @@ class CapabilityRouting:
         record = self._declaration_record(principal, agent["project_id"], agent_id)
         return {"agent_id": agent_id, "project_id": agent["project_id"],
                 "declaration": record, "effective": self.declaration(principal, agent),
-                "approved_runtimes": sorted(RUNTIME_FACTORIES),
+                "approved_runtimes": sorted(APPROVED_RUNTIMES),
                 "advisory_only": "strict_sandbox is intent; eligibility requires the "
                                  "operator run-bound verifier at route time"}
 
@@ -426,7 +435,7 @@ class CapabilityRouting:
         except ValidationError:
             return None, BLOCKED_INVALID_REQUIREMENTS
         if requirements.required_runtime is not None \
-                and requirements.required_runtime not in RUNTIME_FACTORIES:
+                and requirements.required_runtime not in APPROVED_RUNTIMES:
             return None, BLOCKED_INVALID_REQUIREMENTS
         if [tool for tool in requirements.required_tools if tool not in CANONICAL_TOOLS]:
             return None, BLOCKED_INVALID_REQUIREMENTS
@@ -469,12 +478,29 @@ class CapabilityRouting:
             return REASON_TOOL_MISMATCH
         return None
 
+    @staticmethod
+    def _active_binding_runtime(run):
+        """Runtime from a run's active binding, or None when absent or released."""
+        binding = run.get("runtime_binding")
+        if not isinstance(binding, dict) or binding.get("state") != "active":
+            return None
+        runtime = binding.get("runtime")
+        return runtime if isinstance(runtime, str) and runtime else None
+
+    def _effective_run_runtime(self, run):
+        """Active binding runtime takes precedence; unbound runs use legacy runtime."""
+        bound = self._active_binding_runtime(run)
+        if bound is not None:
+            return bound
+        runtime = run.get("runtime")
+        return runtime if isinstance(runtime, str) and runtime else None
+
     def _declaration_run_gate(self, principal, task, requirements, declaration, run):
         """Run-bound constraints: the actual chosen run's runtime and sandbox proof."""
         if declaration is None:
             return None  # Unconstrained task, undeclared agent allowed by policy.
-        run_runtime = run.get("runtime")
-        if isinstance(run_runtime, str) and run_runtime != declaration["runtime"]:
+        run_runtime = self._effective_run_runtime(run)
+        if run_runtime is not None and run_runtime != declaration["runtime"]:
             return REASON_RUNTIME_MISMATCH
         if requirements.strict_sandbox \
                 and not self._sandbox_verified(principal, task, run, declaration):

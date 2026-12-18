@@ -101,6 +101,12 @@ class Harness:
             self.update_run(run, purpose="task_worker")
         return run
 
+    def bound_run(self, agent, token, runtime, mode="interactive", role="writer"):
+        run = self.call("POST", "runs", {
+            "project_id": self.project, "agent_id": agent["id"],
+            "runtime_binding": {"runtime": runtime, "mode": mode, "role": role}}, token)
+        return self.update_run(run, purpose="task_worker")
+
     def started(self, name="Worker", actions=None, runtime="generic"):
         agent = self.agent(name, actions, runtime)
         token = self.credential(agent)
@@ -294,6 +300,91 @@ def test_declaration_cas_and_in_flight_freeze(world):
                          tools=["read", "edit"])["revision"] == updated["revision"] + 1
 
 
+def test_active_binding_runtime_routes_codex_declaration_and_rejects_hermes(world):
+    codex_agent = world.agent("CodexWorker")
+    codex_token = world.credential(codex_agent)
+    codex_run = world.bound_run(codex_agent, codex_token, "codex")
+    world.declare(codex_agent, codex_token, runtime="codex", tools=["read"])
+    hermes_agent = world.agent("HermesWorker")
+    hermes_token = world.credential(hermes_agent)
+    hermes_run = world.bound_run(hermes_agent, hermes_token, "hermes")
+    world.declare(hermes_agent, hermes_token, runtime="codex", tools=["read"])
+    task = world.set_routing(world.plan([{"key": "a", "title": "A"}])["tasks"][0],
+                             {"required_runtime": "codex"})
+    result = world.query(task, candidates=[codex_agent["id"], hermes_agent["id"]])
+    assert result["blocked"] is None
+    assert [entry["agent_id"] for entry in result["eligible"]] == [codex_agent["id"]]
+    assert result["eligible"][0]["run_id"] == codex_run["id"]
+    assert result["rejected"] == [{"agent_id": hermes_agent["id"],
+                                   "reason": "runtime_mismatch"}]
+    routing = CapabilityRouting(world.service, RoutingPolicy(enabled=True))
+    allowed = routing.dispatch_gate(world.admin(), world.canonical(task["id"]),
+                                    world.canonical(codex_run["id"]))
+    assert allowed["allowed"] is True
+    rejected = routing.dispatch_gate(world.admin(), world.canonical(task["id"]),
+                                     world.canonical(hermes_run["id"]))
+    assert rejected["allowed"] is False and rejected["reason"] == "runtime_mismatch"
+
+
+def test_active_binding_runtime_takes_precedence_over_legacy_runtime(world):
+    codex = world.agent("BoundCodex")
+    codex_token = world.credential(codex)
+    codex_run = world.bound_run(codex, codex_token, "codex")
+    world.update_run(codex_run, runtime="factory")
+    world.declare(codex, codex_token, runtime="codex", tools=["read"])
+    hermes = world.agent("BoundHermes")
+    hermes_token = world.credential(hermes)
+    hermes_run = world.bound_run(hermes, hermes_token, "hermes")
+    world.update_run(hermes_run, runtime="codex")
+    world.declare(hermes, hermes_token, runtime="codex", tools=["read"])
+    task = world.set_routing(world.plan([{"key": "a", "title": "A"}])["tasks"][0],
+                             {"required_runtime": "codex"})
+    result = world.query(task, candidates=[codex["id"], hermes["id"]])
+    assert [entry["run_id"] for entry in result["eligible"]] == [codex_run["id"]]
+    assert result["rejected"] == [{"agent_id": hermes["id"],
+                                   "reason": "runtime_mismatch"}]
+
+
+def test_unbound_legacy_run_keeps_runtime_fallback(world):
+    match = world.agent("LegacyMatch")
+    match_token = world.credential(match)
+    match_run = world.call("POST", "runs", {
+        "project_id": world.project, "agent_id": match["id"],
+        "runtime": "factory"}, match_token)
+    world.update_run(match_run, purpose="task_worker")
+    world.declare(match, match_token, runtime="factory", tools=["read"])
+    mismatch = world.agent("LegacyMismatch")
+    mismatch_token = world.credential(mismatch)
+    mismatch_run = world.call("POST", "runs", {
+        "project_id": world.project, "agent_id": mismatch["id"],
+        "runtime": "oh_my_pi"}, mismatch_token)
+    world.update_run(mismatch_run, purpose="task_worker")
+    world.declare(mismatch, mismatch_token, runtime="factory", tools=["read"])
+    task = world.set_routing(world.plan([{"key": "a", "title": "A"}])["tasks"][0],
+                             {"required_runtime": "factory"})
+    result = world.query(task, candidates=[match["id"], mismatch["id"]])
+    assert [entry["run_id"] for entry in result["eligible"]] == [match_run["id"]]
+    assert result["rejected"] == [{"agent_id": mismatch["id"],
+                                   "reason": "runtime_mismatch"}]
+
+
+def test_released_binding_is_ignored_and_falls_back_to_legacy_runtime(world):
+    agent = world.agent("ReleasedBinding")
+    token = world.credential(agent)
+    run = world.bound_run(agent, token, "codex")
+    world.declare(agent, token, runtime="codex", tools=["read"])
+    task = world.set_routing(world.plan([{"key": "a", "title": "A"}])["tasks"][0],
+                             {"required_runtime": "codex"})
+    assert world.query(task)["eligible"][0]["run_id"] == run["id"]
+    stored = world.canonical(run["id"])
+    released = {**stored["runtime_binding"], "state": "released"}
+    world.update_run(run, runtime_binding=released, runtime="hermes")
+    result = world.query(task)
+    assert result["eligible"] == []
+    assert result["rejected"] == [{"agent_id": agent["id"],
+                                   "reason": "runtime_mismatch"}]
+
+
 # ---- query / ranking -------------------------------------------------------------
 
 def test_query_routes_capable_available_worker_run(world):
@@ -446,6 +537,36 @@ def test_strict_sandbox_self_claim_is_never_proof(world):
     gate = routing.dispatch_gate(world.admin(), world.canonical(task["id"]),
                                  world.canonical(run["id"]))
     assert gate["allowed"] is False and gate["reason"] == "strict_sandbox_unsupported"
+
+
+def test_strict_sandbox_binding_metadata_never_substitutes_for_verifier(world):
+    agent = world.agent("BoundFactory")
+    token = world.credential(agent)
+    run = world.bound_run(agent, token, "factory", mode="managed")
+    world.declare(agent, token, runtime="factory", tools=["read"], strict_sandbox=True)
+    task = world.set_routing(world.plan([{"key": "a", "title": "A"}])["tasks"][0],
+                             {"required_runtime": "factory", "strict_sandbox": True})
+    result = world.query(task)
+    assert result["eligible"] == []
+    assert result["rejected"] == [{"agent_id": agent["id"],
+                                   "reason": "strict_sandbox_unsupported"}]
+    routing = CapabilityRouting(world.service, RoutingPolicy(enabled=True))
+    gate = routing.dispatch_gate(world.admin(), world.canonical(task["id"]),
+                                 world.canonical(run["id"]))
+    assert gate["allowed"] is False and gate["reason"] == "strict_sandbox_unsupported"
+
+
+def test_declaration_still_frozen_with_inflight_bound_work(world):
+    agent = world.agent("BoundFrozen")
+    token = world.credential(agent)
+    run = world.bound_run(agent, token, "codex")
+    world.declare(agent, token, runtime="codex", tools=["read"])
+    task = world.plan([{"key": "a", "title": "A"}])["tasks"][0]
+    world.dispatch(task, agent, run, token)
+    assert world.declare(agent, token, runtime="hermes",
+                         status=409)["error"]["code"] == "declaration_in_flight"
+    assert world.declare(agent, token, runtime="codex", tools=["read", "edit"],
+                         status=409)["error"]["code"] == "declaration_in_flight"
 
 
 def test_strict_sandbox_requires_run_bound_verifier(tmp_path):
