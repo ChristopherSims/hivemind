@@ -107,7 +107,18 @@
                 "factory",
                 "oh_my_pi",
                 "a2a",
-                "acp"
+                "acp",
+                "droid",
+                "claude_code",
+                "codex",
+                "pi",
+                "opencode",
+                "deepseek_harness",
+                "hermes",
+                "cursor",
+                "copilot_cli",
+                "cline",
+                "antigravity"
               ],
               "type": "string"
             },
