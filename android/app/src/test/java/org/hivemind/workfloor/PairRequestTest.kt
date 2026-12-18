@@ -42,4 +42,22 @@ class PairRequestTest {
         assertEquals(key, request.verify(host, ipCert, null))
         assertThrows(CertificateException::class.java) { request.verify(host, mobileCert, null) }
     }
+
+    @Test fun acceptsOnlyPhoneSessionCookies() {
+        assertEquals(
+            "hivemind_session=phone.abc123; Path=/; HttpOnly",
+            PairRequest.installableCookie("hivemind_session=phone.abc123; Path=/; HttpOnly"),
+        )
+        assertEquals(null, PairRequest.installableCookie(null))
+        assertEquals(null, PairRequest.installableCookie(""))
+        assertEquals(null, PairRequest.installableCookie("hivemind_session=desktop.abc; Path=/"))
+        assertEquals(null, PairRequest.installableCookie("other=phone.abc"))
+    }
+
+    @Test fun parsesHostsLimitAndPreservesOrder() {
+        val request = PairRequest(qr(digest(ipCert), "desktop.local", "192.168.1.20", "10.0.0.5"))
+        assertEquals(listOf("desktop.local", "192.168.1.20", "10.0.0.5"), request.hosts.toList())
+        val tooMany = "HM1|01234567|${digest(ipCert)}|" + (1..7).joinToString("|") { "10.0.0.$it" }
+        assertThrows(IllegalArgumentException::class.java) { PairRequest(tooMany) }
+    }
 }
