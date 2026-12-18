@@ -318,6 +318,56 @@ test.describe("workfloor chat (isolated harness)", () => {
    * StationMenu: right-click menu
    * ------------------------------------------------------------------------------- */
 
+  test("comms stamps, empty text and both composer placeholders share one AA colour", async ({page}) => {
+    await openView(page, "all");
+    await setItems(page, [chatItem(1)]);
+    const read = (locator: ReturnType<typeof page.locator>) =>
+      locator.first().evaluate(el => ({color: getComputedStyle(el).color, bg: "rgb(7, 12, 26)"}));
+    // Chromium ignores the pseudo-element argument to getComputedStyle, so resolve the
+    // loaded ::placeholder rule's colour declaration (following a var() token) instead.
+    const readPlaceholder = (locator: ReturnType<typeof page.locator>) =>
+      locator.first().evaluate(el => {
+        const probe = document.createElement("span");
+        document.body.appendChild(probe);
+        let color: string | null = null;
+        for (const sheet of Array.from(document.styleSheets)) {
+          let rules: CSSRuleList;
+          try { rules = sheet.cssRules; } catch { continue; }
+          for (const rule of Array.from(rules)) {
+            if (!(rule instanceof CSSStyleRule) || !rule.selectorText.includes("::placeholder")) continue;
+            for (const selector of rule.selectorText.split(",")) {
+              if (!selector.includes("::placeholder")) continue;
+              const base = selector.split("::placeholder").join("").trim();
+              if (!el.matches(base)) continue;
+              const value = rule.style.color;
+              const token = value.match(/var\(\s*(--[^),\s]+)/);
+              probe.style.color = token
+                ? getComputedStyle(el).getPropertyValue(token[1]).trim()
+                : value;
+              color = getComputedStyle(probe).color;
+            }
+          }
+        }
+        probe.remove();
+        return color;
+      });
+    const stamp = await read(page.locator(".comms-dock .cd-line .stamp"));
+    expect(stamp.color).toBe("rgb(167, 185, 207)");
+    const empty = await setItems(page, []);
+    const emptyText = await read(page.locator(".comms-dock .cd-empty"));
+    expect(emptyText.color).toBe(stamp.color);
+    const bubblePlaceholder = await readPlaceholder(page.locator(".composer input"));
+    expect(bubblePlaceholder).toBe(stamp.color);
+    const dockPlaceholder = await readPlaceholder(page.locator(".wf-dock-composer .mention-field"));
+    expect(dockPlaceholder).toBe(stamp.color);
+    void empty;
+    const channels = (rgb: string) => rgb.match(/\d+/g)!.slice(0, 3).map(Number)
+      .map(v => v / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
+    const lum = (rgb: string) => { const [r, g, b] = channels(rgb); return r * .2126 + g * .7152 + b * .0722; };
+    const [hi, lo] = [lum(stamp.color), lum(stamp.bg)].sort((a, b) => b - a);
+    expect((hi + .05) / (lo + .05)).toBeGreaterThanOrEqual(4.5);
+  });
+
   test("StationMenu renders role=menu with three items, focuses the first and closes on Escape",
     async ({page}) => {
       await openView(page, "menu");

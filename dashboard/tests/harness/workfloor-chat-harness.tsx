@@ -8,8 +8,9 @@ import "@fontsource/press-start-2p/400.css";
 import "@fontsource/vt323/400.css";
 import "../../src/tokens.css";
 import {
-  ChatBubble, ChatComposer, CommsBar, CourierPacket, StationMenu,
+  ChatBubble, ChatComposer, CommsBar, CourierPacket, StationMenu, WorkfloorDockComposer,
 } from "../../src/WorkfloorChat";
+import type {MentionSelection} from "../../src/MentionComposer";
 import type {ChatFile, ChatImage} from "../../src/chat-images";
 import type {ChatMediaRecord} from "../../src/ChatMediaAttach";
 import {mergeChatHistory, type WorkfloorChatItem} from "../../src/workfloor-chat";
@@ -55,6 +56,7 @@ function Harness() {
   const [composerClips, setComposerClips] = useState<ChatMediaRecord[]>([]);
   const [sent, setSent] = useState(0);
   const [closed, setClosed] = useState(0);
+  const [dockText, setDockText] = useState("");
 
   useEffect(() => {
     const api: HarnessApi = {
@@ -85,6 +87,7 @@ function Harness() {
 
   const showComms = VIEW === "all" || VIEW === "comms";
   const showComposer = VIEW === "all" || VIEW === "composer";
+  const showDock = VIEW === "all";
   const showBubbles = VIEW === "all" || VIEW === "bubbles" || VIEW === "attachments";
 
   return (
@@ -163,6 +166,13 @@ function Harness() {
                   </>
                 )}
               </div>
+            </div>
+          )}
+          {showDock && (
+            <div className="wrap" style={{maxWidth: 1300, margin: "0 auto", padding: "12px 16px 20px"}}>
+              <WorkfloorDockComposer project="proj-1" value={dockText} onChange={setDockText}
+                mentions={[] as MentionSelection[]} onMention={() => {}} onRemoveMention={() => {}}
+                onSend={() => setDockText("")} />
             </div>
           )}
           {menu && (

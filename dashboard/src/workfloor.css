@@ -160,6 +160,7 @@
   --wf-neon-2: #f2cc8f;
   --wf-font-pixel: "Press Start 2P", ui-monospace, monospace;
   --wf-font-terminal: "VT323", ui-monospace, monospace;
+  --wf-muted-strong: #a7b9cf;
 
   /* local remap of the app tokens the shared states consume (never follows light mode) */
   --bg: #070d18;
@@ -723,7 +724,7 @@
         box-shadow: inset 3px 3px #030818;
         caret-color: var(--wf-neon);
         overflow-y: auto;
-        &::placeholder { color: #94acca; }
+        &::placeholder { color: var(--wf-muted-strong); }
       }
       & .wfd-row .wfd-send, & .wfd-chip, & .wfd-error, & .wf-attach-name { font: bold 13px var(--mono); }
       & .wfd-chips, & .wf-attach-chips { max-height: 90px; overflow: auto; }

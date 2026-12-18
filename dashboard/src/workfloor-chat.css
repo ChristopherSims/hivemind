@@ -16,6 +16,7 @@
   --wf-ft: var(--wf-font-terminal, "VT323", ui-monospace, monospace);
   --wf-honey: #f2cc8f;
   --wf-cream: #f2ead8;
+  --wf-muted-strong: #a7b9cf;
   --wf-chat-ink: #101528;
   --wf-chat-outline: #0a0f1e;
 }
@@ -204,15 +205,15 @@
   flex: none;
   margin-left: auto;
   font-family: var(--wf-fp);
-  font-size: 7px;
-  color: #5f7187;
+  font-size: 9px;
+  color: var(--wf-muted-strong);
 }
 .workfloor[data-wf-theme="neon"] .wf-neon .comms-dock .cd-empty {
   flex: none;
   font-family: var(--wf-fp);
-  font-size: 8px;
+  font-size: 9px;
   letter-spacing: .03em;
-  color: #5f7187;
+  color: var(--wf-muted-strong);
   padding: 6px 0;
 }
 .workfloor[data-wf-theme="neon"] .wf-neon .comms-dock .cd-clear {
@@ -551,7 +552,7 @@
   appearance: none;
 }
 .workfloor[data-wf-theme="neon"] .wf-neon .composer input::placeholder {
-  color: #5f7187;
+  color: var(--wf-muted-strong);
   opacity: 1;
 }
 .workfloor[data-wf-theme="neon"] .wf-neon .composer input:focus {
@@ -723,7 +724,7 @@
   appearance: none;
 }
 .workfloor[data-wf-theme="neon"] .wf-neon .wf-dock-composer .mention-composer .mention-field::placeholder {
-  color: #5f7187;
+  color: var(--wf-muted-strong);
   opacity: 1;
 }
 .workfloor[data-wf-theme="neon"] .wf-neon .wf-dock-composer .mention-composer .mention-field:focus {
