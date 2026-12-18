@@ -315,6 +315,31 @@ test.describe("taskboard (isolated harness)", () => {
     await expect(page.getByTestId("tb-error")).toBeVisible();
   });
 
+  test("empty column captions are plain text and mobile columns carry a scroll cue", async ({page}) => {
+    await stub(page, {payload: fixture()});
+    await page.goto(HARNESS);
+    const caption = page.locator(".tb-column-empty").first();
+    await expect(caption).toBeVisible();
+    const style = await caption.evaluate(el => {
+      const cs = getComputedStyle(el);
+      return {border: cs.borderTopStyle, radius: cs.borderTopLeftRadius};
+    });
+    expect(style.border).toBe("none");
+    await page.setViewportSize({width: 390, height: 844});
+    const board = await page.evaluate(() => {
+      const columns = document.querySelector(".tb-columns")!;
+      const column = document.querySelector(".tb-column")!;
+      const cs = getComputedStyle(columns);
+      return {snap: cs.scrollSnapType, mask: cs.maskImage,
+        align: getComputedStyle(column).scrollSnapAlign,
+        overflow: document.documentElement.scrollWidth - innerWidth};
+    });
+    expect(board.snap).toBe("x mandatory");
+    expect(board.mask).not.toBe("none");
+    expect(board.align).toBe("start");
+    expect(board.overflow).toBeLessThanOrEqual(0);
+  });
+
   test("an empty board says so without an error", async ({page}) => {
     await stub(page, {payload: fixture({tasks: []})});
     await page.goto(HARNESS);
