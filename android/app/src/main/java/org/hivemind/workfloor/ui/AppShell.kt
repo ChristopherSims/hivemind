@@ -58,8 +58,6 @@ import org.hivemind.workfloor.api.HivemindRepository
 import org.hivemind.workfloor.api.Project
 import org.hivemind.workfloor.api.StudioController
 import java.io.IOException
-import kotlin.math.cos
-import kotlin.math.sin
 
 enum class AppTab(val label: String) {
     Dashboard("Dashboard"),
@@ -303,18 +301,6 @@ private fun TabHoneycomb(tab: AppTab, selected: Boolean, iconSize: Dp) {
             AppTab.Agents -> drawAgentsGlyph(center, innerRadius, ink)
         }
     }
-}
-
-private fun hexagonPath(center: Offset, radius: Float): Path {
-    val path = Path()
-    for (i in 0 until 6) {
-        val angle = Math.toRadians((-90 + 60 * i).toDouble())
-        val x = center.x + (radius * cos(angle)).toFloat()
-        val y = center.y + (radius * sin(angle)).toFloat()
-        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-    }
-    path.close()
-    return path
 }
 
 private fun DrawScope.drawDashboardGlyph(c: Offset, g: Float, ink: Color) {
