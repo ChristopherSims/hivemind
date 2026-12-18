@@ -90,3 +90,19 @@ def test_binding_runtime_ids_returns_sorted_unique_union():
     assert len(ids) == len(set(ids))
     assert set(ids) == set(INTERACTIVE) | set(MANAGED)
     assert {"hermes", "codex", "droid", "factory", "oh_my_pi"} <= set(ids)
+
+
+def test_runtime_binding_bounds_and_unknown_fields():
+    for runtime in ("", "x" * 129):
+        with pytest.raises(ValidationError):
+            RuntimeBinding(runtime=runtime, mode="interactive")
+    for field in ("adapter_version", "model"):
+        for value in ("", "x" * 129):
+            with pytest.raises(ValidationError):
+                RuntimeBinding(runtime="hermes", mode="interactive", **{field: value})
+    with pytest.raises(ValidationError):
+        RuntimeBinding(runtime="hermes", mode="interactive", capabilities=["x" * 129])
+    with pytest.raises(ValidationError):
+        RuntimeBinding(runtime="hermes", mode="interactive", role="supervisor")
+    with pytest.raises(ValidationError):
+        RuntimeBinding(runtime="hermes", mode="interactive", unknown="value")
