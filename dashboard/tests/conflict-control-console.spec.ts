@@ -1,5 +1,7 @@
 import {test, expect, type Page} from "@playwright/test";
 import {spawn, type ChildProcess} from "node:child_process";
+import {readFileSync} from "node:fs";
+import {resolve} from "node:path";
 import {fileURLToPath} from "node:url";
 import {
   controlEligibility, controlPhase, controlPhaseLabel, overlapsByClaim, pageSlice,
@@ -676,4 +678,21 @@ test.describe("conflict control console (isolated harness)", () => {
       expect(server.holdRequests[0].body).toMatchObject({
         expected_revision: 2, action: "dismiss", reason: "Reviewed; resumed normally"});
     });
+});
+
+test("conflict console error and warning use the danger and warning trios", () => {
+  const css = readFileSync(resolve("src/conflict-control-console.css"), "utf8");
+  expect(css).not.toMatch(/\.conflict-console-error\s*\{[^}]*--accent-/s);
+  expect(css).toMatch(/\.conflict-console-error\s*\{[^}]*background:\s*var\(--danger-surface\);[^}]*border:\s*1px solid var\(--danger-border\);[^}]*color:\s*var\(--danger\);/s);
+  expect(css).toMatch(/\.conflict-console-warning\s*\{[^}]*color:\s*var\(--warning\);/s);
+  expect(css).toContain("min-height: var(--control-height)");
+  expect(css).toContain("background: var(--overlay)");
+  expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+  const trw = readFileSync(resolve("src/task-run-workspace.css"), "utf8");
+  expect(trw).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(/);
+  const allowedRadii = ["var(--radius-control)", "var(--radius-tile)", "var(--radius-panel)",
+    "var(--radius-pill)", "999px", "50%"];
+  for (const match of trw.matchAll(/border(?:-[a-z]+)?-radius:\s*([^;]+);/g)) {
+    expect(allowedRadii, match[0]).toContain(match[1].trim());
+  }
 });

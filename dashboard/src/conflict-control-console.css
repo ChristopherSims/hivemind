@@ -12,8 +12,8 @@
 }
 
 .conflict-console-error {
-  background: var(--accent-surface);
-  border: 1px solid var(--accent-border);
+  background: var(--danger-surface);
+  border: 1px solid var(--danger-border);
   border-radius: var(--radius-control);
   padding: var(--space-2) var(--space-3);
   color: var(--danger);
@@ -60,7 +60,11 @@
 }
 
 .conflict-console-warning {
-  color: var(--accent);
+  color: var(--warning);
+  background: var(--warning-surface);
+  border: 1px solid var(--warning-border);
+  border-radius: var(--radius-control);
+  padding: var(--space-1) var(--space-2);
 }
 
 .conflict-console-controls {
@@ -71,7 +75,7 @@
 }
 
 .conflict-console-controls button {
-  min-height: 36px;
+  min-height: var(--control-height);
   padding: 0 var(--space-3);
   border-radius: var(--radius-control);
   border: 1px solid var(--border);
@@ -96,7 +100,7 @@
 .conflict-console-dialog-backdrop {
   position: fixed;
   inset: 0;
-  background: #0008;
+  background: var(--overlay);
   display: flex;
   align-items: center;
   justify-content: center;
