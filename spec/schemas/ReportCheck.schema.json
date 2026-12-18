@@ -1,0 +1,43 @@
+{
+  "additionalProperties": false,
+  "description": "One self-reported check result. Never objective verification evidence.",
+  "properties": {
+    "name": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "passed",
+        "failed",
+        "skipped",
+        "unknown"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "exit_code": {
+      "anyOf": [
+        {
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Exit Code"
+    }
+  },
+  "required": [
+    "name",
+    "status"
+  ],
+  "title": "ReportCheck",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

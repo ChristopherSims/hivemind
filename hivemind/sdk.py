@@ -651,6 +651,7 @@ class Client:
             "run_id": run_id, "expected_revision": expected_revision, "recover": recover}, key=key)
 
     def checkpoint_task(self, task_id, checkpoint, key=None):
+        """Send a task checkpoint. The optional ``report`` is self-reported, never verification."""
         return self.request("POST", f"tasks/{task_id}:checkpoint", checkpoint, key=key)
 
     def notifications(self, agent_id, project_id):

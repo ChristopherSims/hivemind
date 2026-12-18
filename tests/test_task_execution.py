@@ -127,6 +127,26 @@ def test_concurrent_starts_and_checkpoint_identity_are_fenced(world):
     world.call("POST", f"tasks/{task['id']}:checkpoint", body, token, status=409)
 
 
+def test_checkpoint_report_is_optional_and_part_of_checkpoint_identity(world):
+    _, token, run, _, task = setup(world)
+    active = start(world, task, run, token)
+    body = checkpoint(active, run, report={
+        "commit_sha": "abcdef1234", "changed_files": ["export/app.py"],
+        "checks": [{"name": "unit", "status": "passed", "exit_code": 0}],
+        "risks": ["Manual check pending"], "blockers": []})
+    progress = world.call("POST", f"tasks/{task['id']}:checkpoint", body, token, key="report")
+    assert progress["execution"]["checkpoint"]["report"]["commit_sha"] == "abcdef1234"
+    assert world.call("POST", f"tasks/{task['id']}:checkpoint", body, token, key="report") == progress
+    replay = {**body, "expected_revision": progress["revision"]}
+    assert world.call("POST", f"tasks/{task['id']}:checkpoint", replay, token)["revision"] == progress["revision"]
+    changed = {**replay, "report": {**body["report"], "risks": ["Changed risk"]}}
+    conflict = world.call("POST", f"tasks/{task['id']}:checkpoint", changed, token, status=409)
+    assert conflict["error"]["code"] == "checkpoint_id_conflict"
+    plain = checkpoint(progress, run)
+    assert world.call("POST", f"tasks/{task['id']}:checkpoint", plain, token)[
+        "execution"]["checkpoint"].get("report") is None
+
+
 def test_steering_assignment_change_prevents_old_task_updates(world):
     _, token, run, _, task = setup(world)
     active = start(world, task, run, token)

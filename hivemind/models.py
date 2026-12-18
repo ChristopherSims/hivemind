@@ -396,6 +396,31 @@ class TaskStart(Model):
     recover: bool = False
 class TaskEvidenceRef(Ref):
     kind: Literal["board_post", "artifact"]
+class ReportCheck(Model):
+    """One self-reported check result. Never objective verification evidence."""
+    name: str = Field(min_length=1, max_length=128)
+    status: Literal["passed", "failed", "skipped", "unknown"]
+    exit_code: int | None = Field(default=None, ge=0, le=255)
+class TaskReport(Model):
+    """Optional structured self-report stored with a task checkpoint.
+
+    Agent-authored and untrusted: it never verifies a task or replaces trusted
+    checks and independent review. It carries no shell command, token or free
+    form executable field.
+    """
+    commit_sha: str | None = Field(default=None, pattern=r"^[a-f0-9]{7,64}$")
+    changed_files: list[Annotated[str, Field(min_length=1, max_length=4096)]] = Field(
+        default_factory=list, max_length=64)
+    checks: list[ReportCheck] = Field(default_factory=list, max_length=32)
+    risks: list[Annotated[str, Field(min_length=1, max_length=1024)]] = Field(
+        default_factory=list, max_length=16)
+    blockers: list[Annotated[str, Field(min_length=1, max_length=1024)]] = Field(
+        default_factory=list, max_length=16)
+
+    @field_validator("changed_files")
+    @classmethod
+    def paths(cls, values):
+        return [safe_path(value) for value in values]
 class TaskProgress(Model):
     expected_revision: int = Field(ge=1)
     run_id: ID
@@ -405,6 +430,7 @@ class TaskProgress(Model):
     progress: int = Field(ge=0, le=100)
     summary: str = Field(min_length=1, max_length=4096)
     evidence_refs: list[TaskEvidenceRef] = Field(default_factory=list, max_length=32)
+    report: TaskReport | None = None
 
 
 class ScopeCreate(Model):

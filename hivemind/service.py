@@ -246,16 +246,19 @@ class Service:
         self.evidence(principal, task["project_id"], refs)
         for ref in refs:
             ref.setdefault("revision", self.store.raw(ref["id"])["revision"])
+        report = request.report.model_dump(exclude_none=True) if request.report is not None else None
         previous = execution.get("checkpoint")
         if previous and previous.get("evidence_unavailable"):
             previous = None
         if previous and previous["id"] == request.checkpoint_id:
             if (previous["summary"] != request.summary or previous["evidence_refs"] != refs
+                    or previous.get("report") != report
                     or task["status"] != request.status or execution["progress"] != request.progress):
                 raise Problem("checkpoint_id_conflict")
             return task
         execution = {**execution, "progress": request.progress, "checkpoint": {
-            "id": request.checkpoint_id, "summary": request.summary, "evidence_refs": refs, "recorded_at": now()}}
+            "id": request.checkpoint_id, "summary": request.summary, "evidence_refs": refs,
+            "report": report, "recorded_at": now()}}
         task.update(status=request.status, execution=execution)
         row = self.store.raw(task_id)
         result = self.store.save("task", row["project"], row["owner"], task, expected=request.expected_revision)

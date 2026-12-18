@@ -1,5 +1,47 @@
 {
   "$defs": {
+    "ReportCheck": {
+      "additionalProperties": false,
+      "description": "One self-reported check result. Never objective verification evidence.",
+      "properties": {
+        "name": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "passed",
+            "failed",
+            "skipped",
+            "unknown"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "exit_code": {
+          "anyOf": [
+            {
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Exit Code"
+        }
+      },
+      "required": [
+        "name",
+        "status"
+      ],
+      "title": "ReportCheck",
+      "type": "object"
+    },
     "TaskEvidenceRef": {
       "additionalProperties": false,
       "properties": {
@@ -36,6 +78,65 @@
         "id"
       ],
       "title": "TaskEvidenceRef",
+      "type": "object"
+    },
+    "TaskReport": {
+      "additionalProperties": false,
+      "description": "Optional structured self-report stored with a task checkpoint.\n\nAgent-authored and untrusted: it never verifies a task or replaces trusted\nchecks and independent review. It carries no shell command, token or free\nform executable field.",
+      "properties": {
+        "commit_sha": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{7,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Commit Sha"
+        },
+        "changed_files": {
+          "items": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 64,
+          "title": "Changed Files",
+          "type": "array"
+        },
+        "checks": {
+          "items": {
+            "$ref": "#/$defs/ReportCheck"
+          },
+          "maxItems": 32,
+          "title": "Checks",
+          "type": "array"
+        },
+        "risks": {
+          "items": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 16,
+          "title": "Risks",
+          "type": "array"
+        },
+        "blockers": {
+          "items": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 16,
+          "title": "Blockers",
+          "type": "array"
+        }
+      },
+      "title": "TaskReport",
       "type": "object"
     }
   },
@@ -93,6 +194,17 @@
       "maxItems": 32,
       "title": "Evidence Refs",
       "type": "array"
+    },
+    "report": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TaskReport"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     }
   },
   "required": [

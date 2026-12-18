@@ -14,8 +14,8 @@ the existing work-claim API. Then:
   `recover` (default false).
 - `GET /v1/tasks/{id}` reads current durable state.
 - `POST /v1/tasks/{id}:checkpoint` takes `expected_revision`, `run_id`,
-  `execution_id`, `checkpoint_id`, `status`, `progress`, `summary`, and optional
-  board-post/artifact `evidence_refs`.
+  `execution_id`, `checkpoint_id`, `status`, `progress`, `summary`, optional
+  board-post/artifact `evidence_refs`, and an optional structured `report`.
 
 All commands require an `Idempotency-Key`. Start binds the task to the run's agent and
 returns a fresh `execution.id`. Scoped tasks require live exclusive scope ownership;
@@ -46,6 +46,31 @@ Evidence is pinned to canonical revisions. Deleted/changed/inaccessible evidence
 redacts checkpoint summaries and references in detail, lists, and cached command
 replies. Such task evidence cannot keep a dependent memory valid. Historic bytes may
 remain in canonical revisions/backups under the existing retention limitations.
+
+## Structured checkpoint reports
+
+A checkpoint may include an optional strict `report` object stored under
+`execution.checkpoint.report`. Its shape is:
+
+- `commit_sha`: optional lowercase hex commit identifier, 7 to 64 characters.
+- `changed_files`: up to 64 workspace-relative paths (no absolute paths, drive
+  prefixes, NUL bytes, or `..` traversal segments).
+- `checks`: up to 32 `{name, status, exit_code}` entries. `name` is 1 to 128
+  characters, `status` is `passed`, `failed`, `skipped`, or `unknown`, and
+  `exit_code` is an optional integer from 0 to 255.
+- `risks`: up to 16 strings of 1 to 1024 characters.
+- `blockers`: up to 16 strings of 1 to 1024 characters.
+
+The report is entirely agent self-report. It never verifies a task, never counts as
+a trusted check, and never replaces independent review. Verification still requires
+trusted checks recorded by an authorized operator and a reviewer decision; a task
+with a report remains `completed` only as a self-reported state. The strict schema
+accepts no unknown fields, no raw shell command fields, and no token fields.
+Evidence references still travel in `evidence_refs` with the same revision pinning,
+visibility checks, and redaction behavior; when checkpoint evidence becomes
+unavailable, the report is redacted with the rest of the checkpoint. Reusing the
+latest checkpoint ID with a different report is a `checkpoint_id_conflict`, while
+an unchanged replay stays idempotent. Checkpoints without `report` remain valid.
 
 ## Recovery
 
