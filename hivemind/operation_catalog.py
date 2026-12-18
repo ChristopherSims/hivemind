@@ -137,6 +137,10 @@ FAMILY_GUIDANCE = (
     (r"^/v1/runs/[^/]+/artifacts$|^/v1/artifacts", "Run artifacts",
      "Canonical artifacts produced by authorized runs with exact revisions and content checksums. "
      "Artifact content is evidence and never grants permissions."),
+    (r"^/v1/runs/[^/]+:release$", "Operator run release",
+     "Operator or administrator release fences an old runtime binding before the same agent resumes "
+     "under a new harness. Requires a paused, terminal or heartbeat-stale run and no active Nexus "
+     "lease for the run or agent; task checkpoints and work claims stay explicit."),
     (r"^/v1/runs", "Actual agent execution identity",
      "Bind a real project/agent run. Heartbeats report presence, not proof that effects did or did not occur."),
     (r"^/v1/events", "Runtime evidence capture",
@@ -619,6 +623,29 @@ OPERATIONS = {
         "List run artifacts with checksums",
         "List artifacts produced by this run with pinned revisions and canonical content sha256 values "
         "computed with the same digest the artifact submission verifier uses; visibility is per artifact."),
+    "POST /v1/runs/{run_id}:release": {
+        "summary": "Release a run runtime binding (operator action)",
+        "description": (
+            "Operator or administrator release for switching an agent between harnesses. Requires "
+            "expected_control_revision and a paused, terminal or heartbeat-stale run beyond 30 seconds; "
+            "a live fresh run is refused (run_release_active), and an active Nexus lease for the run "
+            "or agent blocks release (nexus_lease_active) until the project nexus:release command "
+            "completes. Marks the run cancelled, increments control_revision, releases its runtime "
+            "binding and records the bounded reason while leaving task checkpoints and work claims "
+            "untouched. Idempotent by Idempotency-Key."),
+        "side_effects": (
+            "Sets the run status to cancelled, increments control_revision, marks the active runtime "
+            "binding released and records bounded release metadata plus an audit row. Task checkpoints "
+            "and work claims are not modified."),
+        "retry_safety": (
+            "Idempotent by Idempotency-Key: replay with the same key and payload returns the original "
+            "receipt, a different payload under the same key returns idempotency_conflict, and a stale "
+            "expected_control_revision returns revision_conflict."),
+        "limits": (
+            "Operator or administrator only; the run heartbeat must be at least 30 seconds stale unless "
+            "paused or terminal; an active Nexus lease for the run or same agent must be released first; "
+            "no force bypass is accepted."),
+    },
     "POST /v1/runs/{run_id}/heartbeat": (
         "Report run presence",
         "Record last_seen_at and capture_health for a live run; terminal runs are refused (terminal_run). "

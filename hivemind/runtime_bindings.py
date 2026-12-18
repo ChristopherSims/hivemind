@@ -7,16 +7,19 @@ is registered by ``install`` with no import-time FastAPI or store side effects.
 """
 from collections.abc import Mapping
 import json
+import time
 
-from fastapi import Depends, Query
+from fastapi import Depends, Header, Query
 
+from .agent_activity import last_seen_at
 from .harness.registry import canonical_harness_id, harness_ids
-from .models import RuntimeBinding
+from .models import RunRelease, RuntimeBinding
 from .runtime_registry import RUNTIME_FACTORIES
-from .storage import Problem, now
+from .storage import Problem, now, uid
 
 INTERACTIVE = frozenset(harness_ids())
 MANAGED = frozenset(RUNTIME_FACTORIES)
+TERMINAL_RUN = {"completed", "failed", "cancelled"}
 
 DEFAULT_BINDINGS_LIMIT = 32
 MAX_BINDINGS_LIMIT = 100
@@ -84,6 +87,43 @@ def release_binding(run):
     return run
 
 
+def release_run(service, principal, run_id, request):
+    """Operator-only release of a run binding inside the command transaction.
+
+    Requires a paused, terminal or heartbeat-stale run and rejects while an
+    active Nexus lease belongs to the run or agent. Claims and task checkpoints
+    are never modified here; callers release claims explicitly.
+    """
+    if principal["role"] not in ("admin", "human"):
+        raise Problem("operator_required", 403)
+    store = service.store
+    row = store.raw(run_id, "run")
+    service.project_access(principal, row["project"])
+    run = store.get(run_id, principal, "run")
+    if run.get("control_revision") != request.expected_control_revision:
+        raise Problem("revision_conflict", 412)
+    lease = service.lease(principal, row["project"])
+    if lease and (lease.get("run_id") == run_id
+                  or lease.get("agent_id") == run.get("agent_id")):
+        raise Problem("nexus_lease_active", 409)
+    previous = run.get("status")
+    if previous not in TERMINAL_RUN and previous != "paused":
+        seen = last_seen_at(run)
+        if seen is None or seen > time.time() - 30:
+            raise Problem("run_release_active", 409)
+    run["status"] = "cancelled"
+    run["control_revision"] = int(run.get("control_revision") or 0) + 1
+    release_binding(run)
+    run["runtime_release"] = {
+        "at": now(), "by": principal["id"], "reason": request.reason,
+        "from_status": previous,
+    }
+    result = store.save("run", row["project"], row["owner"], run, expected=row["revision"])
+    store.db.execute("INSERT INTO audit VALUES(?,?,?,?,?)",
+                     (uid("aud"), principal["id"], "release_run", run_id, now()))
+    return result
+
+
 def _binding_view(run):
     """Safe public binding projection: no credentials, tokens, or workspace paths."""
     binding = run.get("runtime_binding")
@@ -137,3 +177,9 @@ def install(app, service, principal, command, envelope, **options):
                 break
         return envelope({"project_id": project_id, "agent_id": agent_id,
                          "limit": limit, "bindings": bindings})
+
+    @app.post("/v1/runs/{run_id}:release")
+    async def run_release_route(run_id: str, body: RunRelease, p=Depends(principal),
+                                idempotency_key: str | None = Header(None)):
+        return command(p, "run-release:" + run_id, idempotency_key, body,
+                       lambda: release_run(service, p, run_id, body))

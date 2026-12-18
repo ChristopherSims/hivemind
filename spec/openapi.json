@@ -5843,6 +5843,70 @@
         }
       }
     },
+    "/v1/runs/{run_id}:release": {
+      "post": {
+        "summary": "Release a run runtime binding (operator action)",
+        "description": "Operator or administrator release for switching an agent between harnesses. Requires expected_control_revision and a paused, terminal or heartbeat-stale run beyond 30 seconds; a live fresh run is refused (run_release_active), and an active Nexus lease for the run or agent blocks release (nexus_lease_active) until the project nexus:release command completes. Marks the run cancelled, increments control_revision, releases its runtime binding and records the bounded reason while leaving task checkpoints and work claims untouched. Idempotent by Idempotency-Key.\n\nOperator or administrator release fences an old runtime binding before the same agent resumes under a new harness. Requires a paused, terminal or heartbeat-stale run and no active Nexus lease for the run or agent; task checkpoints and work claims stay explicit.\n\nAuthority: Authenticated principal; current project, private-resource, source, role and execution checks remain enforced by the server. Operator-only actions require their existing grants.\n\nSide effects: Sets the run status to cancelled, increments control_revision, marks the active runtime binding released and records bounded release metadata plus an audit row. Task checkpoints and work claims are not modified.\n\nRetry safety: Idempotent by Idempotency-Key: replay with the same key and payload returns the original receipt, a different payload under the same key returns idempotency_conflict, and a stale expected_control_revision returns revision_conflict.\n\nLimits: Operator or administrator only; the run heartbeat must be at least 30 seconds stale unless paused or terminal; an active Nexus lease for the run or same agent must be released first; no force bypass is accepted.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "operationId": "run_release_route_v1_runs__run_id__release_post",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunRelease"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/projects/{project_id}/routing:query": {
       "post": {
         "summary": "Query eligible routing candidates",
@@ -18828,6 +18892,28 @@
           "agent_id"
         ],
         "title": "RunCreate"
+      },
+      "RunRelease": {
+        "properties": {
+          "expected_control_revision": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Control Revision"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_control_revision",
+          "reason"
+        ],
+        "title": "RunRelease"
       },
       "RunTaskContext": {
         "properties": {

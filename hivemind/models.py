@@ -171,6 +171,11 @@ class RunCreate(Model):
     runtime_binding: RuntimeBinding | None = None
 
 
+class RunRelease(Model):
+    expected_control_revision: int = Field(ge=1)
+    reason: str = Field(min_length=1, max_length=4096)
+
+
 class Heartbeat(Model):
     capture_health: dict = Field(default_factory=lambda: {"state": "healthy"})
 
