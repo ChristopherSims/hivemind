@@ -334,6 +334,121 @@ def test_conflicting_config_harness_and_runtime_fail_closed(world, tmp_path, mon
     config["runtime"] = "oh-my-pi"
     with pytest.raises(ValueError):
         hooks.invoke(config, payload("claude_code", "pre_edit", workspace))
+    runs = world.call("GET", f"ledger?project_id={world.project}")["runs"]
+    assert not [item for item in runs if item["agent_id"] == agent["id"]]
+
+
+def bound_runs(world, agent):
+    ledger = world.call("GET", f"ledger?project_id={world.project}")["runs"]
+    return [world.call("GET", f"runs/{item['id']}") for item in ledger
+            if item["agent_id"] == agent["id"]]
+
+
+def test_hermes_and_codex_sessions_persist_trusted_runtime_binding(world, tmp_path, monkeypatch):
+    wire(world, monkeypatch)
+    spec, agent, token, scope, workspace, hermes_config = setup(world, tmp_path, "hermes")
+    codex_config = {**hermes_config, "harness": "codex",
+                    "state_dir": str(tmp_path / "state-codex")}
+    hooks.invoke(hermes_config, payload("hermes", "session_start", workspace))
+    hooks.invoke(codex_config, payload("codex", "session_start", workspace))
+    runs = bound_runs(world, agent)
+    assert len(runs) == 2
+    by_runtime = {run["runtime_binding"]["runtime"]: run for run in runs}
+    assert set(by_runtime) == {"hermes", "codex"}
+    for runtime, run in by_runtime.items():
+        binding = run["runtime_binding"]
+        assert binding["runtime"] == runtime
+        assert binding["mode"] == "interactive"
+        assert binding["role"] == "writer"
+        assert binding["state"] == "active"
+        assert binding["binding_id"].startswith("binding_")
+        assert binding["adapter_version"] is None
+        assert binding["model"] is None
+        assert token not in json.dumps(run)
+
+
+def test_payload_cannot_override_harness_or_binding(world, tmp_path, monkeypatch):
+    wire(world, monkeypatch)
+    spec, agent, token, scope, workspace, config = setup(world, tmp_path, "hermes")
+    spoofed = {
+        **payload("hermes", "session_start", workspace),
+        "harness": "codex", "runtime": "codex", "dialect": "codex",
+        "mode": "managed", "role": "observer",
+        "runtime_binding": {"runtime": "codex", "mode": "managed", "role": "observer"},
+        "adapter_version": "9.9.9", "model": "payload-model", "model_label": "payload-model",
+    }
+    hooks.invoke(config, spoofed)
+    runs = bound_runs(world, agent)
+    assert len(runs) == 1
+    binding = runs[0]["runtime_binding"]
+    assert binding["runtime"] == "hermes"
+    assert binding["mode"] == "interactive"
+    assert binding["role"] == "writer"
+    assert binding["adapter_version"] is None
+    assert binding["model"] is None
+
+
+def test_trusted_adapter_version_and_model_label_are_copied(world, tmp_path, monkeypatch):
+    wire(world, monkeypatch)
+    spec, agent, token, scope, workspace, config = setup(world, tmp_path, "hermes")
+    config["adapter_version"] = "1.4.0"
+    config["model_label"] = "hermes-4.1-flash"
+    spoofed = {
+        **payload("hermes", "session_start", workspace),
+        "adapter_version": "9.9.9", "model_label": "payload-model", "model": "payload-model",
+    }
+    hooks.invoke(config, spoofed)
+    runs = bound_runs(world, agent)
+    assert len(runs) == 1
+    binding = runs[0]["runtime_binding"]
+    assert binding["adapter_version"] == "1.4.0"
+    assert binding["model"] == "hermes-4.1-flash"
+
+
+@pytest.mark.parametrize("field", ["adapter_version", "model_label"])
+@pytest.mark.parametrize("value", [123, True, "", "   ", "x" * 129])
+def test_invalid_optional_binding_config_fails_closed(world, tmp_path, monkeypatch, field, value):
+    wire(world, monkeypatch)
+    spec, agent, token, scope, workspace, config = setup(world, tmp_path, "hermes")
+    config[field] = value
+    with pytest.raises(ValueError):
+        hooks.invoke(config, payload("hermes", "session_start", workspace))
+    runs = world.call("GET", f"ledger?project_id={world.project}")["runs"]
+    assert not [item for item in runs if item["agent_id"] == agent["id"]]
+
+
+def test_binding_rejection_fails_closed_without_state_or_leak(tmp_path, monkeypatch):
+    class RejectingClient:
+        def __init__(self, base_url, token):
+            pass
+
+        def request(self, method, path, body=None, key=None):
+            raise RuntimeError("agent_writer_active")
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(hooks, "Client", RejectingClient)
+    workspace = tmp_path / "workspace"
+    workspace.mkdir(parents=True)
+    state_dir = tmp_path / "state"
+    config = {
+        "base_url": "http://testserver", "token": "SUPER_SECRET_TOKEN_VALUE_12345",
+        "project_id": "project_test", "agent_id": "agent_test", "harness": "hermes",
+        "state_dir": str(state_dir), "workspace_root": str(workspace),
+    }
+    with pytest.raises(RuntimeError, match="agent_writer_active"):
+        hooks.invoke(config, payload("hermes", "session_start", workspace))
+    assert not list(state_dir.glob("*.json"))
+    config_path = write_config(tmp_path, config)
+    code, out, err = run_main(monkeypatch, config_path,
+                              payload("hermes", "session_start", workspace))
+    assert code == 2
+    assert out == ""
+    assert err == hooks.ERROR_MESSAGE
+    assert "agent_writer_active" not in out + err
+    assert config["token"] not in out + err
+    assert not list(state_dir.glob("*.json"))
 
 
 def test_subprocess_with_malformed_config_leaks_no_secret(tmp_path):
