@@ -1,6 +1,8 @@
 """Scheduled timer capability tests: schedule math, CRUD, auth, manual fire and automation."""
+import json
+
 from hivemind import timers
-from hivemind.storage import digest, uid
+from hivemind.storage import Problem, digest, uid
 
 
 def test_next_fire_slots_are_strictly_future_and_skip_missed_slots():
@@ -81,6 +83,24 @@ def test_fire_view_and_target_resolution_are_honest():
     assert [a["id"] for a in picked] == ["agent_b", "agent_a"]
     assert skipped == [{"agent_id": "agent_gone", "reason": "unavailable"}]
     assert timers.resolve_targets({"target_mode": "all", "agent_ids": []}, [agents[2]]) == ([], [])
+
+
+def test_resolve_targets_all_mode_caps_sorted_targets_at_max_targets():
+    agents: list[dict] = [{"id": f"agent_{index:03d}", "display_name": f"Agent {index:03d}"}
+                          for index in range(timers.MAX_TARGETS + 5)]
+    agents.append({"id": "agent_ephemeral", "display_name": "Nova",
+                   "demo_ephemeral": True})
+    targets, skipped = timers.resolve_targets({"target_mode": "all", "agent_ids": []}, agents)
+    assert len(targets) == timers.MAX_TARGETS
+    assert [agent["id"] for agent in targets] == [
+        f"agent_{index:03d}" for index in range(timers.MAX_TARGETS)]
+    assert skipped == []
+    # Explicit agents mode stays order-preserving and is bounded by the model, not this helper.
+    explicit_ids = [f"agent_{index:03d}" for index in range(timers.MAX_TARGETS + 5)]
+    picked, skipped = timers.resolve_targets(
+        {"target_mode": "agents", "agent_ids": explicit_ids}, agents)
+    assert [agent["id"] for agent in picked] == explicit_ids
+    assert skipped == []
 
 
 def _foreign_project_agent(world):
@@ -422,3 +442,315 @@ def test_expired_owner_fire_skips_cleanly(world, monkeypatch):
     fired = world.call("POST", f"timers/{timer['id']}:fire", {}, key="orphan-fire")
     assert fired["fire"]["status"] == "skipped"
     assert fired["fire"]["reason"] == "no_agents" and fired["tasks"] == []
+
+
+def _automation(world):
+    return world.app.state.timers
+
+
+def _ephemeral_agent(world, name="Nova"):
+    agent = world.agent(name)
+    store = world.app.state.store
+    row = store.raw(agent["id"])
+    body = json.loads(row["body"])
+    body["demo_ephemeral"] = True
+    with store.transaction():
+        store.save("agent", row["project"], row["owner"], body, expected=row["revision"])
+    return agent
+
+
+def test_tick_fires_due_timer_once_and_advances_past_missed_slots(world, monkeypatch):
+    clock = {"now": 1_700_000_000.0}
+    monkeypatch.setattr(timers, "_now", lambda: clock["now"])
+    ada = world.agent("Ada")
+    bram = world.agent("Bram")
+    created = world.call("POST", f"projects/{world.project}/timers", {
+        "title": "Pulse", "instructions": "Report status.",
+        "interval_minutes": 15, "anchor_at": "2023-11-14T22:13:20Z",
+        "target_mode": "agents", "agent_ids": [ada["id"], bram["id"]]})
+    next_at = created["next_fire_at"]
+    assert next_at == "2023-11-14T22:28:20Z"
+    automation = _automation(world)
+    assert callable(automation.tick) and callable(automation.scheduled_tick)
+    # Not due yet: no tasks, no fires.
+    report = automation.tick(now_epoch=1_700_000_000.0 + 100)
+    assert report["fired"] == []
+    assert world.call("GET", f"projects/{world.project}/timers")["fires"] == []
+    # Due at next_fire_at: one fire, two tasks, next slot advanced.
+    due = timers._iso_epoch(next_at)
+    report = automation.tick(now_epoch=due)
+    assert len(report["fired"]) == 1 and report["fired"][0]["task_count"] == 2
+    listing = world.call("GET", f"projects/{world.project}/timers")
+    timer = listing["timers"][0]
+    assert timer["next_fire_at"] == timers._epoch_iso(due + 900)
+    assert timer["last_fire"]["status"] == "fired" and timer["last_fire"]["task_count"] == 2
+    assert timer["last_fire"]["trigger"] == "schedule"
+    assert len(listing["fires"]) == 1
+    assert listing["fires"][0]["trigger"] == "schedule"
+    assert listing["fires"][0]["scheduled_for"] == next_at
+    tasks = world.call("GET", f"tasks?project_id={world.project}")
+    assert len(tasks) == 2
+    assert {task["scheduling"]["assigned_agent_id"] for task in tasks} == {ada["id"], bram["id"]}
+    # Same instant again: nothing new (next slot is future).
+    assert automation.tick(now_epoch=due)["fired"] == []
+    assert len(world.call("GET", f"tasks?project_id={world.project}")) == 2
+    # Downtime of 4 intervals: one fire total, next slot is in the future, no burst.
+    report = automation.tick(now_epoch=due + 4 * 900 + 1)
+    assert len(report["fired"]) == 1
+    timer = world.call("GET", f"projects/{world.project}/timers")["timers"][0]
+    assert timers._iso_epoch(timer["next_fire_at"]) > due + 4 * 900 + 1
+    assert len(world.call("GET", f"projects/{world.project}/timers")["fires"]) == 2
+
+
+def test_tick_skips_disabled_timers_and_respects_enable(world, monkeypatch):
+    clock = {"now": 1_700_000_000.0}
+    monkeypatch.setattr(timers, "_now", lambda: clock["now"])
+    ada = world.agent("Ada")
+    created = world.call("POST", f"projects/{world.project}/timers", {
+        "title": "Pulse", "instructions": "Report status.", "interval_minutes": 15,
+        "anchor_at": "2023-11-14T22:13:20Z", "target_mode": "agents",
+        "agent_ids": [ada["id"]]})
+    due = timers._iso_epoch(created["next_fire_at"])
+    paused = world.call("PATCH", f"timers/{created['id']}",
+                        {"expected_revision": 1, "enabled": False})
+    assert paused["enabled"] is False and paused["next_fire_at"] == created["next_fire_at"]
+    automation = _automation(world)
+    report = automation.tick(now_epoch=due)
+    assert report["fired"] == [] and report["skipped"] == []
+    listing = world.call("GET", f"projects/{world.project}/timers")
+    assert listing["fires"] == []
+    assert listing["timers"][0]["next_fire_at"] == created["next_fire_at"]
+    assert world.call("GET", f"tasks?project_id={world.project}") == []
+    clock["now"] = due
+    resumed = world.call("PATCH", f"timers/{created['id']}",
+                         {"expected_revision": 2, "enabled": True})
+    assert resumed["enabled"] is True
+    assert timers._iso_epoch(resumed["next_fire_at"]) > due
+    # Immediately after resume: not due yet.
+    assert automation.tick(now_epoch=due + 1)["fired"] == []
+    assert world.call("GET", f"tasks?project_id={world.project}") == []
+    report = automation.tick(now_epoch=timers._iso_epoch(resumed["next_fire_at"]))
+    assert len(report["fired"]) == 1 and report["fired"][0]["task_count"] == 1
+    assert len(world.call("GET", f"tasks?project_id={world.project}")) == 1
+
+
+def test_tick_all_mode_excludes_ephemeral_and_deleted_agents(world, monkeypatch):
+    monkeypatch.setattr(timers, "_now", lambda: 1_700_000_000.0)
+    ada = world.agent("Ada")
+    bram = world.agent("Bram")
+    _ephemeral_agent(world, "Nova")
+    created = world.call("POST", f"projects/{world.project}/timers", {
+        "title": "Pulse", "instructions": "Report status.", "interval_minutes": 15,
+        "anchor_at": "2023-11-14T22:13:20Z", "target_mode": "all"})
+    due = timers._iso_epoch(created["next_fire_at"])
+    automation = _automation(world)
+    report = automation.tick(now_epoch=due)
+    assert len(report["fired"]) == 1 and report["fired"][0]["task_count"] == 2
+    tasks = world.call("GET", f"tasks?project_id={world.project}")
+    assert {task["scheduling"]["assigned_agent_id"] for task in tasks} == {ada["id"], bram["id"]}
+    fire = world.call("GET", f"projects/{world.project}/timers")["fires"][0]
+    assert fire["skipped_agents"] == []
+    assert {target["agent_id"] for target in fire["targets"]} == {ada["id"], bram["id"]}
+    world.call("DELETE", f"agents/{bram['id']}", {"expected_revision": bram["revision"]}, status=200)
+    timer = world.call("GET", f"projects/{world.project}/timers")["timers"][0]
+    report = automation.tick(now_epoch=timers._iso_epoch(timer["next_fire_at"]))
+    assert len(report["fired"]) == 1 and report["fired"][0]["task_count"] == 1
+    tasks = world.call("GET", f"tasks?project_id={world.project}")
+    assert len(tasks) == 3
+    fires = world.call("GET", f"projects/{world.project}/timers")["fires"]
+    assert len(fires) == 2
+    assert fires[0]["skipped_agents"] == []
+    assert [target["agent_id"] for target in fires[0]["targets"]] == [ada["id"]]
+
+
+def test_tick_records_skip_when_no_agents(world, monkeypatch):
+    monkeypatch.setattr(timers, "_now", lambda: 1_700_000_000.0)
+    _ephemeral_agent(world, "Nova")
+    created = world.call("POST", f"projects/{world.project}/timers", {
+        "title": "Pulse", "instructions": "Report status.", "interval_minutes": 15,
+        "anchor_at": "2023-11-14T22:13:20Z", "target_mode": "all"})
+    due = timers._iso_epoch(created["next_fire_at"])
+    report = _automation(world).tick(now_epoch=due)
+    assert len(report["fired"]) == 1
+    assert report["fired"][0]["task_count"] == 0
+    assert report["skipped"] == []
+    listing = world.call("GET", f"projects/{world.project}/timers")
+    timer = listing["timers"][0]
+    assert timer["next_fire_at"] == timers._epoch_iso(due + 900)
+    assert timer["last_fire"]["status"] == "skipped"
+    assert timer["last_fire"]["reason"] == "no_agents"
+    assert timer["last_fire"]["task_count"] == 0
+    fire = listing["fires"][0]
+    assert fire["status"] == "skipped" and fire["reason"] == "no_agents"
+    assert fire["task_ids"] == [] and fire["targets"] == []
+    assert world.call("GET", f"tasks?project_id={world.project}") == []
+
+
+def test_tick_handles_deleted_owner_agent_without_crashing(world, monkeypatch):
+    clock = {"now": 1_700_000_000.0}
+    monkeypatch.setattr(timers, "_now", lambda: clock["now"])
+    ada = world.agent("Ada")
+    ada_token = world.credential(ada)
+    timer = world.call("POST", f"agents/{ada['id']}/timers", {
+        "title": "Ada check-in", "instructions": "Report.", "interval_minutes": 15,
+        "anchor_at": "2023-11-14T22:13:20Z", "target_mode": "all"},
+        token=ada_token, key="ada-timer")
+    due = timers._iso_epoch(timer["next_fire_at"])
+    world.call("DELETE", f"agents/{ada['id']}", {"expected_revision": ada["revision"]}, status=200)
+    report = _automation(world).tick(now_epoch=due)
+    assert report["fired"] == []
+    assert report["skipped"] == [{"timer_id": timer["id"], "reason": "owner_unavailable"}]
+    assert report["errors"] == []
+    listing = world.call("GET", f"projects/{world.project}/timers")
+    listed = next(item for item in listing["timers"] if item["id"] == timer["id"])
+    assert listed["owner"] == {"kind": "agent", "agent_id": ada["id"], "agent_name": ada["id"]}
+    assert listed["last_fire"]["status"] == "skipped"
+    assert listed["last_fire"]["reason"] == "owner_unavailable"
+    assert listed["last_fire"]["task_count"] == 0
+    assert timers._iso_epoch(listed["next_fire_at"]) == due + 900
+    assert listing["fires"] == []
+    assert world.call("GET", f"tasks?project_id={world.project}") == []
+    quiet = _automation(world).tick(now_epoch=due)
+    assert quiet["fired"] == [] and quiet["skipped"] == [] and quiet["errors"] == []
+
+
+def test_tick_treats_tombstoned_owner_agent_row_as_owner_unavailable(world, monkeypatch):
+    clock = {"now": 1_700_000_000.0}
+    monkeypatch.setattr(timers, "_now", lambda: clock["now"])
+    ada = world.agent("Ada")
+    ada_token = world.credential(ada)
+    timer = world.call("POST", f"agents/{ada['id']}/timers", {
+        "title": "Ada check-in", "instructions": "Report.", "interval_minutes": 15,
+        "anchor_at": "2023-11-14T22:13:20Z", "target_mode": "all"},
+        token=ada_token, key="ada-timer")
+    due = timers._iso_epoch(timer["next_fire_at"])
+    store = world.app.state.store
+    admin = dict(store.db.execute(
+        "SELECT * FROM principals WHERE role='admin' ORDER BY rowid LIMIT 1").fetchone())
+    row = store.raw(ada["id"])
+    with store.transaction():
+        store.delete(ada["id"], admin, row["revision"])
+    report = _automation(world).tick(now_epoch=due)
+    assert report["fired"] == []
+    assert report["skipped"] == [{"timer_id": timer["id"], "reason": "owner_unavailable"}]
+    assert report["errors"] == []
+    listed = next(item for item in world.call("GET", f"projects/{world.project}/timers")["timers"]
+                  if item["id"] == timer["id"])
+    assert listed["last_fire"]["status"] == "skipped"
+    assert listed["last_fire"]["reason"] == "owner_unavailable"
+    assert world.call("GET", f"tasks?project_id={world.project}") == []
+
+
+def test_tick_stale_edit_is_retried_next_tick(world, monkeypatch):
+    clock = {"now": 1_700_000_000.0}
+    monkeypatch.setattr(timers, "_now", lambda: clock["now"])
+    ada = world.agent("Ada")
+    created = world.call("POST", f"projects/{world.project}/timers", {
+        "title": "Pulse", "instructions": "Report status.", "interval_minutes": 15,
+        "anchor_at": "2023-11-14T22:13:20Z", "target_mode": "agents",
+        "agent_ids": [ada["id"]]})
+    due = timers._iso_epoch(created["next_fire_at"])
+    original = timers.fire_timer
+    calls = {"count": 0}
+
+    def conflict_once(*args, **kwargs):
+        if calls["count"] == 0:
+            calls["count"] += 1
+            raise Problem("revision_conflict", 412)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(timers, "fire_timer", conflict_once)
+    automation = _automation(world)
+    first = automation.tick(now_epoch=due)
+    assert first["fired"] == []
+    assert first["errors"] == [{"timer_id": created["id"], "code": "revision_conflict"}]
+    listing = world.call("GET", f"projects/{world.project}/timers")
+    assert listing["fires"] == []
+    assert listing["timers"][0]["next_fire_at"] == created["next_fire_at"]
+    assert listing["timers"][0]["revision"] == 1
+    assert world.call("GET", f"tasks?project_id={world.project}") == []
+    second = automation.tick(now_epoch=due)
+    assert len(second["fired"]) == 1 and second["fired"][0]["task_count"] == 1
+    assert second["errors"] == []
+    assert len(world.call("GET", f"tasks?project_id={world.project}")) == 1
+
+
+def test_tick_isolates_single_timer_error(world, monkeypatch):
+    monkeypatch.setattr(timers, "_now", lambda: 1_700_000_000.0)
+    ada = world.agent("Ada")
+    body = {
+        "title": "Pulse", "instructions": "Report status.", "interval_minutes": 15,
+        "anchor_at": "2023-11-14T22:13:20Z", "target_mode": "agents",
+        "agent_ids": [ada["id"]]}
+    broken = world.call("POST", f"projects/{world.project}/timers",
+                        {**body, "title": "Broken"}, key="broken")
+    healthy = world.call("POST", f"projects/{world.project}/timers", body, key="healthy")
+    due = timers._iso_epoch(healthy["next_fire_at"])
+    original = timers.fire_timer
+
+    def fail_broken(service, principal, timer_row, **kwargs):
+        if json.loads(timer_row["body"])["id"] == broken["id"]:
+            raise Problem("invalid_request", 422)
+        return original(service, principal, timer_row, **kwargs)
+
+    monkeypatch.setattr(timers, "fire_timer", fail_broken)
+    report = _automation(world).tick(now_epoch=due)
+    assert report["errors"] == [{"timer_id": broken["id"], "code": "invalid_request"}]
+    assert [item["timer_id"] for item in report["fired"]] == [healthy["id"]]
+    assert report["fired"][0]["task_count"] == 1
+    listing = world.call("GET", f"projects/{world.project}/timers")
+    broken_timer = next(item for item in listing["timers"] if item["id"] == broken["id"])
+    healthy_timer = next(item for item in listing["timers"] if item["id"] == healthy["id"])
+    assert broken_timer["next_fire_at"] == broken["next_fire_at"]
+    assert healthy_timer["next_fire_at"] == timers._epoch_iso(due + 900)
+    assert len(listing["fires"]) == 1 and listing["fires"][0]["timer_id"] == healthy["id"]
+
+
+def test_tick_caps_fires_per_tick_and_reports_truncation(world, monkeypatch):
+    monkeypatch.setattr(timers, "_now", lambda: 1_700_000_000.0)
+    ada = world.agent("Ada")
+    created_timers = []
+    for index in range(3):
+        created_timers.append(world.call("POST", f"projects/{world.project}/timers", {
+            "title": f"Pulse {index}", "instructions": "Report status.",
+            "interval_minutes": 15, "anchor_at": "2023-11-14T22:13:20Z",
+            "target_mode": "agents", "agent_ids": [ada["id"]]}, key=f"pulse-{index}"))
+    due = timers._iso_epoch(created_timers[0]["next_fire_at"])
+    automation = _automation(world)
+    first = automation.tick(now_epoch=due, limit=2)
+    assert len(first["fired"]) == 2 and first["truncated"] is True
+    assert len(world.call("GET", f"tasks?project_id={world.project}")) == 2
+    second = automation.tick(now_epoch=due, limit=2)
+    assert len(second["fired"]) == 1 and second["truncated"] is False
+    assert len(world.call("GET", f"tasks?project_id={world.project}")) == 3
+    third = automation.tick(now_epoch=due, limit=2)
+    assert third["fired"] == [] and third["truncated"] is False
+
+
+def test_scheduled_tick_throttles_with_monotonic_clock(world, monkeypatch):
+    clock = {"now": 1_700_000_000.0, "mono": 100.0}
+    monkeypatch.setattr(timers, "_now", lambda: clock["now"])
+
+    class FakeTime:
+        @staticmethod
+        def monotonic():
+            return clock["mono"]
+
+    monkeypatch.setattr(timers, "time", FakeTime())
+    ada = world.agent("Ada")
+    created = world.call("POST", f"projects/{world.project}/timers", {
+        "title": "Pulse", "instructions": "Report status.", "interval_minutes": 15,
+        "anchor_at": "2023-11-14T22:13:20Z", "target_mode": "agents",
+        "agent_ids": [ada["id"]]})
+    due = timers._iso_epoch(created["next_fire_at"])
+    clock["now"] = due
+    automation = _automation(world)
+    first = automation.scheduled_tick()
+    assert first is not None and len(first["fired"]) == 1
+    clock["mono"] = 100.5
+    assert automation.scheduled_tick() is None
+    clock["mono"] = 101.0
+    clock["now"] = due + 900
+    third = automation.scheduled_tick()
+    assert third is not None and len(third["fired"]) == 1
+    assert len(world.call("GET", f"tasks?project_id={world.project}")) == 2

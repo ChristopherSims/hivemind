@@ -161,7 +161,7 @@ def create_app(directory=".hivemind-data", encoder=None, workers=True, capabilit
             await threaded(indexes.drain, 100)
             for name in ("review_automation", "nexus_git_automation", "memory_lifecycle",
                          "coordination_runner", "goal_runner", "workfloor_state",
-                         "example_workspace"):
+                         "timers", "example_workspace"):
                 automation = getattr(app.state, name, None)
                 if automation:
                     try:

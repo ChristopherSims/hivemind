@@ -243,7 +243,7 @@ def resolve_targets(timer_body, agents):
         targets = sorted(
             (agent for agent in agents if agent.get("demo_ephemeral") is not True),
             key=lambda agent: ((agent.get("display_name") or ""), agent.get("id") or ""))
-        return targets, []
+        return targets[:MAX_TARGETS], []
     order = list(timer_body.get("agent_ids") or [])
     live = {agent["id"]: agent for agent in agents if agent.get("id")}
     targets, skipped = [], []
@@ -548,12 +548,130 @@ def fire_timer(service, principal, timer_row, *, trigger, scheduled_for=None, no
     }
 
 
+AUTOMATION_INTERVAL_SECONDS = 1.0
+AUTOMATION_TICK_LIMIT = 50
+
+
+class TimerAutomation:
+    """Background tick that fires due timers exactly once per slot.
+
+    ``tick(now_epoch=None, limit=None)`` is deterministic and returns a report
+    ``{scanned, fired: [{timer_id, fire_id, task_count}], skipped: [{timer_id, reason}],
+    errors: [{timer_id, code}], truncated}``. ``scheduled_tick()`` throttles itself with
+    ``time.monotonic()`` for the worker loop. Every fire runs under the owning principal
+    loaded fresh from ``principals``; if that principal (or its agent row) is gone the
+    timer is skipped with reason ``owner_unavailable`` and advanced without creating tasks.
+    """
+
+    def __init__(self, service, interval_seconds=AUTOMATION_INTERVAL_SECONDS,
+                 limit=AUTOMATION_TICK_LIMIT):
+        if (isinstance(interval_seconds, bool)
+                or not isinstance(interval_seconds, (int, float))
+                or not math.isfinite(interval_seconds) or interval_seconds <= 0):
+            raise ValueError("interval_seconds must be a positive finite number")
+        if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
+            raise ValueError("limit must be a positive integer")
+        self.service = service
+        self.store = service.store
+        self.interval_seconds = float(interval_seconds)
+        self.limit = limit
+        self._next_tick = 0.0
+        self.last_report = None
+
+    def scheduled_tick(self):
+        moment = time.monotonic()
+        if moment < self._next_tick:
+            return None
+        self._next_tick = moment + self.interval_seconds
+        return self.tick()
+
+    def tick(self, now_epoch=None, limit=None):
+        at = _now() if now_epoch is None else float(now_epoch)
+        bound = self.limit if limit is None else int(limit)
+        with self.store.lock:
+            rows = self.store.db.execute(
+                "SELECT * FROM resources WHERE kind=? AND deleted=0 ORDER BY seq LIMIT ?",
+                (TIMER_KIND, SCAN_LIMIT + 1)).fetchall()
+        report = {"scanned": 0, "fired": [], "skipped": [], "errors": [],
+                  "truncated": len(rows) > SCAN_LIMIT}
+        for row in rows[:SCAN_LIMIT]:
+            report["scanned"] += 1
+            try:
+                body = json.loads(row["body"])
+            except (TypeError, ValueError):
+                continue
+            if not isinstance(body, dict) or not body.get("id"):
+                continue
+            if not body.get("enabled") or not body.get("next_fire_at"):
+                continue
+            try:
+                due = _iso_epoch(body["next_fire_at"])
+            except (ValueError, OSError, OverflowError):
+                continue
+            if due > at:
+                continue
+            if len(report["fired"]) + len(report["skipped"]) >= bound:
+                report["truncated"] = True
+                break
+            with self.store.lock:
+                owner_row = self.store.db.execute(
+                    "SELECT * FROM principals WHERE id=? AND project=?",
+                    (body.get("owner_principal_id"), row["project"])).fetchone()
+                if owner_row is None:
+                    self._skip_owner_missing(row, body, at, report)
+                    continue
+                principal = dict(owner_row)
+                if principal.get("role") == "agent" and self.store.db.execute(
+                        "SELECT 1 FROM resources WHERE id=? AND kind='agent' AND deleted=0",
+                        (principal.get("agent"),)).fetchone() is None:
+                    self._skip_owner_missing(row, body, at, report)
+                    continue
+                try:
+                    result = self.service.mutate(
+                        principal, "timer-fire:" + body["id"], str(int(due)),
+                        {"timer_id": body["id"], "scheduled_for": body["next_fire_at"]},
+                        lambda principal=principal, row=row, body=body: fire_timer(
+                            self.service, principal, row, trigger="schedule",
+                            scheduled_for=body["next_fire_at"], now_epoch=at))
+                except Problem as error:
+                    report["errors"].append({"timer_id": body["id"], "code": error.code})
+                    continue
+                except Exception as error:
+                    report["errors"].append({"timer_id": body["id"], "code": type(error).__name__})
+                    continue
+            report["fired"].append({"timer_id": body["id"], "fire_id": result["id"],
+                                    "task_count": len(result["tasks"])})
+        self.last_report = report
+        return report
+
+    def _skip_owner_missing(self, row, body, at, report):
+        fired_at = _epoch_iso(at)
+        try:
+            updated = dict(body)
+            updated["next_fire_at"] = next_fire_iso(
+                body.get("anchor_at") or fired_at,
+                body.get("interval_minutes") or DEFAULT_INTERVAL_MINUTES, at)
+            updated["last_fired_at"] = fired_at
+            updated["last_fire"] = {
+                "id": None, "fired_at": fired_at, "trigger": "schedule",
+                "status": "skipped", "reason": "owner_unavailable", "task_count": 0}
+            self.store.save(TIMER_KIND, row["project"], row["owner"],
+                            _clean_timer_body(updated), expected=row["revision"])
+        except Problem as error:
+            report["errors"].append({"timer_id": body.get("id"), "code": error.code})
+            return
+        except Exception as error:
+            report["errors"].append({"timer_id": body.get("id"), "code": type(error).__name__})
+            return
+        report["skipped"].append({"timer_id": body["id"], "reason": "owner_unavailable"})
+
+
 def install(app, service, principal, command, envelope, **options):
     """Register the timer routes and mark the capability available."""
     from .capabilities import replace_routes
     replace_routes(app, __name__)
     store = service.store
-    app.state.timers = {"available": True}
+    app.state.timers = TimerAutomation(service)
 
     @app.get("/v1/projects/{project_id}/timers")
     async def timers_list(request: Request, project_id: str,
