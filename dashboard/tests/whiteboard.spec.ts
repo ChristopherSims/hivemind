@@ -1,5 +1,7 @@
 import {test, expect, type Page, type Route} from "@playwright/test";
 import {spawn, type ChildProcess} from "node:child_process";
+import {readFileSync} from "node:fs";
+import {resolve} from "node:path";
 import {fileURLToPath} from "node:url";
 import {
   CANVAS_HEIGHT, CANVAS_WIDTH, asWhiteboardPayload, clampNotePosition, nextNotePosition,
@@ -231,6 +233,31 @@ test.describe("whiteboard (isolated harness)", () => {
     await expect(page.getByTestId("wb-empty")).toContainText("The whiteboard is empty");
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
       .toBeLessThanOrEqual(0);
+  });
+
+  test("whiteboard note metadata is opaque 11px and clears AA on every note colour", async ({page}) => {
+    await stub(page, {payload: fixture()});
+    await page.goto(HARNESS);
+    const meta = page.locator('[data-testid="wb-note"][data-note="n1"] .wb-note-meta');
+    const style = await meta.evaluate(el => {
+      const cs = getComputedStyle(el);
+      return {size: cs.fontSize, color: cs.color};
+    });
+    expect(style).toEqual({size: "11px", color: "rgb(47, 52, 64)"});
+    const css = readFileSync(resolve("src/whiteboard.css"), "utf8");
+    const notes = [...css.matchAll(/\.wb-note-card\[data-color="[a-z]+"\]\s*\{\s*background:\s*(#[0-9a-f]{6})/g)]
+      .map(match => match[1]);
+    expect(notes).toHaveLength(6);
+    const channels = (hex: string) => {
+      const raw = hex.replace("#", "");
+      return [0, 2, 4].map(offset => parseInt(raw.slice(offset, offset + 2), 16) / 255)
+        .map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
+    };
+    const lum = (hex: string) => { const [r, g, b] = channels(hex); return r * .2126 + g * .7152 + b * .0722; };
+    for (const note of notes) {
+      const [hi, lo] = [lum(note), lum("#2f3440")].sort((a, b) => b - a);
+      expect((hi + .05) / (lo + .05), note).toBeGreaterThanOrEqual(4.5);
+    }
   });
 });
 
