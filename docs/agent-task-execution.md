@@ -84,6 +84,16 @@ The new run must independently own the task scopes; stale presence does not revo
 the old file claims, so wait for expiry/release and acquire them explicitly.
 The same run may explicitly recover cooperatively, fencing its old task token.
 
+To move the same agent to a different harness or runtime, the old session must first
+checkpoint and pause or end. An operator then calls `POST /v1/runs/<run_id>:release`
+(admin/human role; control revision and idempotency key required) when the run is
+paused, terminal or heartbeat-stale beyond 30 seconds. Release fences the old run,
+marks its binding released and leaves claims explicit; an active Nexus lease must be
+released first. The new session creates a run for the same agent with a new runtime
+binding, reacquires claims, and calls `task start` with `recover: true`. Only the
+canonical task checkpoint, memory, evidence and authorized context transfer; local
+shell state and hidden transcripts do not.
+
 Old execution IDs and cached start receipts from an older execution cannot
 commit checkpoints after recovery. This is cooperative recovery, not an OS sandbox
 or proof that an abandoned process stopped. Existing file permits/claim epochs remain

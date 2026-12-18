@@ -81,6 +81,12 @@ stolen or forcibly released: receiver dispatch waits for a fresh valid claim.
 The runtime receives handoff data and current authorized context, not the old
 agent's private transcript, hidden reasoning, or credentials.
 
+Moving the same agent between harnesses is not a cross-agent task handoff: use the
+operator run release flow (`POST /v1/runs/<run_id>:release`), then a new run for the
+same `agent_id` with a new runtime binding and same-agent task `recover: true`.
+Structured handoffs remain bound to an exact recipient run and transfer no
+ownership by themselves.
+
 ## 6. Uncertain effects
 
 Message/notification handlers deduplicate by project, actor, and stable item ID.

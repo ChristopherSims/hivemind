@@ -79,6 +79,22 @@ runtime/session gets an independent run. Changing an already-created session's i
 requires a new claim or a steering control. Per-harness templates name the exact
 `config.example.json` file under `adapters/<id>/`.
 
+### Durable identity and runtime bindings
+
+The `agent_id` is the durable identity; `harness` is the runtime bound to the current
+session. Pointing a Hermes config and later a Codex config at the same `agent_id` keeps
+the same memory, tasks, messages and audit history while creating separate runs with
+trusted `interactive` `writer` bindings (`runtime` set from the resolved harness id).
+Optional trusted config fields `adapter_version` and `model_label` are copied into the
+binding; payload fields never override them.
+
+Only one active writing binding is allowed per agent and project; observer and
+auxiliary bindings may coexist. To switch harnesses, the old session checkpoints and
+pauses or ends, an operator calls `POST /v1/runs/<run_id>:release`, old claims are
+released explicitly, and the new session starts a run for the same agent and recovers
+the task. Managed worker profiles create `managed` bindings from the trusted profile.
+Bindings are provenance and routing input, never proof of sandboxing or work quality.
+
 ## Five-second publishing process
 
 Short-lived hooks spool ordinary events rather than spawning a new daemon for every tool.

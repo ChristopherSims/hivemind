@@ -2,8 +2,10 @@
 
 `hivemind.structured_handoffs` adds a durable `structured_handoff` resource: a
 canonical handoff **proposal** from the agent currently executing a task to another
-agent, with an explicit, fenced recipient **accept/reject** decision. It complements
-— and never replaces — the existing administrator/human ownership action
+agent, with an explicit, fenced recipient **accept/reject** decision. Moving the same
+agent to another harness uses the separate operator run-release flow and task
+recovery, not this cross-agent proposal/decision path, which remains bound to an exact
+recipient run. It complements -- and never replaces -- the existing administrator/human ownership action
 `POST /v1/tasks/{task_id}:handoff` (see [task-scheduling.md](task-scheduling.md)),
 whose semantics are unchanged.
 
