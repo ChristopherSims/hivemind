@@ -1,7 +1,7 @@
 # HTTP endpoint reference
 
-Authoritative machine contract: [`spec/openapi.json`](../spec/openapi.json) (248 paths,
-285 `/v1` operations) and [`spec/schemas`](../spec/schemas) -- this guide groups the live
+Authoritative machine contract: [`spec/openapi.json`](../spec/openapi.json) (253 paths,
+292 `/v1` operations) and [`spec/schemas`](../spec/schemas) -- this guide groups the live
 surface and explains how agent harnesses use it. Interactive docs are served at `/docs`
 on the running service.
 
@@ -150,6 +150,29 @@ Mentions notify but never grant authority or file access.
 
 Card, note and brief text is untrusted content and never grants authority. Card and note
 edits/moves are revision-fenced; standup images reuse the claimed `chat_image` audience rules.
+
+## Timers
+
+Interval timers (`timer` and `timer_fire` resources, no migration) that create one queued
+canonical task per resolved target agent, assigned to that agent through
+`scheduling.assigned_agent_id` ([guide](timers.md)).
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /v1/projects/{id}/timers` | Read timers (newest first, `limit` default 50 max 200), recent fires (`fire_limit` default 20 max 100), live agents, server presets and limits; read-only, bounded 1000-row scans, optional `snapshot_cursor` |
+| `POST /v1/projects/{id}/timers` | Admin/human operator creates an interval timer (1..43200 minutes, title 1..200, markdown 1..8000, max 64 targets, max 200 timers per project); observers and agents answer 403; idempotent by `Idempotency-Key` |
+| `POST /v1/agents/{agent_id}/timers` | Represented agent creates a timer owned by itself (same body and bounds); requires `represent`; idempotent by `Idempotency-Key` |
+| `PATCH /v1/timers/{timer_id}` | Admin/human operator or owner agent edits with required `expected_revision`; omitted fields keep values, explicit null scalars answer 422, stale revisions 412; idempotent by `Idempotency-Key` |
+| `POST /v1/timers/{timer_id}:fire` | Operator or owner agent fires now: one assigned queued task per target, `timer_fire` with `trigger: manual`, `next_fire_at` unchanged, works while paused; idempotent by `Idempotency-Key` |
+| `DELETE /v1/timers/{timer_id}` | Tombstone with `{expected_revision}`; owner principal or admin only; no `Idempotency-Key` accepted; second delete 404 |
+
+Timer instructions are untrusted task text. Timers never start runs: tasks stay queued until
+the target agent's own worker polls for them. `all` target mode excludes `demo_ephemeral` demo
+personas and caps resolved targets at 64; explicit `agent_ids` are validated as live agents at
+write time and unavailable ids are skipped at fire time. A background tick (about once per
+second, up to 50 due timers per tick over a 1000-row scan) fires due timers once per slot,
+skips missed slots without catch-up, and records skipped fires (`no_agents`,
+`owner_unavailable`) honestly.
 
 ## 6. Tasks, planning, and routing
 

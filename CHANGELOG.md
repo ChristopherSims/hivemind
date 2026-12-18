@@ -23,6 +23,14 @@ describes the request/response contract, not this release.
 
 ### Added
 
+- **Scheduled agent timers.** Users (admin/human operators) and agents can create interval timers
+  (1..43200 minutes) that check in on all project agents or a selected set. Each due fire creates
+  one canonical queued task per target agent, assigned to that agent, carrying editable markdown
+  instructions; the target agent's own worker executes it. Includes a preset dropdown (status
+  check-in, standup nudge, blocker sweep, project pulse), pause/resume, run now, edit, delete and a
+  recent-fires list on a new dashboard Timers view. Timers are `timer` / `timer_fire` resources with
+  no migration; operator CRUD is `GET/POST /v1/projects/<id>/timers`, agent creation is
+  `POST /v1/agents/<agent_id>/timers`, and `PATCH`/`DELETE`/`:fire` live under `/v1/timers/`.
 - **Durable agent identity and runtime bindings.** Agents keep one durable `agent_id` while
   each run records a trusted `RuntimeBinding` (`interactive` harness id or `managed` worker
   runtime, role, optional adapter version and model). Hermes, Codex and the other harness

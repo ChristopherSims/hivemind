@@ -40,6 +40,12 @@ FAMILY_GUIDANCE = (
      "Markdown standup briefs grouped by a user-defined UTC period schedule. Only admin/human "
      "operators configure cadence or post operator briefs; agents post only for themselves; a "
      "disabled cadence refuses new briefs; images reuse claimed chat_image rows."),
+    (r"^/v1/projects/[^/]+/timers$|^/v1/agents/[^/]+/timers$|^/v1/timers/",
+     "Scheduled agent timers",
+     "Interval timers created by operators or agents. Each due fire creates one canonical queued "
+     "task per resolved target agent, assigned to that agent; task descriptions carry the timer's "
+     "markdown instructions as untrusted content. Firing never grants authority and tasks stay "
+     "queued until the target agent's own worker polls for them. Observer principals are read-only."),
     (r"^/v1/projects/[^/]+/agent-studio$", "Agent studio projection",
      "Read-only, bounded, snapshot-fenced projection of what each authorized agent is observably doing "
      "right now from canonical rows the caller may already read."),
@@ -717,6 +723,96 @@ OPERATIONS = {
         "side_effects": "No canonical state change; reads one visible standup_update resource.",
         "retry_safety": "Safe to retry; no Idempotency-Key is accepted.",
         "limits": "One brief per call; authorization follows the parent standup_update visibility.",
+    },
+
+    "GET /v1/projects/{project_id}/timers": {
+        "summary": "Read timers, fires and presets",
+        "description": (
+            "Return project timers newest first (bounded limit default 50, max 200), recent "
+            "timer_fire rows newest first by fired_at (bounded fire_limit default 20, max 100), "
+            "live project agents, server presets and limits, plus optional snapshot_cursor. "
+            "Read-only; readable by any principal with project access including observers and "
+            "agents; timer instructions are untrusted content."),
+        "read_only": True,
+        "side_effects": "No canonical state change; reads visible timer, timer_fire and agent rows.",
+        "retry_safety": "Safe to poll or refresh; no Idempotency-Key is accepted.",
+        "limits": (
+            "At most 200 timers and 100 fires per response over bounded 1000-row scans; truncation "
+            "is reported in truncated and fires_truncated."),
+    },
+    "POST /v1/projects/{project_id}/timers": {
+        "summary": "Create an operator timer",
+        "description": (
+            "Admin or human operator creates an interval timer (1..43200 minutes) targeting all "
+            "project agents or an explicit list of live agents, with 1..8000 characters of markdown "
+            "instructions for a title of 1..200 characters. Observer and agent principals are "
+            "refused 403; agents create timers through the agent route. Idempotent by "
+            "Idempotency-Key."),
+        "side_effects": "Writes one timer resource; no tasks are created until the timer fires.",
+        "retry_safety": "Preserve the exact payload and Idempotency-Key; re-read the list after a conflict.",
+        "limits": (
+            "Max 200 timers per project (422 timer_limit), 64 targets, interval 1..43200 minutes, "
+            "title 1..200, instructions 1..8000, anchor 1970-01-01..2099-12-02 UTC. In all mode at "
+            "most 64 live agents sorted by name are targeted at fire time and demo_ephemeral "
+            "personas are excluded."),
+    },
+    "POST /v1/agents/{agent_id}/timers": {
+        "summary": "Create a timer owned by an agent",
+        "description": (
+            "The represented agent creates an interval timer owned by itself, targeting all project "
+            "agents or a list of live project agents. Requires service.represent authority; observers "
+            "are refused. The timer creates canonically queued tasks only and never widens the "
+            "caller's or targets' authority; dispatch still requires each target agent's own "
+            "worker. Idempotent by Idempotency-Key."),
+        "side_effects": "Writes one timer resource owned by the agent principal; no tasks until it fires.",
+        "retry_safety": "Preserve the exact payload and Idempotency-Key; re-read the list after a conflict.",
+        "limits": (
+            "Max 200 timers per project, 64 targets, interval 1..43200 minutes, title 1..200, "
+            "instructions 1..8000 chars, anchor 1970-01-01..2099-12-02 UTC. In all mode at most 64 "
+            "live agents sorted by name are targeted at fire time and demo_ephemeral personas are "
+            "excluded."),
+    },
+    "PATCH /v1/timers/{timer_id}": {
+        "summary": "Edit a timer",
+        "description": (
+            "Admin, human operator or the timer's owner agent edits title, instructions, interval, "
+            "anchor, targets or enabled flag with expected_revision; omitted fields keep stored "
+            "values and explicit null scalars answer 422. Switching to target_mode agents requires "
+            "agent_ids and switching to all clears them. Changing interval, anchor or re-enabling "
+            "recomputes next_fire_at from the anchor; editing other fields keeps it. Stale "
+            "revisions answer 412; observers and non-owner agents answer 403. Idempotent by "
+            "Idempotency-Key."),
+        "side_effects": "Updates the timer resource and revision; tasks already created are untouched.",
+        "retry_safety": "Preserve the exact payload and Idempotency-Key; re-read the list after a 412.",
+        "limits": (
+            "One timer per call; title 1..200, instructions 1..8000, interval 1..43200 minutes, "
+            "64 targets; explicit agent ids must be live agents in the same project."),
+    },
+    "POST /v1/timers/{timer_id}:fire": {
+        "summary": "Fire a timer now",
+        "description": (
+            "Admin, human operator or the owner agent fires the timer immediately: one canonical "
+            "queued task is created per resolved target agent with scheduling.assigned_agent_id set, "
+            "and one timer_fire row is recorded with trigger manual. Does not change next_fire_at and "
+            "works while the timer is paused. Tasks stay queued until each target agent's own worker "
+            "polls for them. Idempotent by Idempotency-Key; replay returns the original fire without "
+            "creating more tasks."),
+        "side_effects": "Creates queued task resources, one timer_fire resource and updates timer last_fire.",
+        "retry_safety": "Preserve the exact payload and Idempotency-Key; replays are revalidated and cached.",
+        "limits": (
+            "At most 64 target agents per fire; explicit agent ids that are no longer live are "
+            "skipped in skipped_agents and zero targets records a skipped fire."),
+    },
+    "DELETE /v1/timers/{timer_id}": {
+        "summary": "Delete a timer",
+        "description": (
+            "Tombstone a timer with expected_revision through canonical store deletion. The timer's "
+            "owner principal or an administrator may delete; a human operator who is not the row "
+            "owner, observers and non-owner agents answer 403 and stale revisions answer 412. "
+            "Existing timer_fire rows and tasks remain."),
+        "side_effects": "Tombstones the timer, purges its versions and schedules derived index cleanup.",
+        "retry_safety": "No Idempotency-Key is accepted; re-read the list to confirm deletion.",
+        "limits": "One timer per call; second delete answers not_found.",
     },
 
     # -- chat attachments ---------------------------------------------------
