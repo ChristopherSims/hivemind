@@ -68,7 +68,8 @@ def _bounded_binding_string(config, key):
     value = config.get(key)
     if value is None:
         return None
-    if not isinstance(value, str) or not value.strip() or len(value) > 128:
+    if (not isinstance(value, str) or not value.strip() or value != value.strip()
+            or len(value) > 128 or any(ord(char) < 32 for char in value)):
         raise ValueError(f"{key} must be a bounded string")
     return value
 
@@ -181,6 +182,7 @@ def checkpoint_task(client, config, task_id, paths, call_id, run_id=None):
 
 
 def _invoke(config, payload, spec, event):
+    interactive_binding = None if config.get("managed_run_id") else _interactive_binding(config, spec)
     client = Client(config["base_url"], config["token"])
     runtime_label = config.get("runtime") if isinstance(config.get("runtime"), str) else None
     if not runtime_label:
@@ -190,10 +192,6 @@ def _invoke(config, payload, spec, event):
     state_dir = Path(config["state_dir"]).resolve()
     state_dir.mkdir(parents=True, exist_ok=True)
     session_key = hashlib.sha256(session_id.encode()).hexdigest()
-    # Server idempotency keys are namespaced by the trusted harness as well as the
-    # session so two harness adapters sharing a session id cannot replay each other's
-    # run or claim. The local session mapping keeps its session-only identity.
-    idempotency_session = spec.id + "-" + session_key
     mapping = state_dir / f"{session_key}.json"
     if mapping.exists():
         state = json.loads(mapping.read_text())
@@ -207,7 +205,7 @@ def _invoke(config, payload, spec, event):
                     "run_id": state["run_id"], "scope_ids": state["scope_ids"],
                     "intent": config.get("intent", "Instrumented agent work"),
                     "ttl_seconds": config.get("initial_claim_ttl_seconds", 120),
-                }, key="initial-claim-" + idempotency_session)["id"]
+                }, key="initial-claim-" + session_key)["id"]
             mapping.write_text(json.dumps(state))
     else:
         if config.get("managed_run_id"):
@@ -217,8 +215,8 @@ def _invoke(config, payload, spec, event):
         else:
             run = client.request("POST", "runs", {
                 "project_id": config["project_id"], "agent_id": config["agent_id"],
-                "runtime_binding": _interactive_binding(config, spec),
-            }, key="session-" + idempotency_session)
+                "runtime_binding": interactive_binding,
+            }, key="session-" + session_key)
         state = {"run_id": run["id"], "session_id": session_id, "scope_ids": config.get("scope_ids", [])}
         # The claim must exist before the mapping does: a mapping written first sticks
         # forever claimless when the claim POST fails (session reruns skip creation).
@@ -227,7 +225,7 @@ def _invoke(config, payload, spec, event):
                 "project_id": config["project_id"], "agent_id": config["agent_id"], "run_id": run["id"],
                 "scope_ids": state["scope_ids"], "intent": config.get("intent", "Instrumented agent work"),
                 "ttl_seconds": config.get("initial_claim_ttl_seconds", 120),
-            }, key="initial-claim-" + idempotency_session)
+            }, key="initial-claim-" + session_key)
             state["claim_id"] = claim["id"]
         mapping.write_text(json.dumps(state))
     run_id = state["run_id"]

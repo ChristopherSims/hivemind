@@ -89,11 +89,11 @@ class WorkerProfile:
             object.__setattr__(self, "permissions", WorkerPermissions(**self.permissions))
         if not isinstance(self.permissions, WorkerPermissions):
             raise ValueError("Invalid worker permission profile")
-        if any(not isinstance(value, str) or not value for value in (
+        if any(not isinstance(value, str) or not value.strip() or value != value.strip() for value in (
                 self.name, self.project_id, self.model, self.repository_root,
                 self.workspace_root, self.private_root, self.policy_sha256)):
             raise ValueError("Worker profile fields require nonempty strings")
-        if len(self.name) > 128 or len(self.model) > 256:
+        if len(self.name) > 128 or len(self.model) > 128:
             raise ValueError("Worker profile fields exceed limits")
         if self.runtime not in ("factory", "oh_my_pi") or not self.name or not self.model:
             raise ValueError("Invalid worker runtime profile")
@@ -288,13 +288,6 @@ class WorkerProvisioner:
             " AND json_extract(body,'$.state') IN ('prepared','preparing','running','unknown')").fetchone()[0]
         if active >= self.policy.max_active_workers:
             raise Problem("worker_capacity_exhausted", 429)
-        agent = self.service.create(principal, "agent", m.AgentCreate(
-            project_id=project, display_name=request.display_name, runtime=profile.runtime,
-            supported_actions=["pause", "cancel"], scope_permit_enforcement=True).model_dump())
-        task = self.service.create(principal, "task", {
-            **m.TaskCreate(project_id=project, title=request.display_name,
-                           description=request.instructions, scope_ids=request.scope_ids).model_dump(),
-            "status": "queued", "provisioned_agent_id": agent["id"]})
         try:
             binding = validate_runtime_binding({
                 "runtime": profile.runtime, "mode": "managed", "role": "writer",
@@ -302,6 +295,13 @@ class WorkerProvisioner:
             })
         except ValueError:
             raise Problem("invalid_runtime_binding", 422) from None
+        agent = self.service.create(principal, "agent", m.AgentCreate(
+            project_id=project, display_name=request.display_name, runtime=profile.runtime,
+            supported_actions=["pause", "cancel"], scope_permit_enforcement=True).model_dump())
+        task = self.service.create(principal, "task", {
+            **m.TaskCreate(project_id=project, title=request.display_name,
+                           description=request.instructions, scope_ids=request.scope_ids).model_dump(),
+            "status": "queued", "provisioned_agent_id": agent["id"]})
         run_fields = m.RunCreate(
             project_id=project, agent_id=agent["id"], task_id=task["id"],
             purpose="task_worker", runtime=profile.runtime,

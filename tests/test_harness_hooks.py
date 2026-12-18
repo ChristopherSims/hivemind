@@ -350,7 +350,9 @@ def test_hermes_and_codex_sessions_persist_trusted_runtime_binding(world, tmp_pa
     codex_config = {**hermes_config, "harness": "codex",
                     "state_dir": str(tmp_path / "state-codex")}
     hooks.invoke(hermes_config, payload("hermes", "session_start", workspace))
-    hooks.invoke(codex_config, payload("codex", "session_start", workspace))
+    codex_payload = {**payload("codex", "session_start", workspace),
+                     "session_id": "fixture-session-codex"}
+    hooks.invoke(codex_config, codex_payload)
     runs = bound_runs(world, agent)
     assert len(runs) == 2
     by_runtime = {run["runtime_binding"]["runtime"]: run for run in runs}
