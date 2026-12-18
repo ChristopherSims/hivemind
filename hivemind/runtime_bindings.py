@@ -122,7 +122,7 @@ def install(app, service, principal, command, envelope, **options):
             "SELECT * FROM resources WHERE kind='run' AND project=? AND deleted=0"
             " AND json_extract(body,'$.agent_id')=?"
             " AND json_extract(body,'$.runtime_binding') IS NOT NULL"
-            " ORDER BY seq DESC, id DESC LIMIT ?",
+            " ORDER BY COALESCE(json_extract(body,'$.runtime_binding.started_at'), '') DESC, id DESC LIMIT ?",
             (project_id, agent_id, MAX_BINDINGS_SCAN),
         ).fetchall()
         bindings = []

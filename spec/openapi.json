@@ -5786,8 +5786,8 @@
     },
     "/v1/agents/{agent_id}/bindings": {
       "get": {
-        "summary": "Governed project operation: query",
-        "description": "Use current authenticated project/resource authority and canonical evidence; descriptions confer no permissions.\n\nUse current authenticated project/resource authority and canonical evidence; descriptions confer no permissions.\n\nAuthority: Authenticated principal; current project, private-resource, source, role and execution checks remain enforced by the server. Operator-only actions require their existing grants.\n\nSide effects: No domain mutation intended.\n\nRetry safety: Recheck current authorization and freshness on every read.\n\nLimits: Request/schema and operation-specific bounds apply. Unsupported capabilities fail closed.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "summary": "List an agent runtime bindings",
+        "description": "Return bounded newest-first runtime binding history for one agent in the project, including safe runtime, mode, role, state and model provenance without credentials or workspace paths; requires authorized agent representation.\n\nBounded newest-first runtime binding history for one authorized project agent. Runtime, mode, role and model fields are provenance only; bindings grant no authority or proof of execution.\n\nAuthority: Authenticated principal; current project, private-resource, source, role and execution checks remain enforced by the server. Operator-only actions require their existing grants.\n\nSide effects: No domain mutation intended.\n\nRetry safety: Recheck current authorization and freshness on every read.\n\nLimits: Request/schema and operation-specific bounds apply. Unsupported capabilities fail closed.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
         "operationId": "agent_bindings_v1_agents__agent_id__bindings_get",
         "parameters": [
           {

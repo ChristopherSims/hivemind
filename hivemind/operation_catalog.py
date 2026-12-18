@@ -236,6 +236,9 @@ FAMILY_GUIDANCE = (
      "see only their bound project."),
     (r"^/v1/agents/[^/]+/workfloor-messages$", "Workfloor chat feed",
      "Human-operator and agent Workfloor chat with floor broadcasts, mentions and claimed attachments."),
+    (r"^/v1/agents/[^/]+/bindings$", "Agent runtime bindings",
+     "Bounded newest-first runtime binding history for one authorized project agent. Runtime, mode, "
+     "role and model fields are provenance only; bindings grant no authority or proof of execution."),
     (r"^/v1/agents/[^/]+$", "Project agents",
      "Authorized project agents. Profiles are self-described metadata; private or cross-project "
      "agents remain hidden and agent deletion is administrator-only cleanup."),
@@ -432,6 +435,11 @@ OPERATIONS = {
         "Assemble context for one agent",
         "Return the authorized context packet for a selector containing only this agent (active_only "
         "false), filtered by current visibility, source authorization and memory validity."),
+    "GET /v1/agents/{agent_id}/bindings": (
+        "List an agent runtime bindings",
+        "Return bounded newest-first runtime binding history for one agent in the project, "
+        "including safe runtime, mode, role, state and model provenance without credentials or "
+        "workspace paths; requires authorized agent representation."),
     "GET /v1/agents/{agent_id}/controls": (
         "List live controls for an agent",
         "List queued, acknowledged or applying controls targeting this agent that still pass current "
