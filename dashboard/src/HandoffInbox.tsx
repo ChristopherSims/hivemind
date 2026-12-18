@@ -18,6 +18,7 @@ import {
   type HandoffRow, type InboxFilter, type InboxScope,
 } from "./handoff-inbox";
 import "./handoff-inbox.css";
+import "./primitives.css";
 
 const HANDOFF_TONE: Record<string, string> = {pending: "chip--warn", accepted: "chip--ok",
   rejected: "chip--danger", revoked: ""};

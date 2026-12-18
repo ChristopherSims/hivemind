@@ -5,6 +5,7 @@ import {
   type BoardUnreadItem, type BoardUnreadMarkResult, type BoardUnreadState,
 } from "./board-unread";
 import "./board-unread.css";
+import "./primitives.css";
 
 /**
  * React surface for shared-board unread state. All wire contracts and pure
