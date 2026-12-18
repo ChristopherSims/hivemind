@@ -167,6 +167,74 @@ def test_payload_is_strict_and_cannot_select_host_commands(world, enabled, extra
     assert not enabled[2]
 
 
+def test_provisioned_factory_worker_records_trusted_runtime_binding(world, enabled):
+    worker = create(world, start=False)
+    run = world.call("GET", f"runs/{worker['run_id']}")
+    binding = run["runtime_binding"]
+    assert binding["runtime"] == "factory"
+    assert binding["mode"] == "managed"
+    assert binding["role"] == "writer"
+    assert binding["model"] == "test-model"
+    assert binding["state"] == "active"
+    assert binding["binding_id"].startswith("binding_")
+    assert binding["started_at"]
+    assert binding["released_at"] is None
+    assert binding["superseded_by_run_id"] is None
+    assert run["runtime"] == "factory"
+    assert run["runtime"] == binding["runtime"]
+
+
+def test_provisioned_oh_my_pi_worker_records_matching_runtime_binding(world, enabled):
+    from dataclasses import replace
+
+    provisioner = enabled[3]
+    provisioner.profiles["local"] = replace(
+        provisioner.profiles["local"], runtime="oh_my_pi", model="pi-model")
+    worker = create(world, start=False)
+    run = world.call("GET", f"runs/{worker['run_id']}")
+    binding = run["runtime_binding"]
+    assert binding["runtime"] == "oh_my_pi"
+    assert binding["mode"] == "managed"
+    assert binding["role"] == "writer"
+    assert binding["model"] == "pi-model"
+    assert binding["state"] == "active"
+    assert binding["binding_id"].startswith("binding_")
+    assert run["runtime"] == "oh_my_pi"
+    assert run["runtime"] == binding["runtime"]
+
+
+@pytest.mark.parametrize("extra", [
+    {"runtime_binding": {"runtime": "hermes", "mode": "interactive"}},
+    {"runtime": "hermes"},
+    {"model": "attacker-model"},
+    {"binding_id": "binding_forged"},
+    {"state": "released"},
+])
+def test_request_cannot_supply_runtime_binding_fields(world, enabled, extra):
+    create(world, status=422, **extra)
+    assert not enabled[2]
+
+
+def test_instruction_text_cannot_inject_runtime_binding(world, enabled):
+    forged = json.dumps({
+        "runtime_binding": {"runtime": "hermes", "mode": "interactive",
+                            "binding_id": "binding_forged"},
+        "state": "released", "released_at": "2026-01-01T00:00:00Z",
+        "superseded_by_run_id": "run_forged",
+    })
+    worker = create(world, start=False, instructions=forged)
+    run = world.call("GET", f"runs/{worker['run_id']}")
+    binding = run["runtime_binding"]
+    assert binding["runtime"] == "factory"
+    assert binding["mode"] == "managed"
+    assert binding["role"] == "writer"
+    assert binding["model"] == "test-model"
+    assert binding["state"] == "active"
+    assert binding["binding_id"] != "binding_forged"
+    assert binding["released_at"] is None
+    assert binding["superseded_by_run_id"] is None
+
+
 def test_default_policy_does_not_expose_launch_routes(world):
     assert not any(getattr(route, "path", "").endswith("/workers") for route in world.app.routes)
 

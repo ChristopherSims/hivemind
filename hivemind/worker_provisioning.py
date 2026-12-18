@@ -17,6 +17,7 @@ from pydantic import Field
 
 from . import models as m
 from .process_boundary import ProcessGroup
+from .runtime_bindings import validate_runtime_binding
 from .storage import Problem, canonical, now, uid
 from .worker_permissions import WorkerPermissionRequest, WorkerPermissions, read_violation
 
@@ -294,9 +295,23 @@ class WorkerProvisioner:
             **m.TaskCreate(project_id=project, title=request.display_name,
                            description=request.instructions, scope_ids=request.scope_ids).model_dump(),
             "status": "queued", "provisioned_agent_id": agent["id"]})
+        try:
+            binding = validate_runtime_binding({
+                "runtime": profile.runtime, "mode": "managed", "role": "writer",
+                "model": profile.model,
+            })
+        except ValueError:
+            raise Problem("invalid_runtime_binding", 422) from None
+        run_fields = m.RunCreate(
+            project_id=project, agent_id=agent["id"], task_id=task["id"],
+            purpose="task_worker", runtime=profile.runtime,
+            runtime_binding=binding).model_dump()
+        run_fields["runtime_binding"] = {
+            **binding.model_dump(), "binding_id": uid("binding"), "started_at": now(),
+            "state": "active", "released_at": None, "superseded_by_run_id": None,
+        }
         run = self.service.create(principal, "run", {
-            **m.RunCreate(project_id=project, agent_id=agent["id"], task_id=task["id"],
-                          purpose="task_worker", runtime=profile.runtime).model_dump(),
+            **run_fields,
             "status": "running", "last_seen_at": time.time(), "capture_health": {"state": "unknown"},
             "tools": {}, "files": {}, "summary": None, "source_highwater": {}, "control_revision": 1})
         self.store.relate(project, agent["id"], run["id"], "HAS_RUN")
