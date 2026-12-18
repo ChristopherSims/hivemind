@@ -1435,6 +1435,21 @@ test.describe("workfloor (isolated harness)", () => {
       expect(parseFloat(reduced.opacity)).toBeCloseTo(0.45, 2);
     });
 
+  test("dock and comms action labels clear the pixel type floor", async ({page}) => {
+    await stub(page);
+    await stubChat(page, chatStub([chatItem(1)]));
+    await page.goto(HARNESS + "?overview");
+    await page.evaluate(() => document.fonts.ready);
+    await page.setViewportSize({width: 1280, height: 900});
+    await expect(page.locator(".wf-reply")).toBeVisible();
+    const labels = page.locator(".comms-dock .cd-line .fromto, .comms-dock .cd-line .stamp, " +
+      ".cd-clear, .wf-reply, .wfd-send, .wfd-chip, .wfd-label");
+    const sizes = await labels.evaluateAll(nodes => nodes.map(node => ({
+      cls: node.className, size: parseFloat(getComputedStyle(node).fontSize)})));
+    expect(sizes.length).toBeGreaterThanOrEqual(5);
+    for (const item of sizes) expect(item.size, item.cls).toBeGreaterThanOrEqual(9);
+  });
+
   test("ON TASK uses the earliest history row for the current task_id and omits unknown starts",
     async ({page}) => {
       const now = Math.floor(Date.now() / 1000);

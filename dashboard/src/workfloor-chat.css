@@ -122,8 +122,8 @@
   bottom: 8px;
   z-index: 2;
   font-family: var(--wf-fp);
-  font-size: 7px;
-  letter-spacing: .03em;
+  font-size: 9px;
+  letter-spacing: .02em;
   padding: 5px 7px;
   background: var(--wf-honey);
   color: #221a0c;
@@ -164,7 +164,7 @@
 .workfloor[data-wf-theme="neon"] .wf-neon .comms-dock .cd-line .fromto {
   flex: none;
   font-family: var(--wf-fp);
-  font-size: 8px;
+  font-size: 10px;
   letter-spacing: .02em;
   color: var(--wf-cream);
   white-space: nowrap;
@@ -197,7 +197,7 @@
   color: var(--wf-honey);
   border: 2px solid #2a3a55;
   font-family: var(--wf-fp);
-  font-size: 7px;
+  font-size: 9px;
   letter-spacing: .02em;
   line-height: 1.3;
 }
@@ -224,8 +224,8 @@
   bottom: auto;
   z-index: 3;
   font-family: var(--wf-fp);
-  font-size: 7px;
-  letter-spacing: .03em;
+  font-size: 9px;
+  letter-spacing: .02em;
   padding: 6px 8px;
   background: #121c33;
   color: #a9b8c4;
@@ -306,7 +306,7 @@
 }
 .workfloor[data-wf-theme="neon"] .wf-neon .fx-packet .pkv {
   font-family: var(--wf-fp);
-  font-size: 7px;
+  font-size: 9px;
   color: #6a4d22;
 }
 .workfloor[data-wf-theme="neon"] .wf-neon .fx-packet::after {
@@ -344,7 +344,7 @@
   align-items: center;
   gap: 5px;
   font-family: var(--wf-fp);
-  font-size: 7px;
+  font-size: 9px;
   letter-spacing: .03em;
   color: #2a3a55;
 }
@@ -403,7 +403,7 @@
   border: 4px solid #05070f;
   box-shadow: 5px 5px 0 #03060d, 0 0 22px #00000099;
   font-family: var(--wf-fp);
-  font-size: 8px;
+  font-size: 10px;
   letter-spacing: .02em;
 }
 .workfloor[data-wf-theme="neon"] .wf-neon .ctx[hidden] { display: none; }
@@ -424,7 +424,8 @@
   background: transparent;
   color: #cbd8e6;
   font-family: var(--wf-fp);
-  font-size: 8px;
+  font-size: 10px;
+  letter-spacing: .02em;
   line-height: 1.2;
   cursor: pointer;
   border: 2px solid transparent;
@@ -518,7 +519,7 @@
   align-items: center;
   gap: 6px;
   font-family: var(--wf-fp);
-  font-size: 7px;
+  font-size: 9px;
   letter-spacing: .03em;
   color: var(--wf-honey);
 }
@@ -561,7 +562,8 @@
 .workfloor[data-wf-theme="neon"] .wf-neon .composer .csend {
   flex: none;
   font-family: var(--wf-fp);
-  font-size: 7px;
+  font-size: 9px;
+  letter-spacing: .02em;
   padding: 6px 7px;
   background: var(--wf-honey);
   color: #221a0c;
@@ -624,7 +626,7 @@
 }
 .workfloor[data-wf-theme="neon"] .wf-neon .wf-dock-composer .wfd-label {
   font-family: var(--wf-fp);
-  font-size: 7px;
+  font-size: 9px;
   letter-spacing: .04em;
   color: var(--wf-honey);
 }
@@ -655,7 +657,7 @@
   border-left-width: 5px;
   box-shadow: 2px 2px 0 #03060e;
   font-family: var(--wf-fp);
-  font-size: 7px;
+  font-size: 9px;
   letter-spacing: .03em;
   line-height: 1.3;
   cursor: pointer;
@@ -802,8 +804,8 @@
   border: 2px solid #05070f;
   box-shadow: 2px 2px 0 #03060e;
   font-family: var(--wf-fp);
-  font-size: 7px;
-  letter-spacing: .03em;
+  font-size: 10px;
+  letter-spacing: .02em;
   cursor: pointer;
 }
 .workfloor[data-wf-theme="neon"] .wf-neon .wf-dock-composer .wfd-row .wfd-send:disabled {
@@ -957,7 +959,7 @@
   color: var(--wf-honey);
   border: 1px solid #2a3a55;
   font-family: var(--wf-fp);
-  font-size: 6px;
+  font-size: 9px;
   letter-spacing: .02em;
   line-height: 1.3;
 }
@@ -1097,7 +1099,7 @@
 .workfloor[data-wf-theme="neon"] .wf-neon .comms-dock .cd-line .msg.attach-only {
   flex: none;
   font-family: var(--wf-fp);
-  font-size: 7px;
+  font-size: 9px;
   color: #8fa3b1;
 }
 
@@ -1208,7 +1210,7 @@
   }
   .workfloor[data-wf-theme="neon"] .wf-neon .comms-dock .cd-lines::-webkit-scrollbar { width: 9px; }
   .workfloor[data-wf-theme="neon"] .wf-neon .comms-dock .cd-line { font-size: 16px; gap: 6px; }
-  .workfloor[data-wf-theme="neon"] .wf-neon .comms-dock .cd-line .fromto { font-size: 7px; }
+  .workfloor[data-wf-theme="neon"] .wf-neon .comms-dock .cd-line .fromto { font-size: 9px; }
   .workfloor[data-wf-theme="neon"] .wf-neon .comms-dock .cd-line .stamp { display: none; }
   .workfloor[data-wf-theme="neon"] .wf-neon .comms-dock .cd-clear {
     left: auto;
@@ -1223,8 +1225,8 @@
     font-size: 17px;
   }
   .workfloor[data-wf-theme="neon"] .wf-neon .wf-dock-composer .wfd-row .wfd-send {
-    min-width: 52px;
-    padding: 0 7px;
+    min-width: 64px;
+    padding: 0 8px;
   }
   .workfloor[data-wf-theme="neon"] .wf-neon .wf-dock-composer .mention-composer .mention-menu {
     min-width: 0;
