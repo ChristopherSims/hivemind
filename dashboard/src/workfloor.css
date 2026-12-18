@@ -471,7 +471,7 @@
     & .td { fill: var(--wf-agent,#7aa2ff); }
     & .tl { fill: #101a33; }
   }
-  & .btask, & .bubble small, & .role, & .plate-head b {
+  & .btask, & .bubble small, & .plate-head b {
     display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
   }
   &:not([data-layout=compact]) .bubble:not(:has(small)) .btask {
@@ -516,7 +516,8 @@
     border-radius: 4px;
     padding: 5px 6px;
     box-shadow: 0 3px #070c1f;
-    height: 65px;
+    height: auto;
+    min-height: 65px;
     text-align: left;
   }
   & .plate-head {
@@ -525,16 +526,16 @@
     align-items: center;
     gap: 0 5px;
     & b { margin-right: 29px; font: 650 15px/18px var(--font-sans); }
-    & .role-line { grid-column: 1/-1; display: flex; align-items: center; gap: 4px; min-width: 0; }
-    & .role { flex: 1 1 auto; min-width: 0; color: #a2b8d6; font: 12px/16px var(--mono); letter-spacing: -.4px; }
+    & .role-line { grid-column: 1/-1; display: flex; align-items: center; flex-wrap: wrap; gap: 2px 4px; min-width: 0; }
+    & .role { flex: 1 1 auto; min-width: 0; color: #a2b8d6; font: 12px/15px var(--mono);
+      letter-spacing: -.2px; white-space: normal; overflow-wrap: anywhere; }
   }
   & .wf-runtime-badge {
     flex: 0 1 auto;
     min-width: 0;
-    max-width: 58%;
-    overflow: hidden;
+    max-width: 100%;
+    overflow: visible;
     white-space: nowrap;
-    text-overflow: ellipsis;
     padding: 0 2px;
     border: 1px solid #3d5478;
     border-radius: 2px;
@@ -951,7 +952,7 @@
   & .wf-wall { padding-top: 0; }
   & .wf-wall .sign { padding-block: 3px; }
   & .wf-more { bottom: 29px; }
-  & .plate { height: 61px; padding-block: 3px; }
+  & .plate { min-height: 61px; padding-block: 3px; }
   & .ontask { bottom: 64px; }
   & .wf-panel { max-height: calc(var(--view) - var(--head) - var(--dock) - 39px); }
 }

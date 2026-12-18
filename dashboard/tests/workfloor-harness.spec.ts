@@ -1497,6 +1497,38 @@ test.describe("workfloor (isolated harness)", () => {
       }
     });
 
+  test("thirteen-agent floor keeps every role label and runtime badge readable", async ({page}) => {
+    const agents = studioAgents().map(agent => agent.id === "agent-a2"
+      ? {...agent, description: "Release Manager for the platform"} : agent);
+    agents.push(studioAgent({id: "agent-x1", display_name: "Milo", zone: "Build",
+      base_color_token: "blue", status: "active", presence: "online", run_id: "run-x",
+      run_status: "running", current_task: {id: "task-x", title: "Ship the release",
+        status: "running", progress: null, summary: null}}));
+    await page.setViewportSize({width: 1440, height: 900});
+    await stub(page, {...snapshot(), agents});
+    await page.goto(HARNESS);
+    await expect(page.locator(".station")).toHaveCount(13);
+    const clipped = await page.evaluate(() => {
+      const rows = [...document.querySelectorAll(".station .plate")].map(plate => {
+        const role = plate.querySelector(".role")!;
+        const badge = plate.querySelector(".wf-runtime-badge")!;
+        return {
+          id: plate.closest(".station")!.getAttribute("data-id"),
+          roleText: role.textContent, roleOverflow: role.scrollWidth - role.clientWidth,
+          badgeText: badge.textContent, badgeOverflow: badge.scrollWidth - badge.clientWidth,
+          whiteSpace: getComputedStyle(role).whiteSpace,
+        };
+      });
+      return rows;
+    });
+    expect(clipped).toHaveLength(13);
+    for (const row of clipped) {
+      expect(row.roleOverflow, `${row.id} role ${row.roleText}`).toBeLessThanOrEqual(1);
+      expect(row.badgeOverflow, `${row.id} badge ${row.badgeText}`).toBeLessThanOrEqual(1);
+    }
+    expect(clipped.find(row => row.id === "agent-a2")!.roleText).toBe("RELEASE MANAGER");
+  });
+
   test("ON TASK uses the earliest history row for the current task_id and omits unknown starts",
     async ({page}) => {
       const now = Math.floor(Date.now() / 1000);
