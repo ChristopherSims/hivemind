@@ -1,3 +1,5 @@
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 from pydantic import ValidationError
 
@@ -8,6 +10,7 @@ from hivemind.runtime_bindings import (
     binding_runtime_ids,
     validate_runtime_binding,
 )
+from hivemind.storage import now, uid
 
 
 def test_interactive_bindings_accept_harness_ids():
@@ -236,3 +239,99 @@ def test_run_create_without_binding_remains_unbound(world):
     assert "runtime_binding" not in run
     fetched = world.call("GET", f"runs/{run['id']}")
     assert "runtime_binding" not in fetched
+
+
+def _binding(role="writer"):
+    return {"runtime": "hermes", "mode": "interactive", "role": role}
+
+
+def _finish_run(world, agent, run, status="completed"):
+    token = world.credential(agent)
+    response = world.call("POST", "events:batch", {"events": [{
+        "event_id": uid("evt"), "type": "hivemind.context.run.ended",
+        "agent_id": agent["id"], "run_id": run["id"], "project_id": world.project,
+        "occurred_at": now(),
+        "source": {"source_id": "source", "kind": "runtime_hook", "sequence": 0,
+                   "attribution": "confirmed"},
+        "data": {"status": status, "expected_revision": run["control_revision"]},
+    }]}, token)
+    assert response[0]["accepted"]
+    assert world.call("GET", f"runs/{run['id']}")["status"] == status
+
+
+def test_second_writer_for_same_agent_conflicts_without_creating_run(world):
+    agent = world.agent("Emily")
+    first = _create_run(world, agent, runtime_binding=_binding("writer"))
+    before = _run_ids(world)
+    response = _create_run(world, agent, status=409, runtime_binding=_binding("writer"))
+    assert response["error"]["code"] == "agent_writer_active"
+    assert first["id"] not in str(response)
+    assert _run_ids(world) == before
+    assert world.call("GET", f"runs/{first['id']}")["runtime_binding"]["state"] == "active"
+
+
+@pytest.mark.parametrize("role", ["observer", "auxiliary"])
+def test_non_writer_roles_allowed_while_writer_active(world, role):
+    agent = world.agent("Emily")
+    writer = _create_run(world, agent, runtime_binding=_binding("writer"))
+    other = _create_run(world, agent, runtime_binding=_binding(role))
+    assert other["runtime_binding"]["role"] == role
+    assert other["runtime_binding"]["state"] == "active"
+    still = _create_run(world, agent, status=409, runtime_binding=_binding("writer"))
+    assert still["error"]["code"] == "agent_writer_active"
+    assert writer["id"] != other["id"]
+    # Another agent may still hold its own active writer.
+    other_agent = world.agent("Other")
+    assert _create_run(world, other_agent, runtime_binding=_binding("writer"))
+
+
+@pytest.mark.parametrize("role", ["observer", "auxiliary"])
+def test_non_writer_binding_does_not_block_new_writer(world, role):
+    agent = world.agent("Emily")
+    assert _create_run(world, agent, runtime_binding=_binding(role))
+    writer = _create_run(world, agent, runtime_binding=_binding("writer"))
+    assert writer["runtime_binding"]["role"] == "writer"
+
+
+def test_unbound_legacy_runs_do_not_block_or_count_as_writers(world):
+    agent = world.agent("Emily")
+    legacy = _create_run(world, agent)
+    second_legacy = _create_run(world, agent)
+    writer = _create_run(world, agent, runtime_binding=_binding("writer"))
+    assert legacy["id"] != second_legacy["id"] != writer["id"]
+    blocked = _create_run(world, agent, status=409, runtime_binding=_binding("writer"))
+    assert blocked["error"]["code"] == "agent_writer_active"
+    # Legacy unbound runs remain allowed while a managed writer is active.
+    assert _create_run(world, agent)["id"] not in (writer["id"], legacy["id"])
+
+
+@pytest.mark.parametrize("status", ["completed", "failed", "cancelled"])
+def test_terminal_writer_status_unblocks_new_writer(world, status):
+    agent = world.agent("Emily")
+    writer = _create_run(world, agent, runtime_binding=_binding("writer"))
+    _finish_run(world, agent, writer, status)
+    replacement = _create_run(world, agent, runtime_binding=_binding("writer"))
+    assert replacement["id"] != writer["id"]
+    assert replacement["runtime_binding"]["state"] == "active"
+
+
+def test_concurrent_writer_creation_yields_one_success_one_conflict(world):
+    agent = world.agent("Emily")
+
+    def create(index):
+        return world.client.post("/v1/runs", headers={
+            "Authorization": "Bearer " + world.owner,
+            "Idempotency-Key": uid(f"concurrent-{index}"),
+        }, json={
+            "project_id": world.project, "agent_id": agent["id"],
+            "runtime_binding": _binding("writer"),
+        })
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = list(pool.map(create, range(2)))
+    statuses = sorted(response.status_code for response in responses)
+    assert statuses == [200, 409]
+    conflict = next(response for response in responses if response.status_code == 409)
+    assert conflict.json()["error"]["code"] == "agent_writer_active"
+    ledger = world.call("GET", f"ledger?project_id={world.project}")["runs"]
+    assert len([run for run in ledger if run["agent_id"] == agent["id"]]) == 1

@@ -52,6 +52,19 @@ def test_completion_clears_current_task_and_no_run_agents_have_idle_context(worl
     assert entries[idle["id"]]["status"] == "idle"
 
 
+def test_bound_writer_keeps_legacy_auxiliary_run_context(world):
+    agent = world.agent("Emily")
+    auxiliary = world.run(agent)
+    writer = world.call("POST", "runs", {
+        "project_id": world.project, "agent_id": agent["id"],
+        "runtime_binding": {"runtime": "hermes", "mode": "interactive", "role": "writer"},
+    })
+    roster = world.call("GET", f"agents?project_id={world.project}")
+    entry = next(item for item in roster if item["id"] == agent["id"])
+    assert entry["context"]["run_id"] == writer["id"]
+    assert {item["run_id"] for item in entry["context"]["runs"]} == {writer["id"], auxiliary["id"]}
+
+
 def test_v1_discovery_and_routes_replace_old_api_prefix(world):
     discovery = world.client.get("/.well-known/hivemind").json()
     assert discovery["api_base"] == "/v1"

@@ -6,7 +6,7 @@ import time
 from . import models as m
 from .agent_activity import last_seen_at
 from .models import CHAT_FILE_MAX_BYTES, CHAT_IMAGE_MAX_BYTES
-from .runtime_bindings import validate_runtime_binding
+from .runtime_bindings import active_writer_run_id, validate_runtime_binding
 from .storage import Problem, canonical, digest, now, searchable, uid
 
 TERMINAL = {"completed", "failed", "cancelled"}
@@ -146,6 +146,9 @@ class Service:
                 "released_at": None,
                 "superseded_by_run_id": None,
             }
+            if binding.role == "writer" and active_writer_run_id(
+                    self.store, request.project_id, request.agent_id):
+                raise Problem("agent_writer_active", 409)
         if request.task_id:
             self.reference(principal, request.project_id, request.task_id, "task")
         body = self.create(principal, "run", {

@@ -41,6 +41,24 @@ def binding_runtime_ids():
     return sorted(INTERACTIVE | MANAGED)
 
 
+def active_writer_run_id(store, project_id, agent_id, limit=200):
+    """Return an active managed writer run id for this agent, or None.
+
+    Bounded lookup over the project/agent run slice. Legacy unbound runs and
+    terminal runs never count as active writers.
+    """
+    row = store.db.execute(
+        "SELECT id FROM resources WHERE project=? AND kind='run' AND deleted=0"
+        " AND json_extract(body,'$.agent_id')=?"
+        " AND json_extract(body,'$.runtime_binding.role')='writer'"
+        " AND json_extract(body,'$.runtime_binding.state')='active'"
+        " AND json_extract(body,'$.status') NOT IN ('completed','failed','cancelled')"
+        " ORDER BY seq DESC LIMIT ?",
+        (project_id, agent_id, max(1, min(int(limit), 1000))),
+    ).fetchone()
+    return row["id"] if row else None
+
+
 def install(app, service, principal, command, envelope, **options):
     """Reserved capability module entry point; routes are added by a later task."""
     return None
