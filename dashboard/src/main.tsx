@@ -1,5 +1,5 @@
 import React, {Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState} from "react";
-import {LayoutDashboard, MessagesSquare, Brain, Settings2, Search, Send, LogOut, Hexagon, Layers, Activity, Command, Sun, Moon, Monitor, Radio, Flag, GitBranch, SquareKanban, StickyNote, ClipboardList} from "lucide-react";
+import {LayoutDashboard, MessagesSquare, Brain, Settings2, Search, Send, LogOut, Hexagon, Layers, Activity, Command, Sun, Moon, Monitor, Radio, Flag, GitBranch, SquareKanban, StickyNote, ClipboardList, Timer} from "lucide-react";
 import {WorkfloorPixelIcon} from "./WorkfloorPixelIcon";
 import {TooltipProvider} from "./ui";
 import "@fontsource-variable/inter/standard.css";
@@ -58,6 +58,7 @@ const Workfloor = lazy(() => import("./Workfloor").then(m => ({default: m.Workfl
 const TaskBoardView = lazy(() => import("./TaskBoardView").then(m => ({default: m.TaskBoardView})));
 const WhiteboardView = lazy(() => import("./WhiteboardView").then(m => ({default: m.WhiteboardView})));
 const StandupView = lazy(() => import("./StandupView").then(m => ({default: m.StandupView})));
+const TimersView = lazy(() => import("./TimersView").then(m => ({default: m.TimersView})));
 
 /**
  * A rebuild replaces every hashed chunk name, so a page opened before the rebuild asks for
@@ -750,6 +751,8 @@ function App() {
         onSelect: () => selectTab("whiteboard")},
       {id: "view-standup", group: "Workspace", label: "Standup", hint: "Async markdown briefs",
         onSelect: () => selectTab("standup")},
+      {id: "view-timers", group: "Workspace", label: "Timers", hint: "Scheduled agent check-ins",
+        onSelect: () => selectTab("timers")},
       {id: "view-tasks", group: "Workspace", label: "Tasks & runs", onSelect: () => selectTab("tasks")},
       {id: "view-repository", group: "Workspace", label: "Repository", hint: "Branch, audit trail, merge requests",
         onSelect: () => selectTab("repository")},
@@ -955,6 +958,8 @@ function App() {
           onClick={() => selectTab("whiteboard")}><StickyNote className="ui-icon" aria-hidden="true"/>Whiteboard</button>
         <button className={tab === "standup" ? "selected" : ""} aria-current={tab === "standup" ? "page" : undefined}
           onClick={() => selectTab("standup")}><ClipboardList className="ui-icon" aria-hidden="true"/>Standup</button>
+        <button className={tab === "timers" ? "selected" : ""} aria-current={tab === "timers" ? "page" : undefined}
+          onClick={() => selectTab("timers")}><Timer className="ui-icon" aria-hidden="true"/>Timers</button>
         <button className={tab === "tasks" ? "selected" : ""} aria-current={tab === "tasks" ? "page" : undefined}
           onClick={() => selectTab("tasks")}><Layers className="ui-icon" aria-hidden="true"/>Tasks & runs</button>
         <button className={tab === "repository" ? "selected" : ""} aria-current={tab === "repository" ? "page" : undefined}
@@ -1067,6 +1072,12 @@ function App() {
           </Suspense></ErrorBoundary>
         : tab === "standup" ? <ErrorBoundary name="Standup"><Suspense fallback={<p className="muted">Loading standup…</p>}>
             <StandupView key={project} project={project} role={role}
+              refreshVersion={timelineReload}
+              permissionKey={`${authenticated}:${role}:${accessEpoch}:${sessionRestart}`}
+              onError={setError}/>
+          </Suspense></ErrorBoundary>
+        : tab === "timers" ? <ErrorBoundary name="Timers"><Suspense fallback={<p className="muted">Loading timers…</p>}>
+            <TimersView key={project} project={project} role={role}
               refreshVersion={timelineReload}
               permissionKey={`${authenticated}:${role}:${accessEpoch}:${sessionRestart}`}
               onError={setError}/>

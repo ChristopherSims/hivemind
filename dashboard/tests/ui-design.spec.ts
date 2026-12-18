@@ -147,7 +147,7 @@ for (const width of [390, 1280]) {
     await expect(page.locator("header .connection")).toHaveText("Live");
     for (const [name, selector] of [["Context explorer", ".context-explorer"], ["Operations", ".operations-dashboard"],
       ["Goals", ".goal-board"], ["Task board", ".taskboard-view"], ["Whiteboard", ".whiteboard-view"],
-      ["Standup", ".standup-view"], ["Tasks & runs", ".trw"], ["Live studio", ".studio"]]) {
+      ["Standup", ".standup-view"], ["Timers", ".timers-view"], ["Tasks & runs", ".trw"], ["Live studio", ".studio"]]) {
       await page.getByRole("button", {name, exact: true}).click();
       await expect(page.locator(selector)).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
