@@ -1529,6 +1529,26 @@ test.describe("workfloor (isolated harness)", () => {
     expect(clipped.find(row => row.id === "agent-a2")!.roleText).toBe("RELEASE MANAGER");
   });
 
+  test("floor bottom padding lets the last station row scroll clear of the dock", async ({page}) => {
+    await page.setViewportSize({width: 1440, height: 900});
+    await stub(page);
+    await page.goto(HARNESS);
+    const padding = await page.locator(".wf-center").evaluate(el => getComputedStyle(el).paddingBottom);
+    expect(parseFloat(padding)).toBeGreaterThanOrEqual(140);
+    await page.evaluate(() => {
+      const scroller = document.querySelector(".workfloor")!;
+      scroller.scrollTop = scroller.scrollHeight;
+    });
+    const overlap = await page.evaluate(() => {
+      const dock = document.querySelector(".wf-console-dock")!.getBoundingClientRect();
+      return [...document.querySelectorAll(".station .stage")].map(stage => {
+        const box = stage.getBoundingClientRect();
+        return {bottom: box.bottom, dockTop: dock.top};
+      }).filter(row => row.bottom > row.dockTop + 1).length;
+    });
+    expect(overlap).toBe(0);
+  });
+
   test("ON TASK uses the earliest history row for the current task_id and omits unknown starts",
     async ({page}) => {
       const now = Math.floor(Date.now() / 1000);
