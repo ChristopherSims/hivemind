@@ -1450,6 +1450,24 @@ test.describe("workfloor (isolated harness)", () => {
     for (const item of sizes) expect(item.size, item.cls).toBeGreaterThanOrEqual(9);
   });
 
+  test("workfloor action keys and filter counts clear 9px at mobile and 10px on desktop",
+    async ({page}) => {
+      await stub(page);
+      await stubChat(page, chatStub([chatItem(1)]));
+      await page.goto(HARNESS + "?overview");
+      await page.evaluate(() => document.fonts.ready);
+      for (const [width, floor] of [[1280, 10], [390, 9]] as const) {
+        await page.setViewportSize({width, height: 900});
+        await expect(page.locator(".wf-reply")).toBeVisible();
+        const sizes = await page.locator(".hud .fbtn, .hud .fbtn .n, .wf-console-dock .wf-reply, " +
+          ".wf-console-dock .wfd-send, .wf-console-dock .cd-clear")
+          .evaluateAll(nodes => nodes.map(node => ({cls: node.className,
+            size: parseFloat(getComputedStyle(node).fontSize)})));
+        expect(sizes.length).toBeGreaterThanOrEqual(5);
+        for (const item of sizes) expect(item.size, `${item.cls} at ${width}`).toBeGreaterThanOrEqual(floor);
+      }
+    });
+
   test("ON TASK uses the earliest history row for the current task_id and omits unknown starts",
     async ({page}) => {
       const now = Math.floor(Date.now() / 1000);

@@ -937,7 +937,7 @@
     border-radius: 0;
     clip-path: var(--key-shape);
     box-shadow: var(--key-shadow);
-    font: 9px/1.4 var(--wf-font-pixel);
+    font: 10px/1.4 var(--wf-font-pixel);
     text-transform: uppercase;
     &:hover:not(:disabled), &:focus-visible {
       border-color: var(--panel-light);
@@ -961,8 +961,8 @@
   & .wf-console-dock .wf-dock-composer .wfd-row .wfd-send { font-size: 10px; }
   & .wf-console-dock .wf-dock-composer .wfd-row .composer-add svg { shape-rendering: crispEdges; }
   & .hud .wf-settings small { font: 12px var(--mono); }
-  & .hud .fbtn .n { font: 11px var(--wf-font-pixel); }
-  & .wf-console-dock .comms-dock .cd-line .fromto { color: var(--wf-honey); font: 9px var(--wf-font-pixel); }
+  & .hud .fbtn .n { font: 12px var(--wf-font-pixel); }
+  & .wf-console-dock .comms-dock .cd-line .fromto { color: var(--wf-honey); font: 10px var(--wf-font-pixel); }
   & .wf-console-dock .comms-dock .cd-line .stamp { color: #a4b4ce; }
   & .wf-console-dock .comms-dock .cd-line .msg { flex: 1; }
   & .station.selected .plate::before {
@@ -974,13 +974,13 @@
 }
 @container workfloor (width < 530px) {
   .workfloor[data-wf-theme="neon"] .wf-neon {
-    & .hud .fbtn, & .hud .fbtn .n, & .wf-console-dock .legend :is(button,select) { font-size: 8px; }
-    & .hud .filters .fbtn { padding-inline: 4px; gap: 3px; }
+    & .hud .fbtn, & .hud .fbtn .n, & .wf-console-dock .legend :is(button,select) { font-size: 9px; }
+    & .hud .filters .fbtn { padding-inline: 3px; gap: 3px; }
     & .wf-console-dock .legend b span { width: 100%; }
     & .wf-console-dock .legend select { text-overflow: ellipsis; }
     & .wf-console-dock .wf-filters :is(input,select) { font-size: 12px; padding-inline: 4px; }
     & .wf-console-dock .wf-filters select:first-of-type { flex-grow: 1.15; }
-    & .wf-console-dock .comms-dock .wf-reply { padding-inline: 4px; font-size: 8px; }
+    & .wf-console-dock .comms-dock .wf-reply { padding-inline: 4px; font-size: 9px; }
   }
   .workfloor[data-wf-theme="neon"] .wf-neon .wf-console-dock .comms-dock .cd-line .fromto { font: bold 12px var(--mono); }
 }
@@ -1036,7 +1036,7 @@
     & .hud h1 { font-size: 8px; max-width: 86px; }
     & .hud .live { left: 6px; }
     & .hud .wf-overview-link { padding-inline: 2px; }
-    & .hud .filters .fbtn { letter-spacing: -.4px; }
+    & .hud .filters .fbtn { padding-inline: 1px; gap: 2px; letter-spacing: -.8px; }
     & .wf-console-dock .legend select { max-width: 36%; }
     & .wf-console-dock .wf-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
     & .wf-console-dock .wf-filters > * { width: 100%; }
