@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.hivemind.workfloor.PairingStore
 import org.hivemind.workfloor.Server
@@ -60,6 +61,7 @@ fun AppShell(
     server: Server,
     repository: HivemindRepository,
     store: PairingStore,
+    cookieProvider: () -> String?,
     onSessionLost: (String) -> Unit,
     dashboard: @Composable (projectId: String) -> Unit,
     chatPollMillis: Long? = 3000L,
@@ -76,20 +78,42 @@ fun AppShell(
     val studioState by studio.state.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) {
-        try {
-            val loaded = withContext(Dispatchers.IO) {
-                repository.refreshSession()
-                repository.projects()
+        var attempts = 0
+        while (true) {
+            try {
+                val loaded = withContext(Dispatchers.IO) {
+                    repository.refreshSession()
+                    repository.projects()
+                }
+                projects = loaded
+                val chosen = projectId.takeIf { id -> loaded.any { it.id == id } } ?: loaded.firstOrNull()?.id.orEmpty()
+                projectId = chosen
+                if (chosen.isNotEmpty()) store.saveProject(chosen)
+                projectError = null
+                break
+            } catch (e: ApiException) {
+                if (e.status == 401 || e.status == 403) {
+                    // The WebView may still be signing in (manual-IP path / dashboard login):
+                    // wait for its session cookie before treating 401 as a lost session.
+                    if (cookieProvider() == null && attempts < 40) {
+                        attempts++
+                        delay(1500)
+                        continue
+                    }
+                    onSessionLost(StudioController.SESSION_MESSAGE)
+                    break
+                }
+                projectError = "Unable to load projects (${e.code})"
+                break
+            } catch (_: IOException) {
+                if (attempts < 3) {
+                    attempts++
+                    delay(1500)
+                    continue
+                }
+                projectError = "Unable to reach server"
+                break
             }
-            projects = loaded
-            val chosen = projectId.takeIf { id -> loaded.any { it.id == id } } ?: loaded.firstOrNull()?.id.orEmpty()
-            projectId = chosen
-            if (chosen.isNotEmpty()) store.saveProject(chosen)
-        } catch (e: ApiException) {
-            if (e.status == 401 || e.status == 403) onSessionLost(StudioController.SESSION_MESSAGE)
-            else projectError = "Unable to load projects (${e.code})"
-        } catch (_: IOException) {
-            projectError = "Unable to reach server"
         }
     }
 

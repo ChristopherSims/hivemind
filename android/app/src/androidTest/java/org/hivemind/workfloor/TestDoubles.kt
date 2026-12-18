@@ -3,6 +3,7 @@ package org.hivemind.workfloor
 import org.hivemind.workfloor.api.CaptureHealth
 import org.hivemind.workfloor.api.CurrentTask
 import org.hivemind.workfloor.api.HivemindRepository
+import org.hivemind.workfloor.api.ApiException
 import org.hivemind.workfloor.api.Project
 import org.hivemind.workfloor.api.StudioAgent
 import org.hivemind.workfloor.api.StudioSnapshot
@@ -17,8 +18,15 @@ class TestRepository(
     val sent = mutableListOf<Triple<String, String?, String?>>()
     var nextSent: WorkfloorMessage? = null
     var failOnSession: Exception? = null
+    var sessionFailuresRemaining = 0
+    var sessionCalls = 0
 
     override fun refreshSession(): String {
+        sessionCalls++
+        if (sessionFailuresRemaining > 0) {
+            sessionFailuresRemaining--
+            throw ApiException(401, "authentication_required")
+        }
         failOnSession?.let { throw it }
         return "csrf"
     }

@@ -34,6 +34,7 @@ class AppShellTest {
                     server = Server("192.168.1.20"),
                     repository = repo,
                     store = store,
+                    cookieProvider = { null },
                     onSessionLost = {},
                     dashboard = { id -> Text("stub-dashboard:$id") },
                     chatPollMillis = null,
@@ -71,6 +72,7 @@ class AppShellTest {
                     server = Server("192.168.1.20"),
                     repository = repo,
                     store = TestStore(),
+                    cookieProvider = { "hivemind_session=abc" },
                     onSessionLost = { lost = it },
                     dashboard = { Text("stub") },
                     chatPollMillis = null,
@@ -80,5 +82,31 @@ class AppShellTest {
         }
         compose.waitUntil(4000) { lost != null }
         assertEquals(StudioController.SESSION_MESSAGE, lost)
+    }
+
+    @Test fun waitsForDashboardSessionCookieBeforeKickingToConnect() {
+        val repo = TestRepository(projectsList = listOf(Project("p1", "Alpha"))).apply {
+            sessionFailuresRemaining = 1
+        }
+        var lost: String? = null
+        compose.setContent {
+            HivemindTheme {
+                AppShell(
+                    server = Server("192.168.1.20"),
+                    repository = repo,
+                    store = TestStore(),
+                    cookieProvider = { null },
+                    onSessionLost = { lost = it },
+                    dashboard = { Text("stub-dashboard:$it") },
+                    chatPollMillis = null,
+                    studioPollMillis = null,
+                )
+            }
+        }
+        compose.waitUntil(6000) { repo.sessionCalls >= 2 }
+        compose.waitUntil(4000) {
+            compose.onAllNodesWithText("stub-dashboard:p1").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(null, lost)
     }
 }

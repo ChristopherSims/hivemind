@@ -77,10 +77,12 @@ fun HivemindApp(viewModel: AppViewModel, store: PairingStore) {
                     CookieManager.getInstance().getCookie(server.origin)
                 }
             }
+            val cookieProvider: () -> String? = { CookieManager.getInstance().getCookie(server.origin) }
             AppShell(
                 server = server,
                 repository = repository,
                 store = store,
+                cookieProvider = cookieProvider,
                 onSessionLost = { message -> viewModel.showConnect(message) },
                 dashboard = { projectId ->
                     val url = if (projectId.isNotEmpty()) {
