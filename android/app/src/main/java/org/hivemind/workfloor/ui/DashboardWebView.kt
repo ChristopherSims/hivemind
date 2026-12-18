@@ -51,7 +51,7 @@ class DashboardWebView(
     private val prefs: PairingStore,
     private val onSslFailure: (String) -> Unit,
     private val onLoadFailure: () -> Unit,
-    private val onFileChooser: (ValueCallback<Array<Uri>>) -> Unit,
+    private val onFileChooser: (ValueCallback<Array<Uri>>) -> Boolean,
 ) {
     val view: WebView = WebView(context)
 
@@ -108,10 +108,7 @@ class DashboardWebView(
                 view: WebView,
                 result: ValueCallback<Array<Uri>>,
                 params: FileChooserParams,
-            ): Boolean {
-                onFileChooser(result)
-                return true
-            }
+            ): Boolean = onFileChooser(result)
         }
         view.layoutParams = ViewGroup.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -163,7 +160,11 @@ fun DashboardTab(
             onSslFailure = { ssl(it) },
             onLoadFailure = { loadFailure() },
             onFileChooser = { result ->
-                if (picker == null) {
+                if (picker != null) {
+                    // Legacy open() returned false for a duplicate request so WebView drops it;
+                    // never leave an unresolved callback waiting on the WebView side.
+                    false
+                } else {
                     picker = result
                     try {
                         pickerResult.launch(
@@ -171,9 +172,11 @@ fun DashboardTab(
                                 .addCategory(Intent.CATEGORY_OPENABLE)
                                 .setType("*/*"),
                         )
+                        true
                     } catch (_: ActivityNotFoundException) {
                         picker = null
                         result.onReceiveValue(null)
+                        false
                     }
                 }
             },

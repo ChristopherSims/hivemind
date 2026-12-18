@@ -26,7 +26,7 @@ class HivemindApi(
     private val cookieProvider: () -> String?,
 ) : HivemindRepository {
     constructor(server: Server, savedKey: String?, cookieProvider: () -> String?) :
-        this(server.origin, { PinnedTls(server, savedKey).configure(it) }, cookieProvider)
+        this(server.origin, { PinnedTls(server) { savedKey }.configure(it) }, cookieProvider)
 
     companion object {
         /**
@@ -39,7 +39,7 @@ class HivemindApi(
             cookieProvider: () -> String?,
         ): HivemindApi = HivemindApi(
             server.origin,
-            { connection -> PinnedTls(server, savedKeyProvider()).configure(connection) },
+            { connection -> PinnedTls(server, savedKeyProvider).configure(connection) },
             cookieProvider,
         )
     }
@@ -92,9 +92,9 @@ class HivemindApi(
             if (method != "GET") {
                 connection.setRequestProperty("X-CSRF-Token", csrfToken ?: "")
                 connection.setRequestProperty("Content-Type", "application/json")
-                idempotencyKey?.let {
-                    connection.setRequestProperty("Idempotency-Key", if (attempt == 0) it else "$it-$attempt")
-                }
+                // Same key on the CSRF retry: the 403 is rejected before route execution, and a
+                // stable key keeps server-side command dedupe effective if the first attempt applied.
+                idempotencyKey?.let { connection.setRequestProperty("Idempotency-Key", it) }
                 connection.doOutput = true
             }
             try {

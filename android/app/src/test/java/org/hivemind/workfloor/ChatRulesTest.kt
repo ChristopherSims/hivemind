@@ -51,8 +51,13 @@ class ChatRulesTest {
         assertEquals("Nova" to "Echo", chatLineParts(msg("4", 4, kind = "agent_message", from = "ag1", to = "ag2"), nameOf))
     }
 
-    @Test fun chatStampFormatsOrEmpty() {
-        assertEquals("01:02:03", chatStamp("2026-12-18T01:02:03Z"))
+    @Test fun chatStampFormatsInDeviceLocalTimeOrEmpty() {
+        val formatter = java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss")
+        val local = java.time.Instant.parse("2026-12-18T01:02:03Z")
+            .atZone(java.time.ZoneId.systemDefault()).toLocalTime().format(formatter)
+        assertEquals(local, chatStamp("2026-12-18T01:02:03Z"))
+        assertEquals(local, chatStamp("2026-12-18T01:02:03+00:00"))
+        assertEquals(local, chatStamp("2026-12-18T01:02:03.500Z"))
         assertEquals("", chatStamp("garbage"))
         assertEquals("", chatStamp(""))
     }

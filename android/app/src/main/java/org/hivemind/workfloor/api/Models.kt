@@ -35,8 +35,6 @@ data class StudioAgent(
     val runId: String?,
     val runStatus: String?,
     val captureHealth: CaptureHealth?,
-    val runtimeRole: String?,
-    val runtimeName: String?,
     val currentTask: CurrentTask?,
     val taskCount: Int,
     val toolNames: List<String>,
@@ -116,7 +114,6 @@ object JsonParsers {
                 summary = nullableString(it, "summary"),
             )
         }
-        val binding = obj.optJSONObject("runtime_binding")
         val tools = obj.optJSONArray("tools")
         val toolNames = mutableListOf<String>()
         if (tools != null) {
@@ -137,8 +134,6 @@ object JsonParsers {
             runId = nullableString(obj, "run_id"),
             runStatus = nullableString(obj, "run_status"),
             captureHealth = health,
-            runtimeRole = binding?.let { nullableString(it, "role") },
-            runtimeName = binding?.let { nullableString(it, "runtime") ?: nullableString(it, "harness") },
             currentTask = task,
             taskCount = obj.optJSONArray("tasks")?.length() ?: 0,
             toolNames = toolNames,

@@ -34,11 +34,10 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,8 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import org.hivemind.workfloor.api.StudioAgent
 import org.hivemind.workfloor.api.StudioController
 
@@ -71,19 +69,10 @@ fun AgentsTab(
     studio: StudioController,
     onMessage: (StudioAgent) -> Unit,
     modifier: Modifier = Modifier,
-    pollMillis: Long? = StudioController.POLL_MS,
 ) {
     val state by studio.state.collectAsStateWithLifecycle()
     var selected by remember { mutableStateOf<StudioAgent?>(null) }
-    var retryKey by remember { mutableIntStateOf(0) }
-
-    LaunchedEffect(retryKey) {
-        while (isActive) {
-            studio.poll()
-            if (pollMillis == null) break
-            delay(pollMillis)
-        }
-    }
+    val scope = rememberCoroutineScope()
 
     Column(modifier.fillMaxSize().background(HivemindBackground).padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -96,7 +85,7 @@ fun AgentsTab(
             )
             Spacer(Modifier.weight(1f))
             if (state.error != null) {
-                TextButton(onClick = { retryKey++ }) { Text("Retry") }
+                TextButton(onClick = { scope.launch { studio.poll() } }) { Text("Retry") }
             }
         }
         if (state.error != null) {
@@ -244,10 +233,6 @@ private fun AgentCard(agent: StudioAgent, onClick: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 11.sp,
                 )
-            }
-            val runtime = listOfNotNull(agent.runtimeRole, agent.runtimeName).joinToString(" \u00b7 ")
-            if (runtime.isNotEmpty()) {
-                Text(text = runtime, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
             }
             Spacer(Modifier.height(6.dp))
             Text(

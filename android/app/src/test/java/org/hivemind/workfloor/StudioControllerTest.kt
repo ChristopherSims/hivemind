@@ -58,4 +58,15 @@ class StudioControllerTest {
         assertEquals(0, repo.studioCalls)
         assertEquals(0, controller.state.value.agents.size)
     }
+
+    @Test fun resetClearsRosterOnProjectSwitch() = runTest(dispatcher) {
+        val repo = FakeRepository(studio = StudioSnapshot(listOf(fixtureAgent("a1")), 1, 10L))
+        val controller = StudioController(repo, { "p1" }, dispatcher)
+        controller.poll()
+        assertEquals(1, controller.state.value.agents.size)
+        controller.reset()
+        assertEquals(0, controller.state.value.agents.size)
+        assertTrue(!controller.state.value.loaded)
+        assertNull(controller.state.value.error)
+    }
 }

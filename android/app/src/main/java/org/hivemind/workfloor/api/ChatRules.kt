@@ -25,7 +25,7 @@ fun mergeChatHistory(
 
 fun chatStamp(iso: String): String {
     val time = try {
-        OffsetDateTime.parse(iso).toLocalTime()
+        OffsetDateTime.parse(iso).toInstant().atZone(ZoneId.systemDefault()).toLocalTime()
     } catch (_: Exception) {
         try {
             Instant.parse(iso).atZone(ZoneId.systemDefault()).toLocalTime()

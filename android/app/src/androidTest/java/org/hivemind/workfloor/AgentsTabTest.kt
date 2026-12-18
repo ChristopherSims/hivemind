@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import org.hivemind.workfloor.api.CurrentTask
 import org.hivemind.workfloor.api.StudioController
 import org.hivemind.workfloor.api.StudioSnapshot
@@ -31,10 +32,10 @@ class AgentsTabTest {
         )
         val repo = TestRepository(studio = StudioSnapshot(listOf(nova, echo), 1, 0L))
         val controller = StudioController(repo, { "p1" }, Dispatchers.IO)
+        runBlocking { controller.poll() }
         compose.setContent {
-            HivemindTheme { AgentsTab(controller, onMessage = {}, pollMillis = null) }
+            HivemindTheme { AgentsTab(controller, onMessage = {}) }
         }
-        compose.waitUntil(4000) { controller.state.value.loaded }
         compose.waitForIdle()
         compose.onNodeWithText("Nova").assertExists()
         compose.onNodeWithText("Online", substring = true).assertExists()
@@ -56,10 +57,10 @@ class AgentsTabTest {
         )
         val repo = TestRepository(studio = StudioSnapshot(listOf(nova), 1, 0L))
         val controller = StudioController(repo, { "p1" }, Dispatchers.IO)
+        runBlocking { controller.poll() }
         compose.setContent {
-            HivemindTheme { AgentsTab(controller, onMessage = { messaged = it.id }, pollMillis = null) }
+            HivemindTheme { AgentsTab(controller, onMessage = { messaged = it.id }) }
         }
-        compose.waitUntil(4000) { controller.state.value.loaded }
         compose.waitForIdle()
         compose.onNodeWithTag("agent_card_a1").performClick()
         compose.waitUntil(4000) {
@@ -73,10 +74,10 @@ class AgentsTabTest {
     @Test fun showsEmptyStateWithoutAgents() {
         val repo = TestRepository(studio = StudioSnapshot(emptyList(), 0, 0L))
         val controller = StudioController(repo, { "p1" }, Dispatchers.IO)
+        runBlocking { controller.poll() }
         compose.setContent {
-            HivemindTheme { AgentsTab(controller, onMessage = {}, pollMillis = null) }
+            HivemindTheme { AgentsTab(controller, onMessage = {}) }
         }
-        compose.waitUntil(4000) { controller.state.value.loaded }
         compose.waitForIdle()
         compose.onNodeWithText("No agents in this workspace yet.").assertExists()
     }

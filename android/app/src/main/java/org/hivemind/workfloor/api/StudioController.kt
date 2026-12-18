@@ -23,6 +23,11 @@ class StudioController(
     private val _state = MutableStateFlow(StudioUiState())
     val state: StateFlow<StudioUiState> = _state.asStateFlow()
 
+    /** Clears the snapshot so a project switch cannot keep showing or targeting the old roster. */
+    fun reset() {
+        _state.value = StudioUiState()
+    }
+
     suspend fun poll() {
         val project = projectId()
         if (project.isEmpty()) return

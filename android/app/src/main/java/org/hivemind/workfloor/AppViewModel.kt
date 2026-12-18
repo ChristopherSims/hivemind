@@ -21,7 +21,6 @@ import java.security.GeneralSecurityException
 sealed interface AppUiState {
     data class Connect(
         val message: String,
-        val inputError: String? = null,
         val busy: Boolean = false,
     ) : AppUiState
 
@@ -152,7 +151,6 @@ class AppViewModel(
         const val SSL_DEFAULT_MESSAGE = "Server identity check failed. Check the IP and device clock."
         const val KEY_CHANGED_MESSAGE =
             "Server key changed. Connection blocked. Verify the Docker host before resetting app storage."
-        const val SESSION_EXPIRED_MESSAGE = "Session expired. Pair the phone again."
 
         fun factory(store: PairingStore, cookieInstaller: CookieInstaller): ViewModelProvider.Factory =
             viewModelFactory {

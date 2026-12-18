@@ -92,6 +92,7 @@ class HivemindApiTest {
         assertEquals("hivemind_session=abc", post.headers["cookie"])
         assertEquals("tok-1", post.headers["x-csrf-token"])
         assertTrue(post.headers["idempotency-key"].orEmpty().isNotEmpty())
+        assertNull(post.headers["x-hivemind-instance"])
         val sent = JSONObject(post.body)
         assertTrue(sent.isNull("to"))
         assertEquals("hi there", sent.getString("text"))
@@ -117,7 +118,10 @@ class HivemindApiTest {
         val item = api.sendWorkfloorMessage("p1", "ag1", "retry me")
         assertEquals("retry me", item.text)
         assertEquals(2, sessionCalls)
-        assertEquals(2, requests.count { it.method == "POST" })
+        val posts = requests.filter { it.method == "POST" }
+        assertEquals(2, posts.size)
+        assertEquals(posts[0].headers["idempotency-key"], posts[1].headers["idempotency-key"])
+        assertTrue(posts[0].headers["idempotency-key"].orEmpty().isNotEmpty())
     }
 
     @Test fun authFailureMapsToApiException() {

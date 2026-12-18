@@ -68,9 +68,10 @@ class ChatController(
         _state.value = _state.value.copy(sending = true, error = null)
         try {
             val item = withContext(dispatcher) { repository.sendWorkfloorMessage(projectId, _state.value.target, text) }
+            // Do not advance the cursor here: the send may have skipped rows created after the
+            // last poll, and the next poll must still fetch them (mergeChatHistory dedupes by id).
             _state.value = _state.value.copy(
                 items = mergeChatHistory(_state.value.items, listOf(item)),
-                cursor = if (item.seq > (_state.value.cursor ?: 0)) item.seq else _state.value.cursor,
                 sending = false,
             )
             return true

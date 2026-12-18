@@ -1,11 +1,16 @@
 package org.hivemind.workfloor
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import org.hivemind.workfloor.api.ApiException
 import org.hivemind.workfloor.api.Project
 import org.hivemind.workfloor.api.StudioController
@@ -14,6 +19,7 @@ import org.hivemind.workfloor.api.WorkfloorPage
 import org.hivemind.workfloor.ui.AppShell
 import org.hivemind.workfloor.ui.HivemindTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -55,6 +61,11 @@ class AppShellTest {
             compose.onAllNodesWithText("Message the floor").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithText("Message the floor").assertExists()
+        // Studio polling is owned by AppShell: the Chat roster chip exists even though the
+        // Agents tab was never opened.
+        compose.waitUntil(4000) {
+            compose.onAllNodesWithTag("chat_target_a1").fetchSemanticsNodes().isNotEmpty()
+        }
 
         compose.onNodeWithTag("tab_agents").performClick()
         compose.waitUntil(4000) {
@@ -108,5 +119,55 @@ class AppShellTest {
             compose.onAllNodesWithText("stub-dashboard:p1").fetchSemanticsNodes().isNotEmpty()
         }
         assertEquals(null, lost)
+    }
+
+    @Test fun wideWidthUsesNavigationRail() {
+        val repo = TestRepository(projectsList = listOf(Project("p1", "Alpha")))
+        val store = TestStore()
+        compose.setContent {
+            HivemindTheme {
+                Box(Modifier.width(1200.dp)) {
+                    AppShell(
+                        server = Server("192.168.1.20"),
+                        repository = repo,
+                        store = store,
+                        cookieProvider = { null },
+                        onSessionLost = {},
+                        dashboard = { id -> Text("stub-dashboard:$id") },
+                        chatPollMillis = null,
+                        studioPollMillis = null,
+                    )
+                }
+            }
+        }
+        compose.waitUntil(4000) { store.savedProjects.isNotEmpty() }
+        compose.waitForIdle()
+        assertTrue(compose.onAllNodesWithTag("app_rail").fetchSemanticsNodes().isNotEmpty())
+        assertTrue(compose.onAllNodesWithTag("app_bar").fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test fun narrowWidthUsesNavigationBar() {
+        val repo = TestRepository(projectsList = listOf(Project("p1", "Alpha")))
+        val store = TestStore()
+        compose.setContent {
+            HivemindTheme {
+                Box(Modifier.width(400.dp)) {
+                    AppShell(
+                        server = Server("192.168.1.20"),
+                        repository = repo,
+                        store = store,
+                        cookieProvider = { null },
+                        onSessionLost = {},
+                        dashboard = { id -> Text("stub-dashboard:$id") },
+                        chatPollMillis = null,
+                        studioPollMillis = null,
+                    )
+                }
+            }
+        }
+        compose.waitUntil(4000) { store.savedProjects.isNotEmpty() }
+        compose.waitForIdle()
+        assertTrue(compose.onAllNodesWithTag("app_bar").fetchSemanticsNodes().isNotEmpty())
+        assertTrue(compose.onAllNodesWithTag("app_rail").fetchSemanticsNodes().isEmpty())
     }
 }

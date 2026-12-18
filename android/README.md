@@ -2,8 +2,9 @@
 
 [Download the preview APK](hivemind.apk) for Android 11 or newer. The app displays
 the dashboard served by your Docker host in Android System WebView and adds native
-Chat and Agents tabs. Keep WebView updated. The server supplies the UI, projects, Workfloor and chat. No workspace
-or login credential is bundled. You need a live connection.
+Chat and Agents tabs. Keep WebView updated. The server supplies the UI, projects,
+Workfloor and chat. No workspace or login credential is bundled. You need a live
+connection.
 
 ## Start the server
 
@@ -115,7 +116,7 @@ Connected tests need a device or emulator; the development showcase AVD is
 `Hivemind_Tablet_API_37` (2560x1600, 250 dpi, about 12.1 inches, landscape).
 
 Preview 0.1.5 APK SHA-256
-`2ae7f9a5295fdc36a9a7f5e3f92d62c5c353e545ebf31022ab9425b0e2c6116d`.
+`45215553f48c5c2e9d295a6b0d2e3f2a4460276fd1cf0efb75f5162b82946b63`.
 
 Preview 0.1.4 APK SHA-256
 `2e891c7397bbca061b633356a6f369ed53236b0f48eaceaf719ee69df25d7d41`.

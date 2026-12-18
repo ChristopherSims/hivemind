@@ -58,16 +58,14 @@ fun testAgent(
     captureHealth: CaptureHealth? = null,
     summary: String? = null,
     summaryOrigin: String? = null,
-    runtimeRole: String? = null,
-    runtimeName: String? = null,
     taskCount: Int = 0,
     toolNames: List<String> = emptyList(),
     editCount: Int = 0,
 ) = StudioAgent(
     id = id, displayName = displayName, colorToken = colorToken, effectiveRole = effectiveRole,
     zone = null, description = null, status = status, presence = presence, runId = runId,
-    runStatus = runStatus, captureHealth = captureHealth, runtimeRole = runtimeRole,
-    runtimeName = runtimeName, currentTask = currentTask, taskCount = taskCount,
+    runStatus = runStatus, captureHealth = captureHealth,
+    currentTask = currentTask, taskCount = taskCount,
     toolNames = toolNames, currentToolName = null, editCount = editCount,
     recentActivityLabel = null, summary = summary, summaryOrigin = summaryOrigin,
 )

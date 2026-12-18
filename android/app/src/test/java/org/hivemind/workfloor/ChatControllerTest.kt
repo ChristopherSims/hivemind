@@ -67,9 +67,27 @@ class ChatControllerTest {
         val ok = controller.send(" hi\nthere ")
         assertTrue(ok)
         assertEquals(Triple("p1", "ag1", "hi there"), repo.sent.last())
-        assertEquals(5, controller.state.value.cursor)
+        // The cursor stays put on send so the next poll can still fetch rows created
+        // between the last poll and this send (mergeChatHistory dedupes the sent item).
+        assertEquals(1, controller.state.value.cursor)
         assertEquals(listOf("a", "s"), controller.state.value.items.map { it.id })
         assertFalse(controller.state.value.sending)
+    }
+
+    @Test fun pollAfterSendStillFetchesRowsInterleavedBeforeTheSentItem() = runTest(dispatcher) {
+        val repo = FakeRepository(page = WorkfloorPage(listOf(msg("a", 1)), 1))
+        val controller = ChatController(repo, "p1", dispatcher)
+        controller.loadInitial()
+        // Another client's row (seq 2) arrives after our last poll; our send gets seq 5.
+        val sent = WorkfloorMessage("s", 5, "operator", "operator", null, "mine", "2026-12-18T01:02:05Z", false, emptyList())
+        repo.nextSent = sent
+        assertTrue(controller.send("mine"))
+        assertEquals(1, controller.state.value.cursor)
+        repo.page = WorkfloorPage(listOf(msg("b", 2), sent), 5)
+        controller.poll()
+        assertEquals("p1" to 1, repo.messageCalls.last())
+        assertEquals(listOf("a", "b", "s"), controller.state.value.items.map { it.id })
+        assertEquals(5, controller.state.value.cursor)
     }
 
     @Test fun sendRejectsBlankAndMapsErrors() = runTest(dispatcher) {

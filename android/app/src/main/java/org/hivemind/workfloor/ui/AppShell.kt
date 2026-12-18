@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import org.hivemind.workfloor.PairingStore
 import org.hivemind.workfloor.Server
@@ -122,6 +123,19 @@ fun AppShell(
         chatTarget?.let { id ->
             chatController.setTarget(id)
             chatTarget = null
+        }
+    }
+
+    // Studio polling lives here, not in AgentsTab: Chat needs the roster for chips and display
+    // names even when Agents was never opened. A project switch resets the roster first so
+    // stale cross-project targets cannot be offered.
+    LaunchedEffect(projectId) {
+        if (projectId.isEmpty()) return@LaunchedEffect
+        studio.reset()
+        while (isActive) {
+            studio.poll()
+            if (studioPollMillis == null) break
+            delay(studioPollMillis)
         }
     }
 
@@ -237,7 +251,6 @@ fun AppShell(
                                 tab = AppTab.Chat
                             },
                             modifier = Modifier.fillMaxSize(),
-                            pollMillis = studioPollMillis,
                         )
                     }
                 }
