@@ -256,3 +256,12 @@ test("mobile header leaves the page title in the first 200px and cues the tab st
   expect(metrics.snap).toContain("x");
   expect(metrics.mask).not.toBe("none");
 });
+
+test("reviewed look changes are recorded in the docs and changelog", () => {
+  const studio = readFileSync(resolve("../docs/dashboard-live-studio.md"), "utf8");
+  expect(studio).toContain("full-width hatch");
+  expect(studio).toContain("workfloor-chat.css owns");
+  const changelog = readFileSync(resolve("../CHANGELOG.md"), "utf8");
+  expect(changelog).toContain("UI-06");
+  expect(changelog).toContain("type scale");
+});

@@ -116,7 +116,7 @@ Connected tests need a device or emulator; the development showcase AVD is
 `Hivemind_Tablet_API_37` (2560x1600, 250 dpi, about 12.1 inches, landscape).
 
 Preview 0.1.5 APK SHA-256
-`59164cded844ef751568965e67b48db410b8d8e924f4273b5a1198a294632d92`.
+`e1a1b87df25999f4078947f215ba63e6279985397f9270abd0ab5f67cf98928f`.
 
 Preview 0.1.4 APK SHA-256
 `2e891c7397bbca061b633356a6f369ed53236b0f48eaceaf719ee69df25d7d41`.

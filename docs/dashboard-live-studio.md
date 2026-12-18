@@ -276,7 +276,10 @@ remaining states show `IDLE`, an attention reason, `OFFLINE` or `UNKNOWN`. When 
 current `task_id`, the earliest observed row for that task yields a `ON TASK <age>` elapsed
 label (`taskStartAt` / `taskElapsed`); when no such row exists the duration is omitted rather
 than guessed. The newest state-history row still feeds `in state since <age>` in the station's
-accessible aria-label (`stateSince`).
+accessible aria-label (`stateSince`). The indeterminate track is a full-width hatch with no
+fill segment; under `prefers-reduced-motion: reduce` the hatch stays and the sweep is hidden.
+The role label and runtime badge wrap onto a second line when the plate is narrow, so 13-agent
+floors keep full labels; the floor reserves bottom clearance above the console dock.
 
 ### Spawn and despawn sprite animations
 
@@ -323,6 +326,9 @@ search the latest 120 loaded messages by text or participant and filter by menti
 direct messages or agent. Reply selects the sender, or the original destination for an
 operator message. These controls do not change who may read the feed. Clear removes local
 history only. The new count tracks incoming messages while collapsed or filtering.
+
+workfloor-chat.css owns the dock and comms component rules; workfloor.css keeps only the
+Neon variables and container-query overrides.
 
 The recipient selector takes precedence over mentions. Without an explicit recipient,
 the first selected mention is the target, otherwise the message goes to the floor.

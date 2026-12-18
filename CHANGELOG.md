@@ -9,6 +9,24 @@ describes the request/response contract, not this release.
 
 ### Changed
 
+- **Dashboard look cleanup.** Shared type scale tokens (`--text-2xs` to `--text-3xl`) in the theme,
+  shared `.surface-head`, `.chip` and `.count-pill` primitives, literal font sizes swept onto
+  tokens, one page-title scale, and unique tab icons (UI-01, UI-02, UI-04, UI-11). ASCII labels
+  replace non-ASCII glyphs in the shell and Workfloor, the mobile header is compact and the
+  tab strip gains a snap and fade cue, the board post tail is systematic, the task board uses a
+  plain column caption with a mobile scroll cue, and the whiteboard note metadata is darkened
+  and enlarged past AA (UI-10, UI-12, UI-13, UI-14, UI-19).
+- **Workfloor look cleanup.** Hatched full-width indeterminate progress beside
+  `PROGRESS UNKNOWN` (UI-06), AA contrast on comms stamps and placeholders (UI-09), a 9px pixel
+  floor for action keys, filter counts and dock keys (UI-03), wrapping 13-agent nameplates
+  with reserved dock clearance (UI-08), the DEMO chip on demo comms rows only (UI-18), and
+  dock/comms CSS owned by `workfloor-chat.css` (UI-20).
+- **Privacy, credentials, context and conflict surfaces.** Privacy and audit screens restyled
+  on the shell tokens; credential, context and thread radii tokenised; the conflict console
+  uses danger and warning tokens (UI-05, UI-07).
+- **Android look cleanup.** Branded connect card around the shared honeycomb mark (UI-15),
+  capped tablet chat bubbles and three taller agent columns (UI-16), and a live status chip in
+  the top bar instead of the raw server origin (UI-17).
 - **Workfloor header shortcut.** Removed Workfloor from the shell tab strip; the header Workfloor
   full-view button now uses an 8-bit pixel honeycomb icon and remains the entry point to
   `/workfloor/{id}`. The `/projects/{id}/workfloor` view route stays for deep links and reloads.
