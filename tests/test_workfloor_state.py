@@ -284,6 +284,22 @@ def test_history_limit_is_respected_and_clamped(world):
     _history(world, "?limit=501", status=422)
 
 
+def test_reap_stale_run_releases_bound_runtime(world):
+    agent = world.agent("Emily")
+    run = world.call("POST", "runs", {
+        "project_id": world.project, "agent_id": agent["id"],
+        "runtime_binding": {"runtime": "hermes", "mode": "interactive", "role": "writer"},
+    })
+    old = time.time() - 5000
+    _mutate_run(world, run["id"], last_seen_at=old)
+    service, admin = _service(world), _admin(world)
+    reaped = ws.reap_stale_runs(service, admin, world.project)
+    assert [item["run_id"] for item in reaped] == [run["id"]]
+    stored = world.call("GET", f"runs/{run['id']}")
+    assert stored["runtime_binding"]["state"] == "released"
+    assert stored["runtime_binding"]["released_at"]
+
+
 def test_reap_stale_runs_cancels_stale_run_expires_lease_and_audits(world):
     nexus = world.agent("Nexus")
     token = world.credential(nexus, coordinator=True)

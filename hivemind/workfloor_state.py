@@ -22,6 +22,7 @@ from fastapi import Depends, Query, Response
 from . import models as m
 from .agent_activity import activity_roster, last_seen_at
 from .agent_studio import ONLINE_WITHIN_SECONDS, STALE_WITHIN_SECONDS
+from .runtime_bindings import release_binding
 from .storage import Problem, now as iso_now, uid
 
 STATES = ("working", "attention", "idle", "offline", "unknown")
@@ -204,6 +205,7 @@ def reap_stale_runs(service, principal, project_id, *, now=None,
             run["control_revision"] = int(run.get("control_revision") or 0) + 1
             run["stale_reaped"] = {"at": stamp, "reason": "stale_heartbeat",
                                    "last_seen_at": last_seen}
+            release_binding(run)
             store.save("run", project_id, row["owner"], run, expected=row["revision"])
             store.db.execute(
                 "INSERT INTO audit VALUES(?,?,?,?,?)",
