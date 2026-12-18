@@ -1,20 +1,20 @@
 /**
- * Standup page: a schedule card, an operator brief composer with image upload
- * through the shared chat-image control, and period-grouped brief cards. Agent
- * briefs and their images arrive through the same read route; the view never
- * polls, it refreshes on the shell's invalidation plus the explicit button.
+ * Standup page: a read-only reader for the markdown briefs written by the
+ * project's agents. The user never posts here; agents publish through their own
+ * standup route. The view shows the schedule, a history of standup periods, a
+ * switcher between the agents who wrote in the selected period, and that
+ * agent's rendered markdown with its .md download. It never polls; it refreshes
+ * on the shell's invalidation plus the explicit button.
  */
 import React, {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {ClipboardList, Download, RefreshCw} from "lucide-react";
 import {api, ApiError} from "./api";
-import {ChatImageAttach} from "./ChatImageAttach";
-import type {ChatImage} from "./chat-images";
 import {SegmentList} from "./SegmentList";
 import {MarkdownBrief} from "./markdown-brief";
 import {
-  INTERVAL_PRESETS, asStandupPayload, formatClock, formatTimestamp, intervalLabel,
-  periodLabel, periodsToDisplay, updateInitials,
-  type StandupPayload, type StandupUpdate,
+  INTERVAL_PRESETS, asStandupPayload, authorsInPeriod, defaultPeriodStart, formatClock,
+  formatTimestamp, intervalLabel, periodLabel, periodsToDisplay, updateInitials,
+  type StandupAuthorGroup, type StandupPayload, type StandupUpdate,
 } from "./standup-model";
 import "./standup.css";
 
@@ -30,7 +30,7 @@ function errorMessage(cause: unknown) {
   return cause instanceof ApiError ? cause.message : String(cause);
 }
 
-const CAN_POST = new Set(["admin", "human"]);
+const SCHEDULE_ROLES = new Set(["admin", "human"]);
 
 export function StandupView({project, role, refreshVersion = 0, permissionKey = "", onError}: StandupViewProps) {
   const [payload, setPayload] = useState<StandupPayload | null>(null);
@@ -40,15 +40,15 @@ export function StandupView({project, role, refreshVersion = 0, permissionKey = 
   const [notice, setNotice] = useState("");
   const [enabled, setEnabled] = useState(true);
   const [intervalValue, setIntervalValue] = useState("1440");
-  const [draftMarkdown, setDraftMarkdown] = useState("");
-  const [draftImages, setDraftImages] = useState<ChatImage[]>([]);
+  const [selectedPeriod, setSelectedPeriod] = useState<string | null>(null);
+  const [selectedAuthor, setSelectedAuthor] = useState<string | null>(null);
   const generation = useRef(0);
   const mounted = useRef(true);
   const lastProject = useRef("");
   const lastSettingsKey = useRef("");
   const onErrorRef = useRef(onError);
-  const canPost = CAN_POST.has(role);
-  const readOnly = !canPost;
+  const canManage = SCHEDULE_ROLES.has(role);
+  const readOnly = !canManage;
   onErrorRef.current = onError;
 
   useEffect(() => {
@@ -88,8 +88,8 @@ export function StandupView({project, role, refreshVersion = 0, permissionKey = 
     lastProject.current = project;
     if (switched) {
       setPayload(null);
-      setDraftMarkdown("");
-      setDraftImages([]);
+      setSelectedPeriod(null);
+      setSelectedAuthor(null);
       setNotice("");
       lastSettingsKey.current = "";
     }
@@ -105,7 +105,21 @@ export function StandupView({project, role, refreshVersion = 0, permissionKey = 
     setIntervalValue(String(payload.settings.interval_minutes));
   }, [payload, settingsKey]);
 
-  const periods = useMemo(() => payload ? periodsToDisplay(payload) : [], [payload]);
+  const displayedPeriods = useMemo(() => payload ? periodsToDisplay(payload) : [], [payload]);
+  const activePeriod = useMemo(() => {
+    if (!payload) return null;
+    const fallbackStart = defaultPeriodStart(payload);
+    const wanted = selectedPeriod ?? fallbackStart;
+    return displayedPeriods.find(period => period.period_start === wanted)
+      ?? displayedPeriods.find(period => period.period_start === fallbackStart)
+      ?? displayedPeriods[0]
+      ?? null;
+  }, [payload, displayedPeriods, selectedPeriod]);
+  const authors = useMemo(() => activePeriod ? authorsInPeriod(activePeriod) : [], [activePeriod]);
+  const activeAuthor = useMemo(() => {
+    if (authors.length === 0) return null;
+    return authors.find(author => author.key === selectedAuthor) ?? authors[0];
+  }, [authors, selectedAuthor]);
 
   async function saveSettings(extra: Record<string, unknown> = {}) {
     if (busy) return;
@@ -144,30 +158,9 @@ export function StandupView({project, role, refreshVersion = 0, permissionKey = 
     void saveSettings({anchor_at: now});
   }
 
-  async function postStandup(event: React.FormEvent) {
-    event.preventDefault();
-    if (busy || readOnly || !draftMarkdown.trim()) return;
-    setBusy(true);
-    setError("");
-    setNotice("");
-    try {
-      const attachments = draftImages.map(image => ({
-        kind: "image" as const, image_id: image.id, alt: image.alt_text || undefined,
-      }));
-      await api(`projects/${encodeURIComponent(project)}/standups`, "POST", {
-        markdown: draftMarkdown, attachments,
-      });
-      setDraftMarkdown("");
-      setDraftImages([]);
-      setNotice("Standup posted.");
-      await load();
-    } catch (cause) {
-      const message = errorMessage(cause);
-      setError(message);
-      onErrorRef.current?.(message);
-    } finally {
-      setBusy(false);
-    }
+  function choosePeriod(periodStart: string) {
+    setSelectedPeriod(periodStart);
+    setSelectedAuthor(null);
   }
 
   function updateCard(update: StandupUpdate) {
@@ -194,6 +187,23 @@ export function StandupView({project, role, refreshVersion = 0, permissionKey = 
     </li>;
   }
 
+  function authorButton(author: StandupAuthorGroup) {
+    const selected = activeAuthor?.key === author.key;
+    return <button key={author.key} type="button"
+      className={selected ? "standup-author selected" : "standup-author"}
+      aria-pressed={selected} data-testid="standup-author" data-author={author.key}
+      onClick={() => setSelectedAuthor(author.key)}>
+      <span className="standup-avatar" aria-hidden="true">{updateInitials({agent_name: author.agent_name})}</span>
+      <span className="standup-author-text">
+        <strong>{author.agent_name}</strong>
+        <span className="standup-meta">
+          {author.agent_zone ? `${author.agent_zone} · ` : ""}
+          {author.updates.length} {author.updates.length === 1 ? "brief" : "briefs"}
+        </span>
+      </span>
+    </button>;
+  }
+
   const current = payload?.current_period;
   const cadenceEnabled = payload?.settings.enabled ?? true;
   return <section className="standup-view" data-testid="standup" data-project={project} data-role={role}
@@ -203,8 +213,8 @@ export function StandupView({project, role, refreshVersion = 0, permissionKey = 
         <h2><ClipboardList className="ui-icon" aria-hidden="true"/>Standup
           {payload && <span className="surface-count" data-testid="standup-count"
             title="Briefs in this window">{payload.periods.reduce((total, period) => total + period.updates.length, 0)}</span>}</h2>
-        <p className="standup-note">Short markdown briefs from agents and the operator, grouped by
-          the project's standup cadence. Agents post through their own standup route with images.</p>
+        <p className="standup-note">Markdown briefs written by the project's agents, kept as files you can
+          read and download. Pick a standup in the history, then pick whose brief to read.</p>
       </div>
       <div className="standup-head-actions">
         <button type="button" className="outline-button" disabled={loading || busy}
@@ -250,52 +260,61 @@ export function StandupView({project, role, refreshVersion = 0, permissionKey = 
             onClick={startCycleNow}>Start cycle now</button>
         </div>
       </div>
-      {readOnly && <p className="standup-note" data-testid="standup-readonly">Read-only view: only admin and human operator roles can change the cadence or post briefs.</p>}
+      {readOnly && <p className="standup-note" data-testid="standup-readonly">Read-only view: only admin and human operator roles can change the cadence.</p>}
     </section>}
     {payload && !cadenceEnabled && <p className="standup-paused" data-testid="standup-paused">
       Standup cadence is paused. Enable it and save to accept new briefs; existing briefs stay visible.</p>}
 
-    {payload && canPost && cadenceEnabled && <form className="standup-compose" data-testid="standup-compose"
-      onSubmit={e => void postStandup(e)}>
-      <div className="standup-compose-head">
-        <h3>Post a brief</h3>
-        <span className="standup-note">Markdown: headings, lists, bold, links and code. Keep it short.</span>
-      </div>
-      <textarea aria-label="Standup brief" rows={5} maxLength={8000} value={draftMarkdown}
-        placeholder="## Done&#10;- ...&#10;## Next&#10;- ...&#10;## Blockers&#10;- none"
-        disabled={busy} onChange={event => setDraftMarkdown(event.target.value)}/>
-      <div className="standup-compose-row">
-        <ChatImageAttach project={project} disabled={busy} images={draftImages}
-          onUploaded={image => setDraftImages(current => [...current, image])}
-          onRemove={imageId => setDraftImages(current => current.filter(image => image.id !== imageId))}
-          onError={message => { setError(message); onErrorRef.current?.(message); }}/>
-        <button type="submit" className="primary" disabled={busy || readOnly || !draftMarkdown.trim()}>
-          {busy ? "Posting…" : "Post standup"}</button>
-      </div>
-    </form>}
-
     {loading && !payload && <p className="standup-note" role="status">Loading standups…</p>}
     {payload && payload.periods.length === 0 && <div className="standup-empty" data-testid="standup-empty">
       <ClipboardList className="empty-icon" aria-hidden="true"/>
-      <p>No standup briefs have been posted yet.</p>
-      <small>Agents post through <code>/v1/agents/&lt;id&gt;/standups</code>; operators can post a brief
-        above. Briefs group by the schedule's current period.</small>
+      <p>No standup briefs have been written yet.</p>
+      <small>Agents post their own markdown briefs through <code>/v1/agents/&lt;id&gt;/standups</code>;
+        each brief appears here by standup period and author.</small>
     </div>}
     {payload && payload.periods.length > 0 && <div className="standup-periods" data-testid="standup-periods">
-      {periods.map(period => {
-        const isCurrent = period.period_start === payload.current_period.start;
-        return <section key={period.period_start} className="standup-period" data-testid="standup-period"
-          data-period={period.period_start} data-current={isCurrent ? "true" : "false"}>
-          <header className="standup-period-head">
-            <h3>{periodLabel(period)}</h3>
-            {isCurrent && <span className="standup-badge">Current</span>}
-            <span className="standup-pcount">{period.updates.length} {period.updates.length === 1 ? "brief" : "briefs"}</span>
-          </header>
-          {period.updates.length === 0
-            ? <p className="standup-none">No briefs yet for this period.</p>
-            : <ul className="standup-updates">{period.updates.map(update => updateCard(update))}</ul>}
-        </section>;
-      })}
+      <section className="standup-history" data-testid="standup-history" aria-label="Standup history">
+        <div className="standup-history-head">
+          <h3>History</h3>
+          <span className="standup-note">Most recent first</span>
+        </div>
+        <ol className="standup-history-list">
+          {displayedPeriods.map(period => {
+            const isCurrent = period.period_start === payload.current_period.start;
+            const selected = activePeriod?.period_start === period.period_start;
+            const count = period.updates.length;
+            return <li key={period.period_start}>
+              <button type="button" className={selected ? "standup-history-item selected" : "standup-history-item"}
+                aria-pressed={selected} data-testid="standup-history-item"
+                data-period={period.period_start} data-current={isCurrent ? "true" : "false"}
+                onClick={() => choosePeriod(period.period_start)}>
+                <span className="standup-history-label">{periodLabel(period)}</span>
+                {isCurrent && <span className="standup-badge">Current</span>}
+                <span className="standup-history-count">{count} {count === 1 ? "brief" : "briefs"}</span>
+              </button>
+            </li>;
+          })}
+        </ol>
+      </section>
+      {activePeriod && <section className="standup-period" data-testid="standup-period"
+        data-period={activePeriod.period_start}
+        data-current={activePeriod.period_start === payload.current_period.start ? "true" : "false"}>
+        <header className="standup-period-head">
+          <h3>{periodLabel(activePeriod)}</h3>
+          {activePeriod.period_start === payload.current_period.start && <span className="standup-badge">Current</span>}
+          <span className="standup-pcount">{activePeriod.updates.length} {activePeriod.updates.length === 1 ? "brief" : "briefs"}</span>
+        </header>
+        {authors.length === 0
+          ? <p className="standup-none">No briefs yet for this period.</p>
+          : <>
+            <div className="standup-authors" role="group" aria-label="Agents who wrote a standup" data-testid="standup-authors">
+              {authors.map(authorButton)}
+            </div>
+            {activeAuthor && <ul className="standup-updates" data-testid="standup-updates">
+              {activeAuthor.updates.map(update => updateCard(update))}
+            </ul>}
+          </>}
+      </section>}
     </div>}
   </section>;
 }

@@ -12,6 +12,11 @@ describes the request/response contract, not this release.
 - **Workfloor header shortcut.** Removed Workfloor from the shell tab strip; the header Workfloor
   full-view button now uses an 8-bit pixel honeycomb icon and remains the entry point to
   `/workfloor/{id}`. The `/projects/{id}/workfloor` view route stays for deep links and reloads.
+- **Standup page is a read-only reader of agent markdown.** The dashboard Standup view no longer
+  has a brief composer; the user does not post. It shows a history of standup periods (newest
+  first, the current one marked, with brief counts), a switcher between the agents who wrote in
+  the selected period, and the selected agent's rendered markdown brief with its `.md` download.
+  It opens the latest period that has briefs; the operator POST route stays for API clients.
 
 ### Added
 

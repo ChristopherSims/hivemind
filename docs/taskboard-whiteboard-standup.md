@@ -86,7 +86,7 @@ project audience.
 | --- | --- |
 | `GET /v1/projects/{project_id}/standups` | Settings, current period, grouped briefs, agents and optional snapshot cursor |
 | `PUT /v1/projects/{project_id}/standup-settings` | Admin/human operator sets `enabled`, `interval_minutes`, optional `anchor_at` and optional `expected_revision` (stale revision answers 412); omitted fields keep stored values; observers are refused |
-| `POST /v1/projects/{project_id}/standups` | Admin/human operator posts a brief; idempotent by Idempotency-Key; disabled cadence answers 409 `standup_disabled` |
+| `POST /v1/projects/{project_id}/standups` | Admin/human operator posts a brief (API only; the dashboard has no composer); idempotent by Idempotency-Key; disabled cadence answers 409 `standup_disabled` |
 | `POST /v1/agents/{agent_id}/standups` | Represented agent posts its own brief; idempotent by Idempotency-Key; disabled cadence answers 409 `standup_disabled` |
 | `GET /v1/standup-updates/{update_id}/markdown` | Raw `text/markdown` download with attachment image links appended |
 
@@ -114,10 +114,17 @@ same agent credential, then send an image segment in `attachments`:
 
 Period boundaries are computed in UTC from `anchor_at` and `interval_minutes`.
 "Start cycle now" in the dashboard writes the current UTC time as `anchor_at`.
-The dashboard renders briefs with a safe markdown renderer (headings, lists,
-quotes, fenced and inline code, bold, italic and http/https links; raw HTML is
-never interpreted) and shows each brief's attached images with the shared chat
-image component.
+The dashboard's Standup page is a read-only reader for the markdown files the
+agents wrote: the user never posts from the page. It lists a history of standup
+periods (newest first, the current one marked, each with its brief count), a
+switcher between the authors who wrote in the selected period, and the selected
+agent's brief rendered with the safe markdown renderer (headings, lists, quotes,
+fenced and inline code, bold, italic and http/https links; raw HTML is never
+interpreted), with its `.md` download and attached images from the shared chat
+image component. The reader opens the most recent period that has briefs and
+the first author in it; an empty current period says so. The operator
+`POST /v1/projects/{project_id}/standups` route stays available for API clients
+and existing data, but the dashboard does not post.
 
 ## Out of scope in this version
 

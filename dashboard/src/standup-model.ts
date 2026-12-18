@@ -109,6 +109,45 @@ export function updateInitials(update: Pick<StandupUpdate, "agent_name">): strin
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
+export type StandupAuthorGroup = {
+  key: string;
+  agent_id: string | null;
+  agent_name: string;
+  agent_zone?: string | null;
+  updates: StandupUpdate[];
+};
+
+export function authorKey(update: Pick<StandupUpdate, "agent_id">): string {
+  return update.agent_id ?? "operator";
+}
+
+/** Group one period's briefs by author, sorted by name, keeping each author's order. */
+export function authorsInPeriod(period: StandupPeriod): StandupAuthorGroup[] {
+  const groups = new Map<string, StandupAuthorGroup>();
+  for (const update of period.updates) {
+    const key = authorKey(update);
+    const existing = groups.get(key);
+    if (existing) {
+      existing.updates.push(update);
+    } else {
+      groups.set(key, {
+        key, agent_id: update.agent_id, agent_name: update.agent_name,
+        agent_zone: update.agent_zone ?? null, updates: [update],
+      });
+    }
+  }
+  return [...groups.values()].sort((a, b) =>
+    a.agent_name.localeCompare(b.agent_name) || a.key.localeCompare(b.key));
+}
+
+/** Most recent period that has briefs, else the current period. */
+export function defaultPeriodStart(payload: StandupPayload): string {
+  const displayed = periodsToDisplay(payload);
+  const withBriefs = displayed.find(period => period.updates.length > 0);
+  const current = displayed.find(period => period.period_start === payload.current_period.start);
+  return (withBriefs ?? current)?.period_start ?? payload.current_period.start;
+}
+
 export function asStandupPayload(data: unknown): StandupPayload | null {
   if (!data || typeof data !== "object") return null;
   const record = data as Record<string, unknown>;

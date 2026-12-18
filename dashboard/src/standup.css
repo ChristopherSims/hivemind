@@ -1,4 +1,4 @@
-/* Built-in standup page: schedule, composer, period-grouped markdown briefs. */
+/* Built-in standup page: schedule, history selector, agent switcher and markdown briefs. */
 .standup-view { display: flex; flex-direction: column; gap: 14px; flex: 1 1 auto;
   min-height: 0; min-width: 0; overflow-x: hidden; overflow-y: auto;
   padding: 24px 32px 40px; max-width: 1180px; }
@@ -20,11 +20,11 @@
   font-size: 12px; }
 .standup-truncated { font-size: 11px; color: var(--warning); }
 
-.standup-settings, .standup-compose { display: flex; flex-direction: column; gap: 10px;
+.standup-settings { display: flex; flex-direction: column; gap: 10px;
   padding: 14px 16px; border: 1px solid var(--hairline); border-radius: var(--radius-tile);
   background: var(--surface); background-image: var(--grad-panel); box-shadow: var(--shadow-card); }
 .standup-settings-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; }
-.standup-settings h3, .standup-compose h3 { margin: 0; font-size: 13px; font-weight: 600; }
+.standup-settings h3 { margin: 0; font-size: 13px; font-weight: 600; }
 .standup-current { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .standup-settings-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
 .standup-toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--text); }
@@ -43,12 +43,32 @@
 .standup-settings-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
 .standup-settings-actions .primary { padding: 6px 11px; font-size: 11px; }
 
-.standup-compose-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; }
-.standup-compose textarea { width: 100%; min-height: 96px; resize: vertical; font-size: 12px;
-  line-height: 1.5; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-.standup-compose-row { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px; }
-.standup-compose-row .primary { padding: 8px 14px; font-size: 12px; flex-shrink: 0; }
-.standup-compose-row button:disabled { opacity: 0.5; cursor: default; }
+.standup-history { display: flex; flex-direction: column; gap: 8px; }
+.standup-history-head { display: flex; align-items: baseline; gap: 10px; }
+.standup-history-head h3 { margin: 0; font-size: 12px; font-weight: 600; color: var(--text); }
+.standup-history-head .standup-note { margin: 0; }
+.standup-history-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.standup-history-list li { min-width: 0; max-width: 100%; }
+.standup-history-item { display: inline-flex; align-items: center; gap: 6px; max-width: 100%;
+  padding: 6px 10px; border: 1px solid var(--hairline); border-radius: 999px;
+  background: color-mix(in srgb, var(--raised) 30%, var(--surface)); color: var(--muted);
+  font-size: 11px; cursor: pointer; }
+.standup-history-item:hover { border-color: var(--border-strong); color: var(--text); }
+.standup-history-item.selected { border-color: var(--accent-border); color: var(--accent-text);
+  background: var(--accent-surface); }
+.standup-history-label { font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; }
+.standup-history-count { font-size: 10px; opacity: 0.85; white-space: nowrap; }
+
+.standup-authors { display: flex; flex-wrap: wrap; gap: 8px; }
+.standup-author { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 6px 10px;
+  border: 1px solid var(--hairline); border-radius: var(--radius-control);
+  background: var(--surface); color: var(--text); text-align: left; cursor: pointer; }
+.standup-author:hover { border-color: var(--border-strong); }
+.standup-author.selected { border-color: var(--accent-border); background: var(--accent-surface); }
+.standup-author .standup-avatar { width: 24px; height: 24px; font-size: 9px; }
+.standup-author-text { display: flex; flex-direction: column; gap: 0; min-width: 0; }
+.standup-author-text strong { font-size: 11px; font-weight: 600; overflow-wrap: anywhere; }
 
 .standup-periods { display: flex; flex-direction: column; gap: 14px; }
 .standup-period { display: flex; flex-direction: column; gap: 8px; }

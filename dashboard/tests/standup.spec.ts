@@ -2,7 +2,8 @@ import {test, expect, type Page, type Route} from "@playwright/test";
 import {spawn, type ChildProcess} from "node:child_process";
 import {fileURLToPath} from "node:url";
 import {
-  asStandupPayload, intervalLabel, periodsToDisplay, updateInitials,
+  asStandupPayload, authorKey, authorsInPeriod, defaultPeriodStart, intervalLabel,
+  periodsToDisplay, updateInitials,
   type StandupPayload, type StandupPeriod, type StandupUpdate,
 } from "../src/standup-model";
 
@@ -85,6 +86,34 @@ test.describe("standup contracts", () => {
     expect(asStandupPayload(fixture())).not.toBeNull();
     expect(asStandupPayload({settings: {}, periods: []})).toBeNull();
   });
+
+  test("authors group by author, sorted by name, keeping each author's briefs in order", () => {
+    const period: StandupPeriod = {
+      period_start: CURRENT_START, period_end: CURRENT_END, updates: [
+        update({id: "u2", agent_id: "agent-1", agent_name: "Ada", agent_zone: "Build"}),
+        update({id: "u1", agent_id: "agent-2", agent_name: "Bram", agent_zone: "Review"}),
+        update({id: "u3", agent_id: "agent-1", agent_name: "Ada", agent_zone: "Build"}),
+        update({id: "u0", agent_id: null, agent_name: "Operator", agent_zone: null, author: {kind: "operator"}}),
+      ],
+    };
+    const authors = authorsInPeriod(period);
+    expect(authors.map(author => author.agent_name)).toEqual(["Ada", "Bram", "Operator"]);
+    expect(authors.map(author => author.key)).toEqual(["agent-1", "agent-2", "operator"]);
+    expect(authors[0].updates.map(item => item.id)).toEqual(["u2", "u3"]);
+    expect(authors[2].updates.map(item => item.id)).toEqual(["u0"]);
+    expect(authorKey(update({agent_id: null}))).toBe("operator");
+    expect(authorsInPeriod({period_start: CURRENT_START, period_end: CURRENT_END, updates: []})).toEqual([]);
+  });
+
+  test("default period is the most recent one with briefs, else the current period", () => {
+    expect(defaultPeriodStart(fixture())).toBe(CURRENT_START);
+    const olderOnly = fixture({periods: [{
+      period_start: PREVIOUS_START, period_end: PREVIOUS_END,
+      updates: [update({id: "u0", period_start: PREVIOUS_START, period_end: PREVIOUS_END})],
+    }]});
+    expect(defaultPeriodStart(olderOnly)).toBe(PREVIOUS_START);
+    expect(defaultPeriodStart(fixture({periods: []}))).toBe(CURRENT_START);
+  });
 });
 
 test.describe("standup (isolated harness)", () => {
@@ -100,31 +129,76 @@ test.describe("standup (isolated harness)", () => {
     harness = null;
   });
 
-  test("renders schedule, current period, briefs, markdown and images", async ({page}) => {
-    await stub(page, {payload: fixture()});
+  test("reads agent briefs: history, agent switcher, markdown, images, no composer", async ({page}) => {
+    const api = await stub(page, {payload: fixture()});
     await page.goto(HARNESS);
     await expect(page.getByTestId("standup-settings")).toBeVisible();
     await expect(page.getByTestId("standup-current")).toContainText("Every 15 min");
     await expect(page.getByTestId("standup-current")).toContainText(/current/i);
-    await expect(page.getByTestId("standup-period")).toHaveCount(2);
-    await expect(page.locator('[data-testid="standup-period"][data-current="true"]'))
-      .toHaveAttribute("data-period", CURRENT_START);
-    await expect(page.getByTestId("standup-update")).toHaveCount(3);
-    const card = page.locator('[data-testid="standup-update"][data-update="u2"]');
-    await expect(card).toContainText("Ada");
-    await expect(card.locator(".standup-brief h4")).toHaveText("Done");
-    await expect(card.locator(".standup-brief strong")).toHaveText("Shipped");
-    await expect(card.locator(".standup-brief code")).toHaveText("tests");
-    await expect(card.locator(".chat-image")).toBeVisible();
-    await expect(card.locator(".chat-image figcaption")).toContainText("Screenshot");
-    await expect(card.locator("a.standup-download")).toHaveAttribute("href", "/v1/standup-updates/u2/markdown");
-    await expect(page.locator('[data-testid="standup-update"][data-update="u0"]')).toContainText("Operator");
-    const blocked = page.locator('[data-testid="standup-update"][data-update="u1"]');
-    await expect(blocked.locator("script")).toHaveCount(0);
-    await expect(blocked.locator('a[href^="javascript"]')).toHaveCount(0);
-    await expect(blocked).toContainText("<script>alert(1)</script>");
-    await expect(blocked.locator('a[href="https://example.com"]')).toHaveText("docs");
+    // The user never posts: no composer, no textarea, no post button.
+    await expect(page.getByTestId("standup-compose")).toHaveCount(0);
+    await expect(page.locator("textarea")).toHaveCount(0);
+    await expect(page.getByRole("button", {name: /post/i})).toHaveCount(0);
+
+    // History lists the standup periods, newest first, with the current one marked.
+    await expect(page.getByTestId("standup-history")).toBeVisible();
+    await expect(page.getByTestId("standup-history-item")).toHaveCount(2);
+    const currentItem = page.locator(`[data-testid="standup-history-item"][data-period="${CURRENT_START}"]`);
+    await expect(currentItem).toHaveAttribute("data-current", "true");
+    await expect(currentItem).toContainText("Current");
+    await expect(currentItem).toContainText("2 briefs");
+    const previousItem = page.locator(`[data-testid="standup-history-item"][data-period="${PREVIOUS_START}"]`);
+    await expect(previousItem).toHaveAttribute("data-current", "false");
+    await expect(previousItem).toContainText("1 brief");
+
+    // The active period shows an author switcher; Ada is selected first (sorted by name).
+    await expect(page.locator('[data-testid="standup-period"]')).toHaveAttribute("data-period", CURRENT_START);
+    await expect(page.locator('[data-testid="standup-period"]')).toHaveAttribute("data-current", "true");
+    await expect(page.getByTestId("standup-author")).toHaveCount(2);
+    await expect(page.locator('[data-testid="standup-author"][data-author="agent-1"]')).toContainText("Ada");
+    await expect(page.locator('[data-testid="standup-author"][data-author="agent-2"]')).toContainText("Bram");
+    await expect(page.locator('[data-testid="standup-author"][data-author="agent-1"]')).toHaveAttribute("aria-pressed", "true");
+
+    await expect(page.getByTestId("standup-update")).toHaveCount(1);
+    const adaCard = page.locator('[data-testid="standup-update"][data-update="u2"]');
+    await expect(adaCard).toContainText("Ada");
+    await expect(adaCard.locator(".standup-brief h4")).toHaveText("Done");
+    await expect(adaCard.locator(".standup-brief strong")).toHaveText("Shipped");
+    await expect(adaCard.locator(".standup-brief code")).toHaveText("tests");
+    await expect(adaCard.locator(".chat-image")).toBeVisible();
+    await expect(adaCard.locator(".chat-image figcaption")).toContainText("Screenshot");
+    await expect(adaCard.locator("a.standup-download")).toHaveAttribute("href", "/v1/standup-updates/u2/markdown");
+
+    // Switching author shows that agent's markdown file only, safely rendered.
+    await page.locator('[data-testid="standup-author"][data-author="agent-2"]').click();
+    await expect(page.locator('[data-testid="standup-author"][data-author="agent-2"]')).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator('[data-testid="standup-update"][data-update="u2"]')).toHaveCount(0);
+    const bramCard = page.locator('[data-testid="standup-update"][data-update="u1"]');
+    await expect(bramCard).toBeVisible();
+    await expect(bramCard).toContainText("Bram");
+    await expect(bramCard.locator("script")).toHaveCount(0);
+    await expect(bramCard.locator('a[href^="javascript"]')).toHaveCount(0);
+    await expect(bramCard).toContainText("<script>alert(1)</script>");
+    await expect(bramCard.locator('a[href="https://example.com"]')).toHaveText("docs");
+    await expect(bramCard.locator("a.standup-download")).toHaveAttribute("href", "/v1/standup-updates/u1/markdown");
+
+    // Switching history to an older standup shows that period's author and brief.
+    await previousItem.click();
+    const period = page.locator('[data-testid="standup-period"]');
+    await expect(period).toHaveAttribute("data-period", PREVIOUS_START);
+    await expect(period).toHaveAttribute("data-current", "false");
+    await expect(page.getByTestId("standup-author")).toHaveCount(1);
+    await expect(page.locator('[data-testid="standup-author"][data-author="operator"]')).toContainText("Operator");
+    const oldCard = page.locator('[data-testid="standup-update"][data-update="u0"]');
+    await expect(oldCard).toContainText("Operator");
+    await expect(oldCard).toContainText("Short operator brief");
+
+    // Back to the current standup: the default author is selected again.
+    await currentItem.click();
+    await expect(period).toHaveAttribute("data-period", CURRENT_START);
+    await expect(page.locator('[data-testid="standup-update"][data-update="u2"]')).toBeVisible();
     await expect(page.getByTestId("standup-error")).toHaveCount(0);
+    expect(api.requests.some(request => request.method === "POST")).toBe(false);
   });
 
   test("preset and custom interval save through the settings route", async ({page}) => {
@@ -169,91 +243,81 @@ test.describe("standup (isolated harness)", () => {
     expect(body.expected_revision).toBe(1);
   });
 
-  test("operator posts a markdown brief and the current period updates", async ({page}) => {
-    const api = await stub(page, {payload: fixture()});
-    await page.goto(HARNESS);
-    await page.getByLabel("Standup brief").fill("## Update\n\nShipped **taskboard**");
-    await page.getByRole("button", {name: "Post standup"}).click();
-    await expect(page.getByTestId("standup-notice")).toContainText("Standup posted");
-    const post = api.requests.find(request => request.method === "POST"
-      && request.path.endsWith("/standups"));
-    expect(post?.body).toEqual({
-      markdown: "## Update\n\nShipped **taskboard**", attachments: [],
-    });
-    await expect(page.getByLabel("Standup brief")).toHaveValue("");
-    const created = api.payload.periods.find(period => period.period_start === CURRENT_START)!
-      .updates.find(item => item.agent_name === "Operator")!;
-    await expect(page.locator(`[data-testid="standup-update"][data-update="${created.id}"]`))
-      .toContainText("Operator");
-  });
-
-  test("operator can attach an uploaded image to a brief", async ({page}) => {
-    const api = await stub(page, {payload: fixture()});
-    await page.goto(HARNESS);
-    await page.locator('input[type="file"]').setInputFiles({
-      name: "shot.png", mimeType: "image/png", buffer: PNG,
-    });
-    await expect(page.getByTestId("chat-image-pending")).toContainText("shot.png");
-    await page.getByLabel("Standup brief").fill("See attached");
-    await page.getByRole("button", {name: "Post standup"}).click();
-    await expect.poll(() => api.requests.filter(request => request.method === "POST"
-      && request.path.endsWith("/standups")).length).toBe(1);
-    const post = api.requests.find(request => request.method === "POST"
-      && request.path.endsWith("/standups"));
-    expect(post?.body).toEqual({
-      markdown: "See attached",
-      attachments: [{kind: "image", image_id: "chat_image_test", alt: "shot.png"}],
-    });
-  });
-
-  test("agent role hides the composer and disables schedule controls", async ({page}) => {
+  test("no role gets a composer; agent and observer lock the schedule but still read briefs", async ({page}) => {
     await stub(page, {payload: fixture()});
     await page.goto(HARNESS);
-    await expect(page.getByTestId("standup-compose")).toBeVisible();
-    await page.getByTestId("harness-agent-role").click();
     await expect(page.getByTestId("standup-compose")).toHaveCount(0);
-    await expect(page.getByRole("button", {name: "Save schedule"})).toBeDisabled();
-    await expect(page.getByLabel("Interval minutes")).toBeDisabled();
-    await expect(page.getByTestId("standup-readonly")).toContainText("only admin and human operator roles");
+    await expect(page.locator("textarea")).toHaveCount(0);
+    for (const testId of ["harness-agent-role", "harness-observer-role"]) {
+      await page.getByTestId(testId).click();
+      await expect(page.getByTestId("standup-readonly")).toBeVisible();
+      await expect(page.getByTestId("standup-compose")).toHaveCount(0);
+      await expect(page.locator("textarea")).toHaveCount(0);
+      await expect(page.getByRole("button", {name: "Save schedule"})).toBeDisabled();
+      await expect(page.getByRole("button", {name: "Start cycle now"})).toBeDisabled();
+      await expect(page.getByLabel("Interval minutes")).toBeDisabled();
+      await expect(page.getByTestId("standup-author")).toHaveCount(2);
+      await expect(page.getByTestId("standup-update")).toHaveCount(1);
+    }
+    await expect(page.getByTestId("standup-readonly")).toContainText("only admin and human operator roles can change the cadence");
   });
 
-  test("observer role is read-only and keeps the brief feed visible", async ({page}) => {
-    await stub(page, {payload: fixture()});
-    await page.goto(HARNESS);
-    await page.getByTestId("harness-observer-role").click();
-    await expect(page.getByTestId("standup-compose")).toHaveCount(0);
-    await expect(page.getByTestId("standup-readonly")).toContainText("Read-only view");
-    await expect(page.getByRole("button", {name: "Save schedule"})).toBeDisabled();
-    await expect(page.getByRole("button", {name: "Start cycle now"})).toBeDisabled();
-    await expect(page.getByTestId("standup-update")).toHaveCount(3);
-  });
-
-  test("paused cadence hides the composer and explains that existing briefs stay visible", async ({page}) => {
+  test("paused cadence keeps the standup history and briefs readable", async ({page}) => {
     const payload = fixture();
     payload.settings.enabled = false;
     const api = await stub(page, {payload});
     await page.goto(HARNESS);
     await expect(page.getByTestId("standup-paused")).toContainText("Standup cadence is paused");
     await expect(page.getByTestId("standup-compose")).toHaveCount(0);
-    await expect(page.getByTestId("standup-update")).toHaveCount(3);
+    await expect(page.getByTestId("standup-history-item")).toHaveCount(2);
+    await expect(page.getByTestId("standup-author")).toHaveCount(2);
+    await expect(page.getByTestId("standup-update")).toHaveCount(1);
     expect(api.requests.some(request => request.method === "POST")).toBe(false);
+  });
+
+  test("opens the latest standup with briefs when the current period is empty", async ({page}) => {
+    const payload = fixture({periods: [{
+      period_start: PREVIOUS_START, period_end: PREVIOUS_END, updates: [
+        update({id: "u0", period_start: PREVIOUS_START, period_end: PREVIOUS_END}),
+      ],
+    }]});
+    await stub(page, {payload});
+    await page.goto(HARNESS);
+    await expect(page.getByTestId("standup-history-item")).toHaveCount(2);
+    const currentItem = page.locator(`[data-testid="standup-history-item"][data-period="${CURRENT_START}"]`);
+    await expect(currentItem).toHaveAttribute("data-current", "true");
+    await expect(currentItem).toContainText("0 briefs");
+    // The reader defaults to the most recent period that actually has briefs.
+    await expect(page.locator('[data-testid="standup-period"]')).toHaveAttribute("data-period", PREVIOUS_START);
+    await expect(page.locator('[data-testid="standup-update"][data-update="u0"]')).toBeVisible();
+
+    // Selecting the empty current period is honest about having no briefs.
+    await currentItem.click();
+    const period = page.locator('[data-testid="standup-period"]');
+    await expect(period).toHaveAttribute("data-period", CURRENT_START);
+    await expect(period).toContainText("No briefs yet for this period.");
+    await expect(page.getByTestId("standup-author")).toHaveCount(0);
   });
 
   test("empty standup state is explicit and failed reads clear stale briefs", async ({page}) => {
     await stub(page, {payload: fixture({periods: []})});
     await page.goto(HARNESS);
-    await expect(page.getByTestId("standup-empty")).toContainText("No standup briefs have been posted yet");
+    await expect(page.getByTestId("standup-empty")).toContainText("No standup briefs have been written yet");
+    await expect(page.getByTestId("standup-history")).toHaveCount(0);
+    await expect(page.getByTestId("standup-compose")).toHaveCount(0);
     await expect(page.getByTestId("standup-error")).toHaveCount(0);
 
     const state: StubState = {payload: fixture()};
     await page.unroute("**/v1/**");
     await page.goto(HARNESS);
     await stub(page, state);
-    await expect(page.getByTestId("standup-update")).toHaveCount(3);
+    await expect(page.getByTestId("standup-update")).toHaveCount(1);
+    await expect(page.getByTestId("standup-history-item")).toHaveCount(2);
     state.fail = true;
     await page.getByTestId("harness-refresh").click();
     await expect(page.getByTestId("standup-error")).toContainText("boom");
     await expect(page.getByTestId("standup-update")).toHaveCount(0);
+    await expect(page.getByTestId("standup-history")).toHaveCount(0);
   });
 
   test("fits phone and desktop widths without horizontal page overflow", async ({page}) => {
@@ -262,7 +326,9 @@ test.describe("standup (isolated harness)", () => {
       await page.unroute("**/v1/**");
       await stub(page, {payload: fixture()});
       await page.goto(HARNESS);
-      await expect(page.getByTestId("standup-update")).toHaveCount(3);
+      await expect(page.getByTestId("standup-history-item")).toHaveCount(2);
+      await expect(page.getByTestId("standup-author")).toHaveCount(2);
+      await expect(page.getByTestId("standup-update")).toHaveCount(1);
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
         .toBeLessThanOrEqual(0);
     }
@@ -305,32 +371,6 @@ async function stub(page: Page, state: StubState): Promise<Stubbed> {
         project_id: "proj-1", settings, current_period: state.payload.current_period,
         next_period_at: state.payload.current_period.next_period_at,
       });
-    }
-    if (request.method() === "POST" && /^projects\/[^/]+\/standups$/.test(path)) {
-      if (!state.payload.settings.enabled) return fail(route, 409, "standup disabled");
-      const payload = body as Record<string, unknown>;
-      const markdown = String(payload.markdown ?? "");
-      const created = update({
-        id: `new-${state.payload.periods.reduce((total, period) => total + period.updates.length, 0) + 1}`,
-        agent_id: null, agent_name: "Operator", agent_zone: null, author: {kind: "operator"},
-        period_start: state.payload.current_period.start,
-        period_end: state.payload.current_period.end,
-        markdown, attachments: (payload.attachments as StandupUpdate["attachments"]) ?? [],
-        word_count: markdown.split(/\s+/).filter(Boolean).length,
-        created_at: "2026-12-17T10:25:00Z", revision: 1,
-      });
-      let period = state.payload.periods.find(item => item.period_start === CURRENT_START);
-      if (!period) {
-        period = {period_start: CURRENT_START, period_end: CURRENT_END, updates: []};
-        state.payload.periods.unshift(period);
-      }
-      period.updates.unshift(created);
-      return ok(route, created);
-    }
-    if (request.method() === "POST" && path === "chat-images") {
-      return ok(route, {id: "chat_image_test", project_id: "proj-1", media_type: "image/png",
-        width: 1, height: 1, size_bytes: PNG.length, sha256: "0".repeat(64),
-        alt_text: "shot.png", attached_to: null, revision: 1});
     }
     if (request.method() === "GET" && /^chat-images\//.test(path)) {
       return route.fulfill({status: 200, contentType: "image/png", body: PNG});
