@@ -3,14 +3,19 @@ package org.hivemind.workfloor.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -20,6 +25,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -31,6 +37,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -83,6 +90,7 @@ fun AppShell(
     var projectError by remember { mutableStateOf<String?>(null) }
     var chatTarget by rememberSaveable { mutableStateOf<String?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
+    var originOpen by remember { mutableStateOf(false) }
 
     val studio = remember(repository) { StudioController(repository, { projectId }, Dispatchers.IO) }
     val studioState by studio.state.collectAsStateWithLifecycle()
@@ -194,12 +202,42 @@ fun AppShell(
                         }
                     },
                     actions = {
-                        Text(
-                            text = server.origin,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 11.sp,
-                            modifier = Modifier.padding(end = 12.dp),
-                        )
+                        val host = server.origin.removePrefix("https://")
+                            .removePrefix("http://").substringBefore("/").substringBefore(":")
+                        Box {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                modifier = Modifier.padding(end = 8.dp)
+                                    .clickable { originOpen = true }
+                                    .testTag("server_status"),
+                            ) {
+                                Row(
+                                    Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Box(Modifier.size(7.dp).background(HivemindCyan, CircleShape))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Live", color = HivemindOnBackground, fontSize = 12.sp)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        host,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontSize = 12.sp,
+                                    )
+                                }
+                            }
+                            DropdownMenu(
+                                expanded = originOpen,
+                                onDismissRequest = { originOpen = false },
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text(server.origin) },
+                                    onClick = { originOpen = false },
+                                    modifier = Modifier.testTag("server_origin"),
+                                )
+                            }
+                        }
                     },
                 )
             },

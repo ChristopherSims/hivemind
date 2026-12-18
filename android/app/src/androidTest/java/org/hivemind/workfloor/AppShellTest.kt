@@ -74,6 +74,39 @@ class AppShellTest {
         compose.onNodeWithText("Nova").assertExists()
     }
 
+    @Test fun topBarShowsAStatusChipAndHidesTheRawOrigin() {
+        val repo = TestRepository(
+            projectsList = listOf(Project("p1", "Alpha")),
+            page = WorkfloorPage(emptyList(), null),
+            studio = StudioSnapshot(listOf(testAgent("a1", "Nova")), 1, 0L),
+        )
+        val store = TestStore()
+        val origin = Server("192.168.1.20").origin
+        compose.setContent {
+            HivemindTheme {
+                AppShell(
+                    server = Server("192.168.1.20"),
+                    repository = repo,
+                    store = store,
+                    cookieProvider = { null },
+                    onSessionLost = {},
+                    dashboard = { id -> Text("stub-dashboard:$id") },
+                    chatPollMillis = null,
+                    studioPollMillis = null,
+                )
+            }
+        }
+        compose.waitUntil(4000) { store.savedProjects.isNotEmpty() }
+        compose.waitForIdle()
+        compose.onNodeWithTag("server_status").assertExists()
+        compose.onNodeWithText("Live").assertExists()
+        assertTrue(
+            compose.onAllNodesWithText(origin).fetchSemanticsNodes().isEmpty(),
+        )
+        compose.onNodeWithTag("server_status").performClick()
+        compose.onNodeWithText(origin).assertExists()
+    }
+
     @Test fun sessionLossCallsOnSessionLost() {
         val repo = TestRepository().apply { failOnSession = ApiException(401, "authentication_required") }
         var lost: String? = null
