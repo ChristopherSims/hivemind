@@ -1,0 +1,729 @@
+import {test, expect, type Page, type Route} from "@playwright/test";
+import {spawn, type ChildProcess} from "node:child_process";
+import {fileURLToPath} from "node:url";
+import {
+  asTimersPayload, draftToMinutes, fireStatusLabel, formatInterval, intervalToDraft,
+  lastFireLabel, ownerLabel, relativeFireLabel, targetLabel, timerFromPayloadForEdit,
+  validateTimerDraft,
+  type TimerAgent, type TimerDraft, type TimerFire, type TimerPreset, type TimerRecord,
+  type TimersPayload,
+} from "../src/timers-model";
+
+const DASHBOARD = fileURLToPath(new URL("..", import.meta.url));
+const HARNESS_PORT = 5234;
+const HARNESS = `http://127.0.0.1:${HARNESS_PORT}/tests/harness/timers.html`;
+let harness: ChildProcess | null = null;
+
+const SERVER_TIME = 1_766_000_000;
+
+function iso(epochSeconds: number): string {
+  return new Date(epochSeconds * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
+}
+
+const NEXT_1 = iso(SERVER_TIME + 20 * 60);
+const DEFAULT_INSTRUCTIONS = "Check in with a short status report.";
+
+const PRESETS: TimerPreset[] = [
+  {
+    id: "status-checkin", label: "Status check-in",
+    description: "Ask each agent for a short progress note.",
+    title: "Status check-in", interval_minutes: 60,
+    instructions: "Check in with a short status report:\n\n1. What you finished since the last check-in.\n2. What you are working on now.\n3. Anything blocked or waiting on someone.\n\nKeep it short (under 150 words). Post it as a standup brief with `POST /v1/agents/<your agent id>/standups` using a markdown body, then complete this task with a one-line summary.",
+  },
+  {
+    id: "standup-nudge", label: "Standup nudge",
+    description: "Ask each agent to write its standup brief now.",
+    title: "Write your standup", interval_minutes: 1440,
+    instructions: "Write your standup brief now in markdown with these sections: Done, Next, Blockers. Post it with `POST /v1/agents/<your agent id>/standups` and body `{\"markdown\": \"<your brief>\"}`. Then complete this task with a one-line summary of what you posted.",
+  },
+];
+
+function timer(over: Partial<TimerRecord> = {}): TimerRecord {
+  return {
+    id: "timer_1", project_id: "proj-1", title: "Status check-in",
+    instructions: DEFAULT_INSTRUCTIONS,
+    interval_minutes: 60, anchor_at: iso(SERVER_TIME - 3600), target_mode: "all",
+    agent_ids: [], enabled: true, next_fire_at: NEXT_1,
+    last_fire: {id: "fire_1", fired_at: iso(SERVER_TIME - 300), trigger: "schedule",
+      status: "fired", reason: null, task_count: 2},
+    last_fired_at: iso(SERVER_TIME - 300),
+    owner: {kind: "operator"}, can_manage: true, can_delete: true,
+    created_at: iso(SERVER_TIME - 7200), updated_at: iso(SERVER_TIME - 7200), revision: 1,
+    ...over,
+  };
+}
+
+function fire(over: Partial<TimerFire> = {}): TimerFire {
+  return {
+    id: "fire_1", timer_id: "timer_1", project_id: "proj-1", trigger: "schedule",
+    scheduled_for: iso(SERVER_TIME - 300), fired_at: iso(SERVER_TIME - 300),
+    status: "fired", reason: null, task_count: 2,
+    task_ids: ["task-1", "task-2"],
+    targets: [
+      {task_id: "task-1", agent_id: "agent-1", agent_name: "Ada"},
+      {task_id: "task-2", agent_id: "agent-2", agent_name: "Bram"},
+    ],
+    skipped_agents: [], instructions_sha256: "a".repeat(64),
+    ...over,
+  };
+}
+
+function fixture(over: Partial<TimersPayload> = {}): TimersPayload {
+  return {
+    project_id: "proj-1",
+    timers: [
+      timer(),
+      timer({
+        id: "timer_2", title: "Review nudge", instructions: "Ask Bram for a review note.",
+        interval_minutes: 90, target_mode: "agents", agent_ids: ["agent-2"], enabled: false,
+        next_fire_at: null, last_fire: null, last_fired_at: null, can_delete: false,
+        created_at: iso(SERVER_TIME - 9000), revision: 3,
+      }),
+    ],
+    fires: [fire()],
+    agents: [
+      {id: "agent-1", display_name: "Ada", zone: "Build"},
+      {id: "agent-2", display_name: "Bram", zone: "Review"},
+      {id: "agent-3", display_name: "Cleo", zone: "Build"},
+    ],
+    presets: PRESETS,
+    limits: {timers: 50, fires: 20, targets: 64, instructions: 8000,
+      interval_minutes: {min: 1, max: 43200}},
+    truncated: false, fires_truncated: false,
+    server_time: SERVER_TIME, generated_at: SERVER_TIME,
+    snapshot_cursor: "c".repeat(64),
+    ...over,
+  };
+}
+
+test.describe("timers contracts", () => {
+  test("interval formatting, draft conversion and bounds", () => {
+    expect(formatInterval(1)).toBe("Every 1 min");
+    expect(formatInterval(30)).toBe("Every 30 min");
+    expect(formatInterval(60)).toBe("Every hour");
+    expect(formatInterval(120)).toBe("Every 2 hours");
+    expect(formatInterval(1440)).toBe("Every day");
+    expect(formatInterval(2880)).toBe("Every 2 days");
+    expect(formatInterval(90)).toBe("Every 90 min");
+    expect(intervalToDraft(60)).toEqual({value: 1, unit: "hours"});
+    expect(intervalToDraft(120)).toEqual({value: 2, unit: "hours"});
+    expect(intervalToDraft(1440)).toEqual({value: 24, unit: "hours"});
+    expect(intervalToDraft(90)).toEqual({value: 90, unit: "minutes"});
+    expect(draftToMinutes("30", "minutes")).toBe(30);
+    expect(draftToMinutes("24", "hours")).toBe(1440);
+    expect(draftToMinutes("43200", "minutes")).toBe(43200);
+    expect(draftToMinutes("43201", "minutes")).toBeNull();
+    expect(draftToMinutes("0", "minutes")).toBeNull();
+    expect(draftToMinutes("1.5", "minutes")).toBeNull();
+    expect(draftToMinutes("", "minutes")).toBeNull();
+    expect(draftToMinutes("  ", "hours")).toBeNull();
+    expect(draftToMinutes("721", "hours")).toBeNull();
+    expect(draftToMinutes("-5", "minutes")).toBeNull();
+  });
+
+  test("relative fire labels round up and stay honest about unknown states", () => {
+    const now = SERVER_TIME;
+    expect(relativeFireLabel(iso(now - 30), now)).toBe("due now");
+    expect(relativeFireLabel(iso(now), now)).toBe("due now");
+    expect(relativeFireLabel(iso(now + 30), now)).toBe("in 1 min");
+    expect(relativeFireLabel(iso(now + 20 * 60), now)).toBe("in 20 min");
+    expect(relativeFireLabel(iso(now + 7200), now)).toBe("in 2 h");
+    expect(relativeFireLabel(iso(now + 3 * 86400), now)).toBe("in 3 d");
+    expect(relativeFireLabel(null, now)).toBe("Paused");
+    expect(relativeFireLabel("not-a-date", now)).toBe("unknown");
+    expect(relativeFireLabel(iso(now + 60), Number.NaN)).toBe("unknown");
+  });
+
+  test("target labels resolve live agents, fall back to ids and collapse overflow", () => {
+    const agents = fixture().agents;
+    expect(targetLabel({target_mode: "all", agent_ids: []}, agents)).toBe("All agents");
+    expect(targetLabel({target_mode: "agents", agent_ids: ["agent-1", "agent-3"]}, agents))
+      .toBe("Ada, Cleo");
+    expect(targetLabel({target_mode: "agents", agent_ids: ["agent-1", "agent-9"]}, agents))
+      .toBe("Ada, agent-9");
+    expect(targetLabel({target_mode: "agents", agent_ids: ["agent-1", "agent-2", "agent-3", "agent-9"]}, agents))
+      .toBe("Ada, Bram +2 more");
+    expect(targetLabel({target_mode: "agents", agent_ids: []}, agents)).toBe("No target agents");
+  });
+
+  test("last fire, owner and fire status labels use the contract strings", () => {
+    const clock = new Date(SERVER_TIME * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
+    expect(lastFireLabel(null)).toBe("Never fired");
+    expect(lastFireLabel({id: "f", fired_at: iso(SERVER_TIME), trigger: "schedule", status: "skipped",
+      reason: "no_agents", task_count: 0})).toBe("Last: skipped (no agents)");
+    expect(lastFireLabel({id: "f", fired_at: iso(SERVER_TIME), trigger: "schedule", status: "skipped",
+      reason: "owner_unavailable", task_count: 0})).toBe("Last: skipped (owner unavailable)");
+    expect(lastFireLabel({id: "f", fired_at: iso(SERVER_TIME), trigger: "manual", status: "skipped",
+      reason: "other", task_count: 0})).toBe("Last: skipped");
+    expect(lastFireLabel({id: "f", fired_at: iso(SERVER_TIME), trigger: "schedule", status: "fired",
+      reason: null, task_count: 2})).toBe(`Last: fired 2 tasks at ${clock}`);
+    expect(lastFireLabel({id: "f", fired_at: iso(SERVER_TIME), trigger: "manual", status: "fired",
+      reason: null, task_count: 1})).toBe(`Last: fired 1 task at ${clock} (manual)`);
+    expect(ownerLabel({kind: "operator"})).toBe("Created by operator");
+    expect(ownerLabel({kind: "agent", agent_id: "agent-1", agent_name: "Ada"})).toBe("Created by Ada");
+    expect(ownerLabel({kind: "agent", agent_id: "agent-1", agent_name: null})).toBe("Created by agent-1");
+    expect(fireStatusLabel({status: "fired", reason: null, task_count: 2, trigger: "schedule"}))
+      .toBe("fired · 2 tasks");
+    expect(fireStatusLabel({status: "fired", reason: null, task_count: 1, trigger: "manual"}))
+      .toBe("fired · 1 task");
+    expect(fireStatusLabel({status: "skipped", reason: "no_agents", task_count: 0, trigger: "schedule"}))
+      .toBe("skipped · no agents");
+    expect(fireStatusLabel({status: "skipped", reason: "owner_unavailable", task_count: 0, trigger: "schedule"}))
+      .toBe("skipped · owner unavailable");
+    expect(fireStatusLabel({status: "skipped", reason: null, task_count: 0, trigger: "manual"}))
+      .toBe("skipped · unknown");
+  });
+
+  test("validateTimerDraft trims, converts hours and mirrors the server bounds", () => {
+    const base: TimerDraft = {
+      title: "  Check in  ", instructions: "  Write a note  ", intervalValue: "24",
+      intervalUnit: "hours", targetMode: "all", agentIds: [], enabled: true,
+    };
+    expect(validateTimerDraft(base)).toEqual({
+      ok: true,
+      body: {title: "Check in", instructions: "Write a note", interval_minutes: 1440,
+        target_mode: "all", agent_ids: [], enabled: true},
+    });
+    const selected = validateTimerDraft({
+      title: "Build check-in", instructions: "Post a status.", intervalValue: "30",
+      intervalUnit: "minutes", targetMode: "agents", agentIds: ["agent-1"], enabled: false,
+    });
+    expect(selected).toEqual({
+      ok: true,
+      body: {title: "Build check-in", instructions: "Post a status.", interval_minutes: 30,
+        target_mode: "agents", agent_ids: ["agent-1"], enabled: false},
+    });
+    if (selected.ok) {
+      expect(Object.keys(selected.body).sort()).toEqual([
+        "agent_ids", "enabled", "instructions", "interval_minutes", "target_mode", "title"]);
+    }
+    const rejected = (draft: TimerDraft) => {
+      const result = validateTimerDraft(draft);
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.error.length).toBeGreaterThan(0);
+    };
+    rejected({...base, title: "   "});
+    rejected({...base, title: "x".repeat(201)});
+    rejected({...base, instructions: "   "});
+    rejected({...base, instructions: "x".repeat(8001)});
+    rejected({...base, intervalValue: "0", intervalUnit: "minutes"});
+    rejected({...base, intervalValue: "721", intervalUnit: "hours"});
+    rejected({...base, intervalValue: "1.5", intervalUnit: "minutes"});
+    rejected({...base, targetMode: "agents", agentIds: []});
+  });
+
+  test("asTimersPayload accepts the server shape and rejects malformed payloads", () => {
+    expect(asTimersPayload(fixture())).not.toBeNull();
+    expect(asTimersPayload(null)).toBeNull();
+    expect(asTimersPayload(undefined)).toBeNull();
+    expect(asTimersPayload([])).toBeNull();
+    expect(asTimersPayload("nope")).toBeNull();
+    const {timers: _timers, ...withoutTimers} = fixture();
+    expect(asTimersPayload(withoutTimers)).toBeNull();
+    expect(asTimersPayload({...fixture(), fires: null})).toBeNull();
+    expect(asTimersPayload({...fixture(), agents: {}})).toBeNull();
+    expect(asTimersPayload({...fixture(), presets: undefined})).toBeNull();
+    expect(asTimersPayload({...fixture(), limits: null})).toBeNull();
+    expect(asTimersPayload({...fixture(), limits: []})).toBeNull();
+    expect(asTimersPayload({...fixture(), server_time: "1766000000"})).toBeNull();
+    expect(asTimersPayload({...fixture(), generated_at: Number.NaN})).toBeNull();
+  });
+
+  test("timerFromPayloadForEdit round-trips minutes and hours drafts", () => {
+    const ninety = timerFromPayloadForEdit(
+      timer({interval_minutes: 90, target_mode: "agents", agent_ids: ["agent-2"], revision: 4}));
+    expect(ninety.id).toBe("timer_1");
+    expect(ninety.revision).toBe(4);
+    expect(ninety.draft).toEqual({
+      title: "Status check-in", instructions: DEFAULT_INSTRUCTIONS, intervalValue: "90",
+      intervalUnit: "minutes", targetMode: "agents", agentIds: ["agent-2"], enabled: true,
+    });
+    const twoHours = timerFromPayloadForEdit(timer({interval_minutes: 120}));
+    expect(twoHours.draft.intervalValue).toBe("2");
+    expect(twoHours.draft.intervalUnit).toBe("hours");
+    expect(twoHours.draft.targetMode).toBe("all");
+    expect(twoHours.draft.agentIds).toEqual([]);
+  });
+});
+
+test.describe("timers (isolated harness)", () => {
+  test.beforeAll(async () => {
+    harness = spawn(process.execPath,
+      ["node_modules/vite/bin/vite.js", "--port", String(HARNESS_PORT), "--strictPort",
+        "--host", "127.0.0.1"], {cwd: DASHBOARD, stdio: "ignore"});
+    await waitForHarness();
+  });
+
+  test.afterAll(() => {
+    harness?.kill();
+    harness = null;
+  });
+
+  test("reads timers: header, cards, owner, schedule, next fire, last fire and recent fires", async ({page}) => {
+    const api = await stub(page, {payload: fixture()});
+    await page.goto(HARNESS);
+    await expect(page.getByTestId("timers")).toBeVisible();
+    await expect(page.getByRole("heading", {name: /Timers/})).toBeVisible();
+    await expect(page.getByTestId("timers-count")).toHaveText("2");
+    await expect(page.getByTestId("timers")).toContainText("Tasks stay queued until that agent's worker polls for them.");
+    await expect(page.getByTestId("timer-card")).toHaveCount(2);
+
+    const first = page.locator('[data-testid="timer-card"][data-timer="timer_1"]');
+    await expect(first.locator(".timer-card-title")).toHaveText("Status check-in");
+    await expect(first.locator(".timer-badge")).toHaveText("Active");
+    await expect(first.locator(".timer-card-owner")).toHaveText("Created by operator");
+    await expect(first.locator(".timer-card-schedule")).toHaveText("Every hour · All agents");
+    await expect(first.locator(".timer-card-next")).toHaveText("Next in 20 min");
+    await expect(first.locator(".timer-card-next")).toHaveAttribute("title", NEXT_1);
+    await expect(first.locator(".timer-card-last")).toContainText(/Last: fired 2 tasks at /);
+
+    const second = page.locator('[data-testid="timer-card"][data-timer="timer_2"]');
+    await expect(second.locator(".timer-card-title")).toHaveText("Review nudge");
+    await expect(second.locator(".timer-badge")).toHaveText("Paused");
+    await expect(second.locator(".timer-card-schedule")).toHaveText("Every 90 min · Bram");
+    await expect(second.locator(".timer-card-next")).toHaveText("Paused");
+    await expect(second.locator(".timer-card-last")).toHaveText("Never fired");
+    await expect(page.getByRole("button", {name: "Pause Status check-in"})).toBeVisible();
+    await expect(page.getByRole("button", {name: "Resume Review nudge"})).toBeVisible();
+    await expect(page.getByRole("button", {name: "Delete Review nudge"})).toHaveCount(0);
+
+    await expect(page.getByTestId("timer-fires")).toBeVisible();
+    await expect(page.getByTestId("timer-fire")).toHaveCount(1);
+    const fireRow = page.locator('[data-testid="timer-fire"][data-fire="fire_1"]');
+    await expect(fireRow).toContainText("Status check-in");
+    await expect(fireRow.locator(".timer-fire-trigger")).toHaveText("Schedule");
+    await expect(fireRow.locator(".timer-fire-status")).toContainText("fired · 2 tasks");
+
+    await expect(page.getByTestId("timers-error")).toHaveCount(0);
+    expect(api.requests.every(request => request.method === "GET")).toBe(true);
+  });
+
+  test("preset dropdown fills editable markdown and derived interval", async ({page}) => {
+    const api = await stub(page, {payload: fixture()});
+    await page.goto(HARNESS);
+    await expect(page.getByTestId("timer-card")).toHaveCount(2);
+    const preset = page.getByTestId("timer-preset");
+    await expect(preset.locator("option")).toHaveCount(3);
+    await expect(preset.locator("option").first()).toHaveText("Custom instructions");
+    await preset.selectOption("standup-nudge");
+    await expect(page.getByTestId("timer-title")).toHaveValue("Write your standup");
+    await expect(page.getByTestId("timer-instructions")).toHaveValue(PRESETS[1].instructions);
+    await expect(page.getByTestId("timer-interval-value")).toHaveValue("24");
+    await expect(page.getByTestId("timer-interval-unit")).toHaveValue("hours");
+    await expect(page.getByTestId("timer-preset-description"))
+      .toContainText("Ask each agent to write its standup brief now.");
+
+    // Preset-filled fields stay editable; the preset only fills them once.
+    await page.getByTestId("timer-title").fill("Standup check-in");
+    await expect(page.getByTestId("timer-title")).toHaveValue("Standup check-in");
+    await expect(page.getByTestId("timer-instructions")).toHaveValue(PRESETS[1].instructions);
+    // Switching back to Custom keeps the typed text and hides the preset note.
+    await preset.selectOption("custom");
+    await expect(page.getByTestId("timer-title")).toHaveValue("Standup check-in");
+    await expect(page.getByTestId("timer-preset-description")).toHaveCount(0);
+    expect(api.requests.some(request => request.method !== "GET")).toBe(false);
+  });
+
+  test("creates a timer for selected agents with an idempotency key", async ({page}) => {
+    const api = await stub(page, {payload: fixture()});
+    await page.goto(HARNESS);
+    await expect(page.getByTestId("timer-card")).toHaveCount(2);
+    await page.getByRole("button", {name: "Selected agents"}).click();
+    const ada = page.locator('[data-testid="timer-agent-chip"][data-agent="agent-1"]');
+    await expect(ada).toHaveAttribute("aria-pressed", "false");
+    await ada.click();
+    await expect(ada).toHaveAttribute("aria-pressed", "true");
+
+    await page.getByTestId("timer-title").fill("Build check-in");
+    await page.getByTestId("timer-instructions").fill("Post a short build status.\n\nThen finish.");
+    await page.getByTestId("timer-interval-value").fill("30");
+    await page.getByTestId("timer-interval-unit").selectOption("minutes");
+    await page.getByRole("button", {name: "Save timer"}).click();
+    await expect(page.getByTestId("timers-notice")).toHaveText("Timer saved.");
+    await expect(page.getByTestId("timer-card")).toHaveCount(3);
+
+    const post = api.requests.find(request => request.method === "POST");
+    expect(post?.path).toBe("projects/proj-1/timers");
+    expect(post?.body).toEqual({
+      title: "Build check-in", instructions: "Post a short build status.\n\nThen finish.",
+      interval_minutes: 30, target_mode: "agents", agent_ids: ["agent-1"], enabled: true,
+    });
+    expect((post?.key ?? "").length).toBeGreaterThan(0);
+    // The form resets after a save and the new timer leads the list.
+    await expect(page.getByTestId("timer-title")).toHaveValue("");
+    await expect(page.getByTestId("timer-instructions")).toHaveValue("");
+    await expect(page.getByTestId("timer-preset")).toHaveValue("custom");
+    await expect(page.locator('[data-testid="timer-card"]').first().locator(".timer-card-title"))
+      .toHaveText("Build check-in");
+  });
+
+  test("validation blocks bad drafts without sending a request", async ({page}) => {
+    const api = await stub(page, {payload: fixture()});
+    await page.goto(HARNESS);
+    await page.getByTestId("timer-instructions").fill("Do the thing.");
+    await page.getByRole("button", {name: "Save timer"}).click();
+    await expect(page.getByTestId("timer-form-error")).toContainText("Title must be between 1 and 200");
+
+    await page.getByTestId("timer-title").fill("Check in");
+    await page.getByTestId("timer-instructions").fill("   ");
+    await page.getByRole("button", {name: "Save timer"}).click();
+    await expect(page.getByTestId("timer-form-error")).toContainText("Instructions are required.");
+
+    await page.getByTestId("timer-instructions").fill("Do the thing.");
+    await page.getByRole("button", {name: "Selected agents"}).click();
+    await page.getByRole("button", {name: "Save timer"}).click();
+    await expect(page.getByTestId("timer-form-error")).toContainText("Pick at least one target agent");
+
+    await page.locator('[data-testid="timer-agent-chip"][data-agent="agent-1"]').click();
+    await page.getByTestId("timer-interval-value").fill("721");
+    await page.getByTestId("timer-interval-unit").selectOption("hours");
+    await page.getByRole("button", {name: "Save timer"}).click();
+    await expect(page.getByTestId("timer-form-error"))
+      .toContainText("Interval must be a whole number of minutes between 1 and 43200");
+
+    await page.getByTestId("timer-interval-value").fill("0");
+    await page.getByTestId("timer-interval-unit").selectOption("minutes");
+    await page.getByRole("button", {name: "Save timer"}).click();
+    await expect(page.getByTestId("timer-form-error")).toContainText("Interval must be");
+    expect(api.requests.some(request => request.method !== "GET")).toBe(false);
+  });
+
+  test("edit prefills the form and saves with expected_revision", async ({page}) => {
+    const api = await stub(page, {payload: fixture()});
+    await page.goto(HARNESS);
+    await page.getByRole("button", {name: "Edit Status check-in"}).click();
+    await expect(page.getByTestId("timer-title")).toHaveValue("Status check-in");
+    await expect(page.getByTestId("timer-instructions")).toHaveValue(DEFAULT_INSTRUCTIONS);
+    await expect(page.getByTestId("timer-interval-value")).toHaveValue("1");
+    await expect(page.getByTestId("timer-interval-unit")).toHaveValue("hours");
+    await expect(page.getByRole("button", {name: "Save changes"})).toBeVisible();
+    await expect(page.getByRole("button", {name: "Cancel edit"})).toBeVisible();
+
+    await page.getByTestId("timer-title").fill("Renamed check-in");
+    await page.getByRole("button", {name: "Save changes"}).click();
+    await expect(page.getByTestId("timers-notice")).toHaveText("Timer updated.");
+    const patch = api.requests.find(request => request.method === "PATCH");
+    expect(patch?.path).toBe("timers/timer_1");
+    expect(patch?.body).toEqual({
+      expected_revision: 1, title: "Renamed check-in", instructions: DEFAULT_INSTRUCTIONS,
+      interval_minutes: 60, target_mode: "all", agent_ids: [], enabled: true,
+    });
+    expect((patch?.key ?? "").length).toBeGreaterThan(0);
+    await expect(page.locator('[data-testid="timer-card"][data-timer="timer_1"] .timer-card-title'))
+      .toHaveText("Renamed check-in");
+
+    // Cancel edit clears the form and leaves the list untouched.
+    await page.getByRole("button", {name: "Edit Renamed check-in"}).click();
+    await expect(page.getByTestId("timer-title")).toHaveValue("Renamed check-in");
+    await page.getByRole("button", {name: "Cancel edit"}).click();
+    await expect(page.getByTestId("timer-title")).toHaveValue("");
+    await expect(page.getByTestId("timer-instructions")).toHaveValue("");
+    await expect(page.getByTestId("timer-preset")).toHaveValue("custom");
+    await expect(page.getByRole("button", {name: "Save timer"})).toBeVisible();
+    await expect(page.getByTestId("timer-card")).toHaveCount(2);
+  });
+
+  test("pause and resume PATCH enabled with the current revision", async ({page}) => {
+    const api = await stub(page, {payload: fixture()});
+    await page.goto(HARNESS);
+    await page.getByRole("button", {name: "Pause Status check-in"}).click();
+    await expect(page.getByTestId("timers-notice")).toHaveText("Timer paused.");
+    const firstPatch = api.requests.filter(request => request.method === "PATCH")[0];
+    expect(firstPatch?.path).toBe("timers/timer_1");
+    expect(firstPatch?.body).toEqual({expected_revision: 1, enabled: false});
+    expect((firstPatch?.key ?? "").length).toBeGreaterThan(0);
+
+    const card = page.locator('[data-testid="timer-card"][data-timer="timer_1"]');
+    await expect(card.locator(".timer-badge")).toHaveText("Paused");
+    await expect(card.locator(".timer-card-next")).toHaveText("Paused");
+    await expect(page.getByRole("button", {name: "Resume Status check-in"})).toBeVisible();
+
+    await page.getByRole("button", {name: "Resume Status check-in"}).click();
+    await expect(page.getByTestId("timers-notice")).toHaveText("Timer resumed.");
+    await expect.poll(() => api.requests.filter(request => request.method === "PATCH").length).toBe(2);
+    const secondPatch = api.requests.filter(request => request.method === "PATCH")[1];
+    expect(secondPatch?.body).toEqual({expected_revision: 2, enabled: true});
+    await expect(card.locator(".timer-badge")).toHaveText("Active");
+    await expect(card.locator(".timer-card-next")).toHaveText("Next in 20 min");
+  });
+
+  test("run now fires the timer and reports tasks or a skipped fire", async ({page}) => {
+    const api = await stub(page, {payload: fixture()});
+    await page.goto(HARNESS);
+    api.nextFire = {status: "fired", reason: null, task_count: 2};
+    await page.getByRole("button", {name: "Run now Status check-in"}).click();
+    await expect(page.getByTestId("timers-notice")).toHaveText("Fired: 2 tasks created.");
+    const fireRequest = api.requests.find(request => request.method === "POST");
+    expect(fireRequest?.path).toBe("timers/timer_1:fire");
+    expect(fireRequest?.body).toEqual({});
+    expect((fireRequest?.key ?? "").length).toBeGreaterThan(0);
+    await expect(page.getByTestId("timer-fire")).toHaveCount(2);
+
+    api.nextFire = {status: "skipped", reason: "no_agents", task_count: 0};
+    await page.getByRole("button", {name: "Run now Status check-in"}).click();
+    await expect(page.getByTestId("timers-notice")).toHaveText("Skipped: no active target agents.");
+    await expect.poll(() => api.requests.filter(request => request.method === "POST").length).toBe(2);
+  });
+
+  test("delete respects can_delete and confirms first", async ({page}) => {
+    const api = await stub(page, {payload: fixture()});
+    await page.goto(HARNESS);
+    const paused = page.locator('[data-testid="timer-card"][data-timer="timer_2"]');
+    await expect(paused.locator(".timer-card-title")).toHaveText("Review nudge");
+    await expect(page.getByRole("button", {name: "Delete Review nudge"})).toHaveCount(0);
+    await expect(page.getByRole("button", {name: "Delete Status check-in"})).toBeVisible();
+
+    // Cancelling the confirm dialog sends nothing.
+    page.once("dialog", dialog => { void dialog.dismiss(); });
+    await page.getByRole("button", {name: "Delete Status check-in"}).click();
+    await expect(page.getByTestId("timer-card")).toHaveCount(2);
+    expect(api.requests.some(request => request.method === "DELETE")).toBe(false);
+
+    page.once("dialog", dialog => { void dialog.accept(); });
+    await page.getByRole("button", {name: "Delete Status check-in"}).click();
+    await expect(page.getByTestId("timers-notice")).toHaveText("Timer deleted.");
+    await expect(page.getByTestId("timer-card")).toHaveCount(1);
+    await expect(page.getByTestId("timer-card")).not.toContainText("Status check-in");
+    const remove = api.requests.find(request => request.method === "DELETE");
+    expect(remove?.path).toBe("timers/timer_1");
+    expect(remove?.body).toEqual({expected_revision: 1});
+  });
+
+  test("a 412 conflict reloads the latest state and keeps the draft", async ({page}) => {
+    const api = await stub(page, {payload: fixture()});
+    await page.goto(HARNESS);
+    await page.getByRole("button", {name: "Edit Status check-in"}).click();
+    await page.getByTestId("timer-title").fill("My edit");
+    // Another tab changed the timer before this save landed.
+    api.payload.timers[0].title = "Renamed elsewhere";
+    api.payload.timers[0].revision = 5;
+    api.failNextMutation = 412;
+    const getsBefore = api.requests.filter(request => request.method === "GET").length;
+    await page.getByRole("button", {name: "Save changes"}).click();
+    await expect(page.getByTestId("timers-error")).toContainText("The timer changed elsewhere");
+    await expect.poll(() => api.requests.filter(request => request.method === "GET").length)
+      .toBe(getsBefore + 1);
+    await expect(page.locator('[data-testid="timer-card"][data-timer="timer_1"] .timer-card-title'))
+      .toHaveText("Renamed elsewhere");
+    await expect(page.getByTestId("timer-title")).toHaveValue("My edit");
+
+    // Resubmitting sends the refreshed revision.
+    await page.getByRole("button", {name: "Save changes"}).click();
+    await expect(page.getByTestId("timers-notice")).toHaveText("Timer updated.");
+    const patches = api.requests.filter(request => request.method === "PATCH");
+    expect((patches[0].body as {expected_revision: number}).expected_revision).toBe(1);
+    expect((patches[1].body as {expected_revision: number}).expected_revision).toBe(5);
+  });
+
+  test("observer and agent roles read the list without the form or action buttons", async ({page}) => {
+    const api = await stub(page, {payload: fixture()});
+    await page.goto(HARNESS);
+    await expect(page.getByTestId("timer-form")).toBeVisible();
+
+    await page.getByTestId("harness-observer-role").click();
+    await expect(page.getByTestId("timers")).toHaveAttribute("data-role", "observer");
+    await expect(page.getByTestId("timer-form")).toHaveCount(0);
+    await expect(page.getByTestId("timers-readonly")).toBeVisible();
+    await expect(page.getByTestId("timers-readonly")).toContainText("Read-only view");
+    await expect(page.getByTestId("timer-card")).toHaveCount(2);
+    await expect(page.getByRole("button", {name: /^(Pause|Resume|Run now|Edit|Delete) /})).toHaveCount(0);
+
+    await page.getByTestId("harness-agent-role").click();
+    await expect(page.getByTestId("timers")).toHaveAttribute("data-role", "agent");
+    await expect(page.getByTestId("timer-form")).toHaveCount(0);
+    await expect(page.getByTestId("timers-readonly"))
+      .toContainText("POST /v1/agents/<agent_id>/timers");
+    await expect(page.getByTestId("timer-card")).toHaveCount(2);
+    await expect(page.getByRole("button", {name: /^(Pause|Resume|Run now|Edit|Delete) /})).toHaveCount(0);
+    expect(api.requests.some(request => request.method !== "GET")).toBe(false);
+  });
+
+  test("empty payload is explicit and a failed refresh clears the loaded data", async ({page}) => {
+    await stub(page, {payload: fixture({timers: [], fires: []})});
+    await page.goto(HARNESS);
+    await expect(page.getByTestId("timers-empty")).toContainText("No timers yet.");
+    await expect(page.getByTestId("timers-count")).toHaveText("0");
+    await expect(page.getByTestId("timer-list")).toHaveCount(0);
+    await expect(page.getByTestId("timer-fires")).toHaveCount(0);
+    await expect(page.getByTestId("timers-error")).toHaveCount(0);
+
+    await page.unroute("**/v1/**");
+    const state: StubState = {payload: fixture()};
+    const api = await stub(page, state);
+    await page.goto(HARNESS);
+    await expect(page.getByTestId("timer-card")).toHaveCount(2);
+    await expect(page.getByTestId("timer-fires")).toBeVisible();
+    api.fail = true;
+    await page.getByTestId("harness-refresh").click();
+    await expect(page.getByTestId("timers-error")).toContainText("boom");
+    await expect(page.getByTestId("timer-card")).toHaveCount(0);
+    await expect(page.getByTestId("timer-fires")).toHaveCount(0);
+  });
+
+  test("fits phone and desktop widths with long titles and many agents", async ({page}) => {
+    const longTitle = `${"Long running check-in about migration and release readiness ".repeat(2)}${"A".repeat(50)}`;
+    const extraAgents: TimerAgent[] = Array.from({length: 12}, (_, index) => ({
+      id: `agent-extra-${index + 1}`,
+      display_name: `Agent ${index + 1} Longname-With-A-Hyphenated-Suffix`,
+      zone: "Build",
+    }));
+    const payload = fixture({
+      agents: [...fixture().agents, ...extraAgents],
+      timers: [
+        timer({id: "timer_long", title: longTitle, target_mode: "agents",
+          agent_ids: extraAgents.slice(0, 6).map(agent => agent.id)}),
+        ...fixture().timers,
+      ],
+    });
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({width, height: 900});
+      await page.unroute("**/v1/**");
+      await stub(page, {payload: structuredClone(payload)});
+      await page.goto(HARNESS);
+      await expect(page.getByTestId("timer-card")).toHaveCount(3);
+      await page.getByRole("button", {name: "Selected agents"}).click();
+      await expect(page.getByTestId("timer-agent-chip")).toHaveCount(15);
+      const longCard = page.locator('[data-testid="timer-card"][data-timer="timer_long"]');
+      await expect(longCard).toBeVisible();
+      await expect(longCard.locator(".timer-card-schedule")).toContainText("+4 more");
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
+        .toBeLessThanOrEqual(0);
+    }
+  });
+});
+
+type RequestRecord = {method: string; path: string; body: unknown; key: string | null};
+type StubState = {
+  payload: TimersPayload;
+  requests?: RequestRecord[];
+  fail?: boolean;
+  /** HTTP status for the next non-GET request (used to exercise 412 conflicts). */
+  failNextMutation?: number | null;
+  /** Override the next manual fire's outcome; cleared after one use. */
+  nextFire?: {status: "fired" | "skipped"; reason: string | null; task_count?: number} | null;
+};
+type Stubbed = StubState & {requests: RequestRecord[]};
+
+async function stub(page: Page, state: StubState): Promise<Stubbed> {
+  const self: Stubbed = {...state, requests: state.requests ?? []};
+  await page.route("**/v1/**", async (route: Route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname.replace(/^\/v1\//, "");
+    const method = request.method();
+    let body: unknown = null;
+    try { body = request.postDataJSON(); } catch { body = null; }
+    self.requests.push({method, path, body, key: request.headers()["idempotency-key"] ?? null});
+    if (self.fail) return fail(route, 500, "boom");
+    if (method === "GET" && /^projects\/[^/]+\/timers$/.test(path)) {
+      return ok(route, self.payload);
+    }
+    if (method !== "GET" && self.failNextMutation) {
+      const status = self.failNextMutation;
+      self.failNextMutation = null;
+      return fail(route, status, status === 412 ? "revision conflict" : "failed");
+    }
+    const createMatch = path.match(/^projects\/([^/]+)\/timers$/);
+    if (method === "POST" && createMatch) {
+      const input = body as Record<string, unknown>;
+      const interval = Number(input.interval_minutes ?? 60);
+      const created: TimerRecord = {
+        id: `timer_new_${self.payload.timers.length + 1}`,
+        project_id: decodeURIComponent(createMatch[1]),
+        title: String(input.title ?? ""),
+        instructions: String(input.instructions ?? ""),
+        interval_minutes: interval,
+        anchor_at: iso(self.payload.server_time),
+        target_mode: input.target_mode === "agents" ? "agents" : "all",
+        agent_ids: Array.isArray(input.agent_ids) ? input.agent_ids.map(String) : [],
+        enabled: input.enabled !== false,
+        next_fire_at: iso(self.payload.server_time + interval * 60),
+        last_fire: null, last_fired_at: null, owner: {kind: "operator"},
+        can_manage: true, can_delete: true,
+        created_at: iso(self.payload.server_time), updated_at: null, revision: 1,
+      };
+      self.payload.timers = [created, ...self.payload.timers];
+      return ok(route, created);
+    }
+    const timerMatch = path.match(/^timers\/([^/]+)$/);
+    if (method === "PATCH" && timerMatch) {
+      const id = decodeURIComponent(timerMatch[1]);
+      const found = self.payload.timers.find(item => item.id === id);
+      if (!found) return fail(route, 404, "not found");
+      const input = body as Record<string, unknown>;
+      if (Number(input.expected_revision) !== found.revision) return fail(route, 412, "revision conflict");
+      if (input.title !== undefined) found.title = String(input.title);
+      if (input.instructions !== undefined) found.instructions = String(input.instructions);
+      if (input.interval_minutes !== undefined) found.interval_minutes = Number(input.interval_minutes);
+      if (input.target_mode !== undefined) found.target_mode = input.target_mode === "agents" ? "agents" : "all";
+      if (input.agent_ids !== undefined) {
+        found.agent_ids = Array.isArray(input.agent_ids) ? input.agent_ids.map(String) : [];
+      }
+      if (input.enabled !== undefined) found.enabled = Boolean(input.enabled);
+      found.revision += 1;
+      found.updated_at = iso(self.payload.server_time);
+      return ok(route, {...found, id: found.id});
+    }
+    const fireMatch = path.match(/^timers\/([^/]+):fire$/);
+    if (method === "POST" && fireMatch) {
+      const id = decodeURIComponent(fireMatch[1]);
+      const found = self.payload.timers.find(item => item.id === id);
+      if (!found) return fail(route, 404, "not found");
+      const plan = self.nextFire ?? {status: "fired" as const, reason: null};
+      self.nextFire = null;
+      const fireId = `fire_${self.payload.fires.length + 1}`;
+      let taskCount = plan.task_count;
+      if (taskCount === undefined) {
+        taskCount = plan.status === "skipped" ? 0
+          : found.target_mode === "agents"
+            ? found.agent_ids.filter(agentId => self.payload.agents.some(agent => agent.id === agentId)).length
+            : self.payload.agents.length;
+      }
+      const tasks = Array.from({length: taskCount}, (_, index) => ({id: `task_new_${index + 1}`}));
+      const firedAt = iso(self.payload.server_time);
+      const fireRecord: TimerFire = {
+        id: fireId, timer_id: found.id, project_id: found.project_id, trigger: "manual",
+        scheduled_for: null, fired_at: firedAt, status: plan.status, reason: plan.reason,
+        task_count: taskCount, task_ids: tasks.map(task => task.id), targets: [],
+        skipped_agents: [], instructions_sha256: "b".repeat(64),
+      };
+      self.payload.fires = [fireRecord, ...self.payload.fires];
+      found.last_fire = {id: fireId, fired_at: firedAt, trigger: "manual",
+        status: plan.status, reason: plan.reason, task_count: taskCount};
+      found.last_fired_at = firedAt;
+      found.revision += 1;
+      return ok(route, {id: fireId, timer_id: found.id, timer: found, fire: fireRecord, tasks});
+    }
+    if (method === "DELETE" && timerMatch) {
+      const id = decodeURIComponent(timerMatch[1]);
+      const found = self.payload.timers.find(item => item.id === id);
+      if (!found) return fail(route, 404, "not found");
+      const input = body as Record<string, unknown>;
+      if (Number(input.expected_revision) !== found.revision) return fail(route, 412, "revision conflict");
+      self.payload.timers = self.payload.timers.filter(item => item.id !== id);
+      return ok(route, {id, deleted: true});
+    }
+    return fail(route, 404, "not found");
+  });
+  return self;
+}
+
+async function ok(route: Route, data: unknown) {
+  await route.fulfill({status: 200, contentType: "application/json", body: JSON.stringify({data})});
+}
+
+async function fail(route: Route, status: number, message: string) {
+  await route.fulfill({status, contentType: "application/json",
+    body: JSON.stringify({error: {code: "failed", message, retryable: false}})});
+}
+
+async function waitForHarness() {
+  for (let attempt = 0; attempt < 80; attempt += 1) {
+    try {
+      const response = await fetch(HARNESS);
+      if (response.ok) return;
+    } catch { /* not ready */ }
+    await new Promise(resolve => setTimeout(resolve, 150));
+  }
+  throw new Error("timers harness did not start");
+}
