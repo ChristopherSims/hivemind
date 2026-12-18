@@ -52,8 +52,19 @@
   --radius-pill: 999px;
   --radius-tile: 26px;
 
-  --font-small: 12px;
-  --font-body: 14px;
+  --font-small: var(--text-sm);
+  --font-body: var(--text-base);
+  /* Type scale. The readable floor for informative text is --text-xs (11px); --text-2xs is
+     reserved for documented decorative marks only. */
+  --text-2xs: 10px;
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-md: 13px;
+  --text-base: 14px;
+  --text-lg: 17px;
+  --text-xl: 20px;
+  --text-2xl: 24px;
+  --text-3xl: 28px;
   --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
   --font-weight-body: 400;
   --font-weight-title: 600;

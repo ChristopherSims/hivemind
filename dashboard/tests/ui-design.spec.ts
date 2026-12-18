@@ -155,3 +155,18 @@ for (const width of [390, 1280]) {
     }
   });
 }
+
+test("type scale tokens exist with the documented px values", () => {
+  const css = readFileSync(resolve("src/tokens.css"), "utf8");
+  const expected: Record<string, number> = {
+    "--text-2xs": 10, "--text-xs": 11, "--text-sm": 12, "--text-md": 13,
+    "--text-base": 14, "--text-lg": 17, "--text-xl": 20, "--text-2xl": 24, "--text-3xl": 28,
+  };
+  const found: Record<string, number> = {};
+  for (const name of Object.keys(expected)) {
+    const match = css.match(new RegExp(`${name}:\\s*(\\d+)px;`));
+    expect(match, `missing ${name}`).not.toBeNull();
+    found[name] = Number(match![1]);
+  }
+  expect(found).toEqual(expected);
+});
