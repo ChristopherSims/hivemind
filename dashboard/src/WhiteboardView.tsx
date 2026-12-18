@@ -313,7 +313,7 @@ export function WhiteboardView({project, role, refreshVersion = 0, permissionKey
     <header className="surface-head wb-head">
       <div className="surface-head-text wb-head-text">
         <h2><StickyNote className="ui-icon" aria-hidden="true"/>Whiteboard
-          {board && <span className="surface-count" data-testid="wb-total"
+          {board && <span className="surface-count count-pill" data-testid="wb-total"
             title="Sticky notes in this window">{notes.length}</span>}</h2>
         <p className="surface-head-note wb-note">Drag a sticky note by its grip, or focus one and use the arrow keys
           (Shift moves in larger steps). Text saves when you leave the field.</p>

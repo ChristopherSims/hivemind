@@ -56,13 +56,7 @@
 .handoff-row-main { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px;
   width: 100%; padding: 12px 14px; border: 0; background: none; text-align: left;
   color: inherit; cursor: pointer; }
-.handoff-state { grid-row: span 3; align-self: start; padding: 2px 8px; border-radius: 999px;
-  font-size: var(--text-xs); letter-spacing: 0.04em; text-transform: uppercase;
-  background: var(--surface); border: 1px solid var(--border); white-space: nowrap; }
-.handoff-state[data-state="pending"] { color: var(--warning); border-color: var(--warning); }
-.handoff-state[data-state="accepted"] { color: var(--success); border-color: var(--success); }
-.handoff-state[data-state="rejected"] { color: var(--danger); border-color: var(--danger-border); }
-.handoff-state[data-state="revoked"] { color: var(--muted); }
+.handoff-state { grid-row: span 3; align-self: start; }
 .handoff-route { font-size: var(--text-md); font-weight: 500; color: var(--text); }
 .handoff-arrow { color: var(--muted); font-weight: 400; }
 .handoff-meta { font-size: var(--text-xs); color: var(--muted); font-variant-numeric: tabular-nums; }

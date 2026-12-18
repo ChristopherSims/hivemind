@@ -19,3 +19,18 @@
   .surface-head { flex-direction: column; gap: 10px; }
   .surface-head h1, .surface-head h2 { font-size: var(--text-xl); }
 }
+
+/* Small-state primitives: one chip (state, 11px) and one count pill (quantity, 11px). */
+.chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px;
+  border: 1px solid var(--border); border-radius: var(--radius-pill);
+  background: var(--surface); color: var(--muted);
+  font-size: var(--text-xs); line-height: 1.4; white-space: nowrap; }
+.chip--ok { color: var(--success); background: var(--success-surface); border-color: var(--success-border); }
+.chip--warn { color: var(--warning); background: var(--warning-surface); border-color: var(--warning-border); }
+.chip--danger { color: var(--danger); background: var(--danger-surface); border-color: var(--danger-border); }
+.chip--info { color: var(--info); background: var(--info-surface); border-color: var(--accent-border); }
+.chip--accent { color: var(--accent-text); background: var(--accent-surface); border-color: var(--accent-border); }
+.count-pill { display: inline-flex; align-items: center; justify-content: center;
+  min-width: 20px; padding: 2px 8px; border-radius: var(--radius-pill);
+  background: var(--bg); border: 1px solid var(--border); color: var(--muted);
+  font-size: var(--text-xs); font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }

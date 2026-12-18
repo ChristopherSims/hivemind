@@ -935,7 +935,7 @@ function App() {
             truncated={boards.find(item => item.id === board)?.unread_truncated}
             available={boards.find(item => item.id === board)?.unread_count !== undefined}/></button>
         {(role === "admin" || role === "observer") && <button aria-label="Agent conversations" aria-current={tab === "conversations" ? "page" : undefined} className={tab === "conversations" ? "selected" : ""} onClick={() => selectTab("conversations")}><MessagesSquare className="ui-icon" aria-hidden="true"/>Agent conversations
-          {Boolean(delivery?.unread) && <span className="unread-badge">{delivery?.unread}</span>}</button>}
+          {Boolean(delivery?.unread) && <span className="unread-badge count-pill">{delivery?.unread}</span>}</button>}
         {["admin", "observer", "human"].includes(role) && <button className={tab === "memories" ? "selected" : ""}
           aria-current={tab === "memories" ? "page" : undefined}
           onClick={() => selectTab("memories")}><Brain className="ui-icon" aria-hidden="true"/>Memory review</button>}
@@ -947,7 +947,7 @@ function App() {
         <button className={tab === "studio" ? "selected" : ""} aria-current={tab === "studio" ? "page" : undefined}
           onClick={() => selectTab("studio")}><Radio className="ui-icon" aria-hidden="true"/>Live studio
           {studio.snapshot && studio.snapshot.counts.online_agents > 0 &&
-            <span className="unread-badge">{studio.snapshot.counts.online_agents}</span>}</button>
+            <span className="unread-badge count-pill">{studio.snapshot.counts.online_agents}</span>}</button>
         <button className={tab === "operations" ? "selected" : ""} aria-current={tab === "operations" ? "page" : undefined}
           onClick={() => selectTab("operations")}><Activity className="ui-icon" aria-hidden="true"/>Operations</button>
         <button className={tab === "goals" ? "selected" : ""} aria-current={tab === "goals" ? "page" : undefined}
@@ -1114,7 +1114,7 @@ function App() {
             setMentions([]); setThread(null); setSearchText(""); setSearchDraft(""); setPageDepth(1); setPageCount(1);
           }}>{boards.map(item => <option key={item.id} value={item.id}>{item.title}
             {item.unread_count ? ` (${item.unread_count}${item.unread_truncated ? "+" : ""} unread)` : ""}</option>)}</select></label>}
-          <span className="count">{timelineItems.length} items</span></div></div>
+          <span className="count count-pill">{timelineItems.length} items</span></div></div>
       <form className="timeline-search" onSubmit={event => {
         event.preventDefault(); setPageDepth(1); setPageCount(1); oldest.current = {key: ""}; setSearchText(searchDraft.trim());
         setTimelineReload(value => value + 1);

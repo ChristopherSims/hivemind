@@ -40,6 +40,9 @@ function asBoard(data: unknown): GoalBoard | null {
   return record as unknown as GoalBoard;
 }
 
+const GOAL_TONE: Record<string, string> = {blocked: "chip--warn", failed: "chip--danger",
+  active: "chip--accent", completed: "chip--ok"};
+
 export function GoalBoardView({project, role, refreshVersion = 0, permissionKey = "",
   onError, onOpenAgent, onOpenTask}: GoalBoardViewProps) {
   const [board, setBoard] = useState<GoalBoard | null>(null);
@@ -113,7 +116,7 @@ export function GoalBoardView({project, role, refreshVersion = 0, permissionKey 
     <header className="surface-head goal-head">
       <div className="surface-head-text goal-head-text">
         <h2><Flag className="ui-icon" aria-hidden="true"/>Goals
-          {board && <span className="surface-count" data-testid="goal-total"
+          {board && <span className="surface-count count-pill" data-testid="goal-total"
             title="Goals in this window">{goals.length}</span>}</h2>
         <p className="surface-head-note goal-note">
           Objectives and their derived plan state. Creation happens here; revise, tick,
@@ -166,7 +169,7 @@ export function GoalBoardView({project, role, refreshVersion = 0, permissionKey 
                     data-selected={goal.id === selected ? "true" : "false"}>
                     <button type="button" className="goal-card-main"
                       onClick={() => setSelected(goal.id === selected ? null : goal.id)}>
-                      <span className="goal-state" data-state={goal.state}>
+                      <span className={`goal-state chip ${GOAL_TONE[goal.state] ?? ""}`} data-state={goal.state}>
                         {STATE_LABEL[goal.state]}</span>
                       <span className="goal-title">{goal.title ?? "Untitled goal"}</span>
                       <span className="goal-meta">

@@ -592,6 +592,22 @@ test.describe("timers (isolated harness)", () => {
         .toBeLessThanOrEqual(0);
     }
   });
+
+  test("count and state pills share the chip primitives", async ({page}) => {
+    await stub(page, {payload: fixture()});
+    await page.goto(HARNESS);
+    const count = await page.getByTestId("timers-count").evaluate(el => {
+      const cs = getComputedStyle(el);
+      return {fontSize: cs.fontSize, radius: cs.borderTopLeftRadius,
+        numeric: cs.fontVariantNumeric, minWidth: cs.minWidth};
+    });
+    expect(count).toEqual({fontSize: "11px", radius: "999px", numeric: "tabular-nums", minWidth: "20px"});
+    const chip = await page.locator(".timer-badge").first().evaluate(el => {
+      const cs = getComputedStyle(el);
+      return {fontSize: cs.fontSize, radius: cs.borderTopLeftRadius, padding: cs.padding};
+    });
+    expect(chip).toEqual({fontSize: "11px", radius: "999px", padding: "2px 8px"});
+  });
 });
 
 type RequestRecord = {method: string; path: string; body: unknown; key: string | null};

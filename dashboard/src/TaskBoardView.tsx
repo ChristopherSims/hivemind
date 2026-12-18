@@ -43,6 +43,9 @@ function errorMessage(cause: unknown) {
   return cause instanceof ApiError ? cause.message : String(cause);
 }
 
+const PRIORITY_TONE: Record<TaskPriority, string> = {low: "", medium: "chip--accent",
+  high: "chip--warn", urgent: "chip--danger"};
+
 function TaskDetail({task, board, busy, error, readOnly, onSave, onDelete, onClose, onOpenAgent}: {
   task: TaskboardTask;
   board: TaskboardPayload;
@@ -373,7 +376,7 @@ export function TaskBoardView({project, role, refreshVersion = 0, permissionKey 
     <header className="surface-head tb-head">
       <div className="surface-head-text tb-head-text">
         <h2><SquareKanban className="ui-icon" aria-hidden="true"/>Task board
-          {board && <span className="surface-count" data-testid="tb-total"
+          {board && <span className="surface-count count-pill" data-testid="tb-total"
             title="Cards in this window">{board.tasks.length}</span>}</h2>
         <p className="surface-head-note tb-note">Drag cards between columns, or use the arrow buttons on each card.
           Moves are revision-fenced and saved to the project.</p>
@@ -418,7 +421,7 @@ export function TaskBoardView({project, role, refreshVersion = 0, permissionKey 
             data-column={column.id} aria-label={`${column.title} column`}>
             <header className="tb-column-head">
               <h3>{column.title}</h3>
-              <span className="tb-count" data-testid={`tb-count-${column.id}`}>{cards.length}</span>
+              <span className="tb-count count-pill" data-testid={`tb-count-${column.id}`}>{cards.length}</span>
             </header>
             <div className="tb-column-cards" onDragOver={event => {
               event.preventDefault();
@@ -447,14 +450,14 @@ export function TaskBoardView({project, role, refreshVersion = 0, permissionKey 
                     onClick={() => setSelectedId(task.id === selectedId ? null : task.id)}>
                     <span className="tb-card-title">{task.title}</span>
                     <span className="tb-card-meta">
-                      <span className="tb-priority" data-priority={task.priority}>
+                      <span className={`tb-priority chip ${PRIORITY_TONE[task.priority]}`} data-priority={task.priority}>
                         {PRIORITY_LABEL[task.priority]}</span>
                       {task.assignee_id && <span>{assigneeName(board?.agents ?? [], task.assignee_id)}</span>}
                       {task.due_date && <span className={isOverdue(task.due_date) ? "tb-overdue" : ""}>
                         <time dateTime={task.due_date}>{task.due_date}</time></span>}
                     </span>
                     {Boolean(task.labels?.length) && <span className="tb-labels">
-                      {task.labels.map(label => <span key={label} className="tb-label">{label}</span>)}
+                      {task.labels.map(label => <span key={label} className="tb-label chip chip--accent">{label}</span>)}
                     </span>}
                   </button>
                   <div className="tb-card-move">

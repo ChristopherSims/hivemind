@@ -19,6 +19,9 @@ import {
 } from "./handoff-inbox";
 import "./handoff-inbox.css";
 
+const HANDOFF_TONE: Record<string, string> = {pending: "chip--warn", accepted: "chip--ok",
+  rejected: "chip--danger", revoked: ""};
+
 export type HandoffInboxProps = {
   project: string;
   role: string;
@@ -166,7 +169,7 @@ export function HandoffInbox({project, role, viewerAgentId = null, agents = [],
     <header className="handoff-head">
       <div className="handoff-head-text">
         <h2><Inbox className="ui-icon" aria-hidden="true"/>Handoffs
-          {rows && <span className="surface-count" data-testid="handoff-total"
+          {rows && <span className="surface-count count-pill" data-testid="handoff-total"
             title="Handoffs in this window">{rows.length}</span>}</h2>
         <p className="handoff-note">
           Recipient-accepted transfers between agents. Offering and consuming context stay
@@ -234,7 +237,7 @@ export function HandoffInbox({project, role, viewerAgentId = null, agents = [],
                 data-context={context.kind}>
                 <button type="button" className="handoff-row-main"
                   onClick={() => setSelected(row.id === selected ? null : row.id)}>
-                  <span className="handoff-state" data-state={row.state}>
+                  <span className={`handoff-state chip ${HANDOFF_TONE[row.state] ?? ""}`} data-state={row.state}>
                     {HANDOFF_STATE_LABEL[row.state]}</span>
                   <span className="handoff-route">
                     {agentName(row.sender_agent_id)} <span className="handoff-arrow">→</span>{" "}

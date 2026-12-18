@@ -212,7 +212,7 @@ export function StandupView({project, role, refreshVersion = 0, permissionKey = 
     <header className="surface-head standup-head">
       <div className="surface-head-text standup-head-text">
         <h2><ClipboardList className="ui-icon" aria-hidden="true"/>Standup
-          {payload && <span className="surface-count" data-testid="standup-count"
+          {payload && <span className="surface-count count-pill" data-testid="standup-count"
             title="Briefs in this window">{payload.periods.reduce((total, period) => total + period.updates.length, 0)}</span>}</h2>
         <p className="surface-head-note standup-note">Markdown briefs written by the project's agents, kept as files you can
           read and download. Pick a standup in the history, then pick whose brief to read.</p>
@@ -290,7 +290,7 @@ export function StandupView({project, role, refreshVersion = 0, permissionKey = 
                 data-period={period.period_start} data-current={isCurrent ? "true" : "false"}
                 onClick={() => choosePeriod(period.period_start)}>
                 <span className="standup-history-label">{periodLabel(period)}</span>
-                {isCurrent && <span className="standup-badge">Current</span>}
+                {isCurrent && <span className="standup-badge chip chip--accent">Current</span>}
                 <span className="standup-history-count">{count} {count === 1 ? "brief" : "briefs"}</span>
               </button>
             </li>;
@@ -302,7 +302,7 @@ export function StandupView({project, role, refreshVersion = 0, permissionKey = 
         data-current={activePeriod.period_start === payload.current_period.start ? "true" : "false"}>
         <header className="standup-period-head">
           <h3>{periodLabel(activePeriod)}</h3>
-          {activePeriod.period_start === payload.current_period.start && <span className="standup-badge">Current</span>}
+          {activePeriod.period_start === payload.current_period.start && <span className="standup-badge chip chip--accent">Current</span>}
           <span className="standup-pcount">{activePeriod.updates.length} {activePeriod.updates.length === 1 ? "brief" : "briefs"}</span>
         </header>
         {authors.length === 0

@@ -438,7 +438,7 @@ export function TimersView({project, role, refreshVersion = 0, permissionKey = "
     return <article key={timer.id} className="timer-card" data-testid="timer-card" data-timer={timer.id}>
       <div className="timer-card-head">
         <h3 className="timer-card-title">{timer.title}</h3>
-        <span className={timer.enabled ? "timer-badge active" : "timer-badge paused"}>
+        <span className={`timer-badge chip ${timer.enabled ? "chip--accent" : "chip--warn"}`}>
           {timer.enabled ? "Active" : "Paused"}</span>
       </div>
       <p className="timer-card-owner">{ownerLabel(timer.owner)}</p>
@@ -466,7 +466,7 @@ export function TimersView({project, role, refreshVersion = 0, permissionKey = "
     <header className="surface-head timers-head">
       <div className="surface-head-text timers-head-text">
         <h2><Timer className="ui-icon" aria-hidden="true"/>Timers
-          {payload && <span className="surface-count" data-testid="timers-count"
+          {payload && <span className="surface-count count-pill" data-testid="timers-count"
             title="Timers in this project">{payload.timers.length}</span>}</h2>
         <p className="surface-head-note timers-note">Timers create one assigned task per target agent each time they fire.
           Tasks stay queued until that agent's worker polls for them.</p>

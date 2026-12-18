@@ -100,7 +100,7 @@ export function MemoryReview({project, refreshVersion = 0}: {project: string; re
 
   return <section className="memory-workspace" aria-label="Memory review">
     <div className="timeline-heading"><div><p className="eyebrow">EVIDENCE-BACKED MEMORY</p>
-      <h1>Review facts, not assumptions.</h1></div><span className="count">{queue.memories.length} memories</span></div>
+      <h1>Review facts, not assumptions.</h1></div><span className="count count-pill">{queue.memories.length} memories</span></div>
     <p className="muted">Proposals and reports are untrusted evidence. Human approval never widens the original scope.
       Expiry excludes retrieval immediately; it does not erase stored history.</p>
     {error && <div className="error" role="alert">{error}</div>}

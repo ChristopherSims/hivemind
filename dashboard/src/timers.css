@@ -6,9 +6,6 @@
 .timers-view, .timers-view * { box-sizing: border-box; }
 .timers-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
 .timers-head-text { min-width: 0; }
-.timers-view .surface-count { padding: 1px 8px; border: 1px solid var(--border); border-radius: 999px;
-  background: var(--bg); color: var(--muted); font-size: var(--text-xs); font-weight: 500;
-  font-variant-numeric: tabular-nums; }
 .timers-head-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .timers-view .timers-head-actions .outline-button { display: inline-flex; align-items: center; gap: 6px;
   min-height: 36px; padding: 6px 12px; border: 1px solid var(--border); border-radius: var(--radius-control);
@@ -120,13 +117,6 @@
   min-width: 0; }
 .timers-view .timer-card-title { margin: 0; font-size: var(--text-md); font-weight: 600; color: var(--text);
   min-width: 0; overflow-wrap: anywhere; }
-.timers-view .timer-badge { padding: 1px 8px; border: 1px solid var(--border); border-radius: 999px;
-  background: var(--bg); color: var(--muted); font-size: var(--text-xs); text-transform: uppercase;
-  letter-spacing: 0.04em; white-space: nowrap; }
-.timers-view .timer-badge.active { border-color: var(--accent-border); background: var(--accent-surface);
-  color: var(--accent-text); }
-.timers-view .timer-badge.paused { border-color: var(--warning-border, var(--border-strong));
-  background: var(--warning-surface, var(--bg)); color: var(--warning, var(--muted)); }
 .timers-view .timer-card-owner,
 .timers-view .timer-card-schedule,
 .timers-view .timer-card-next,

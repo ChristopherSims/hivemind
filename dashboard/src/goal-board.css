@@ -13,9 +13,6 @@
 .goal-board { display: flex; flex-direction: column; gap: 12px; padding: 4px 0 18px; }
 .goal-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
 .goal-head-text { min-width: 0; }
-.surface-count { padding: 1px 8px; border: 1px solid var(--border); border-radius: 999px;
-  background: var(--bg); color: var(--muted); font-size: var(--text-xs); font-weight: 500;
-  font-variant-numeric: tabular-nums; }
 .goal-note { margin: 4px 0 0; font-size: var(--text-xs); line-height: 1.55; color: var(--muted);
   max-width: 68ch; }
 .goal-note .ui-icon { width: 11px; height: 11px; vertical-align: -1px; }
@@ -63,13 +60,7 @@
 .goal-card-main { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px;
   width: 100%; padding: 12px 14px; border: 0; background: none; text-align: left;
   color: inherit; cursor: pointer; }
-.goal-state { grid-row: span 3; align-self: start; padding: 2px 8px; border-radius: 999px;
-  font-size: var(--text-xs); letter-spacing: 0.04em; text-transform: uppercase;
-  background: var(--surface); border: 1px solid var(--border); white-space: nowrap; }
-.goal-state[data-state="blocked"] { color: var(--warning); border-color: var(--warning); }
-.goal-state[data-state="failed"] { color: var(--danger); border-color: var(--danger-border); }
-.goal-state[data-state="active"] { color: var(--accent); border-color: var(--accent); }
-.goal-state[data-state="completed"] { color: var(--success); border-color: var(--success); }
+.goal-state { grid-row: span 3; align-self: start; }
 .goal-title { font-size: var(--text-md); font-weight: 500; color: var(--text); }
 .goal-meta { font-size: var(--text-xs); color: var(--muted); font-variant-numeric: tabular-nums; }
 .goal-readiness { font-size: var(--text-xs); color: var(--muted); }

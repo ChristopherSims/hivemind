@@ -193,7 +193,7 @@ export type BoardUnreadBadgeProps = {
 export function BoardUnreadBadge({count, truncated = false, available = true, boardTitle}: BoardUnreadBadgeProps) {
   if (!available || (count <= 0 && !truncated)) return null;
   const title = boardBadgeTitle(count, truncated, available, boardTitle);
-  return <span className={`board-unread-badge${truncated ? " truncated" : ""}`}
+  return <span className={`board-unread-badge count-pill${truncated ? " truncated" : ""}`}
     data-testid="board-unread-badge" data-count={count} data-truncated={truncated ? "true" : "false"}
     title={title} aria-label={title}>{boardBadgeLabel(count, truncated)}</span>;
 }

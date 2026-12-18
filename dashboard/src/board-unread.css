@@ -38,23 +38,7 @@
 .board-unread-toolbar button:disabled { opacity: .55; }
 
 /* Board badge, e.g. on the board picker or a board tab. */
-.board-unread-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 5px;
-  margin-left: 6px;
-  border-radius: 999px;
-  background: var(--info-surface);
-  color: var(--info);
-  font-size: var(--text-xs);
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
-  line-height: 1;
-}
-.board-unread-badge.truncated { background: var(--warning-surface); color: var(--warning); }
+.board-unread-badge.truncated { color: var(--warning); }
 
 /* Per-post marker: read posts are quiet, unread posts invite one explicit act. */
 .board-post-read-control {
