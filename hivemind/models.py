@@ -144,15 +144,6 @@ class AgentUpdate(Model):
         return value.strip()
 
 
-class RunCreate(Model):
-    project_id: ID
-    agent_id: ID
-    workspace_id: ID | None = None
-    task_id: ID | None = None
-    purpose: Literal["task_worker", "observer", "auxiliary"] | None = None
-    runtime: Literal["factory", "oh_my_pi", "a2a", "acp"] | None = None
-
-
 class RuntimeBinding(Model):
     runtime: Annotated[str, Field(min_length=1, max_length=128)]
     mode: Literal["interactive", "managed"]
@@ -168,6 +159,16 @@ class RuntimeBinding(Model):
         if len(value) != len(set(value)):
             raise ValueError("Capabilities must not contain duplicates")
         return value
+
+
+class RunCreate(Model):
+    project_id: ID
+    agent_id: ID
+    workspace_id: ID | None = None
+    task_id: ID | None = None
+    purpose: Literal["task_worker", "observer", "auxiliary"] | None = None
+    runtime: Literal["factory", "oh_my_pi", "a2a", "acp"] | None = None
+    runtime_binding: RuntimeBinding | None = None
 
 
 class Heartbeat(Model):

@@ -6,6 +6,7 @@ import time
 from . import models as m
 from .agent_activity import last_seen_at
 from .models import CHAT_FILE_MAX_BYTES, CHAT_IMAGE_MAX_BYTES
+from .runtime_bindings import validate_runtime_binding
 from .storage import Problem, canonical, digest, now, searchable, uid
 
 TERMINAL = {"completed", "failed", "cancelled"}
@@ -128,10 +129,27 @@ class Service:
         agent = self.store.get(request.agent_id, principal)
         if agent["project_id"] != request.project_id:
             raise Problem("not_found", 404)
+        fields = request.model_dump(exclude={"runtime_binding"})
+        if request.runtime_binding is not None:
+            try:
+                binding = validate_runtime_binding(request.runtime_binding)
+            except ValueError as exc:
+                raise Problem("invalid_runtime_binding", 422) from exc
+            if request.runtime is not None and (
+                    binding.mode != "managed" or binding.runtime != request.runtime):
+                raise Problem("invalid_runtime_binding", 422)
+            fields["runtime_binding"] = {
+                **binding.model_dump(),
+                "binding_id": uid("binding"),
+                "started_at": now(),
+                "state": "active",
+                "released_at": None,
+                "superseded_by_run_id": None,
+            }
         if request.task_id:
             self.reference(principal, request.project_id, request.task_id, "task")
         body = self.create(principal, "run", {
-            **request.model_dump(), "status": "running", "last_seen_at": time.time(),
+            **fields, "status": "running", "last_seen_at": time.time(),
             "capture_health": {"state": "unknown"}, "tools": {}, "files": {},
             "summary": None, "source_highwater": {}, "control_revision": 1,
         })
