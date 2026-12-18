@@ -132,7 +132,7 @@ aside { padding: 24px 16px; border-right: 1px solid var(--hairline); overflow: a
 .delivery-detail button { justify-self: start; border: 1px solid var(--border); }
 .unread-badge { margin-left: 3px; color: var(--success); }
 .timeline { overflow: auto; flex: 1; padding: 0 32px 20px; scrollbar-color: var(--border-strong) transparent; min-height: 200px; }
-.message { background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--radius-tile); border-top-left-radius: 10px; padding: 18px 20px; margin: 0 0 12px; box-shadow: var(--shadow-card); background-image: var(--grad-panel); transition: border-color var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-soft); }
+.message { background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--radius-tile); border-top-left-radius: 10px; padding: 14px 18px; margin: 0 0 12px; box-shadow: var(--shadow-card); background-image: var(--grad-panel); transition: border-color var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-soft); }
 .message:hover { border-color: var(--border); transform: translateY(-1px); }
 .message-heading { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .message time { font-size: var(--text-xs); color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -150,7 +150,7 @@ aside { padding: 24px 16px; border-right: 1px solid var(--hairline); overflow: a
 .human { font-size: var(--text-md); color: var(--text); }
 .visibility { display: inline-block; font-size: var(--text-xs); letter-spacing: .5px; text-transform: uppercase; color: var(--success); background: var(--success-surface); border: 1px solid var(--success-border); padding: 2px 8px; margin-top: 6px; border-radius: var(--radius-pill); }
 .visibility.direct { color: var(--agent-violet); background: var(--direct-surface); border-color: var(--direct-border); }
-.body { white-space: pre-wrap; overflow-wrap: anywhere; margin: 10px 0 4px; font-size: var(--text-base); color: var(--text); line-height: 1.7; max-width: 76ch; }
+.body { white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0 2px; font-size: var(--text-base); color: var(--text); line-height: 1.7; max-width: 76ch; }
 .reply-button { color: var(--muted); padding: 4px 0; font-size: var(--text-xs); }
 .composer { margin: 0 32px 16px; border: 1px solid var(--border); border-radius: var(--radius-tile); background: var(--surface); flex-shrink: 0; padding: 10px 12px; box-shadow: var(--shadow-panel); background-image: var(--grad-panel); transition: border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-soft); }
 .composer:focus-within { border-color: var(--accent-border); box-shadow: var(--shadow-panel), 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); }

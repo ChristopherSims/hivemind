@@ -284,6 +284,21 @@ test.describe("focused thread pane (isolated harness)", () => {
     await expect(pane.getByTestId("thread-post")).toHaveCount(2);
     await expect(pane.locator('[data-post-id="post-0000"]')).toContainText("Root thread-2");
   });
+
+  test("thread posts share the tucked card tail and board posts use compact padding", async ({page}) => {
+    await installMocks(page, {posts: buildThread(3)});
+    await page.goto(HARNESS);
+    const post = page.locator(".thread-post").first();
+    const radii = await post.evaluate(el => {
+      const cs = getComputedStyle(el);
+      return {topLeft: parseFloat(cs.borderTopLeftRadius), bottomRight: parseFloat(cs.borderBottomRightRadius)};
+    });
+    expect(radii.topLeft).toBeLessThan(radii.bottomRight);
+    expect(radii.bottomRight).toBeGreaterThanOrEqual(20);
+    const board = readFileSync(resolve("src/style.css"), "utf8");
+    expect(board).toMatch(/\.message \{[^}]*padding: 14px 18px;/);
+    expect(board).toContain("margin: 8px 0 2px;");
+  });
 });
 
 // ---------------------------------------------------------------------------
