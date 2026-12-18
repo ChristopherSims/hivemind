@@ -99,10 +99,12 @@ export function PrivacyAuditScreens({project, role, agents = [], refreshVersion 
     setPermissions(null); setAudit(null); setRetention(null); setExports(null);
   }, [setPermissions, setAudit, setRetention, setExports]);
   const clearActions = useCallback(() => {
-    setPreview(null); setDeleteConfirm(""); setDeleteStatus("");
+    // Healthy refresh drops unconfirmed previews/confirmations only; completed
+    // action statuses stay with the scope so the operator can still read them.
+    setPreview(null); setDeleteConfirm("");
     setExportConfirm("");
     deleteKey.current = null; exportKey.current = null;
-  }, [setPreview, setDeleteConfirm, setDeleteStatus, setExportConfirm]);
+  }, [setPreview, setDeleteConfirm, setExportConfirm]);
 
   useEffect(() => {
     mounted.current = true;
@@ -126,6 +128,7 @@ export function PrivacyAuditScreens({project, role, agents = [], refreshVersion 
     if (!project || !isOperator) {
       clearData();
       setExportStatus("");
+      setDeleteStatus("");
       setSelectedResource("");
       selectionRef.current = "";
       return;
@@ -149,7 +152,7 @@ export function PrivacyAuditScreens({project, role, agents = [], refreshVersion 
         if (!live()) return;
         // Fail closed: never keep this scope's (possibly unauthorized) data on screen.
         clearData(); clearActions();
-        setExportStatus(""); setSelectedResource(""); selectionRef.current = "";
+        setExportStatus(""); setDeleteStatus(""); setSelectedResource(""); selectionRef.current = "";
         const message = String(failure);
         setError(message);
         reportError(message);
