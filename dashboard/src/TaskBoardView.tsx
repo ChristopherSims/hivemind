@@ -17,6 +17,7 @@ import {
   type TaskPriority, type TaskboardPayload, type TaskboardTask,
 } from "./taskboard-model";
 import "./taskboard.css";
+import "./primitives.css";
 
 export type TaskBoardViewProps = {
   project: string;
@@ -369,15 +370,15 @@ export function TaskBoardView({project, role, refreshVersion = 0, permissionKey 
 
   return <section className="taskboard-view" data-testid="taskboard" data-project={project}
     data-role={role} aria-busy={loading || busy} aria-label="Task board">
-    <header className="tb-head">
-      <div className="tb-head-text">
+    <header className="surface-head tb-head">
+      <div className="surface-head-text tb-head-text">
         <h2><SquareKanban className="ui-icon" aria-hidden="true"/>Task board
           {board && <span className="surface-count" data-testid="tb-total"
             title="Cards in this window">{board.tasks.length}</span>}</h2>
-        <p className="tb-note">Drag cards between columns, or use the arrow buttons on each card.
+        <p className="surface-head-note tb-note">Drag cards between columns, or use the arrow buttons on each card.
           Moves are revision-fenced and saved to the project.</p>
       </div>
-      <div className="tb-head-actions">
+      <div className="surface-head-actions tb-head-actions">
         <button type="button" className="outline-button" disabled={loading || busy || readOnly}
           title={readOnly ? "Observer view is read-only" : undefined}
           onClick={() => setCreateOpen(open => !open)}>

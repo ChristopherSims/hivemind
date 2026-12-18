@@ -333,6 +333,24 @@ test.describe("standup (isolated harness)", () => {
         .toBeLessThanOrEqual(0);
     }
   });
+
+  test("page header uses the shared surface-head primitive", async ({page}) => {
+    await stub(page, {payload: fixture()});
+    await page.goto(HARNESS);
+    const head = page.locator(".surface-head");
+    await expect(head).toBeVisible();
+    const metrics = await head.locator("h2").evaluate(el => {
+      const cs = getComputedStyle(el);
+      const icon = el.querySelector("svg")!.getBoundingClientRect();
+      return {fontSize: cs.fontSize, lineHeight: cs.lineHeight, weight: cs.fontWeight,
+        display: cs.display, iconWidth: icon.width, iconHeight: icon.height};
+    });
+    expect(metrics.fontSize).toBe("24px");
+    expect(parseFloat(metrics.lineHeight)).toBeCloseTo(30, 0);
+    expect(metrics.weight).toBe("600");
+    expect(metrics.display).toBe("flex");
+    expect([metrics.iconWidth, metrics.iconHeight]).toEqual([20, 20]);
+  });
 });
 
 type RequestRecord = {method: string; path: string; body: unknown};

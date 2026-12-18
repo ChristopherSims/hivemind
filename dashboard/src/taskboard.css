@@ -4,9 +4,6 @@
   padding: 24px 32px 40px; }
 .tb-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
 .tb-head-text { min-width: 0; }
-.tb-head h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: var(--text-lg);
-  font-weight: 600; letter-spacing: -0.01em; }
-.tb-head h2 .ui-icon { width: 16px; height: 16px; color: var(--accent); }
 .tb-head-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .tb-note { margin: 4px 0 0; font-size: var(--text-xs); line-height: 1.55; color: var(--muted); max-width: 68ch; }
 .tb-error { margin: 0; padding: 8px 10px; border: 1px solid var(--danger-border);

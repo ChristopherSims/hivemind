@@ -17,6 +17,7 @@ import {
   type StandupAuthorGroup, type StandupPayload, type StandupUpdate,
 } from "./standup-model";
 import "./standup.css";
+import "./primitives.css";
 
 export type StandupViewProps = {
   project: string;
@@ -208,15 +209,15 @@ export function StandupView({project, role, refreshVersion = 0, permissionKey = 
   const cadenceEnabled = payload?.settings.enabled ?? true;
   return <section className="standup-view" data-testid="standup" data-project={project} data-role={role}
     aria-busy={loading || busy} aria-label="Standup">
-    <header className="standup-head">
-      <div className="standup-head-text">
+    <header className="surface-head standup-head">
+      <div className="surface-head-text standup-head-text">
         <h2><ClipboardList className="ui-icon" aria-hidden="true"/>Standup
           {payload && <span className="surface-count" data-testid="standup-count"
             title="Briefs in this window">{payload.periods.reduce((total, period) => total + period.updates.length, 0)}</span>}</h2>
-        <p className="standup-note">Markdown briefs written by the project's agents, kept as files you can
+        <p className="surface-head-note standup-note">Markdown briefs written by the project's agents, kept as files you can
           read and download. Pick a standup in the history, then pick whose brief to read.</p>
       </div>
-      <div className="standup-head-actions">
+      <div className="surface-head-actions standup-head-actions">
         <button type="button" className="outline-button" disabled={loading || busy}
           onClick={() => void load()}><RefreshCw className="ui-icon" aria-hidden="true"/>Refresh</button>
       </div>

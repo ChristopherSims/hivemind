@@ -13,10 +13,6 @@
 .goal-board { display: flex; flex-direction: column; gap: 12px; padding: 4px 0 18px; }
 .goal-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
 .goal-head-text { min-width: 0; }
-.goal-head h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: var(--text-lg);
-  font-weight: 600; letter-spacing: -0.01em; }
-.goal-head-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
-.goal-head h2 .ui-icon { width: 16px; height: 16px; color: var(--accent); }
 .surface-count { padding: 1px 8px; border: 1px solid var(--border); border-radius: 999px;
   background: var(--bg); color: var(--muted); font-size: var(--text-xs); font-weight: 500;
   font-variant-numeric: tabular-nums; }

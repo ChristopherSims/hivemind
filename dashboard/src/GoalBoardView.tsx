@@ -19,6 +19,7 @@ import {
   STATE_LABEL, type GoalBoard, type GoalFilter,
 } from "./goal-board";
 import "./goal-board.css";
+import "./primitives.css";
 
 export type GoalBoardViewProps = {
   project: string;
@@ -109,17 +110,17 @@ export function GoalBoardView({project, role, refreshVersion = 0, permissionKey 
 
   return <section className="goal-board" data-testid="goal-board" data-project={project}
     data-role={role} aria-busy={loading} aria-label="Goal board">
-    <header className="goal-head">
-      <div className="goal-head-text">
+    <header className="surface-head goal-head">
+      <div className="surface-head-text goal-head-text">
         <h2><Flag className="ui-icon" aria-hidden="true"/>Goals
           {board && <span className="surface-count" data-testid="goal-total"
             title="Goals in this window">{goals.length}</span>}</h2>
-        <p className="goal-note">
+        <p className="surface-head-note goal-note">
           Objectives and their derived plan state. Creation happens here; revise, tick,
           and dispatch stay on the canonical goal endpoints.
         </p>
       </div>
-      <div className="goal-head-actions">
+      <div className="surface-head-actions goal-head-actions">
         <NewGoalForm project={project} onCreated={id => void openCreatedGoal(id)}
           onError={onError} disabled={loading} label="New goal"/>
         <button type="button" className="outline-button" disabled={loading}

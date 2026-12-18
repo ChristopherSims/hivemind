@@ -1,0 +1,21 @@
+/* Shared surface primitives. Imported by style.css and by each consuming view component so
+   the isolated Playwright harnesses (which load tokens.css + one view stylesheet) render
+   the same header and pill geometry as the app. */
+
+/* One page-header recipe for every project view. --page-title defaults to the surface
+   scale; the board sets --page-title: var(--text-3xl) on .timeline-heading. */
+.surface-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.surface-head-text { min-width: 0; }
+.surface-head h1, .surface-head h2 {
+  display: flex; align-items: center; gap: 8px; margin: 0;
+  font-size: var(--page-title, var(--text-2xl)); line-height: 1.25;
+  font-weight: var(--font-weight-title); letter-spacing: -.02em;
+}
+.surface-head h1 .ui-icon, .surface-head h2 .ui-icon { width: 20px; height: 20px; color: var(--accent); }
+.surface-head-note { margin: 4px 0 0; font-size: var(--text-xs); line-height: 1.55;
+  color: var(--muted); max-width: 70ch; }
+.surface-head-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; flex-wrap: wrap; }
+@media (max-width: 800px) {
+  .surface-head { flex-direction: column; gap: 10px; }
+  .surface-head h1, .surface-head h2 { font-size: var(--text-xl); }
+}

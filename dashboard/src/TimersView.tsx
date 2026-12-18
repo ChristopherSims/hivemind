@@ -16,6 +16,7 @@ import {
   type TimerDraft, type TimerFire, type TimerRecord, type TimersPayload,
 } from "./timers-model";
 import "./timers.css";
+import "./primitives.css";
 
 export type TimersViewProps = {
   project: string;
@@ -462,15 +463,15 @@ export function TimersView({project, role, refreshVersion = 0, permissionKey = "
 
   return <section className="timers-view" data-testid="timers" data-project={project} data-role={role}
     aria-busy={loading || busy} aria-label="Timers">
-    <header className="timers-head">
-      <div className="timers-head-text">
+    <header className="surface-head timers-head">
+      <div className="surface-head-text timers-head-text">
         <h2><Timer className="ui-icon" aria-hidden="true"/>Timers
           {payload && <span className="surface-count" data-testid="timers-count"
             title="Timers in this project">{payload.timers.length}</span>}</h2>
-        <p className="timers-note">Timers create one assigned task per target agent each time they fire.
+        <p className="surface-head-note timers-note">Timers create one assigned task per target agent each time they fire.
           Tasks stay queued until that agent's worker polls for them.</p>
       </div>
-      <div className="timers-head-actions">
+      <div className="surface-head-actions timers-head-actions">
         <button type="button" className="outline-button" disabled={loading || busy}
           onClick={() => void load()}><RefreshCw className="ui-icon" aria-hidden="true"/>Refresh</button>
       </div>

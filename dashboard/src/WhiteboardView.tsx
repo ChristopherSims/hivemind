@@ -17,6 +17,7 @@ import {
   type WhiteboardColor, type WhiteboardNote, type WhiteboardPayload,
 } from "./whiteboard-model";
 import "./whiteboard.css";
+import "./primitives.css";
 
 export type WhiteboardViewProps = {
   project: string;
@@ -309,15 +310,15 @@ export function WhiteboardView({project, role, refreshVersion = 0, permissionKey
   const busy = pending > 0;
   return <section className="whiteboard-view" data-testid="whiteboard" data-project={project}
     data-role={role} aria-busy={loading || busy} aria-label="Whiteboard">
-    <header className="wb-head">
-      <div className="wb-head-text">
+    <header className="surface-head wb-head">
+      <div className="surface-head-text wb-head-text">
         <h2><StickyNote className="ui-icon" aria-hidden="true"/>Whiteboard
           {board && <span className="surface-count" data-testid="wb-total"
             title="Sticky notes in this window">{notes.length}</span>}</h2>
-        <p className="wb-note">Drag a sticky note by its grip, or focus one and use the arrow keys
+        <p className="surface-head-note wb-note">Drag a sticky note by its grip, or focus one and use the arrow keys
           (Shift moves in larger steps). Text saves when you leave the field.</p>
       </div>
-      <div className="wb-head-actions">
+      <div className="surface-head-actions wb-head-actions">
         <button type="button" className="outline-button" disabled={readOnly}
           title={readOnly ? "Observer view is read-only" : undefined}
           onClick={() => void addNote()}><Plus className="ui-icon" aria-hidden="true"/>Add note</button>
