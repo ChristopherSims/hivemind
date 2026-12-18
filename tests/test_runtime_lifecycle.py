@@ -298,6 +298,38 @@ def test_abandoned_requires_authoritative_absence_and_grants(world, tmp_path):
         build(cancelled, abandoned_status="completed")
 
 
+def test_reconciler_abandonment_releases_runtime_binding(world, tmp_path):
+    agent = world.agent("Bound lifecycle", ["pause", "cancel", "resume"])
+    token = world.credential(agent)
+    run = world.call("POST", "runs", {
+        "project_id": world.project, "agent_id": agent["id"],
+        "runtime_binding": {"runtime": "hermes", "mode": "interactive", "role": "writer"},
+    })
+    state = tmp_path / "runtime.json"
+    state.write_text(json.dumps({"run_id": run["id"], "present": False, "status": "stopped",
+                                 "updated_at": time.time()}))
+    reconciler = rl.RuntimeReconciler(
+        LocalClient(world, token), world.project, agent["id"], run["id"],
+        state_dir=tmp_path / "state", enabled=True, capture_authority=True,
+        terminal_grant=True, adapter=rl.FileAdapter(state, timeout=0.05))
+    report = reconciler.reconcile()
+    decision = report.decisions[0]
+    assert decision["action"] == "ended" and decision["outcome"] == "applied"
+    assert decision["terminal_status"] == "failed"
+    fetched = world.call("GET", f"runs/{run['id']}")
+    assert fetched["status"] == "failed"
+    binding = fetched["runtime_binding"]
+    assert binding["state"] == "released"
+    assert isinstance(binding["released_at"], str) and binding["released_at"]
+    assert binding["binding_id"] == run["runtime_binding"]["binding_id"]
+    assert binding["started_at"] == run["runtime_binding"]["started_at"]
+    replacement = world.call("POST", "runs", {
+        "project_id": world.project, "agent_id": agent["id"],
+        "runtime_binding": {"runtime": "hermes", "mode": "interactive", "role": "writer"},
+    })
+    assert replacement["runtime_binding"]["state"] == "active"
+
+
 def test_pause_never_reports_applied_without_runtime_checkpoint(world, tmp_path):
     agent = world.agent("Paused", ["pause", "cancel", "resume"])
     token = world.credential(agent)

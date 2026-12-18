@@ -1,3 +1,4 @@
+import json
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -8,6 +9,7 @@ from hivemind.runtime_bindings import (
     INTERACTIVE,
     MANAGED,
     binding_runtime_ids,
+    release_binding,
     validate_runtime_binding,
 )
 from hivemind.storage import now, uid
@@ -85,6 +87,44 @@ def test_capabilities_must_be_strings_and_bounded():
             mode="interactive",
             capabilities=["x"] * 33,
         )
+
+
+def test_release_binding_marks_active_binding_released_without_touching_other_fields():
+    binding = {
+        "runtime": "hermes", "mode": "interactive", "role": "writer",
+        "binding_id": "binding_1", "started_at": "2026-01-01T00:00:00Z",
+        "state": "active", "released_at": None, "superseded_by_run_id": None,
+        "adapter_version": "1.2.3", "model": "model-a", "capabilities": [],
+    }
+    run = {"id": "run_1", "status": "completed", "agent_id": "agent_1",
+           "runtime_binding": dict(binding)}
+    assert release_binding(run) is run
+    released = run["runtime_binding"]
+    assert released["state"] == "released"
+    assert isinstance(released["released_at"], str) and released["released_at"]
+    for key, value in binding.items():
+        if key in ("state", "released_at"):
+            continue
+        assert released[key] == value
+    assert (run["id"], run["status"], run["agent_id"]) == ("run_1", "completed", "agent_1")
+
+
+def test_release_binding_noop_for_missing_or_already_released():
+    plain = {"id": "run_1", "status": "completed"}
+    assert release_binding(plain) is plain
+    assert "runtime_binding" not in plain
+    assert release_binding(None) is None
+    released = {"id": "run_2", "runtime_binding": {
+        "runtime": "hermes", "mode": "interactive", "role": "writer",
+        "state": "released", "released_at": "2026-01-02T00:00:00Z"}}
+    assert release_binding(released) is released
+    assert released["runtime_binding"]["released_at"] == "2026-01-02T00:00:00Z"
+    superseded = {"id": "run_3", "runtime_binding": {
+        "runtime": "hermes", "mode": "interactive", "role": "writer",
+        "state": "superseded", "released_at": None}}
+    assert release_binding(superseded) is superseded
+    assert superseded["runtime_binding"]["state"] == "superseded"
+    assert superseded["runtime_binding"]["released_at"] is None
 
 
 def test_binding_runtime_ids_returns_sorted_unique_union():
@@ -313,6 +353,156 @@ def test_terminal_writer_status_unblocks_new_writer(world, status):
     replacement = _create_run(world, agent, runtime_binding=_binding("writer"))
     assert replacement["id"] != writer["id"]
     assert replacement["runtime_binding"]["state"] == "active"
+
+
+def _change_status(world, agent, run, status, event="run.status_changed"):
+    token = world.credential(agent)
+    current = world.call("GET", f"runs/{run['id']}")
+    response = world.call("POST", "events:batch", {"events": [{
+        "event_id": uid("evt"), "type": "hivemind.context." + event,
+        "agent_id": agent["id"], "run_id": run["id"], "project_id": world.project,
+        "occurred_at": now(),
+        "source": {"source_id": uid("source"), "kind": "runtime_hook", "sequence": 0,
+                   "attribution": "confirmed"},
+        "data": {"status": status, "expected_revision": current["control_revision"]},
+    }]}, token)
+    assert response[0]["accepted"]
+    return world.call("GET", f"runs/{run['id']}")
+
+
+@pytest.mark.parametrize("status", ["completed", "failed", "cancelled"])
+def test_terminal_run_ended_releases_binding(world, status):
+    agent = world.agent("Emily")
+    run = _create_run(world, agent, runtime_binding={
+        **_binding("writer"), "adapter_version": "1.2.3", "model": "model-a",
+    })
+    original = dict(run["runtime_binding"])
+    _finish_run(world, agent, run, status)
+    fetched = world.call("GET", f"runs/{run['id']}")
+    assert fetched["status"] == status
+    binding = fetched["runtime_binding"]
+    assert binding["state"] == "released"
+    assert isinstance(binding["released_at"], str) and binding["released_at"]
+    for key in ("runtime", "mode", "role", "binding_id", "started_at",
+                "adapter_version", "model", "superseded_by_run_id"):
+        assert binding[key] == original[key]
+
+
+@pytest.mark.parametrize("status", ["completed", "failed", "cancelled"])
+def test_terminal_status_changed_releases_binding(world, status):
+    agent = world.agent("Emily")
+    run = _create_run(world, agent, runtime_binding=_binding("writer"))
+    changed = _change_status(world, agent, run, status)
+    assert changed["status"] == status
+    binding = changed["runtime_binding"]
+    assert binding["state"] == "released"
+    assert isinstance(binding["released_at"], str) and binding["released_at"]
+    assert binding["binding_id"] == run["runtime_binding"]["binding_id"]
+    assert binding["started_at"] == run["runtime_binding"]["started_at"]
+
+
+def test_nonterminal_status_change_keeps_binding_active(world):
+    agent = world.agent("Emily")
+    run = _create_run(world, agent, runtime_binding=_binding("writer"))
+    changed = _change_status(world, agent, run, "paused")
+    assert changed["status"] == "paused"
+    binding = changed["runtime_binding"]
+    assert binding["state"] == "active"
+    assert binding["released_at"] is None
+
+
+BINDING_LIST_FIELDS = {
+    "run_id", "runtime", "mode", "role", "state", "started_at", "released_at",
+    "adapter_version", "model", "superseded_by_run_id",
+}
+
+
+def test_agent_bindings_lists_recent_bindings_with_safe_shape(world):
+    agent = world.agent("Emily")
+    first = _create_run(world, agent, runtime_binding={
+        **_binding("writer"), "adapter_version": "1.2.3", "model": "model-a",
+    })
+    _finish_run(world, agent, first, "completed")
+    second = _create_run(world, agent, runtime_binding={
+        "runtime": "codex", "mode": "interactive", "role": "writer",
+    })
+    unbound = _create_run(world, agent)
+    listing = world.call("GET", f"agents/{agent['id']}/bindings?project_id={world.project}")
+    assert listing["project_id"] == world.project
+    assert listing["agent_id"] == agent["id"]
+    assert listing["limit"] == 32
+    bindings = listing["bindings"]
+    assert [item["run_id"] for item in bindings] == [second["id"], first["id"]]
+    assert all(set(item) == BINDING_LIST_FIELDS for item in bindings)
+    newest, oldest = bindings
+    assert newest["runtime"] == "codex" and newest["mode"] == "interactive"
+    assert newest["role"] == "writer" and newest["state"] == "active"
+    assert newest["released_at"] is None and newest["adapter_version"] is None
+    assert newest["model"] is None and newest["superseded_by_run_id"] is None
+    assert oldest["runtime"] == "hermes" and oldest["state"] == "released"
+    assert oldest["released_at"]
+    assert oldest["started_at"] == first["runtime_binding"]["started_at"]
+    assert oldest["adapter_version"] == "1.2.3" and oldest["model"] == "model-a"
+    assert unbound["id"] not in json.dumps(listing)
+    assert world.owner not in json.dumps(listing)
+    for unsafe in ("workspace", "token", "credential"):
+        assert unsafe not in json.dumps(listing)
+
+
+def test_agent_bindings_limit_is_bounded_and_rejects_out_of_range(world):
+    agent = world.agent("Emily")
+    created = [_create_run(world, agent, runtime_binding=_binding("observer")) for _ in range(5)]
+    limited = world.call(
+        "GET", f"agents/{agent['id']}/bindings?project_id={world.project}&limit=2")
+    assert limited["limit"] == 2
+    assert [item["run_id"] for item in limited["bindings"]] == [
+        created[-1]["id"], created[-2]["id"]]
+    for bad in (0, 101):
+        world.call("GET", f"agents/{agent['id']}/bindings?project_id={world.project}"
+                          f"&limit={bad}", status=422)
+
+
+def test_agent_bindings_default_limit_is_32(world):
+    agent = world.agent("Emily")
+    created = [_create_run(world, agent, runtime_binding=_binding("observer")) for _ in range(34)]
+    listing = world.call("GET", f"agents/{agent['id']}/bindings?project_id={world.project}")
+    assert len(listing["bindings"]) == 32
+    assert listing["bindings"][0]["run_id"] == created[-1]["id"]
+
+
+def test_agent_bindings_requires_project_and_agent_access(world):
+    agent = world.agent("Emily")
+    other = world.agent("Reader")
+    _create_run(world, agent, runtime_binding=_binding("writer"))
+    other_token = world.credential(other)
+    world.call("GET", f"agents/{agent['id']}/bindings?project_id={world.project}",
+               token=other_token, status=403)
+    world.call("GET", f"agents/{agent['id']}/bindings?project_id=missing", status=404)
+    store = world.app.state.store
+    other_project = uid("project")
+    with store.transaction():
+        store.db.execute("INSERT INTO projects(id, title) VALUES(?,?)",
+                         (other_project, "Other"))
+    outsider = world.credential(role="agent", project=other_project)
+    world.call("GET", f"agents/{agent['id']}/bindings?project_id={world.project}",
+               token=outsider, status=404)
+
+
+def test_agent_bindings_filters_invisible_private_runs(world):
+    agent = world.agent("Emily")
+    other = world.agent("Reader")
+    private = _create_run(world, agent, runtime_binding=_binding("writer"))
+    public = _create_run(world, agent, runtime_binding=_binding("observer"))
+    store = world.app.state.store
+    with store.transaction():
+        store.db.execute("UPDATE resources SET private_agent=? WHERE id=?",
+                         (other["id"], private["id"]))
+    token = world.credential(agent)
+    own = world.call("GET", f"agents/{agent['id']}/bindings?project_id={world.project}",
+                     token=token)
+    assert [item["run_id"] for item in own["bindings"]] == [public["id"]]
+    admin = world.call("GET", f"agents/{agent['id']}/bindings?project_id={world.project}")
+    assert {item["run_id"] for item in admin["bindings"]} == {private["id"], public["id"]}
 
 
 def test_concurrent_writer_creation_yields_one_success_one_conflict(world):

@@ -63,6 +63,7 @@ the legacy rotating CSRF token behavior.
 | --- | --- |
 | `POST /v1/runs` | Start an authorized run, optionally bound to an interactive harness or managed runtime (one per runtime/session) |
 | `GET /v1/runs/{id}` | Run context |
+| `GET /v1/agents/{id}/bindings` | Bounded recent runtime bindings for an agent (`limit` default 32, max 100); terminal bindings are released and only safe fields are returned |
 | `DELETE /v1/runs/{id}`, `DELETE /v1/agents/{id}` | Admin-only revision-checked cleanup; agent delete revokes its tokens, deletes immediately when idle (`200`), or queues one admin `cancel` control per active run (`202`, `pending: true`, `control_ids`) and finalizes once the harness settles the run |
 | `POST /v1/runs/{id}/heartbeat` | Presence and capture health |
 | `POST /v1/events:batch`, `GET /v1/events` | Ordered, redacted evidence ingestion / cursor history |

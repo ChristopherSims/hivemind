@@ -1,5 +1,6 @@
 import json
 
+from hivemind.storage import now, uid
 from test_task_execution import checkpoint, setup, start
 
 
@@ -63,6 +64,34 @@ def test_bound_writer_keeps_legacy_auxiliary_run_context(world):
     entry = next(item for item in roster if item["id"] == agent["id"])
     assert entry["context"]["run_id"] == writer["id"]
     assert {item["run_id"] for item in entry["context"]["runs"]} == {writer["id"], auxiliary["id"]}
+
+
+def test_completed_bound_writer_releases_binding_and_roster_uses_replacement(world):
+    agent = world.agent("Emily")
+    first = world.call("POST", "runs", {
+        "project_id": world.project, "agent_id": agent["id"],
+        "runtime_binding": {"runtime": "hermes", "mode": "interactive", "role": "writer"},
+    })
+    token = world.credential(agent)
+    world.call("POST", "events:batch", {"events": [{
+        "event_id": uid("evt"), "type": "hivemind.context.run.ended",
+        "agent_id": agent["id"], "run_id": first["id"], "project_id": world.project,
+        "occurred_at": now(),
+        "source": {"source_id": uid("source"), "kind": "runtime_hook", "sequence": 0,
+                   "attribution": "confirmed"},
+        "data": {"status": "completed", "expected_revision": first["control_revision"]},
+    }]}, token)
+    assert world.call("GET", f"runs/{first['id']}")["runtime_binding"]["state"] == "released"
+    replacement = world.call("POST", "runs", {
+        "project_id": world.project, "agent_id": agent["id"],
+        "runtime_binding": {"runtime": "codex", "mode": "interactive", "role": "writer"},
+    })
+    roster = world.call("GET", f"agents?project_id={world.project}", token=token)
+    entry = next(item for item in roster if item["id"] == agent["id"])
+    assert entry["context"]["run_id"] == replacement["id"]
+    assert {item["run_id"] for item in entry["context"]["runs"]} == {
+        first["id"], replacement["id"]}
+    assert entry["status"] == "running"
 
 
 def test_v1_discovery_and_routes_replace_old_api_prefix(world):

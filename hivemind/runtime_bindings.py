@@ -1,17 +1,26 @@
 """Strict runtime binding contract for interactive harnesses and managed runtimes.
 
 A binding names either an interactive harness (canonicalized through the harness
-registry) or an explicitly configured managed runtime factory. Module import has
-no FastAPI or store side effects; routes arrive in a later task.
+registry) or an explicitly configured managed runtime factory. Terminal run
+transitions release active bindings through ``release_binding``; the read route
+is registered by ``install`` with no import-time FastAPI or store side effects.
 """
 from collections.abc import Mapping
+import json
+
+from fastapi import Depends, Query
 
 from .harness.registry import canonical_harness_id, harness_ids
 from .models import RuntimeBinding
 from .runtime_registry import RUNTIME_FACTORIES
+from .storage import Problem, now
 
 INTERACTIVE = frozenset(harness_ids())
 MANAGED = frozenset(RUNTIME_FACTORIES)
+
+DEFAULT_BINDINGS_LIMIT = 32
+MAX_BINDINGS_LIMIT = 100
+MAX_BINDINGS_SCAN = 1000
 
 
 def validate_runtime_binding(binding):
@@ -59,6 +68,72 @@ def active_writer_run_id(store, project_id, agent_id, limit=200):
     return row["id"] if row else None
 
 
+def release_binding(run):
+    """Mark a run's active runtime binding released in place and return the run.
+
+    Missing, already released, or superseded bindings are left untouched; every
+    other binding field is preserved.
+    """
+    if not isinstance(run, dict):
+        return run
+    binding = run.get("runtime_binding")
+    if not isinstance(binding, dict) or binding.get("state") != "active":
+        return run
+    binding["state"] = "released"
+    binding["released_at"] = now()
+    return run
+
+
+def _binding_view(run):
+    """Safe public binding projection: no credentials, tokens, or workspace paths."""
+    binding = run.get("runtime_binding")
+    if not isinstance(binding, Mapping):
+        return None
+    return {
+        "run_id": run.get("id"),
+        "runtime": binding.get("runtime"),
+        "mode": binding.get("mode"),
+        "role": binding.get("role"),
+        "state": binding.get("state"),
+        "started_at": binding.get("started_at"),
+        "released_at": binding.get("released_at"),
+        "adapter_version": binding.get("adapter_version"),
+        "model": binding.get("model"),
+        "superseded_by_run_id": binding.get("superseded_by_run_id"),
+    }
+
+
 def install(app, service, principal, command, envelope, **options):
-    """Reserved capability module entry point; routes are added by a later task."""
-    return None
+    from .capabilities import replace_routes
+    replace_routes(app, __name__)
+    store = getattr(getattr(app, "state", None), "store", None) or service.store
+
+    @app.get("/v1/agents/{agent_id}/bindings")
+    async def agent_bindings(
+            agent_id: str, project_id: str,
+            limit: int = Query(DEFAULT_BINDINGS_LIMIT, ge=1, le=MAX_BINDINGS_LIMIT),
+            p=Depends(principal)):
+        service.project_access(p, project_id)
+        service.represent(p, agent_id)
+        agent = store.get(agent_id, p, "agent")
+        if agent["project_id"] != project_id:
+            raise Problem("not_found", 404)
+        rows = store.db.execute(
+            "SELECT * FROM resources WHERE kind='run' AND project=? AND deleted=0"
+            " AND json_extract(body,'$.agent_id')=?"
+            " AND json_extract(body,'$.runtime_binding') IS NOT NULL"
+            " ORDER BY seq DESC, id DESC LIMIT ?",
+            (project_id, agent_id, MAX_BINDINGS_SCAN),
+        ).fetchall()
+        bindings = []
+        for row in rows:
+            if not store.visible(row, p):
+                continue
+            view = _binding_view(json.loads(row["body"]))
+            if view is None:
+                continue
+            bindings.append(view)
+            if len(bindings) >= limit:
+                break
+        return envelope({"project_id": project_id, "agent_id": agent_id,
+                         "limit": limit, "bindings": bindings})

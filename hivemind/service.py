@@ -6,7 +6,9 @@ import time
 from . import models as m
 from .agent_activity import last_seen_at
 from .models import CHAT_FILE_MAX_BYTES, CHAT_IMAGE_MAX_BYTES
-from .runtime_bindings import active_writer_run_id, validate_runtime_binding
+from .runtime_bindings import (
+    active_writer_run_id, release_binding, validate_runtime_binding,
+)
 from .storage import Problem, canonical, digest, now, searchable, uid
 
 TERMINAL = {"completed", "failed", "cancelled"}
@@ -398,6 +400,8 @@ class Service:
                     raise Problem("terminal_run")
                 run["status"] = payload["status"]
                 run["control_revision"] += 1
+                if run["status"] in TERMINAL:
+                    release_binding(run)
             elif suffix == "capture.gap_detected":
                 run["capture_health"] = {"state": "gaps", **payload}
             elif suffix == "decision.recorded":
@@ -1585,6 +1589,8 @@ class Service:
                     raise Problem("active_claim_required")
             run["status"] = request.observed_status
             run["control_revision"] += 1
+            if run["status"] in TERMINAL:
+                release_binding(run)
             row = self.store.raw(run["id"])
             self.store.save("run", row["project"], row["owner"], run)
             if run.get("task_id"):
