@@ -1,6 +1,7 @@
 package org.hivemind.workfloor.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -10,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -32,8 +32,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -49,6 +58,8 @@ import org.hivemind.workfloor.api.HivemindRepository
 import org.hivemind.workfloor.api.Project
 import org.hivemind.workfloor.api.StudioController
 import java.io.IOException
+import kotlin.math.cos
+import kotlin.math.sin
 
 enum class AppTab(val label: String) {
     Dashboard("Dashboard"),
@@ -201,7 +212,7 @@ fun AppShell(
                             NavigationBarItem(
                                 selected = tab == item,
                                 onClick = { tab = item },
-                                icon = { TabDot(tab == item) },
+                                icon = { TabHoneycomb(item, tab == item, 26.dp) },
                                 label = { Text(item.label) },
                                 modifier = Modifier.testTag("tab_" + item.label.lowercase()),
                             )
@@ -220,7 +231,7 @@ fun AppShell(
                             NavigationRailItem(
                                 selected = tab == item,
                                 onClick = { tab = item },
-                                icon = { TabDot(tab == item) },
+                                icon = { TabHoneycomb(item, tab == item, 30.dp) },
                                 label = { Text(item.label) },
                                 modifier = Modifier.testTag("tab_" + item.label.lowercase()),
                             )
@@ -259,11 +270,125 @@ fun AppShell(
     }
 }
 
+private val HoneyGold = Color(0xFFF0D59A)
+
 @Composable
-private fun TabDot(selected: Boolean) {
-    Box(
+private fun TabHoneycomb(tab: AppTab, selected: Boolean, iconSize: Dp) {
+    Canvas(
         Modifier
-            .size(8.dp)
-            .background(if (selected) HivemindCyan else Color(0xFF3A4A6B), CircleShape),
+            .size(iconSize)
+            .testTag("tab_icon_" + tab.label.lowercase()),
+    ) {
+        val center = Offset(size.width / 2f, size.height / 2f)
+        val r = size.minDimension / 2f
+        val ringColor = HoneyGold.copy(alpha = if (selected) 1f else 0.62f)
+        val centerAlpha = if (selected) 1f else 0.55f
+        val ink = HivemindBackground.copy(alpha = if (selected) 1f else 0.82f)
+        val outer = hexagonPath(center, r * 0.82f)
+        if (selected) {
+            // Soft gold halo so the active cell lifts off the dark rail.
+            drawPath(
+                outer,
+                HoneyGold.copy(alpha = 0.22f),
+                style = Stroke(width = r * 0.32f, join = StrokeJoin.Round),
+            )
+        }
+        drawPath(outer, ringColor, style = Stroke(width = r * 0.13f, join = StrokeJoin.Round))
+        val innerRadius = r * 0.56f
+        drawPath(hexagonPath(center, innerRadius), HivemindCyan.copy(alpha = centerAlpha))
+        val cyan = HivemindCyan.copy(alpha = centerAlpha)
+        when (tab) {
+            AppTab.Dashboard -> drawDashboardGlyph(center, innerRadius, ink)
+            AppTab.Chat -> drawChatGlyph(center, innerRadius, ink, cyan)
+            AppTab.Agents -> drawAgentsGlyph(center, innerRadius, ink)
+        }
+    }
+}
+
+private fun hexagonPath(center: Offset, radius: Float): Path {
+    val path = Path()
+    for (i in 0 until 6) {
+        val angle = Math.toRadians((-90 + 60 * i).toDouble())
+        val x = center.x + (radius * cos(angle)).toFloat()
+        val y = center.y + (radius * sin(angle)).toFloat()
+        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+    }
+    path.close()
+    return path
+}
+
+private fun DrawScope.drawDashboardGlyph(c: Offset, g: Float, ink: Color) {
+    val bottom = c.y + g * 0.44f
+    val w = g * 0.2f
+    val gap = g * 0.14f
+    val heights = floatArrayOf(0.48f, 0.86f, 0.66f)
+    heights.forEachIndexed { i, h ->
+        val x = c.x + (i - 1) * (w + gap) - w / 2f
+        val barHeight = g * h
+        drawRoundRect(
+            color = ink,
+            topLeft = Offset(x, bottom - barHeight),
+            size = Size(w, barHeight),
+            cornerRadius = CornerRadius(w * 0.35f, w * 0.35f),
+        )
+    }
+}
+
+private fun DrawScope.drawChatGlyph(c: Offset, g: Float, ink: Color, dotColor: Color) {
+    val left = c.x - g * 0.58f
+    val top = c.y - g * 0.48f
+    val w = g * 1.16f
+    val h = g * 0.74f
+    val bubble = Path().apply {
+        addRoundRect(RoundRect(left, top, left + w, top + h, CornerRadius(g * 0.24f, g * 0.24f)))
+    }
+    drawPath(bubble, ink)
+    val tail = Path().apply {
+        moveTo(c.x - g * 0.34f, top + h - g * 0.05f)
+        lineTo(c.x - g * 0.44f, top + h + g * 0.33f)
+        lineTo(c.x - g * 0.02f, top + h - g * 0.05f)
+        close()
+    }
+    drawPath(tail, ink)
+    val dotY = top + h / 2f
+    val dotR = g * 0.1f
+    for (dx in floatArrayOf(-0.3f, 0f, 0.3f)) {
+        drawCircle(dotColor, radius = dotR, center = Offset(c.x + g * dx, dotY))
+    }
+}
+
+private fun DrawScope.drawAgentsGlyph(c: Offset, g: Float, ink: Color) {
+    // Back figure, offset up and to the right so the cyan gap keeps both readable.
+    drawPath(
+        bustPath(c.x + g * 0.22f, c.y - g * 0.02f, g * 0.42f, g * 0.42f, g * 0.2f, g * 0.06f),
+        ink,
     )
+    drawCircle(ink, radius = g * 0.16f, center = Offset(c.x + g * 0.43f, c.y - g * 0.42f))
+    // Front figure.
+    drawPath(
+        bustPath(c.x - g * 0.68f, c.y + g * 0.06f, g * 0.64f, g * 0.44f, g * 0.26f, g * 0.06f),
+        ink,
+    )
+    drawCircle(ink, radius = g * 0.23f, center = Offset(c.x - g * 0.36f, c.y - g * 0.32f))
+}
+
+private fun bustPath(
+    left: Float,
+    top: Float,
+    width: Float,
+    height: Float,
+    topRadius: Float,
+    bottomRadius: Float,
+): Path {
+    val rect = RoundRect(
+        left = left,
+        top = top,
+        right = left + width,
+        bottom = top + height,
+        topLeftCornerRadius = CornerRadius(topRadius, topRadius),
+        topRightCornerRadius = CornerRadius(topRadius, topRadius),
+        bottomRightCornerRadius = CornerRadius(bottomRadius, bottomRadius),
+        bottomLeftCornerRadius = CornerRadius(bottomRadius, bottomRadius),
+    )
+    return Path().apply { addRoundRect(rect) }
 }

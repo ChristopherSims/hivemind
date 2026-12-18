@@ -17,6 +17,9 @@ describes the request/response contract, not this release.
   first, the current one marked, with brief counts), a switcher between the agents who wrote in
   the selected period, and the selected agent's rendered markdown brief with its `.md` download.
   It opens the latest period that has briefs; the operator POST route stays for API clients.
+- **Android sidebar honeycomb icons.** The Compose app's tab rail and bottom bar now draw larger
+  pointy-top hexagon icons: a gold ring around a cyan center with per-tab glyphs (bars, speech
+  bubble, people). The selected tab gets a bright ring with a soft gold halo; the others stay dimmed.
 
 ### Added
 
