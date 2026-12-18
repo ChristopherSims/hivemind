@@ -1,25 +1,25 @@
 /* Repository panel: three facts, a recorded-action list, and merge requests. */
 .git-surface { padding: 24px 32px 40px; min-width: 0; }
-.git-surface h3 { margin: 0 0 10px; font-size: 15px; }
+.git-surface h3 { margin: 0 0 10px; font-size: var(--text-lg); }
 .git-surface h4 {
-  margin: 18px 0 6px; font-size: 12px; text-transform: uppercase;
+  margin: 18px 0 6px; font-size: var(--text-sm); text-transform: uppercase;
   letter-spacing: 0.04em; color: var(--muted);
 }
 .git-facts { display: flex; flex-wrap: wrap; gap: 10px 24px; margin: 0; }
 .git-facts > div { display: flex; flex-direction: column; gap: 2px; }
-.git-facts dt { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
-.git-facts dd { margin: 0; font-size: 13px; }
+.git-facts dt { font-size: var(--text-xs); color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.git-facts dd { margin: 0; font-size: var(--text-md); }
 .git-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .git-list > li {
   display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap;
   padding: 6px 10px; border: 1px solid var(--border);
   border-radius: var(--radius-control); background: var(--surface);
 }
-.git-action { font-size: 13px; text-transform: capitalize; }
-.git-detail { font-size: 11px; color: var(--muted); }
-.git-time { margin-left: auto; font-size: 11px; color: var(--muted); }
+.git-action { font-size: var(--text-md); text-transform: capitalize; }
+.git-detail { font-size: var(--text-xs); color: var(--muted); }
+.git-time { margin-left: auto; font-size: var(--text-xs); color: var(--muted); }
 .git-status {
-  font-size: 11px; padding: 1px 6px; border-radius: 999px;
+  font-size: var(--text-xs); padding: 1px 6px; border-radius: 999px;
   border: 1px solid var(--border); margin-left: auto;
 }
 .git-note { color: var(--muted); max-width: 60ch; }

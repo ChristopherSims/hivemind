@@ -6,31 +6,31 @@
 .timers-view, .timers-view * { box-sizing: border-box; }
 .timers-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
 .timers-head-text { min-width: 0; }
-.timers-head h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 15px;
+.timers-head h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: var(--text-lg);
   font-weight: 600; letter-spacing: -0.01em; }
 .timers-head h2 .ui-icon { width: 16px; height: 16px; color: var(--accent); }
 .timers-view .surface-count { padding: 1px 8px; border: 1px solid var(--border); border-radius: 999px;
-  background: var(--bg); color: var(--muted); font-size: 10px; font-weight: 500;
+  background: var(--bg); color: var(--muted); font-size: var(--text-xs); font-weight: 500;
   font-variant-numeric: tabular-nums; }
 .timers-head-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .timers-view .timers-head-actions .outline-button { display: inline-flex; align-items: center; gap: 6px;
   min-height: 36px; padding: 6px 12px; border: 1px solid var(--border); border-radius: var(--radius-control);
   background: color-mix(in srgb, var(--raised) 34%, var(--surface)); color: var(--text);
-  font-size: 12px; cursor: pointer; }
+  font-size: var(--text-sm); cursor: pointer; }
 .timers-view .timers-head-actions .outline-button:hover:not(:disabled) { border-color: var(--border-strong); }
 .timers-view .timers-head-actions .outline-button .ui-icon { width: 13px; height: 13px; }
-.timers-note { margin: 4px 0 0; font-size: 11px; line-height: 1.55; color: var(--muted);
+.timers-note { margin: 4px 0 0; font-size: var(--text-xs); line-height: 1.55; color: var(--muted);
   max-width: 70ch; overflow-wrap: anywhere; }
 .timers-error { margin: 0; padding: 8px 10px; border: 1px solid var(--danger-border);
   border-radius: var(--radius-control); background: var(--danger-surface);
-  color: var(--danger); font-size: 12px; overflow-wrap: anywhere; }
+  color: var(--danger); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .timers-notice { margin: 0; padding: 8px 10px; border: 1px solid var(--success-border, var(--accent-border));
   border-radius: var(--radius-control); background: var(--accent-surface);
-  color: var(--accent-text); font-size: 12px; overflow-wrap: anywhere; }
-.timers-truncated { margin: 0; font-size: 11px; color: var(--warning); overflow-wrap: anywhere; }
+  color: var(--accent-text); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.timers-truncated { margin: 0; font-size: var(--text-xs); color: var(--warning); overflow-wrap: anywhere; }
 .timers-readonly { margin: 0; padding: 10px 12px; border: 1px dashed var(--border-strong);
   border-radius: var(--radius-control); background: var(--bg); color: var(--muted);
-  font-size: 11px; line-height: 1.55; overflow-wrap: anywhere; }
+  font-size: var(--text-xs); line-height: 1.55; overflow-wrap: anywhere; }
 
 /* Create/edit form */
 .timers-view .timer-form { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px;
@@ -38,15 +38,15 @@
   background-image: var(--grad-panel); box-shadow: var(--shadow-card); min-width: 0; }
 .timers-view .timer-form-head { display: flex; flex-wrap: wrap; align-items: baseline;
   justify-content: space-between; gap: 4px 12px; min-width: 0; }
-.timers-view .timer-form-head h3 { margin: 0; font-size: 13px; font-weight: 600; }
+.timers-view .timer-form-head h3 { margin: 0; font-size: var(--text-md); font-weight: 600; }
 .timers-view .timer-form-head .timers-note { margin: 0; max-width: 60ch; }
 .timers-view .timer-form-row { display: flex; flex-wrap: wrap; align-items: flex-end;
   gap: 10px 14px; min-width: 0; }
 .timers-view .timer-field { display: flex; flex-direction: column; gap: 5px; min-width: 0;
-  flex: 1 1 220px; max-width: 100%; font-size: 10px; text-transform: uppercase;
+  flex: 1 1 220px; max-width: 100%; font-size: var(--text-xs); text-transform: uppercase;
   letter-spacing: 0.04em; color: var(--muted); }
 .timers-view .timer-field-grow { flex: 1 1 320px; }
-.timers-view .timer-field-label { font-size: 10px; text-transform: uppercase;
+.timers-view .timer-field-label { font-size: var(--text-xs); text-transform: uppercase;
   letter-spacing: 0.04em; color: var(--muted); }
 .timers-view .timer-form input[type="text"],
 .timers-view .timer-form input[type="number"],
@@ -54,22 +54,22 @@
 .timers-view .timer-form textarea { width: 100%; min-width: 0; max-width: 100%; margin: 0;
   padding: 9px 11px; border: 1px solid var(--hairline); border-radius: var(--radius-control);
   background: color-mix(in srgb, var(--raised) 38%, var(--surface)); color: var(--text);
-  font-size: 12px; text-transform: none; letter-spacing: normal; }
+  font-size: var(--text-sm); text-transform: none; letter-spacing: normal; }
 .timers-view .timer-form select { background: var(--surface); border-color: var(--border); }
 .timers-view .timer-form textarea { min-height: 140px; font-family: ui-monospace, SFMono-Regular,
   Menlo, Consolas, "Liberation Mono", monospace; line-height: 1.5; resize: vertical;
   overflow-wrap: anywhere; }
-.timers-view .timer-preset-description { margin: 0; font-size: 11px; line-height: 1.5;
+.timers-view .timer-preset-description { margin: 0; font-size: var(--text-xs); line-height: 1.5;
   color: var(--muted); overflow-wrap: anywhere; }
 .timers-view .timer-schedule-field { flex: 0 1 280px; }
 .timers-view .timer-schedule-fields { display: flex; flex-wrap: wrap; align-items: center;
   gap: 8px; min-width: 0; }
-.timers-view .timer-schedule-every { font-size: 11px; text-transform: none;
+.timers-view .timer-schedule-every { font-size: var(--text-xs); text-transform: none;
   letter-spacing: normal; color: var(--muted); }
 .timers-view .timer-form .timer-schedule-fields input[type="number"] { width: 96px; flex: 0 1 96px; }
 .timers-view .timer-form .timer-schedule-fields select { width: 116px; flex: 0 1 116px; }
 .timers-view .timer-toggle { display: inline-flex; align-items: center; gap: 6px; min-height: 36px;
-  font-size: 11px; color: var(--text); }
+  font-size: var(--text-xs); color: var(--text); }
 .timers-view .timer-toggle input { accent-color: var(--accent); width: 16px; height: 16px;
   margin: 0; flex-shrink: 0; }
 
@@ -77,7 +77,7 @@
 .timers-view .timer-targets { display: inline-flex; flex-wrap: wrap; gap: 6px; max-width: 100%; }
 .timers-view .timer-target-option { padding: 6px 12px; border: 1px solid var(--hairline);
   border-radius: var(--radius-pill); background: color-mix(in srgb, var(--raised) 30%, var(--surface));
-  color: var(--muted); font-size: 11px; text-transform: none; letter-spacing: normal; cursor: pointer; }
+  color: var(--muted); font-size: var(--text-xs); text-transform: none; letter-spacing: normal; cursor: pointer; }
 .timers-view .timer-target-option:hover:not(:disabled) { border-color: var(--border-strong);
   color: var(--text); }
 .timers-view .timer-target-option.selected { border-color: var(--accent-border);
@@ -88,7 +88,7 @@
 .timers-view .timer-agent-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%;
   min-width: 0; padding: 5px 10px; border: 1px solid var(--hairline); border-radius: var(--radius-pill);
   background: color-mix(in srgb, var(--raised) 30%, var(--surface)); color: var(--muted);
-  font-size: 11px; text-transform: none; letter-spacing: normal; text-align: left; cursor: pointer;
+  font-size: var(--text-xs); text-transform: none; letter-spacing: normal; text-align: left; cursor: pointer;
   overflow-wrap: anywhere; }
 .timers-view .timer-agent-chip:hover:not(:disabled) { border-color: var(--border-strong);
   color: var(--text); }
@@ -96,18 +96,18 @@
   color: var(--accent-text); background: var(--accent-surface); }
 .timers-view .timer-chip-initials { display: inline-flex; align-items: center; justify-content: center;
   width: 20px; height: 20px; border-radius: 999px; background: var(--accent-surface);
-  border: 1px solid var(--accent-border); color: var(--accent-text); font-size: 9px;
+  border: 1px solid var(--accent-border); color: var(--accent-text); font-size: var(--text-xs);
   font-weight: 600; flex-shrink: 0; }
 .timers-view .timer-chip-name { min-width: 0; overflow-wrap: anywhere; }
 
 .timers-view .timer-form-error { margin: 0; padding: 8px 10px; border: 1px solid var(--danger-border);
   border-radius: var(--radius-control); background: var(--danger-surface); color: var(--danger);
-  font-size: 12px; text-transform: none; letter-spacing: normal; overflow-wrap: anywhere; }
+  font-size: var(--text-sm); text-transform: none; letter-spacing: normal; overflow-wrap: anywhere; }
 .timers-view .timer-form-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .timers-view .timer-form-actions .primary,
 .timers-view .timer-form-actions .outline-button { display: inline-flex; align-items: center;
   justify-content: center; min-height: 36px; padding: 8px 14px; border-radius: var(--radius-control);
-  font-size: 12px; cursor: pointer; }
+  font-size: var(--text-sm); cursor: pointer; }
 .timers-view .timer-form-actions .primary { border: 1px solid transparent;
   background: var(--grad-accent); color: var(--accent-ink); font-weight: 600; }
 .timers-view .timer-form-actions .outline-button { border: 1px solid var(--border);
@@ -121,10 +121,10 @@
   box-shadow: var(--shadow-card); min-width: 0; overflow-wrap: anywhere; }
 .timers-view .timer-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
   min-width: 0; }
-.timers-view .timer-card-title { margin: 0; font-size: 13px; font-weight: 600; color: var(--text);
+.timers-view .timer-card-title { margin: 0; font-size: var(--text-md); font-weight: 600; color: var(--text);
   min-width: 0; overflow-wrap: anywhere; }
 .timers-view .timer-badge { padding: 1px 8px; border: 1px solid var(--border); border-radius: 999px;
-  background: var(--bg); color: var(--muted); font-size: 9px; text-transform: uppercase;
+  background: var(--bg); color: var(--muted); font-size: var(--text-xs); text-transform: uppercase;
   letter-spacing: 0.04em; white-space: nowrap; }
 .timers-view .timer-badge.active { border-color: var(--accent-border); background: var(--accent-surface);
   color: var(--accent-text); }
@@ -133,13 +133,13 @@
 .timers-view .timer-card-owner,
 .timers-view .timer-card-schedule,
 .timers-view .timer-card-next,
-.timers-view .timer-card-last { margin: 0; font-size: 11px; line-height: 1.5; color: var(--muted);
+.timers-view .timer-card-last { margin: 0; font-size: var(--text-xs); line-height: 1.5; color: var(--muted);
   font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .timers-view .timer-card-next { color: var(--text); }
 .timers-view .timer-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .timers-view .timer-actions button { min-height: 32px; padding: 5px 10px; border: 1px solid var(--border);
   border-radius: var(--radius-control); background: color-mix(in srgb, var(--raised) 34%, var(--surface));
-  color: var(--text); font-size: 11px; cursor: pointer; }
+  color: var(--text); font-size: var(--text-xs); cursor: pointer; }
 .timers-view .timer-actions button:hover:not(:disabled) { border-color: var(--border-strong); }
 .timers-view .timer-actions .timer-action-danger { border-color: var(--danger-border);
   background: var(--danger-surface); color: var(--danger); }
@@ -150,14 +150,14 @@
   border-radius: var(--radius-tile); background: var(--bg); text-align: center; color: var(--muted);
   background-image: radial-gradient(color-mix(in srgb, var(--border-strong) 45%, transparent) .8px, transparent .8px);
   background-size: 18px 18px; }
-.timers-view .timers-empty p { margin: 0; font-size: 12px; color: var(--text); }
-.timers-view .timers-empty small { font-size: 11px; line-height: 1.5; color: var(--muted);
+.timers-view .timers-empty p { margin: 0; font-size: var(--text-sm); color: var(--text); }
+.timers-view .timers-empty small { font-size: var(--text-xs); line-height: 1.5; color: var(--muted);
   max-width: 52ch; overflow-wrap: anywhere; }
 .timers-view .timers-empty .empty-icon { width: 20px; height: 20px; color: var(--border-strong); }
 
 /* Recent fires */
 .timers-view .timers-fires { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.timers-view .timers-fires h3 { margin: 0; font-size: 12px; font-weight: 600; color: var(--text); }
+.timers-view .timers-fires h3 { margin: 0; font-size: var(--text-sm); font-weight: 600; color: var(--text); }
 .timers-view .timer-fires-list { list-style: none; margin: 0; padding: 0; display: flex;
   flex-direction: column; gap: 0; min-width: 0; }
 .timers-view .timer-fire { display: flex; flex-direction: column; gap: 2px; padding: 8px 0;
@@ -165,14 +165,14 @@
 .timers-view .timer-fire:first-child { border-top: 0; }
 .timers-view .timer-fire-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px;
   min-width: 0; }
-.timers-view .timer-fire-timer { font-size: 12px; font-weight: 600; color: var(--text);
+.timers-view .timer-fire-timer { font-size: var(--text-sm); font-weight: 600; color: var(--text);
   min-width: 0; overflow-wrap: anywhere; }
 .timers-view .timer-fire-trigger { padding: 1px 8px; border: 1px solid var(--border);
-  border-radius: 999px; background: var(--bg); color: var(--muted); font-size: 9px;
+  border-radius: 999px; background: var(--bg); color: var(--muted); font-size: var(--text-xs);
   text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; }
-.timers-view .timer-fire-time { margin-left: auto; font-size: 10px; color: var(--muted);
+.timers-view .timer-fire-time { margin-left: auto; font-size: var(--text-xs); color: var(--muted);
   font-variant-numeric: tabular-nums; white-space: nowrap; }
-.timers-view .timer-fire-status { font-size: 11px; color: var(--muted); }
+.timers-view .timer-fire-status { font-size: var(--text-xs); color: var(--muted); }
 .timers-view .timer-fire-skipped { color: var(--warning); }
 
 @media (max-width: 800px) {

@@ -186,4 +186,16 @@ test("shell stylesheets keep informative font sizes at 11px or above", () => {
     }
   }
   expect(offenders).toEqual([]);
+  const remOffenders: string[] = [];
+  for (const file of PLANNING_SHEETS) {
+    const css = readFileSync(resolve("src", file), "utf8");
+    for (const match of css.matchAll(/font(?:-size)?:\s*[0-9.]+rem/g)) {
+      remOffenders.push(`${file}: ${match[0].trim()}`);
+    }
+  }
+  expect(remOffenders).toEqual([]);
 });
+
+const PLANNING_SHEETS = ["standup.css", "timers.css", "taskboard.css", "whiteboard.css",
+  "goal-board.css", "handoff-inbox.css", "git-surface.css", "task-run-workspace.css"];
+SHELL_SHEETS.push(...PLANNING_SHEETS);
