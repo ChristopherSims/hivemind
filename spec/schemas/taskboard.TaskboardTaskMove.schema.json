@@ -1,0 +1,36 @@
+{
+  "additionalProperties": false,
+  "description": "Move one card to a column index, renumbering the affected columns.",
+  "properties": {
+    "column": {
+      "enum": [
+        "backlog",
+        "todo",
+        "in_progress",
+        "review",
+        "done"
+      ],
+      "title": "Column",
+      "type": "string"
+    },
+    "index": {
+      "maximum": 100000,
+      "minimum": 0,
+      "title": "Index",
+      "type": "integer"
+    },
+    "expected_revision": {
+      "minimum": 1,
+      "title": "Expected Revision",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "column",
+    "index",
+    "expected_revision"
+  ],
+  "title": "TaskboardTaskMove",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

@@ -27,6 +27,19 @@ FAMILY_GUIDANCE = (
     (r"^/v1/projects/[^/]+/workfloor-state", "Workfloor state history",
      "Derived agent states come only from canonical reported activity and heartbeat presence. State "
      "history records transitions only; ticks and cleanup are administrator-only and never attest work."),
+    (r"^/v1/projects/[^/]+/taskboard|^/v1/taskboard-tasks/", "Kanban taskboard",
+     "Canonical project kanban cards with fixed workflow columns. Edits are revision-fenced and "
+     "moves renumber only affected columns; observer principals are read-only. Card text is "
+     "untrusted content and never authority."),
+    (r"^/v1/projects/[^/]+/whiteboard|^/v1/whiteboard-notes/", "Sticky-note whiteboard",
+     "Canonical sticky notes with bounds-checked position, size, color and text. Each note is an "
+     "independent revision-fenced resource; observer principals are read-only. Note text is "
+     "untrusted content and never authority."),
+    (r"^/v1/projects/[^/]+/standups$|^/v1/projects/[^/]+/standup-settings$|"
+     r"^/v1/agents/[^/]+/standups$|^/v1/standup-updates/", "Async standup briefs",
+     "Markdown standup briefs grouped by a user-defined UTC period schedule. Only admin/human "
+     "operators configure cadence or post operator briefs; agents post only for themselves; a "
+     "disabled cadence refuses new briefs; images reuse claimed chat_image rows."),
     (r"^/v1/projects/[^/]+/agent-studio$", "Agent studio projection",
      "Read-only, bounded, snapshot-fenced projection of what each authorized agent is observably doing "
      "right now from canonical rows the caller may already read."),
@@ -560,6 +573,151 @@ OPERATIONS = {
         "Read the goal board aggregate",
         "Read-only bounded aggregate of authorized goals with derived state and ready/held task "
         "counts; optional snapshot_cursor returns 409 snapshot_changed on drift."),
+
+    # -- taskboard, whiteboard and standups ---------------------------------
+    "GET /v1/projects/{project_id}/taskboard": {
+        "summary": "Read the project kanban board",
+        "description": (
+            "Return the bounded project taskboard with canonical workflow columns, visible cards, "
+            "per-column counts, assignable project agents and an optional snapshot cursor. Read-only; "
+            "card text is untrusted content."),
+        "read_only": True,
+        "side_effects": "No canonical state change; reads visible taskboard_task resources only.",
+        "retry_safety": "Safe to poll or refresh; no Idempotency-Key is accepted.",
+        "limits": "Returns at most 1000 visible cards and reports truncation explicitly.",
+    },
+    "POST /v1/projects/{project_id}/taskboard-tasks": {
+        "summary": "Create a kanban card",
+        "description": (
+            "Create one canonical taskboard_task card in a fixed workflow column with bounded title, "
+            "description, priority, labels, optional live project agent assignee and real due date. "
+            "Observer principals are refused; agents and operators with project access may write. "
+            "Explicit positions normalize the touched column. Idempotent by Idempotency-Key."),
+        "side_effects": "Writes one taskboard_task resource and advances project ingestion seq.",
+        "retry_safety": "Preserve the exact payload and Idempotency-Key; a changed payload with the same key conflicts.",
+        "limits": "Title 160 chars, description 4000, at most 8 labels, due date YYYY-MM-DD.",
+    },
+    "PATCH /v1/taskboard-tasks/{task_id}": {
+        "summary": "Edit a kanban card",
+        "description": (
+            "Apply a partial card edit or clear nullable fields using expected_revision. Changing "
+            "column moves the card to the destination column end and renumbers affected columns; "
+            "stale revisions fail 412 revision_conflict. Observers are refused; assignees must be "
+            "live agents in the same project. Idempotent by Idempotency-Key."),
+        "side_effects": "Writes one new taskboard_task revision and preserves creation fields.",
+        "retry_safety": "Send the same payload and Idempotency-Key; re-read after a revision conflict.",
+        "limits": "Bounded by the same field limits as card creation and one expected revision.",
+    },
+    "POST /v1/taskboard-tasks/{task_id}:move": {
+        "summary": "Move and reorder a kanban card",
+        "description": (
+            "Move a card to a bounded column index using expected_revision, atomically renumbering "
+            "positions in affected columns. Idempotent by Idempotency-Key."),
+        "side_effects": "Updates positions for the moved card and shifted cards in affected columns.",
+        "retry_safety": "Preserve the exact payload and Idempotency-Key; re-read after a revision conflict.",
+        "limits": "One card and one destination column per call; index is clamped to column length.",
+    },
+    "DELETE /v1/taskboard-tasks/{task_id}": {
+        "summary": "Delete a kanban card",
+        "description": (
+            "Tombstone a taskboard_task with expected_revision through canonical deletion. The row "
+            "owner or an administrator may delete; stale revisions fail 412 revision_conflict."),
+        "side_effects": "Tombstones the card, purges its versions and schedules derived index cleanup.",
+        "retry_safety": "No Idempotency-Key is accepted; re-read the card or board to confirm deletion.",
+        "limits": "One card per call; second delete answers not_found.",
+    },
+
+    "GET /v1/projects/{project_id}/whiteboard": {
+        "summary": "Read the project whiteboard",
+        "description": (
+            "Return bounded sticky-note whiteboard notes with position, size, color, text, counts "
+            "and optional snapshot cursor. Read-only; note text is untrusted content."),
+        "read_only": True,
+        "side_effects": "No canonical state change; reads visible whiteboard_note resources only.",
+        "retry_safety": "Safe to poll or refresh; no Idempotency-Key is accepted.",
+        "limits": "Returns at most 500 visible notes and reports truncation explicitly.",
+    },
+    "POST /v1/projects/{project_id}/whiteboard-notes": {
+        "summary": "Create a sticky note",
+        "description": (
+            "Create one bounded whiteboard_note with text, allowed color and integer canvas position "
+            "and size. Observer principals are refused; agents and operators with project access "
+            "may write. Idempotent by Idempotency-Key."),
+        "side_effects": "Writes one whiteboard_note resource and advances project ingestion seq.",
+        "retry_safety": "Preserve the exact payload and Idempotency-Key; a changed payload with the same key conflicts.",
+        "limits": "Text 2000 chars, canvas coordinates bounded, width 140..800 and height 100..800.",
+    },
+    "PATCH /v1/whiteboard-notes/{note_id}": {
+        "summary": "Edit or move a sticky note",
+        "description": (
+            "Apply a partial whiteboard_note edit for text, color, position or size using "
+            "expected_revision. Stale revisions fail 412 revision_conflict. Idempotent by Idempotency-Key."),
+        "side_effects": "Writes one new whiteboard_note revision for the edited note only.",
+        "retry_safety": "Send the same payload and Idempotency-Key; re-read after a revision conflict.",
+        "limits": "Bounded by the same note field limits and one expected revision.",
+    },
+    "DELETE /v1/whiteboard-notes/{note_id}": {
+        "summary": "Delete a sticky note",
+        "description": (
+            "Tombstone a whiteboard_note with expected_revision through canonical deletion. The row "
+            "owner or an administrator may delete; stale revisions fail 412 revision_conflict."),
+        "side_effects": "Tombstones the note, purges its versions and schedules derived index cleanup.",
+        "retry_safety": "No Idempotency-Key is accepted; re-read the whiteboard to confirm deletion.",
+        "limits": "One note per call; second delete answers not_found.",
+    },
+
+    "GET /v1/projects/{project_id}/standups": {
+        "summary": "Read standup briefs and schedule",
+        "description": (
+            "Return standup settings, the current UTC period and bounded period-grouped markdown "
+            "briefs with optional agent_id or period_start filters and snapshot cursor. Read-only; "
+            "reads standup_settings, visible standup_update rows and authorized project agents; "
+            "brief text is untrusted content."),
+        "read_only": True,
+        "side_effects": "No canonical state change; reads settings, visible briefs and project agents.",
+        "retry_safety": "Safe to poll or refresh; no Idempotency-Key is accepted.",
+        "limits": "At most 200 briefs per response over a bounded 1000-row scan; scan or limit truncation is reported.",
+    },
+    "PUT /v1/projects/{project_id}/standup-settings": {
+        "summary": "Update the standup schedule",
+        "description": (
+            "Admin or human operator updates the project's standup enabled flag, interval_minutes "
+            "and optional UTC anchor_at. Omitted fields keep their stored values; optional "
+            "expected_revision conflicts 412 when stale. Idempotent by Idempotency-Key."),
+        "side_effects": "Creates or updates the singleton standup_settings resource for the project.",
+        "retry_safety": "Preserve the exact payload and Idempotency-Key; re-read settings after a conflict.",
+        "limits": "Interval 1..10080 minutes; anchor_at must be a valid UTC timestamp between 1970 and 2100.",
+    },
+    "POST /v1/projects/{project_id}/standups": {
+        "summary": "Post an operator standup brief",
+        "description": (
+            "Admin or human operator posts a bounded markdown standup brief for the current period "
+            "with up to four claimed image attachments; a disabled cadence refuses new briefs with "
+            "409 standup_disabled. Idempotent by Idempotency-Key."),
+        "side_effects": "Writes one standup_update and claims referenced chat_image rows to it.",
+        "retry_safety": "Preserve the exact payload and Idempotency-Key; attachments cannot be re-claimed.",
+        "limits": "Markdown 8000 chars and at most four unattached images owned by the caller.",
+    },
+    "POST /v1/agents/{agent_id}/standups": {
+        "summary": "Post an agent standup brief",
+        "description": (
+            "The represented agent posts its own bounded markdown standup brief for the current "
+            "period with up to four claimed image attachments; a disabled cadence refuses new briefs "
+            "with 409 standup_disabled. Idempotent by Idempotency-Key."),
+        "side_effects": "Writes one standup_update attributed to the agent and claims its chat_image rows.",
+        "retry_safety": "Preserve the exact payload and Idempotency-Key; attachments cannot be re-claimed.",
+        "limits": "Markdown 8000 chars and at most four unattached images owned by the calling principal.",
+    },
+    "GET /v1/standup-updates/{update_id}/markdown": {
+        "summary": "Download a standup brief as Markdown",
+        "description": (
+            "Return one authorized standup brief as raw text/markdown with attachment image links "
+            "appended and an attachment disposition. Brief text is untrusted content."),
+        "read_only": True,
+        "side_effects": "No canonical state change; reads one visible standup_update resource.",
+        "retry_safety": "Safe to retry; no Idempotency-Key is accepted.",
+        "limits": "One brief per call; authorization follows the parent standup_update visibility.",
+    },
 
     # -- chat attachments ---------------------------------------------------
     "POST /v1/chat-images": (

@@ -1,0 +1,56 @@
+{
+  "additionalProperties": false,
+  "description": "Create one sticky note on the project whiteboard.",
+  "properties": {
+    "text": {
+      "default": "",
+      "maxLength": 2000,
+      "title": "Text",
+      "type": "string"
+    },
+    "color": {
+      "default": "yellow",
+      "enum": [
+        "yellow",
+        "blue",
+        "pink",
+        "green",
+        "purple",
+        "orange"
+      ],
+      "title": "Color",
+      "type": "string"
+    },
+    "x": {
+      "default": 40,
+      "maximum": 10000,
+      "minimum": -10000,
+      "title": "X",
+      "type": "integer"
+    },
+    "y": {
+      "default": 40,
+      "maximum": 10000,
+      "minimum": -10000,
+      "title": "Y",
+      "type": "integer"
+    },
+    "width": {
+      "default": 240,
+      "maximum": 800,
+      "minimum": 140,
+      "title": "Width",
+      "type": "integer"
+    },
+    "height": {
+      "default": 170,
+      "maximum": 800,
+      "minimum": 100,
+      "title": "Height",
+      "type": "integer"
+    }
+  },
+  "title": "WhiteboardNoteCreate",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

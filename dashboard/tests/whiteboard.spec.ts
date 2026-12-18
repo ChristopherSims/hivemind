@@ -1,0 +1,320 @@
+import {test, expect, type Page, type Route} from "@playwright/test";
+import {spawn, type ChildProcess} from "node:child_process";
+import {fileURLToPath} from "node:url";
+import {
+  CANVAS_HEIGHT, CANVAS_WIDTH, asWhiteboardPayload, clampNotePosition, nextNotePosition,
+  type WhiteboardNote, type WhiteboardPayload,
+} from "../src/whiteboard-model";
+
+const DASHBOARD = fileURLToPath(new URL("..", import.meta.url));
+const HARNESS_PORT = 5232;
+const HARNESS = `http://127.0.0.1:${HARNESS_PORT}/tests/harness/whiteboard.html`;
+let harness: ChildProcess | null = null;
+
+function note(over: Partial<WhiteboardNote> = {}): WhiteboardNote {
+  return {
+    id: "n1", project_id: "proj-1", text: "Sketch the flow", color: "yellow",
+    x: 40, y: 40, width: 240, height: 170, revision: 1,
+    created_at: "2026-12-17T10:00:00Z", ...over,
+  };
+}
+
+function fixture(over: Partial<WhiteboardPayload> = {}): WhiteboardPayload {
+  const notes = over.notes ?? [note(), note({id: "n2", text: "Question?", color: "blue", x: 320, y: 40})];
+  const by_color: Record<string, number> = {yellow: 0, blue: 0, pink: 0, green: 0, purple: 0, orange: 0};
+  for (const item of notes) by_color[item.color] = (by_color[item.color] ?? 0) + 1;
+  return {
+    project_id: "proj-1", notes, counts: {total: notes.length, by_color},
+    limits: {notes: 500}, truncated: false, generated_at: 1_700_000_000,
+    snapshot_cursor: "b".repeat(64), ...over,
+  };
+}
+
+test.describe("whiteboard contracts", () => {
+  test("position helpers clamp inside the canvas and stagger new notes", () => {
+    expect(clampNotePosition(-5, -10, 240, 170)).toEqual({x: 0, y: 0});
+    expect(clampNotePosition(99999, 99999, 240, 170))
+      .toEqual({x: CANVAS_WIDTH - 240, y: CANVAS_HEIGHT - 170});
+    expect(nextNotePosition(0)).toEqual({x: 40, y: 40});
+    expect(nextNotePosition(1).x).toBeGreaterThan(nextNotePosition(0).x);
+    expect(nextNotePosition(5).y).toBeGreaterThan(nextNotePosition(0).y);
+    expect(asWhiteboardPayload(fixture())).not.toBeNull();
+    expect(asWhiteboardPayload({notes: "no"})).toBeNull();
+  });
+});
+
+test.describe("whiteboard (isolated harness)", () => {
+  test.beforeAll(async () => {
+    harness = spawn(process.execPath,
+      ["node_modules/vite/bin/vite.js", "--port", String(HARNESS_PORT), "--strictPort",
+        "--host", "127.0.0.1"], {cwd: DASHBOARD, stdio: "ignore"});
+    await waitForHarness();
+  });
+
+  test.afterAll(() => {
+    harness?.kill();
+    harness = null;
+  });
+
+  test("renders notes with position, color and text", async ({page}) => {
+    await stub(page, {payload: fixture()});
+    await page.goto(HARNESS);
+    await expect(page.getByTestId("wb-total")).toHaveText("2");
+    const first = page.locator('[data-testid="wb-note"][data-note="n1"]');
+    await expect(first).toHaveAttribute("data-color", "yellow");
+    await expect(first).toHaveCSS("left", "40px");
+    await expect(first).toHaveCSS("top", "40px");
+    await expect(first.locator("textarea")).toHaveValue("Sketch the flow");
+    await expect(page.getByTestId("wb-note")).toHaveCount(2);
+    await expect(page.getByTestId("wb-error")).toHaveCount(0);
+  });
+
+  test("adds a note at the next staggered position with a cycled color", async ({page}) => {
+    const api = await stub(page, {payload: fixture()});
+    await page.goto(HARNESS);
+    await page.getByRole("button", {name: "Add note"}).click();
+    await expect(page.getByTestId("wb-note")).toHaveCount(3);
+    await expect(page.getByTestId("wb-total")).toHaveText("3");
+    const create = api.requests.find(request => request.method === "POST"
+      && request.path.endsWith("/whiteboard-notes"));
+    expect(create?.body).toMatchObject({text: "", color: "pink"});
+    const newest = page.getByTestId("wb-note").last();
+    await expect(newest).toHaveAttribute("data-color", "pink");
+  });
+
+  test("text saves on blur with the current revision", async ({page}) => {
+    const api = await stub(page, {payload: fixture()});
+    await page.goto(HARNESS);
+    const first = page.locator('[data-testid="wb-note"][data-note="n1"]');
+    const textarea = first.locator("textarea");
+    await textarea.fill("Updated note");
+    await page.getByTestId("wb-total").click();
+    await expect.poll(() => api.requests.filter(request => request.method === "PATCH").length).toBe(1);
+    const patch = api.requests.find(request => request.method === "PATCH");
+    expect(patch?.path).toBe("whiteboard-notes/n1");
+    expect(patch?.body).toMatchObject({expected_revision: 1, text: "Updated note"});
+    await expect(first.locator("textarea")).toHaveValue("Updated note");
+    await expect(first.locator(".wb-note-meta")).toHaveText("r2");
+  });
+
+  test("color changes and keyboard nudges persist without dragging", async ({page}) => {
+    const api = await stub(page, {payload: fixture()});
+    await page.goto(HARNESS);
+    const first = page.locator('[data-testid="wb-note"][data-note="n1"]');
+    await first.getByLabel("Note color").selectOption("green");
+    await expect(first).toHaveAttribute("data-color", "green");
+    await expect.poll(() => api.requests.filter(request => request.method === "PATCH").length).toBe(1);
+    expect(api.requests.find(request => request.method === "PATCH")?.body)
+      .toMatchObject({expected_revision: 1, color: "green"});
+
+    await first.focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(first).toHaveCSS("left", "50px");
+    await expect.poll(() => api.requests.filter(request => request.method === "PATCH").length).toBe(2);
+    const nudge = api.requests.filter(request => request.method === "PATCH")[1];
+    expect(nudge.body).toMatchObject({expected_revision: 2, x: 50, y: 40});
+    await expect(first.locator(".wb-note-meta")).toHaveText("r3");
+    await first.focus();
+    await page.keyboard.press("Shift+ArrowDown");
+    await expect(first).toHaveCSS("top", "80px");
+    await expect(first.locator(".wb-note-meta")).toHaveText("r4");
+  });
+
+  test("dragging the grip patches the final position once", async ({page}) => {
+    const api = await stub(page, {payload: fixture()});
+    await page.goto(HARNESS);
+    const first = page.locator('[data-testid="wb-note"][data-note="n1"]');
+    const grip = first.getByTestId("wb-grip");
+    const box = await grip.boundingBox();
+    expect(box).not.toBeNull();
+    await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box!.x + box!.width / 2 + 60, box!.y + box!.height / 2 + 45, {steps: 4});
+    await page.mouse.up();
+    await expect.poll(() => api.requests.filter(request => request.method === "PATCH").length).toBe(1);
+    const patch = api.requests.find(request => request.method === "PATCH");
+    expect(patch?.body).toMatchObject({expected_revision: 1});
+    expect((patch?.body as {x: number}).x).toBeGreaterThan(90);
+    expect((patch?.body as {y: number}).y).toBeGreaterThan(75);
+    await expect(first).toHaveCSS("left", "100px");
+  });
+
+  test("delete uses a two-step confirm and removes the note", async ({page}) => {
+    const api = await stub(page, {payload: fixture()});
+    await page.goto(HARNESS);
+    const first = page.locator('[data-testid="wb-note"][data-note="n1"]');
+    await first.getByRole("button", {name: "Delete note"}).click();
+    await first.getByRole("button", {name: "Delete", exact: true}).click();
+    await expect(page.getByTestId("wb-note")).toHaveCount(1);
+    const remove = api.requests.find(request => request.method === "DELETE");
+    expect(remove?.path).toBe("whiteboard-notes/n1");
+    expect(remove?.body).toEqual({expected_revision: 1});
+  });
+
+  test("blur save and arrow nudge are both sent while a save is in flight", async ({page}) => {
+    const api = await stub(page, {payload: fixture(), delayPatch: 150});
+    await page.goto(HARNESS);
+    const first = page.locator('[data-testid="wb-note"][data-note="n1"]');
+    await first.locator("textarea").fill("Fast edit");
+    await first.focus();
+    await page.keyboard.press("ArrowRight");
+    await expect.poll(() => api.requests.filter(request => request.method === "PATCH").length, {timeout: 4000})
+      .toBe(2);
+    const patches = api.requests.filter(request => request.method === "PATCH");
+    expect(patches[0].body).toMatchObject({expected_revision: 1, text: "Fast edit"});
+    expect(patches[1].body).toMatchObject({expected_revision: 2, x: 50, y: 40});
+    await expect(first).toHaveCSS("left", "50px");
+    await expect(first.locator("textarea")).toHaveValue("Fast edit");
+    await expect(first.locator(".wb-note-meta")).toHaveText("r3");
+  });
+
+  test("failed save clears the rejected draft and restores canonical text", async ({page}) => {
+    const state: StubState = {payload: fixture(), failPatch: true};
+    await stub(page, state);
+    await page.goto(HARNESS);
+    const first = page.locator('[data-testid="wb-note"][data-note="n1"]');
+    await first.locator("textarea").fill("Rejected edit");
+    await page.getByTestId("wb-total").click();
+    await expect(page.getByTestId("wb-error")).toContainText("patch failed");
+    await expect(first.locator("textarea")).toHaveValue("Sketch the flow");
+    await expect(first.locator(".wb-note-meta")).toHaveText("r1");
+  });
+
+  test("observer role is read-only on notes and add controls", async ({page}) => {
+    await stub(page, {payload: fixture()});
+    await page.goto(HARNESS);
+    await page.getByTestId("harness-observer-role").click();
+    await expect(page.getByTestId("wb-readonly")).toContainText("Observer view is read-only");
+    await expect(page.getByRole("button", {name: "Add note"})).toBeDisabled();
+    const first = page.locator('[data-testid="wb-note"][data-note="n1"]');
+    await expect(first).toHaveAttribute("data-readonly", "true");
+    await expect(first.locator("textarea")).not.toBeEditable();
+    await expect(first.getByLabel("Note color")).toBeDisabled();
+    await expect(first.getByRole("button", {name: "Delete note"})).toHaveCount(0);
+  });
+
+  test("failed reads clear notes and project switches report errors", async ({page}) => {
+    const state: StubState = {payload: fixture(), failProject: "proj-2"};
+    await stub(page, state);
+    await page.goto(HARNESS);
+    await expect(page.getByTestId("wb-note")).toHaveCount(2);
+    await page.getByTestId("harness-switch-project").click();
+    await expect(page.getByTestId("wb-note")).toHaveCount(0);
+    await expect(page.getByTestId("wb-error")).toBeVisible();
+
+    const fresh: StubState = {payload: fixture()};
+    await page.unroute("**/v1/**");
+    await page.goto(HARNESS);
+    await stub(page, fresh);
+    await expect(page.getByTestId("wb-note")).toHaveCount(2);
+    fresh.fail = true;
+    await page.getByTestId("harness-refresh").click();
+    await expect(page.getByTestId("wb-error")).toContainText("boom");
+    await expect(page.getByTestId("wb-note")).toHaveCount(0);
+  });
+
+  test("phone width renders notes without document overflow", async ({page}) => {
+    await page.setViewportSize({width: 390, height: 844});
+    await stub(page, {payload: fixture()});
+    await page.goto(HARNESS);
+    await expect(page.getByTestId("wb-note")).toHaveCount(2);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
+      .toBeLessThanOrEqual(0);
+    expect(await page.locator('[data-testid="wb-viewport"]').evaluate(
+      element => element.scrollWidth > element.clientWidth)).toBe(true);
+  });
+
+  test("empty whiteboard has a dashed empty state and no overflow at phone width", async ({page}) => {
+    await page.setViewportSize({width: 390, height: 844});
+    await stub(page, {payload: fixture({notes: []})});
+    await page.goto(HARNESS);
+    await expect(page.getByTestId("wb-empty")).toContainText("The whiteboard is empty");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
+      .toBeLessThanOrEqual(0);
+  });
+});
+
+type RequestRecord = {method: string; path: string; body: unknown};
+type StubState = {payload: WhiteboardPayload; fail?: boolean; failPatch?: boolean; delayPatch?: number; failProject?: string; requests?: RequestRecord[]};
+type Stubbed = Omit<StubState, "requests"> & {requests: RequestRecord[]};
+
+async function stub(page: Page, state: StubState): Promise<Stubbed> {
+  state.requests = state.requests ?? [];
+  const requests = state.requests;
+  await page.route("**/v1/**", async (route: Route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname.replace(/^\/v1\//, "");
+    let body: unknown = null;
+    try { body = request.postDataJSON(); } catch { body = null; }
+    requests.push({method: request.method(), path, body});
+    if (state.fail) return fail(route, 500, "boom");
+    if (request.method() === "GET" && /^projects\/[^/]+\/whiteboard$/.test(path)) {
+      const project = decodeURIComponent(path.split("/")[1]);
+      if (project === state.failProject) return fail(route, 404, "not found");
+      return ok(route, {...state.payload, project_id: project});
+    }
+    if (request.method() === "POST" && /^projects\/[^/]+\/whiteboard-notes$/.test(path)) {
+      const payload = body as Record<string, unknown>;
+      const project = decodeURIComponent(path.split("/")[1]);
+      const position = nextNotePosition(state.payload.notes.length);
+      const created = note({
+        ...payload, id: `new-${state.payload.notes.length + 1}`, project_id: project,
+        text: String(payload.text ?? ""), color: (payload.color as WhiteboardNote["color"]) ?? "yellow",
+        x: Number(payload.x ?? position.x), y: Number(payload.y ?? position.y),
+        width: Number(payload.width ?? 240), height: Number(payload.height ?? 170), revision: 1,
+      });
+      state.payload.notes.push(created);
+      state.payload.counts.total = state.payload.notes.length;
+      state.payload.counts.by_color[created.color] = (state.payload.counts.by_color[created.color] ?? 0) + 1;
+      return ok(route, created);
+    }
+    const patch = path.match(/^whiteboard-notes\/([^/]+)$/);
+    if (request.method() === "PATCH" && patch) {
+      if (state.delayPatch) await new Promise(resolve => setTimeout(resolve, state.delayPatch));
+      if (state.failPatch) return fail(route, 500, "patch failed");
+      const id = decodeURIComponent(patch[1]);
+      const item = state.payload.notes.find(candidate => candidate.id === id);
+      const payload = body as Record<string, unknown>;
+      if (!item) return fail(route, 404, "not found");
+      if (payload.expected_revision !== item.revision) return fail(route, 412, "revision conflict");
+      Object.assign(item, payload);
+      item.revision += 1;
+      item.updated_at = "2026-12-17T11:00:00Z";
+      return ok(route, item);
+    }
+    const remove = path.match(/^whiteboard-notes\/([^/]+)$/);
+    if (request.method() === "DELETE" && remove) {
+      const id = decodeURIComponent(remove[1]);
+      const item = state.payload.notes.find(candidate => candidate.id === id);
+      if (!item) return fail(route, 404, "not found");
+      const payload = body as Record<string, unknown>;
+      if (payload.expected_revision !== item.revision) return fail(route, 412, "revision conflict");
+      state.payload.notes = state.payload.notes.filter(candidate => candidate.id !== id);
+      state.payload.counts.total = state.payload.notes.length;
+      return ok(route, {deleted: true, id});
+    }
+    return fail(route, 404, "not found");
+  });
+  return {...state, requests};
+}
+
+async function ok(route: Route, data: unknown) {
+  await route.fulfill({status: 200, contentType: "application/json", body: JSON.stringify({data})});
+}
+
+async function fail(route: Route, status: number, message: string) {
+  await route.fulfill({status, contentType: "application/json",
+    body: JSON.stringify({error: {code: "failed", message, retryable: false}})});
+}
+
+async function waitForHarness() {
+  for (let attempt = 0; attempt < 80; attempt += 1) {
+    try {
+      const response = await fetch(HARNESS);
+      if (response.ok) return;
+    } catch { /* not ready */ }
+    await new Promise(resolve => setTimeout(resolve, 150));
+  }
+  throw new Error("whiteboard harness did not start");
+}

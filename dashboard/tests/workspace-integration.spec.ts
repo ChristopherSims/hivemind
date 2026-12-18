@@ -8,6 +8,9 @@ const workspaces = [
   {path: "context", label: "Context explorer", selector: '[data-testid="context-explorer"]'},
   {path: "operations", label: "Operations", selector: '[data-testid="operations-dashboard"]'},
   {path: "privacy", label: "Privacy & audit", selector: '[data-testid="pa-permissions"]'},
+  {path: "taskboard", label: "Task board", selector: '[data-testid="taskboard"]'},
+  {path: "whiteboard", label: "Whiteboard", selector: '[data-testid="whiteboard"]'},
+  {path: "standup", label: "Standup", selector: '[data-testid="standup"]'},
 ];
 
 test("a late initial snapshot cannot replace explicit workspace navigation", async ({page}) => {

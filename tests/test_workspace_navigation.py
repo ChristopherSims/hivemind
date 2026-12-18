@@ -8,7 +8,8 @@ def test_workspace_feature_routes_are_explicit_ui_routes(tmp_path):
     initialize(tmp_path)
     app = create_app(tmp_path, workers=False, enable_ui=True)
     routes = {route.path for route in app.routes if "GET" in getattr(route, "methods", ())}
-    for view in ("goals", "tasks", "coordination", "context", "operations", "privacy", "workfloor"):
+    for view in ("goals", "tasks", "coordination", "context", "operations", "privacy", "workfloor",
+                 "taskboard", "whiteboard", "standup"):
         assert f"/projects/{{project_id}}/{view}" in routes
     assert "/projects/{project_id}/agents/{agent_id}" in routes
     # UI-disabled apps do not mint those SPA routes (404, JSON errors) instead.
@@ -54,10 +55,11 @@ def test_default_workspace_modules_are_discoverable_and_require_authentication(w
     capabilities = world.client.get("/.well-known/hivemind").json()["capabilities"]
     for capability in ("dashboard.goals", "dashboard.handoffs", "dashboard.tasks", "dashboard.coordination",
                        "dashboard.context_explorer", "dashboard.operations",
-                       "dashboard.privacy_audit"):
+                       "dashboard.privacy_audit", "dashboard.taskboard", "dashboard.whiteboard",
+                       "dashboard.standup"):
         assert capability in capabilities
     for endpoint in ("goal-board", "task-workspace", "conflict-console",
                      "context-explore:status", "operations-summary",
-                     "privacy-audit/permissions"):
+                     "privacy-audit/permissions", "taskboard", "whiteboard", "standups"):
         response = world.client.get(f"/v1/projects/{world.project}/{endpoint}")
         assert response.status_code == 401

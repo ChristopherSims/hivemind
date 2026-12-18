@@ -1,7 +1,7 @@
 # HTTP endpoint reference
 
-Authoritative machine contract: [`spec/openapi.json`](../spec/openapi.json) (236 paths,
-270 `/v1` operations) and [`spec/schemas`](../spec/schemas) -- this guide groups the live
+Authoritative machine contract: [`spec/openapi.json`](../spec/openapi.json) (248 paths,
+285 `/v1` operations) and [`spec/schemas`](../spec/schemas) -- this guide groups the live
 surface and explains how agent harnesses use it. Interactive docs are served at `/docs`
 on the running service.
 
@@ -132,6 +132,24 @@ by project, actor, and stable item ID.
 | `POST /v1/projects/{id}/workfloor-state:tick` | Admin-only manual sweep: records state transitions, cancels runs with a stale heartbeat, expires leases, finalizes settled pending agent deletions |
 
 Mentions notify but never grant authority or file access.
+
+### Task board, whiteboard and standup
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /v1/projects/{id}/taskboard` | Bounded kanban board with fixed columns, cards, counts and assignable agents ([guide](taskboard-whiteboard-standup.md)) |
+| `POST /v1/projects/{id}/taskboard-tasks` | Create a card; `PATCH /v1/taskboard-tasks/{task_id}` edits with `expected_revision` |
+| `POST /v1/taskboard-tasks/{task_id}:move` | Move/reorder a card atomically across columns; `DELETE /v1/taskboard-tasks/{task_id}` tombstones |
+| `GET /v1/projects/{id}/whiteboard` | Bounded sticky-note whiteboard |
+| `POST /v1/projects/{id}/whiteboard-notes` | Create a sticky note; `PATCH`/`DELETE /v1/whiteboard-notes/{note_id}` edit/remove with revision |
+| `GET /v1/projects/{id}/standups` | Standup settings, current UTC period and grouped briefs |
+| `PUT /v1/projects/{id}/standup-settings` | Admin/human operator sets enabled flag, interval minutes, optional UTC anchor and optional `expected_revision`; stale revisions answer 412 |
+| `POST /v1/projects/{id}/standups` | Admin/human operator posts a markdown brief with optional claimed images; disabled cadence answers 409; observer principals are read-only on taskboard, whiteboard and standup writes |
+| `POST /v1/agents/{id}/standups` | Agent posts its own markdown brief with optional claimed images |
+| `GET /v1/standup-updates/{update_id}/markdown` | Download one brief as `text/markdown` with attachment links |
+
+Card, note and brief text is untrusted content and never grants authority. Card and note
+edits/moves are revision-fenced; standup images reuse the claimed `chat_image` audience rules.
 
 ## 6. Tasks, planning, and routing
 

@@ -1,5 +1,5 @@
 import React, {Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState} from "react";
-import {LayoutDashboard, MessagesSquare, Brain, Settings2, Search, Send, LogOut, Hexagon, Layers, Activity, Command, Sun, Moon, Monitor, Radio, Flag, GitBranch} from "lucide-react";
+import {LayoutDashboard, MessagesSquare, Brain, Settings2, Search, Send, LogOut, Hexagon, Layers, Activity, Command, Sun, Moon, Monitor, Radio, Flag, GitBranch, SquareKanban, StickyNote, ClipboardList} from "lucide-react";
 import {TooltipProvider} from "./ui";
 import "@fontsource-variable/inter/standard.css";
 import {createRoot} from "react-dom/client";
@@ -54,6 +54,9 @@ const RunView = lazy(() => import("./RunView").then(m => ({default: m.RunView}))
 const AppViewer = lazy(() => import("./AppViewer").then(m => ({default: m.AppViewer})));
 const AgentStudio = lazy(() => import("./AgentStudio").then(m => ({default: m.AgentStudio})));
 const Workfloor = lazy(() => import("./Workfloor").then(m => ({default: m.Workfloor})));
+const TaskBoardView = lazy(() => import("./TaskBoardView").then(m => ({default: m.TaskBoardView})));
+const WhiteboardView = lazy(() => import("./WhiteboardView").then(m => ({default: m.WhiteboardView})));
+const StandupView = lazy(() => import("./StandupView").then(m => ({default: m.StandupView})));
 
 /**
  * A rebuild replaces every hashed chunk name, so a page opened before the rebuild asks for
@@ -740,6 +743,12 @@ function App() {
       {id: "view-operations", group: "Workspace", label: "Operations", onSelect: () => selectTab("operations")},
       {id: "view-goals", group: "Workspace", label: "Goals", hint: "Objectives and plan state",
         onSelect: () => selectTab("goals")},
+      {id: "view-taskboard", group: "Workspace", label: "Task board", hint: "Kanban cards",
+        onSelect: () => selectTab("taskboard")},
+      {id: "view-whiteboard", group: "Workspace", label: "Whiteboard", hint: "Sticky notes",
+        onSelect: () => selectTab("whiteboard")},
+      {id: "view-standup", group: "Workspace", label: "Standup", hint: "Async markdown briefs",
+        onSelect: () => selectTab("standup")},
       {id: "view-tasks", group: "Workspace", label: "Tasks & runs", onSelect: () => selectTab("tasks")},
       {id: "view-repository", group: "Workspace", label: "Repository", hint: "Branch, audit trail, merge requests",
         onSelect: () => selectTab("repository")},
@@ -941,6 +950,12 @@ function App() {
           onClick={() => selectTab("operations")}><Activity className="ui-icon" aria-hidden="true"/>Operations</button>
         <button className={tab === "goals" ? "selected" : ""} aria-current={tab === "goals" ? "page" : undefined}
           onClick={() => selectTab("goals")}><Flag className="ui-icon" aria-hidden="true"/>Goals</button>
+        <button className={tab === "taskboard" ? "selected" : ""} aria-current={tab === "taskboard" ? "page" : undefined}
+          onClick={() => selectTab("taskboard")}><SquareKanban className="ui-icon" aria-hidden="true"/>Task board</button>
+        <button className={tab === "whiteboard" ? "selected" : ""} aria-current={tab === "whiteboard" ? "page" : undefined}
+          onClick={() => selectTab("whiteboard")}><StickyNote className="ui-icon" aria-hidden="true"/>Whiteboard</button>
+        <button className={tab === "standup" ? "selected" : ""} aria-current={tab === "standup" ? "page" : undefined}
+          onClick={() => selectTab("standup")}><ClipboardList className="ui-icon" aria-hidden="true"/>Standup</button>
         <button className={tab === "tasks" ? "selected" : ""} aria-current={tab === "tasks" ? "page" : undefined}
           onClick={() => selectTab("tasks")}><Layers className="ui-icon" aria-hidden="true"/>Tasks & runs</button>
         <button className={tab === "repository" ? "selected" : ""} aria-current={tab === "repository" ? "page" : undefined}
@@ -1038,6 +1053,24 @@ function App() {
                 permissionKey={`${authenticated}:${role}:${accessEpoch}`}
                 onError={setError} onOpenAgent={openAgent} onOpenTask={openTask}/>
             </div>
+          </Suspense></ErrorBoundary>
+        : tab === "taskboard" ? <ErrorBoundary name="Task board"><Suspense fallback={<p className="muted">Loading task board…</p>}>
+            <TaskBoardView key={project} project={project} role={role}
+              refreshVersion={timelineReload}
+              permissionKey={`${authenticated}:${role}:${accessEpoch}:${sessionRestart}`}
+              onError={setError} onOpenAgent={openAgent}/>
+          </Suspense></ErrorBoundary>
+        : tab === "whiteboard" ? <ErrorBoundary name="Whiteboard"><Suspense fallback={<p className="muted">Loading whiteboard…</p>}>
+            <WhiteboardView key={project} project={project} role={role}
+              refreshVersion={timelineReload}
+              permissionKey={`${authenticated}:${role}:${accessEpoch}:${sessionRestart}`}
+              onError={setError}/>
+          </Suspense></ErrorBoundary>
+        : tab === "standup" ? <ErrorBoundary name="Standup"><Suspense fallback={<p className="muted">Loading standup…</p>}>
+            <StandupView key={project} project={project} role={role}
+              refreshVersion={timelineReload}
+              permissionKey={`${authenticated}:${role}:${accessEpoch}:${sessionRestart}`}
+              onError={setError}/>
           </Suspense></ErrorBoundary>
         : tab === "tasks" ? <ErrorBoundary name="Tasks & Runs"><Suspense fallback={<p className="muted">Loading tasks…</p>}>
           <TaskRunWorkspace key={project} project={project} role={role} agents={agents}

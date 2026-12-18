@@ -2,7 +2,8 @@ import {test, expect} from "@playwright/test";
 import {isProjectView, viewPath} from "../src/view-state";
 
 test("workspace features reserve project routes rather than masquerading as agent IDs", () => {
-  for (const view of ["tasks", "coordination", "context", "operations", "privacy", "studio", "workfloor"]) {
+  for (const view of ["tasks", "coordination", "context", "operations", "privacy", "studio", "workfloor",
+    "taskboard", "whiteboard", "standup"]) {
     expect(isProjectView(view)).toBe(true);
     expect(viewPath("project-1", view)).toBe(`/projects/project-1/${view}`);
   }
@@ -13,7 +14,8 @@ test("workspace features reserve project routes rather than masquerading as agen
 test("workspace route builders encode identities and preserve existing views", () => {
   expect(viewPath("project/name", "tasks")).toBe("/projects/project%2Fname/tasks");
   expect(viewPath("project-1", "agent/name")).toBe("/projects/project-1/agents/agent%2Fname");
-  for (const view of ["board", "conversations", "memories", "administration", "studio"]) {
+  for (const view of ["board", "conversations", "memories", "administration", "studio",
+    "taskboard", "whiteboard", "standup"]) {
     expect(viewPath("project-1", view)).toBe(`/projects/project-1/${view}`);
   }
 });
