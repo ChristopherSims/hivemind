@@ -372,7 +372,11 @@ class Batch(Model):
 
 
 class TaskRoutingRequirements(Model):
-    required_runtime: Literal["factory", "oh_my_pi", "a2a", "acp"] | None = None
+    required_runtime: Literal[
+        "factory", "oh_my_pi", "a2a", "acp",
+        "droid", "claude_code", "codex", "pi", "opencode",
+        "deepseek_harness", "hermes", "cursor", "copilot_cli", "cline", "antigravity",
+    ] | None = None
     required_tools: list[Annotated[str, Field(min_length=1, max_length=64)]] = Field(
         default_factory=list, max_length=32)
     strict_sandbox: bool = False

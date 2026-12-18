@@ -76,9 +76,14 @@ export type MemoryExtractionResult = {method: "extractive-v1";
   memories: {id: string; revision: number; status: string; origin: string; memory_version_id: string;
     content: {media_type: string; text?: string}; evidence_refs: {kind: string; id: string; revision: number}[]}[];
   skipped: {source_id: string; reason: string}[]};
+export type ReportCheck = {name: string; status: "passed" | "failed" | "skipped" | "unknown";
+  exit_code?: number | null};
+export type TaskReport = {commit_sha?: string | null; changed_files?: string[];
+  checks?: ReportCheck[]; risks?: string[]; blockers?: string[]};
 export type TaskCheckpoint = {expected_revision: number; run_id: string; execution_id: string;
   checkpoint_id: string; status: "running" | "paused" | "completed" | "failed";
-  progress: number; summary: string; evidence_refs?: {kind: "board_post" | "artifact"; id: string; revision?: number}[]};
+  progress: number; summary: string; evidence_refs?: {kind: "board_post" | "artifact"; id: string; revision?: number}[];
+  report?: TaskReport | null};
 
 export type AccessRules = {public_read?: boolean; public_contribute?: boolean;
   reader_agent_ids?: string[]; contributor_agent_ids?: string[];

@@ -27,7 +27,10 @@ All entry points are default-off and bounded by a trusted operator
 - `require_declaration` (default `True`): agents need a typed declaration or
   an approved runtime in their canonical agent metadata.
 - `allowed_runtimes` (default empty = all approved): names must come from the
-  approved `runtime_registry` — never arbitrary imports or URLs.
+  approved managed runtime registry or the harness registry (for example
+  `factory`, `oh_my_pi`, `hermes` or `codex`) -- never arbitrary imports or URLs.
+  When a run has an active runtime binding, its binding runtime is the effective
+  run runtime and takes precedence over legacy `run.runtime`.
 - `require_worker_run` (default `True`) and `worker_run_ids`: only runs bound
   to the task-worker purpose (canonical run metadata `purpose ==
   "task_worker"`) or named in this explicit allowlist (max 1024) are routable
