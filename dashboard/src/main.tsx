@@ -1,5 +1,6 @@
 import React, {Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {LayoutDashboard, MessagesSquare, Brain, Settings2, Search, Send, LogOut, Hexagon, Layers, Activity, Command, Sun, Moon, Monitor, Radio, Flag, GitBranch, SquareKanban, StickyNote, ClipboardList} from "lucide-react";
+import {WorkfloorPixelIcon} from "./WorkfloorPixelIcon";
 import {TooltipProvider} from "./ui";
 import "@fontsource-variable/inter/standard.css";
 import {createRoot} from "react-dom/client";
@@ -892,7 +893,7 @@ function App() {
         aria-label="Workfloor full view"
         title="Open the Workfloor in full view (Overview there returns to the dashboard)"
         onClick={() => { window.location.assign(`/workfloor/${encodeURIComponent(project)}`); }}>
-        <Hexagon className="ui-icon" aria-hidden="true"/><span>Workfloor</span>
+        <WorkfloorPixelIcon/><span>Workfloor</span>
       </button>}
       <button type="button" className="header-icon-btn"
         aria-label={viewerEnabled ? "Hide app viewer tab" : "Enable app viewer tab"}
@@ -944,8 +945,6 @@ function App() {
           onClick={() => selectTab("studio")}><Radio className="ui-icon" aria-hidden="true"/>Live studio
           {studio.snapshot && studio.snapshot.counts.online_agents > 0 &&
             <span className="unread-badge">{studio.snapshot.counts.online_agents}</span>}</button>
-        <button className={tab === "workfloor" ? "selected" : ""} aria-current={tab === "workfloor" ? "page" : undefined}
-          onClick={() => selectTab("workfloor")}><Hexagon className="ui-icon" aria-hidden="true"/>Workfloor</button>
         <button className={tab === "operations" ? "selected" : ""} aria-current={tab === "operations" ? "page" : undefined}
           onClick={() => selectTab("operations")}><Activity className="ui-icon" aria-hidden="true"/>Operations</button>
         <button className={tab === "goals" ? "selected" : ""} aria-current={tab === "goals" ? "page" : undefined}

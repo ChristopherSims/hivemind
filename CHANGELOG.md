@@ -7,6 +7,12 @@ describes the request/response contract, not this release.
 
 ## [Unreleased]
 
+### Changed
+
+- **Workfloor header shortcut.** Removed Workfloor from the shell tab strip; the header Workfloor
+  full-view button now uses an 8-bit pixel honeycomb icon and remains the entry point to
+  `/workfloor/{id}`. The `/projects/{id}/workfloor` view route stays for deep links and reloads.
+
 ### Added
 
 - **Durable agent identity and runtime bindings.** Agents keep one durable `agent_id` while

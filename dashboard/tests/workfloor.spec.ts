@@ -336,13 +336,18 @@ async function signIn(page: Page) {
   await expect(page.locator("header .connection")).toHaveText("Live");
 }
 
-test("the Workfloor tab is a project view and renders its panel", async ({page}) => {
+test("the Workfloor project view renders its panel without a shell tab", async ({page}) => {
   await signIn(page);
   const project = page.url().match(/projects\/([^/]+)/)?.[1];
   expect(project).toBeTruthy();
 
-  await page.getByRole("button", {name: "Workfloor", exact: true}).click();
+  await expect(page.locator(".tabs").getByRole("button", {name: "Workfloor", exact: true}))
+    .toHaveCount(0);
+  const fullView = page.getByRole("button", {name: "Workfloor full view"});
+  await expect(fullView.locator(".wf-pixel-icon")).toBeVisible();
+  await expect(fullView).toContainText("Workfloor");
 
+  await page.goto(`/projects/${project}/workfloor`);
   await expect(page).toHaveURL(new RegExp(`/projects/${project}/workfloor`));
   await expect(page.locator(".workfloor")).toBeVisible({timeout: 10_000});
   await expect(page.getByText(/404: not found/)).toHaveCount(0);
@@ -485,7 +490,7 @@ test("a tall Workfloor scrolls by wheel and keyboard to the last room", async ({
   expect(project).toBeTruthy();
 
   await stubRoster(page, project!);
-  await page.getByRole("button", {name: "Workfloor", exact: true}).click();
+  await page.goto(`/projects/${project}/workfloor`);
   await expect(page.locator(".station")).toHaveCount(24, {timeout: 10_000});
   await expect(page.locator(".workfloor")).toHaveAttribute("data-wf-theme", "neon");
   await expect(page.locator(".wf-theme")).toHaveCount(0);
@@ -565,7 +570,7 @@ test("a tall Workfloor scrolls by wheel and keyboard to the last room", async ({
  * under the state legend, the standalone link targets /workfloor/<project>, and right-click
  * on a station sends an operator message that lands in the comms bar as a YOU -> AGENT line.
  */
-test("the Workfloor tab shows the comms bar, right-click menu and sends an operator message",
+test("the Workfloor project view shows the comms bar, right-click menu and sends an operator message",
   async ({page}) => {
     test.setTimeout(60_000);
     await page.setViewportSize({width: 1280, height: 900});
@@ -573,7 +578,7 @@ test("the Workfloor tab shows the comms bar, right-click menu and sends an opera
     const project = page.url().match(/projects\/([^/]+)/)?.[1];
     expect(project).toBeTruthy();
 
-    await page.getByRole("button", {name: "Workfloor", exact: true}).click();
+    await page.goto(`/projects/${project}/workfloor`);
     await expect(page.locator(".workfloor")).toBeVisible({timeout: 10_000});
     const station = page.locator(".station").first();
     await expect(station).toBeVisible({timeout: 10_000});

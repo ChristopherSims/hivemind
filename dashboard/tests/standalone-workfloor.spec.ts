@@ -78,6 +78,11 @@ test("the header Workfloor button opens the full view and Overview returns to th
   const fullView = page.getByRole("button", {name: "Workfloor full view"});
   await expect(fullView).toBeVisible();
   await expect(fullView).toContainText("Workfloor");
+  await expect(page.locator(".tabs").getByRole("button", {name: "Workfloor", exact: true}))
+    .toHaveCount(0);
+  const pixel = fullView.locator(".wf-pixel-icon");
+  await expect(pixel).toBeVisible();
+  await expect(pixel).toHaveAttribute("shape-rendering", "crispEdges");
   await fullView.click();
   await expect(page).toHaveURL(new RegExp(`/workfloor/${project}$`));
   await expect(page.locator('.workfloor[data-wf-theme="neon"]')).toBeVisible({timeout: 15_000});

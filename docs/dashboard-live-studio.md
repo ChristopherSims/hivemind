@@ -361,9 +361,11 @@ expose mention/attachment segments extracted from `content.segments`. The agent 
 
 `GET /workfloor/{project_id}` serves a standalone page (`dashboard/workfloor.html`, built by
 Vite as a second entry alongside the shell) that mounts the Neon Workfloor with no shell header,
-tabs, or roster. The backend route is registered only when `--enable-ui` is active, answers with
-`Cache-Control: no-store`, and returns a `503` JSON build reminder when `dashboard/dist` has no
-`workfloor.html`.
+tabs, or roster. The shell no longer lists Workfloor in its tab strip; the header button with an
+8-bit pixel honeycomb icon opens the standalone page, while `/projects/{id}/workfloor` remains the
+embedded project view for deep links and reloads. The backend route is registered only when
+`--enable-ui` is active, answers with `Cache-Control: no-store`, and returns a `503` JSON build
+reminder when `dashboard/dist` has no `workfloor.html`.
 
 `dashboard/src/standalone-workfloor.tsx` boots auth the same way as the shell: reuse a session
 cookie with `GET /v1/session`, fall back to `POST /v1/session {}` when the server trusts local
