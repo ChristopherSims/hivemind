@@ -67,3 +67,19 @@ def test_standup_tools_call_canonical_routes(monkeypatch):
                 "&period_start=2026-12-18T00%3A00%3A00Z", None, None),
         ("POST", "agents/agent_1/standups", {"markdown": "Done: X\nNext: Y"}, "standup-key"),
     ]
+
+
+def test_goal_tools_call_canonical_routes(monkeypatch):
+    calls = []
+    monkeypatch.setattr(mcp, "call",
+                        lambda method, path, body=None, key=None:
+                        calls.append((method, path, body, key)) or {"ok": True})
+
+    assert mcp.hivemind_list_goals("project_1") == {"ok": True}
+    assert mcp.hivemind_get_goal("goal_1") == {"ok": True}
+    assert mcp.hivemind_tick_goal("goal_1", {}, "tick-key") == {"ok": True}
+    assert calls == [
+        ("GET", "goals?project_id=project_1", None, None),
+        ("GET", "goals/goal_1", None, None),
+        ("POST", "goals/goal_1:tick", {}, "tick-key"),
+    ]
