@@ -333,3 +333,29 @@ def test_session_note_renders_ranked_packet_evidence(hooks_world):
     assert "Ranked evidence" in text
     assert "Zebra navigation evidence is shared" in text
     assert "untrusted" in text.lower()
+
+
+def test_session_note_reuses_state_cache_within_ttl(hooks_world, monkeypatch):
+    from hivemind import context_assembly
+
+    world = hooks_world
+    monkeypatch.setattr(context_assembly, "calibrated_counter", lambda: len)
+    world.agent("Cache worker")
+    calls = []
+    client = LocalClient("http://testserver", world.owner)
+    assemble = client.assemble_context
+
+    def counted(request):
+        calls.append(request)
+        return assemble(request)
+
+    client.assemble_context = counted
+    config = {"project_id": world.project, "agent_id": None,
+              "session_context": {"cache_seconds": 60}}
+    state = {}
+    first = session_context_note(client, config, request={}, task_id=None, state=state)
+    second = session_context_note(client, config, request={}, task_id=None, state=state)
+    assert first == second
+    assert len(calls) == 1
+    session_context_note(client, config, request={}, task_id="task_other", state=state)
+    assert len(calls) == 2

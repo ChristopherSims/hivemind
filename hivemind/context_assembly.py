@@ -42,7 +42,7 @@ from pathlib import Path
 
 from . import models as m
 from .agent_activity import last_seen_at
-from .storage import Problem, canonical, searchable
+from .storage import Problem, canonical, digest, searchable
 
 TERMINAL = frozenset({"completed", "failed", "cancelled"})
 
@@ -936,6 +936,13 @@ def session_context_note(client, config, *, request, task_id, state, max_text_ch
     if options.get("enabled") is False:
         return None
     token_budget = int(options.get("token_budget", 3200))
+    cache_seconds = float(options.get("cache_seconds", 5.0))
+    cache_key = digest([task_id, token_budget, options.get("include") or []])
+    cached = state.get("session_note") if isinstance(state, dict) else None
+    requested_at = time_module.time()
+    if (cache_seconds > 0 and isinstance(cached, dict) and cached.get("key") == cache_key
+            and requested_at - float(cached.get("at", 0)) < cache_seconds):
+        return cached.get("text")
     try:
         # R3: the packet's selector covers all project agents so teammate cards carry
         # peer runs; _select_agents always keeps the requester's own agent in the set.
@@ -1063,6 +1070,8 @@ def session_context_note(client, config, *, request, task_id, state, max_text_ch
         note = note[:low] + marker
     if len(note) > max_text_chars:
         note = note[:max(0, max_text_chars - len(marker))] + marker
+    if isinstance(state, dict) and cache_seconds > 0:
+        state["session_note"] = {"key": cache_key, "at": requested_at, "text": note}
     return note
 
 
