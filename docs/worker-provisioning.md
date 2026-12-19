@@ -330,7 +330,7 @@ settings are modified.
 - **OMP:** a fixed private Bun SDK host starts the session with `enableMCP: false`,
   `restrictToolNames: true`, no ambient extension discovery and cache warming
   disabled. Its separate MCP manager connects only the fixed Hivemind server.
-  The nine tools are supplied as explicitly allowed SDK custom tools, with
+  The fourteen tools are supplied as explicitly allowed SDK custom tools, with
   the ordinary Hivemind capture extension loaded for hooks. A private nonce-bound
   startup receipt is required before a prompt. The host disconnects its manager
   on session shutdown.
@@ -340,8 +340,9 @@ settings are modified.
   the runtime never falls back to ambient CLI discovery.
 
 The worker surface exposes descriptions, ledger, context queries, inbox, search,
-task reads, notifications and conflicts. It deliberately excludes mutation,
-claim, execution, worker-spawn and Nexus-control tools. Normal SDK coordination
+task reads, notifications, conflicts, timers, standups, goals and budget reads.
+It deliberately excludes mutation, claim, execution, worker-spawn and Nexus-control
+tools, and the operator-only Workfloor chat feed. Normal SDK coordination
 continues to own task execution and checkpoints. Every MCP API read still uses
 the worker's project/agent-bound credential and canonical source authorization.
 Hook allowlists include only the verified IDs; discovery and arbitrary custom

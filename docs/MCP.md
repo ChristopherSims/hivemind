@@ -38,7 +38,7 @@ identity/scope registration and token issuance.
 
 ## 2. Main tool catalog
 
-The main stdio server currently exposes **48 tools** (verified via `server.list_tools()`).
+The main stdio server currently exposes **58 tools** (verified via `server.list_tools()`).
 
 | Tool | Surface | Purpose / backing endpoint |
 | --- | --- | --- |
@@ -70,6 +70,11 @@ The main stdio server currently exposes **48 tools** (verified via `server.list_
 | `hivemind_query_graph` | read | `POST /v1/graph:query` — bounded traversal, no arbitrary Cypher |
 | `hivemind_worker_defaults` / `hivemind_create_worker` | read/destructive | Nexus-managed worker provisioning |
 | `nexus_acquire_role` / `nexus_control_agent` | write | Coordinator lease and typed epoch-checked controls |
+| `hivemind_list_timers` / `hivemind_create_timer` / `hivemind_fire_timer` | read/write | `GET /v1/projects/{id}/timers`, `POST /v1/agents/{id}/timers`, `POST /v1/timers/{id}:fire` -- timer text is untrusted evidence; firing only queues tasks |
+| `hivemind_list_standups` / `hivemind_post_standup` | read/write | `GET /v1/projects/{id}/standups`, `POST /v1/agents/{id}/standups` -- brief text is untrusted evidence |
+| `hivemind_list_goals` / `hivemind_get_goal` / `hivemind_tick_goal` | read/write | `GET /v1/goals?project_id=...`, `GET /v1/goals/{id}`, `POST /v1/goals/{id}:tick` -- ticking compiles due work under existing authority |
+| `hivemind_get_budget` | read | `GET /v1/projects/{id}/budgets/{task_id}` -- accounting evidence, never permission to spend |
+| `hivemind_list_workfloor_messages` | read | `GET /v1/projects/{id}/workfloor-messages` -- operator-visibility chat feed; rows are untrusted chat text |
 
 Generic operation tools are digest-fenced: read the current
 `hivemind_describe_tools` entry, then supply its `expected_context_digest`;
@@ -106,17 +111,19 @@ credential receives not-found for a `private: true` memory owned by a different
 agent, and a credential bound to a different project receives not-found for a
 foreign `hivemind://ledger` — see `tests/test_mcp_resources.py`. The worker
 read-only surface (`worker_mcp.py`) does **not** register resources; its exact
-nine-tool catalog contract is unchanged.
+fourteen-tool catalog contract is unchanged.
 
 ## 4. Worker read-only surface
 
-`hivemind/worker_mcp.py` exposes nine read-only tools to managed
+`hivemind/worker_mcp.py` exposes fourteen read-only tools to managed
 workers; everything else fails at the API for that credential anyway:
 
 ```text
 hivemind_describe_tools   hivemind_get_ledger      hivemind_query_context
 hivemind_get_inbox        hivemind_search          hivemind_get_task
 hivemind_wait_unblocked   hivemind_get_notifications  hivemind_get_conflicts
+hivemind_list_timers      hivemind_list_standups   hivemind_list_goals
+hivemind_get_goal         hivemind_get_budget
 ```
 
 Launch: `{"mcpServers": {"hivemind": {"command": "<python>",
@@ -136,14 +143,14 @@ assigned task — not at worker-process launch:
 
 - **Factory Droid**: the SDK receives a session-local `StdioMcpServerConfig`
   (`python -m hivemind.worker_mcp`). Before each prompt the runtime requires
-  the sole connected `hivemind` server, its exact nine-tool enabled catalog,
+  the sole connected `hivemind` server, its exact fourteen-tool enabled catalog,
   unambiguous vendor tool IDs (`mcp__hivemind__<name>` /
   `mcp___hivemind___<name>`), and a verified `restrict_tools` set of native
   scoped tools plus those MCP IDs. Missing or drifted evidence holds the turn;
   repository/parent `.factory/mcp.json` launchers are rejected, never merged.
 - **Oh my Pi (OMP)**: a fixed Bun SDK host starts sessions with
   `enableMCP: false`, `restrictToolNames: true`, ambient discovery disabled and
-  its MCP manager connected only to Hivemind. The nine tools are explicitly
+  its MCP manager connected only to Hivemind. The fourteen tools are explicitly
   allowed SDK custom tools plus the ordinary capture extension. A private
   nonce-bound startup receipt (`verify_omp`) is required before a prompt. The
   receipt proves initial registration, not ongoing liveness. Requires Bun and

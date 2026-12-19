@@ -311,7 +311,8 @@ def test_scoped_omp_host_disables_discovery_before_sdk_startup(tmp_path):
         "export async function createAgentSession(o:any){"
         "if(o.enableMCP !== false || o.restrictToolNames !== true || "
         "o.allowRestrictedCustomTools !== true || o.disableExtensionDiscovery !== true || "
-        "o.cacheWarming !== false || o.customTools.length !== 9) "
+        "o.cacheWarming !== false || o.customTools.length !== "
+        f"{len(TOOLS)}) "
         "throw Error('Unsafe startup'); return {session:{}};}")
     (sdk_root / "src/modes/rpc/rpc-mode.ts").write_text(
         "export async function runRpcMode(){console.log('scoped-startup');}")
@@ -332,3 +333,16 @@ def test_scoped_omp_host_disables_discovery_before_sdk_startup(tmp_path):
     assert result.returncode == 0, result.stdout + result.stderr
     assert "scoped-startup" in result.stdout
     assert verify_omp(ready, "fresh-host") == list(OMP_TOOL_IDS)
+
+
+WORKER_TOOLS_PIN = (
+    "hivemind_describe_tools", "hivemind_get_budget", "hivemind_get_conflicts",
+    "hivemind_get_goal", "hivemind_get_inbox", "hivemind_get_ledger",
+    "hivemind_get_notifications", "hivemind_get_task", "hivemind_list_goals",
+    "hivemind_list_standups", "hivemind_list_timers", "hivemind_query_context",
+    "hivemind_search", "hivemind_wait_unblocked",
+)
+
+
+def test_worker_tool_catalog_is_pinned():
+    assert tuple(sorted(TOOLS)) == WORKER_TOOLS_PIN
