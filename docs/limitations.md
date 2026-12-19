@@ -151,7 +151,11 @@ sweeping are disabled prerequisites. See [project workspaces](dashboard-search.m
   provider calls are capped at two per process, and a timed-out provider thread may still
   finish in the background. Decision events are paged at 200 per poll and background work
   scans the 64 most recently updated background-enabled workspace settings rows per pass.
-  The TAMEV calibration exponents are fixed synthetic constants. Administrators are
+  The TAMEV calibration exponents are fixed synthetic constants. Embedded Laya loads
+  its weights lazily (about 12 s cold on CPU here) and serializes predictions per
+  model; its confidence uses the Jev-compatible field when available. Confidence
+  thresholds should be validated against the deployed stack and checkpoint.
+  Administrators are
   global to this single-owner design and can read every project's decision history;
   decision rows are admin-only. See [local decision models](decisions.md) for the full
   list of limitations and safety boundaries.

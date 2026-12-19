@@ -4,7 +4,8 @@
 #   docker build -t hivemind:dev .                              # slim: API + dashboard + MCP
 #   docker build --build-arg WITH_EMBEDDINGS=1 -t hivemind:emb . # + google/embeddinggemma-2
 # Optional build args on either image: WITH_EMBEDDINGS=1 as above, WITH_DECISIONS=1 adds the
-# TAMEV CPU decision extras (`--extra decisions`).
+# TAMEV CPU decision extras (`--extra decisions`), WITH_LAYA=1 adds embedded Laya
+# (`--extra laya`) with CPU torch.
 #
 # The slim image carries no torch on purpose: the embedding model is 744M parameters and belongs in
 # its own process (`embed` mode), which the API reaches over HTTP via HIVEMIND_EMBEDDING_URL.
@@ -27,6 +28,7 @@ FROM ghcr.io/astral-sh/uv:0.12.16 AS uv
 FROM python:${PYTHON_VERSION}-slim-bookworm AS deps
 ARG WITH_EMBEDDINGS=0
 ARG WITH_DECISIONS=0
+ARG WITH_LAYA=0
 ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
     UV_LINK_MODE=copy \
     UV_COMPILE_BYTECODE=1 \
@@ -41,7 +43,7 @@ COPY pyproject.toml uv.lock VERSION ./
 RUN uv venv /opt/venv
 # Torch first, from the CPU index: pulling it as a side effect of the `embedding` extra downloads
 # the CUDA build (multi-gigabyte) on linux, and this image never has a GPU.
-RUN if [ "$WITH_EMBEDDINGS" = "1" ]; then \
+RUN if [ "$WITH_EMBEDDINGS" = "1" ] || [ "$WITH_LAYA" = "1" ]; then \
         uv pip install --python /opt/venv/bin/python --torch-backend=cpu \
             "torch==2.14.1" "torchvision==0.29.1"; \
     fi
@@ -57,6 +59,7 @@ RUN if [ "$WITH_EMBEDDINGS" = "1" ]; then \
 RUN set -eu; extras="--extra mcp"; \
     if [ "$WITH_DECISIONS" = "1" ]; then extras="$extras --extra decisions"; fi; \
     if [ "$WITH_EMBEDDINGS" = "1" ]; then extras="$extras --extra embedding"; fi; \
+    if [ "$WITH_LAYA" = "1" ]; then extras="$extras --extra laya"; fi; \
     # shellcheck disable=SC2086
     uv export --locked --no-dev --no-emit-project --no-hashes $extras -o /tmp/requirements.txt; \
     grep -vE '^(torch|torchvision|torchaudio|nvidia-|triton)' /tmp/requirements.txt \

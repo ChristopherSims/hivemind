@@ -11,7 +11,8 @@ from hivemind.api import create_app
 from hivemind.blocked_tasks import BlockedTasksPolicy
 from hivemind.capability_routing import RoutingPolicy
 from hivemind.cli import initialize
-from hivemind.decision_engine import STRATEGIES, DecisionPolicy, Engine, Limit, Profile, predict
+from hivemind.decision_engine import (LAYA_MODEL, STRATEGIES, DecisionPolicy, Engine, Limit, Profile,
+                                      load_laya, normalize_laya, predict)
 from hivemind.goal_orchestration import GoalRunner, GoalSchedule, GoalTick
 from hivemind.storage import canonical, digest, uid
 
@@ -242,8 +243,8 @@ def test_laya_protocol_and_offline_defaults(monkeypatch):
 
         def read(self, limit):
             return (b'{"model":"laya-rl-agent","answers":{"selection":{"type":"choice","choice":"a",'
-                    b'"probabilities":{"a":0.97,"b":0.03},"confidence":0.95,"answer_confidence":0.97,'
-                    b'"x_jev_confidence":0.95}},"routing":{"model":"english"}}')
+                    b'"probabilities":{"a":0.93,"abstain":0.07},"confidence":0.5,"answer_confidence":0.93,'
+                    b'"x_jev_confidence":0.82}},"routing":{"model":"english"}}')
 
         def close(self):
             pass
@@ -254,9 +255,76 @@ def test_laya_protocol_and_offline_defaults(monkeypatch):
     assert not captured
     engine = Engine(DecisionPolicy(enabled=True, allow_model_calls=True))
     result = engine.decide(profile, "sample", "choose", {"a": "test"})
-    assert result["choice"] == "a" and result["confidence"] == 0.95 and "scores" not in result
+    assert result["choice"] == "a" and result["confidence"] == 0.82
+    assert result["scores"] == {"a": 0.93, "abstain": 0.07}
+    assert result["margin"] == pytest.approx(0.86)
     assert captured[0]["questions"]["selection"]["criteria"]["a"] == "test"
     assert captured[0]["questions"]["selection"]["criteria"]["abstain"] == "Insufficient evidence"
+
+
+def test_laya_answer_normalization_and_confidence_fallback():
+    mapped = normalize_laya({"choice": "a", "probabilities": {"a": 0.75, "abstain": 0.25},
+                             "x_jev_confidence": 0.8123, "answer_confidence": 0.75,
+                             "confidence": 0.4})
+    assert mapped == {"choice": "a", "confidence": 0.8123,
+                      "scores": {"a": 0.75, "abstain": 0.25}}
+    # Probabilities are renormalized to sum to one before the engine sees them.
+    scaled = normalize_laya({"choice": "a", "probabilities": {"a": 3.0, "abstain": 1.0},
+                             "x_jev_confidence": 0.6})
+    assert scaled["scores"] == {"a": 0.75, "abstain": 0.25}
+    # Without x_jev_confidence, the Jev formula (when laya is installed) or answer_confidence is used.
+    fallback = normalize_laya({"choice": "a", "probabilities": {"a": 0.75, "abstain": 0.25},
+                               "answer_confidence": 0.75, "confidence": 0.4})
+    assert 0 <= fallback["confidence"] <= 1 and fallback["confidence"] != 0.4
+    assert normalize_laya({"choice": "a", "confidence": 0.6}) == {"choice": "a", "confidence": 0.6}
+    with pytest.raises(ValueError):
+        normalize_laya({"choice": "a", "probabilities": {"a": -1}})
+    with pytest.raises(ValueError):
+        normalize_laya({"choice": "a", "probabilities": {"a": 0, "abstain": 0}})
+    with pytest.raises(ValueError):
+        normalize_laya({"choice": 7})
+
+
+def test_laya_separate_confidence_and_scores_produce_margin():
+    engine = Engine(DecisionPolicy(enabled=True, allow_model_calls=True),
+                    lambda *args: {"choice": "a", "confidence": 0.8,
+                                   "scores": {"a": 0.6, "b": 0.3, "abstain": 0.1}})
+    result = engine.decide(None, "", "", {"a": "a", "b": "b"})
+    assert result["status"] == "recommended" and result["confidence"] == 0.8
+    assert result["margin"] == pytest.approx(0.3)
+    assert result["scores"] == {"a": 0.6, "b": 0.3, "abstain": 0.1}
+
+
+def test_embedded_laya_profile_validation():
+    revision = "ed6524f5ce8961e6b8dbd25004fa9b8ac8e80ec5"
+    policy = DecisionPolicy(default_profile="laya-embedded", profiles={
+        "laya-embedded": Profile(model=LAYA_MODEL, directory="checkout", revision=revision)})
+    assert policy.profiles["laya-embedded"].directory == "checkout"
+    for profile in (Profile(model=LAYA_MODEL, directory="checkout", revision=revision, port=8000),
+                    Profile(model=LAYA_MODEL, directory="checkout", revision="short"),
+                    Profile(model="other/model", directory="checkout", revision=revision)):
+        with pytest.raises(ValueError):
+            DecisionPolicy(default_profile="laya-embedded", profiles={"laya-embedded": profile})
+
+
+@pytest.mark.skipif(not os.getenv("HIVEMIND_TEST_LAYA"), reason="Optional local Laya checkout")
+def test_embedded_laya(tmp_path):
+    directory = os.environ["HIVEMIND_TEST_LAYA"]
+    import subprocess
+
+    revision = subprocess.run(["git", "-C", directory, "rev-parse", "HEAD"],
+                              capture_output=True, text=True, check=True).stdout.strip()
+    profile = Profile(model=LAYA_MODEL, directory=directory, revision=revision)
+    policy = DecisionPolicy(enabled=True, allow_model_calls=True, timeout_ms=10000,
+                            default_profile="laya-embedded", profiles={"laya-embedded": profile})
+    load_laya(directory)
+    engine = Engine(policy)
+    result = engine.decide(profile, "A red apple", "What color is the apple?", {"red": "red", "blue": "blue"})
+    assert result["status"] == "recommended", result
+    assert result["choice"] == "red"
+    assert set(result["scores"]) == {"red", "blue", "abstain"}
+    assert result["margin"] == pytest.approx(result["scores"]["red"] - max(
+        value for key, value in result["scores"].items() if key != "red"))
 
 
 def test_turning_off_in_flight_discards_result(pilot):

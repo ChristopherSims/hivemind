@@ -9,7 +9,7 @@ from fastapi import Depends, Header, Query
 from pydantic import Field
 
 from .capabilities import replace_routes
-from .decision_engine import MODES, PAIR, STRATEGIES, DecisionPolicy, Engine, Limit
+from .decision_engine import MODES, PAIR, STRATEGIES, DecisionPolicy, Engine, Limit, warm_embedded
 from .models import ID, Model
 from .storage import Problem, digest, uid
 
@@ -526,6 +526,8 @@ def install(app, service, principal, command, envelope, policy=None, engine=None
     service.decisions = decisions
     policy = decisions.policy
     app.state.decision_runner = decisions if policy.enabled and policy.allow_model_calls else None
+    if policy.enabled and policy.allow_model_calls:
+        warm_embedded(policy)
     base = "/v1/projects/{project_id}"
 
     @app.get("/v1/decision-engine/status")

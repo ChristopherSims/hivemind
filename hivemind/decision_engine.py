@@ -13,6 +13,9 @@ from pydantic import Field, model_validator
 from .models import Model
 
 MODES = ("off", "shadow", "advisory", "automatic")
+TAMEV_MODEL = "Tamkimd/tamev-micro-minilm"
+TAMEV_REVISION = "c1b95679390911748aad57f634bed70e5f87a084"
+LAYA_MODEL = "convaiinnovations/laya"
 STRATEGIES = {
     "agent_routing": ("task", "Select the best qualified worker", ""),
     "complexity": ("task taskboard_task", "Estimate reasoning and review needs", "routine standard complex ambiguous sensitive"),
@@ -32,7 +35,7 @@ PAIR = {"conflict", "duplicate", "context"}
 
 
 class Profile(Model):
-    model: str = Field(default="convaiinnovations/laya", min_length=1, max_length=128)
+    model: str = Field(default=LAYA_MODEL, min_length=1, max_length=128)
     revision: str = Field(min_length=1, max_length=128)
     port: int | None = Field(default=None, ge=1024, le=65535, strict=True)
     directory: str | None = None
@@ -64,8 +67,15 @@ class DecisionPolicy(Model):
             raise ValueError("Missing default decision profile")
         for name, profile in self.profiles.items():
             if profile.directory:
-                if (profile.model != "Tamkimd/tamev-micro-minilm" or profile.port is not None or
-                        profile.revision != "c1b95679390911748aad57f634bed70e5f87a084"):
+                if profile.model == TAMEV_MODEL:
+                    supported = profile.port is None and profile.revision == TAMEV_REVISION
+                elif profile.model == LAYA_MODEL:
+                    # Embedded Laya pins a full 40-character commit of the local checkout.
+                    supported = (profile.port is None and len(profile.revision) == 40
+                                 and all(char in "0123456789abcdef" for char in profile.revision))
+                else:
+                    supported = False
+                if not supported:
                     raise ValueError("Unsupported embedded profile")
             elif not profile.port:
                 raise ValueError("Missing local model port")
@@ -99,7 +109,75 @@ def load_tamev(directory):
     return session, tokenizers
 
 
+@lru_cache(maxsize=2)
+def load_laya(directory):
+    """Load a pinned local Laya checkout once. The lock serializes one agent's predictions."""
+    root = Path(directory)
+    if not root.is_dir():
+        raise ValueError("Missing local Laya checkout")
+    import laya
+
+    return laya.load(str(root)), threading.Lock()
+
+
+def normalize_laya(answer):
+    """Map a Laya answer to the engine contract: normalized option scores and Jev confidence.
+
+    Laya returns option `probabilities` (including the abstain option) and several confidence
+    fields. Scores are normalized to sum to one and confidence prefers the Jev-compatible
+    `x_jev_confidence`, then laya.confidence.jev_confidence, then `answer_confidence`, then
+    Laya's own `confidence`.
+    """
+    if not isinstance(answer, dict) or not isinstance(answer.get("choice"), str):
+        raise ValueError("Invalid Laya answer")
+    result = {"choice": answer["choice"]}
+    probabilities = answer.get("probabilities")
+    if probabilities is None:
+        if isinstance(answer.get("scores"), dict):
+            result["scores"] = answer["scores"]
+    else:
+        if (not isinstance(probabilities, dict) or not probabilities
+                or any(type(value) not in (int, float) or not math.isfinite(value) or value < 0
+                       for value in probabilities.values())):
+            raise ValueError("Invalid Laya probabilities")
+        total = sum(probabilities.values())
+        if total <= 0:
+            raise ValueError("Invalid Laya probabilities")
+        result["scores"] = {key: value / total for key, value in probabilities.items()}
+    confidence = answer.get("x_jev_confidence")
+    if confidence is None:
+        try:
+            from laya.confidence import jev_confidence
+            confidence = jev_confidence(answer)
+        except Exception:
+            confidence = None
+    if confidence is None:
+        confidence = answer.get("answer_confidence", answer.get("confidence"))
+    if confidence is not None:
+        result["confidence"] = confidence
+    return result
+
+
+def warm_embedded(policy):
+    """Load embedded Laya checkpoints off the request path; never blocks server startup."""
+    def work():
+        for profile in policy.profiles.values():
+            if profile.directory and profile.model == LAYA_MODEL:
+                try:
+                    load_laya(profile.directory)
+                except Exception:
+                    continue
+
+    threading.Thread(target=work, name="decision-model-warmup", daemon=True).start()
+
+
 def predict(profile, state, question, options, timeout):
+    if profile.directory and profile.model == LAYA_MODEL:
+        agent, lock = load_laya(profile.directory)
+        with lock:
+            answer = agent.predict(state, {"selection": {
+                "type": "choice", "instructions": question, "criteria": options}})
+        return normalize_laya(answer["answers"]["selection"])
     if profile.directory:
         import numpy as np
         session, (context, labels) = load_tamev(profile.directory)
@@ -129,7 +207,7 @@ def predict(profile, state, question, options, timeout):
         raw = response.read(65537)
         if len(raw) > 65536:
             raise ValueError("Oversized answer")
-        return json.loads(raw)["answers"]["selection"]
+        return normalize_laya(json.loads(raw)["answers"]["selection"])
     finally:
         connection.close()
 
@@ -166,11 +244,13 @@ class Engine:
                     recommendation = {"status": "recommended", "choice": choice, "confidence": score}
                     scores = answer.get("scores")
                     if scores is not None:
+                        # A provider's confidence may be a separate calibrated scalar (Laya and
+                        # Jev report one that differs from the top probability), so only the
+                        # distribution's own shape and the argmax agreement are enforced here.
                         if (not isinstance(scores, dict) or scores.keys() != choices.keys() | {"abstain"}
                                 or any(type(v) not in (int, float) or not 0 <= v <= 1 for v in scores.values())
                                 or not math.isclose(sum(scores.values()), 1, abs_tol=1e-4)
-                                or scores[choice] < max(scores.values())
-                                or (score is not None and not math.isclose(scores[choice], score, abs_tol=1e-4))):
+                                or scores[choice] < max(scores.values())):
                             raise ValueError("Invalid option probabilities")
                         recommendation["margin"] = scores[choice] - max(
                             v for k, v in scores.items() if k != choice)

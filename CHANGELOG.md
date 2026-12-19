@@ -21,8 +21,16 @@ describes the request/response contract, not this release.
   keyless preview routes honestly; CLI refusal exits and history paging help are explicit;
   the SDK pages decision history; offline, harness, SDK, CLI and MCP tests cover these paths.
 - `scripts/benchmark_decisions.py` benchmarks a loopback `laya-serve` from a pinned Laya
-  checkout with `--laya-port` and `--laya-revision`. The decision guide documents offline
-  Laya provisioning and the real `/v1/systemone` response fields.
+  checkout with `--laya-port` and `--laya-revision`, and embedded Laya with `--laya-dir`.
+  The decision guide documents offline Laya provisioning and the real `/v1/systemone`
+  response fields.
+- Optional embedded Laya (`laya` extra, `laya==0.6.0`): a pinned Laya checkout directory
+  profile loads in-process with a background warm-up. Laya `probabilities` map to
+  normalized option scores and a winning margin; confidence uses the Jev-compatible
+  `x_jev_confidence` (computed locally when the server omits it), then
+  `answer_confidence`, then Laya `confidence`. The engine no longer requires confidence
+  to equal the top probability, keeping argmax and distribution validation. Container
+  build arg `WITH_LAYA=1` and `HIVEMIND_TEST_LAYA` live test hook added.
 
 ### Changed
 

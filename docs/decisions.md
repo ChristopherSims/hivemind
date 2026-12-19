@@ -1,6 +1,6 @@
 # Local decision models
 
-Hivemind can ask a local model to choose from server-defined options. Only administrators can configure, invoke and inspect decisions. Models have no tools, receive no credentials and cannot grant authority. Existing workspaces start **Off**. Laya is the default selection. The optional TAMEV adapter runs in the Hivemind process on CPU.
+Hivemind can ask a local model to choose from server-defined options. Only administrators can configure, invoke and inspect decisions. Models have no tools, receive no credentials and cannot grant authority. Existing workspaces start **Off**. Laya is the default selection. Optional adapters run in the Hivemind process on CPU: TAMEV from the `decisions` extra and Laya from the `laya` extra, or Laya over a loopback `laya-serve`.
 
 ## Try TAMEV on Windows
 
@@ -23,6 +23,29 @@ Copy [the integration example](../examples/decisions.json) to a private configur
 
 Open Administration > Decisions or click the pixel fairy in Workfloor. Select the profile, run **Test model**, enable a strategy and save in Shadow. Select a task in Task Runs, open Decisions and evaluate it. Agent routing requires at least two visible, eligible declared task workers. Ordinary demo stations do not meet that requirement. Use complexity to test a task without workers.
 
+## Try embedded Laya on Windows
+
+The optional `laya` extra loads a pinned Laya checkout inside the Hivemind process, with no separate server. Only the root English checkpoint is used; this build does not pin the multilingual subfolder.
+
+```powershell
+git clone https://huggingface.co/convaiinnovations/laya .hivemind-test-model/laya
+git -C .hivemind-test-model/laya checkout ed6524f5ce8961e6b8dbd25004fa9b8ac8e80ec5
+uv sync --locked --extra laya --inexact
+.venv/Scripts/python.exe scripts/benchmark_decisions.py --laya-dir .hivemind-test-model/laya
+```
+
+Add a directory profile with the full 40 character checkout commit as its pinned revision:
+
+```json
+"laya-embedded": {
+  "model": "convaiinnovations/laya",
+  "revision": "ed6524f5ce8961e6b8dbd25004fa9b8ac8e80ec5",
+  "directory": ".hivemind-test-model/laya"
+}
+```
+
+The server starts a background warm-up thread for embedded Laya profiles and still loads lazily on first use if warm-up has not finished. Cold load took about 12 s on CPU here and each prediction about 0.4-0.5 s; predictions on one model are serialized by a lock. If the first call arrives before warm-up completes and `timeout_ms` is short, it can fall back on timeout; raise `timeout_ms` (up to 10000) or wait after startup. A directory profile cannot also set `port`, and its revision must be a 40 character lowercase hex commit. The `laya` extra is separate from `decisions`; the container build arg is `WITH_LAYA=1`.
+
 ## Laya or another local Jev-compatible service
 
 Provision [Laya](https://huggingface.co/convaiinnovations/laya) separately. Use a trusted, loopback-only inference service with local weights and a pinned revision. Do not expose a default all-interface listener. Configure its port and real revision in the trusted JSON. Only the administrator provisioning the service can attest to its actual checkpoint. The HTTP adapter cannot verify that checkpoint remotely. The service must accept local requests without an authorization header.
@@ -40,7 +63,17 @@ laya-serve
 
 Hivemind posts a bounded choice question to `127.0.0.1:<port>/v1/systemone` without proxy discovery or redirects. The expected answer is `answers.selection.choice` plus optional numeric `confidence`. Do not configure an untrusted listener. A local process listening on that port can read submitted text. The synthetic test sends only an apple color question. Embedded TAMEV requires no listener.
 
-A real Laya `/v1/systemone` answer also carries `probabilities`, `answer_confidence`, `x_jev_confidence` and a `routing` block. `confidence` is Laya's own normalized confidence, `answer_confidence` is the top probability and `x_jev_confidence` is the Jev-compatible confidence formula. The adapter reads only `choice` and `confidence`, discards the routing metadata, and leaves scores and winning margin unset because option probabilities are not returned in a `scores` map.
+A real Laya answer carries `probabilities`, `confidence`, `answer_confidence` and, from `laya-serve`, `x_jev_confidence` plus a `routing` block. The adapter maps `probabilities` (renormalized to sum to one, including the injected `abstain` option) into `scores`, reports the winning margin from those scores, discards routing metadata, and resolves the confidence field in this order: served `x_jev_confidence`, then `laya.confidence.jev_confidence` computed from the probabilities, then `answer_confidence`, then Laya's own `confidence`. A provider confidence is no longer required to equal the top probability; the engine still requires the chosen option to be the distribution argmax, finite scores in [0, 1] and scores summing to one.
+
+On the eight-task routing smoke set (16 calls including reversed option order), all three confidence fields chose the same 8 of 8 correct options. Forward-order ranges and counts:
+
+| Field | Range | Count >= 0.70 | Count >= 0.85 |
+| --- | --- | --- | --- |
+| Laya `confidence` | 0.19-0.69 | 0 | 0 |
+| `answer_confidence` | 0.46-0.89 | 6 | 1 |
+| `x_jev_confidence` | 0.33-0.86 | 4 | 1 |
+
+The adapter uses `x_jev_confidence` because it keeps the Jev-compatible threshold meaning while tracking `answer_confidence` monotonically. Those numbers came from the `laya-serve` runtime stack (torch 2.16, transformers 5.27). The embedded path on the project pins (torch 2.14, transformers 5.19) produced slightly different probabilities: still 8 of 8 correct, warm median about 407 ms, maximum confidence 0.83 so 0 eligible at 0.85. Validate thresholds against the exact deployed stack and checkpoint.
 
 ## Modes and safeguards
 
@@ -112,4 +145,4 @@ Administrators are global in this single-owner design, so an administrator can r
 
 ## Reproducibility
 
-Run `scripts/benchmark_decisions.py` with the TAMEV checkout path, or with `--laya-port <port> --laya-revision <commit>` against a loopback `laya-serve` built from a pinned Laya checkout, to measure cold and warm inference, eight synthetic labels and order reversal. A measured CPU smoke run of the cloned English checkpoint at commit `ed6524f5ce8961e6b8dbd25004fa9b8ac8e80ec5` through `laya-serve` answered 8 of 8 routing tasks against 2 of 8 for the fixed-order baseline, with 0 of 8 reaching the default 0.85 confidence, one abstention after option-order reversal, and a warm median of about 590 ms on CPU torch. That is one synthetic smoke sample, not pilot evidence. These smoke examples cannot calibrate production routing. Set `HIVEMIND_TEST_TAMEV` to that directory when running `tests/test_decisions.py` for the real-model integration check. Normal tests use offline fixtures. Keep model files out of backups of the canonical store and reprovision them independently after restore.
+Run `scripts/benchmark_decisions.py` with the TAMEV checkout path, with `--laya-dir <checkout>` for embedded Laya (requires the `laya` extra), or with `--laya-port <port> --laya-revision <commit>` against a loopback `laya-serve` built from a pinned Laya checkout, to measure cold and warm inference, eight synthetic labels and order reversal. Measured CPU smoke runs of the cloned English checkpoint at commit `ed6524f5ce8961e6b8dbd25004fa9b8ac8e80ec5`: embedded Laya answered 8 of 8 tasks against 2 of 8 for the fixed-order baseline, 0 of 8 reached the default 0.85 confidence, warm median 407 ms, model load 11.7 s; through `laya-serve` it answered 8 of 8 with 1 of 8 reaching 0.85, one abstention after option-order reversal and warm median 424 ms. TAMEV answered 3 of 8 with warm median 26 ms. These are single synthetic smoke samples, not pilot evidence. These smoke examples cannot calibrate production routing. Set `HIVEMIND_TEST_TAMEV` to that directory or `HIVEMIND_TEST_LAYA` to the Laya checkout when running `tests/test_decisions.py` for the real-model integration checks. Normal tests use offline fixtures. Keep model files out of backups of the canonical store and reprovision them independently after restore.
