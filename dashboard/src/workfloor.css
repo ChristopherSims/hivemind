@@ -1030,3 +1030,9 @@
   border: 1px solid #7d6a3e; background: #2b2536; color: #ffe7b0;
   font: 11px var(--wf-font-pixel);
 }
+
+@container workfloor (width < 800px) {
+  .workfloor[data-wf-theme="neon"] .wf-neon .wf-console-dock .legend :is(button, select),
+  .workfloor[data-wf-theme="neon"] .wf-neon .wf-dock-composer button {
+    min-height: 44px; }
+}

@@ -2983,6 +2983,22 @@ test.describe("workfloor (isolated harness)", () => {
       await expect(page.locator('.room[data-zone="Build"]')).toHaveCount(0);
       await expect(page.locator('.room[data-zone="Review"] .station')).toHaveCount(6);
     });
+
+  test("workfloor dock controls meet the 44px touch target at 390", async ({page}) => {
+    // Exemptions: the dense .filters .fbtn state chips, the HUD icon row, and station buttons
+    // (sprite-sized, tested for keyboard access elsewhere).
+    await page.setViewportSize({width: 390, height: 844});
+    await stub(page);
+    await page.goto(HARNESS);
+    await expect(page.locator(".workfloor")).toBeVisible();
+    for (const selector of [".wf-console-dock .legend button", ".wf-dock-composer button"]) {
+      for (const handle of await page.locator(selector).all()) {
+        if (!(await handle.isVisible())) continue;
+        const box = await handle.boundingBox();
+        expect(box!.height, `${selector} touch target`).toBeGreaterThanOrEqual(44);
+      }
+    }
+  });
 });
 
 async function waitForHarness() {

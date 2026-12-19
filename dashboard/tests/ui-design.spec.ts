@@ -397,3 +397,19 @@ test("the goals tab has one refresh control and a live updated timestamp", async
   await refresh.click();
   await expect(updated).not.toHaveText(before);
 });
+
+test("mobile shell tab strip and header actions meet 44px touch targets", async ({page}) => {
+  await page.setViewportSize({width: 390, height: 844});
+  const fixture = JSON.parse(readFileSync(resolve("../.hivemind-test/browser.json"), "utf8"));
+  await page.goto("/");
+  await page.getByLabel("Local human credential").fill(fixture.token);
+  await page.getByRole("button", {name: "Open workspace"}).click();
+  await expect(page.locator("header .connection")).toHaveText("Live");
+  for (const selector of [".tabs > button", ".shell > header button"]) {
+    for (const handle of await page.locator(selector).all()) {
+      if (!(await handle.isVisible())) continue;
+      const box = await handle.boundingBox();
+      expect(box!.height, `${selector} touch target`).toBeGreaterThanOrEqual(44);
+    }
+  }
+});

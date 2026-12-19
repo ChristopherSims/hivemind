@@ -535,3 +535,11 @@ aside { padding: 24px 16px; border-right: 1px solid var(--hairline); overflow: a
   .tabs .nav-more { position: sticky; right: 0; margin-left: auto; z-index: 3; flex-shrink: 0;
     background: var(--surface); box-shadow: -10px 0 12px -6px var(--surface); }
 }
+
+/* Touch targets: mobile shell controls keep a 44px minimum; the strip padding tightens so
+   the page title still lands inside the first 200px at 390. */
+@media (max-width: 800px) {
+  .tabs > button, .tabs .agent-tab, .nav-more { min-height: 44px; }
+  .shell > header button, .shell > header .header-icon-btn, .shell > header select { min-height: 44px; }
+  .tabs { padding-block: 3px; }
+}
