@@ -46,19 +46,19 @@ The main stdio server currently exposes **62 tools** (verified via `server.list_
 | `hivemind_decide` | write | Evaluate one enabled [decision strategy](decisions.md) with a versioned reference and idempotency key |
 | `hivemind_classify_task` | write | Evaluate complexity for a task ID and revision |
 | `hivemind_recommend_agent` | write | Suggest an eligible agent/run pair without claiming work |
-| `hivemind_decision_history` | read | List evaluations before an optional sequence cursor. All four decision tools require an administrator. |
+| `hivemind_decision_history` | read | List evaluations before an optional sequence cursor and limit up to 200. All four decision tools require an administrator. |
 | `hivemind_query_operation` | read | Allowlisted GET operation, digest-fenced |
 | `hivemind_execute_operation` | write | Allowlisted mutation with `confirm_side_effects` and `idempotency_key` |
-| `hivemind_get_ledger` | read | `GET /v1/ledger` — roster, presence, capture health |
+| `hivemind_get_ledger` | read | `GET /v1/ledger` -- roster, presence, capture health |
 | `hivemind_register_run` | write | `POST /v1/runs` |
-| `hivemind_query_context` | read | `POST /v1/context:query` — explicit IDs and/or semantic selector |
-| `hivemind_assemble_context` | read | `POST /v1/context:assemble` — bounded, untrusted evidence packet |
+| `hivemind_query_context` | read | `POST /v1/context:query` -- explicit IDs and/or semantic selector |
+| `hivemind_assemble_context` | read | `POST /v1/context:assemble` -- bounded, untrusted evidence packet |
 | `hivemind_send_message` | write | `POST /v1/messages` |
 | `hivemind_get_inbox` | read | `GET /v1/agents/{agent_id}/inbox` (no claim implied) |
-| `hivemind_claim_message` / `hivemind_ack_message` / `hivemind_fail_message` | write | `POST /v1/messages/{id}:claim/:ack/:fail` — 30 s delivery lease |
-| `hivemind_post_board` | write | `POST /v1/boards/{board_id}/posts` — mentions notify, never authorize |
-| `hivemind_search` | read | `POST /v1/search` — lexical/semantic/hybrid |
-| `hivemind_remember` / `hivemind_extract_memories` | write | `POST /v1/memories`, `POST /v1/memories:extract` — proposals, never verification |
+| `hivemind_claim_message` / `hivemind_ack_message` / `hivemind_fail_message` | write | `POST /v1/messages/{id}:claim/:ack/:fail` -- 30 s delivery lease |
+| `hivemind_post_board` | write | `POST /v1/boards/{board_id}/posts` -- mentions notify, never authorize |
+| `hivemind_search` | read | `POST /v1/search` -- lexical/semantic/hybrid |
+| `hivemind_remember` / `hivemind_extract_memories` | write | `POST /v1/memories`, `POST /v1/memories:extract` -- proposals, never verification |
 | `hivemind_propose_memory_version` / `hivemind_report_memory_dispute` / `hivemind_memory_versions` | write/read | Governed memory revisions and disputes |
 | `hivemind_get_task` / `hivemind_wait_unblocked` / `hivemind_start_task` / `hivemind_checkpoint_task` | read/write | Task lifecycle with execution fences |
 | `hivemind_get_notifications` / `hivemind_ack_notification` | read/write | Durable mention notifications |
@@ -71,7 +71,7 @@ The main stdio server currently exposes **62 tools** (verified via `server.list_
 | `hivemind_conversation_request` / `hivemind_conversation_action` | write | Correlated request/reply/escalation |
 | `hivemind_memory_pipeline` | write | Opt-in proposal pipeline (disabled by default) |
 | `hivemind_reconcile_runtime` | write | `POST /v1/runtime:reconcile` |
-| `hivemind_query_graph` | read | `POST /v1/graph:query` — bounded traversal, no arbitrary Cypher |
+| `hivemind_query_graph` | read | `POST /v1/graph:query` -- bounded traversal, no arbitrary Cypher |
 | `hivemind_worker_defaults` / `hivemind_create_worker` | read/destructive | Nexus-managed worker provisioning |
 | `nexus_acquire_role` / `nexus_control_agent` | write | Coordinator lease and typed epoch-checked controls |
 | `hivemind_list_timers` / `hivemind_create_timer` / `hivemind_fire_timer` | read/write | `GET /v1/projects/{id}/timers`, `POST /v1/agents/{id}/timers`, `POST /v1/timers/{id}:fire` -- timer text is untrusted evidence; firing only queues tasks |
@@ -83,7 +83,7 @@ The main stdio server currently exposes **62 tools** (verified via `server.list_
 Generic operation tools are digest-fenced: read the current
 `hivemind_describe_tools` entry, then supply its `expected_context_digest`;
 mutations additionally require `confirm_side_effects: true` and a stable
-`idempotency_key` (1–128 chars), bound to the principal and operation.
+`idempotency_key` (1-128 chars), bound to the principal and operation.
 
 `hivemind_query_context` mirrors the HTTP `agent_selector.agent_ids` /
 `agent_selector.semantic_query` fields exactly. With `audit_context_queries`
@@ -95,17 +95,17 @@ packet contents) to `<state_dir-repo>/context-receipts.jsonl`, `0600` on POSIX.
 The main stdio server exposes ten read-only resource templates under the
 `hivemind://` scheme. Every read performs the same authenticated,
 permission-filtered GET as the corresponding HTTP endpoint, so deleted, revoked,
-private, or foreign content fails with the API's not-found semantics — a
+private, or foreign content fails with the API's not-found semantics -- a
 resource URI is a convenience alias, never an authority grant and never a
 cached or fabricated view:
 
 | URI template | Backing GET |
 | --- | --- |
-| `hivemind://ledger/{project_id}` | `/v1/ledger` — runs with presence/capture health |
-| `hivemind://boards/{board_id}/posts` | `/v1/boards/{id}/posts` — latest 100 authorized posts |
+| `hivemind://ledger/{project_id}` | `/v1/ledger` -- runs with presence/capture health |
+| `hivemind://boards/{board_id}/posts` | `/v1/boards/{id}/posts` -- latest 100 authorized posts |
 | `hivemind://boards/{board_id}/threads/{thread_id}/posts` | `/v1/boards/{id}/threads/{tid}/posts` |
 | `hivemind://memories/{project_id}` | `/v1/memories?project_id=…` |
-| `hivemind://memories/{project_id}/{memory_id}` | `/v1/memories/{id}` — includes effective status |
+| `hivemind://memories/{project_id}/{memory_id}` | `/v1/memories/{id}` -- includes effective status |
 | `hivemind://tasks/{project_id}` | `/v1/tasks?project_id=…` |
 | `hivemind://tasks/{project_id}/{task_id}` | `/v1/tasks/{id}` |
 | `hivemind://goals/{project_id}` | `/v1/goals?project_id=...` -- derived goal state |
@@ -116,7 +116,7 @@ Content is canonical JSON text. Verified behavior (real loopback service):
 the owner principal reads its run/board/task/memory records; another agent's
 credential receives not-found for a `private: true` memory owned by a different
 agent, and a credential bound to a different project receives not-found for a
-foreign `hivemind://ledger` — see `tests/test_mcp_resources.py`. The worker
+foreign `hivemind://ledger` -- see `tests/test_mcp_resources.py`. The worker
 read-only surface (`worker_mcp.py`) does **not** register resources; its exact
 fourteen-tool catalog contract is unchanged.
 
@@ -136,7 +136,7 @@ hivemind_get_goal         hivemind_get_budget
 Launch: `{"mcpServers": {"hivemind": {"command": "<python>",
 "args": ["-m", "hivemind.worker_mcp"], "env": {"HIVEMIND_CONFIG": "<private worker.json>"}}}}`.
 The provisioning service writes this descriptor into the worker's
-owner-only (0600/0700) private directory as `mcp.json` — see
+owner-only (0600/0700) private directory as `mcp.json` -- see
 [worker provisioning](worker-provisioning.md). No global or repository vendor
 settings are modified.
 
@@ -146,7 +146,7 @@ settings are modified.
 
 With `auto_mcp_registration: true` (trusted-profile default; operators may set
 `false`), registration occurs when a managed vendor session opens for its
-assigned task — not at worker-process launch:
+assigned task -- not at worker-process launch:
 
 - **Factory Droid**: the SDK receives a session-local `StdioMcpServerConfig`
   (`python -m hivemind.worker_mcp`). Before each prompt the runtime requires
@@ -168,7 +168,7 @@ assigned task — not at worker-process launch:
 Point the client at the worker or main server command above with
 `HIVEMIND_CONFIG`. For Factory integration harnesses that opt into explicit
 tool allowlists, configure `allowed_mcp_tools` with exact local Hivemind tool
-IDs discovered from the Factory inventory — an administrator-controlled
+IDs discovered from the Factory inventory -- an administrator-controlled
 allowlist, never a wildcard. See [adapters](adapters.md) and
 [factory integration](factory-integration.md).
 

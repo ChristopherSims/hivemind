@@ -63,6 +63,17 @@ TRUST_LOCAL_TRUTHY = {"1", "true", "yes", "on"}
 TRUST_LOCAL_FALSY = {"0", "false", "no", "off"}
 
 
+def response_error_code(response):
+    """Error code from a Hivemind error envelope, or None when the body is not one."""
+    try:
+        body = response.json()
+    except ValueError:
+        return None
+    error = body.get("error") if isinstance(body, dict) else None
+    code = error.get("code") if isinstance(error, dict) else None
+    return code if isinstance(code, str) and code else None
+
+
 def parse_trust_local_env(value):
     """Interpret HIVEMIND_TRUST_LOCAL: True/False, or None when unset/empty (use the default)."""
     text = (value or "").strip().lower()
@@ -117,12 +128,22 @@ def main():
     parser = argparse.ArgumentParser(description="Hivemind local reference service")
     parser.add_argument("--data-dir", default=".hivemind-data")
     sub = parser.add_subparsers(dest="command", required=True)
-    decisions = sub.add_parser("decisions")
-    decisions.add_argument("action", choices=["status", "profiles", "history", "metrics", "test", "evaluate"])
-    decisions.add_argument("--project")
-    decisions.add_argument("--profile", default="laya-local")
-    decisions.add_argument("--request", help="JSON evaluation request file")
-    decisions.add_argument("--key")
+    decisions = sub.add_parser(
+        "decisions",
+        help="Inspect or evaluate workspace decisions through the local owner connection",
+        description="Inspect the decision engine and workspace decisions using the local owner "
+                    "connection in <data-dir>/owner.json. Evaluation is explicit and idempotent: "
+                    "reuse --key only for the same request.")
+    decisions.add_argument("action", choices=["status", "profiles", "history", "metrics", "test", "evaluate"],
+                           help="status: engine status; profiles: configured profiles; history: recent "
+                                "evaluations; metrics: bounded summary; test: probe a profile; evaluate: "
+                                "run one enabled strategy on a versioned source")
+    decisions.add_argument("--project", help="Project ID; defaults to owner.json")
+    decisions.add_argument("--profile", default="laya-local", help="Profile for test; default laya-local")
+    decisions.add_argument("--request", help="JSON evaluation request file for evaluate")
+    decisions.add_argument("--key", help="Idempotency key for evaluate; reuse only for the same request")
+    decisions.add_argument("--before", type=int, help="Sequence cursor for history; lists older evaluations")
+    decisions.add_argument("--limit", type=int, help="Maximum evaluations returned by history")
     init = sub.add_parser("init")
     init.add_argument("--title", default="Local project")
     embed = sub.add_parser("embed-serve", help="Serve the local embedding model over HTTP for the API")
@@ -249,28 +270,39 @@ def main():
     directory = Path(args.data_dir).resolve()
     try:
         if args.command == "decisions":
+            import httpx
             from .sdk import Client
+            if args.action == "evaluate" and (not args.request or not args.key):
+                parser.error("evaluate requires --request and --key")
             config = json.loads((directory / "owner.json").read_text(encoding="utf-8"))
             client = Client(config["base_url"], config["token"])
-            project = args.project or config["project_id"]
-            if args.action == "evaluate":
-                if not args.request or not args.key:
-                    parser.error("evaluate requires --request and --key")
-                result = client.evaluate_decision(project, json.loads(Path(args.request).read_text(
-                    encoding="utf-8")), args.key)
-            elif args.action == "test":
-                result = client.request("POST", f"projects/{project}/decision-settings:test",
-                                        {"profile": args.profile})
-            elif args.action == "history":
-                result = client.decision_history(project)
-            elif args.action == "metrics":
-                result = client.decision_metrics(project)
-            else:
-                result = client.decision_status()
-                if args.action == "profiles":
-                    result = result["profiles"]
+            try:
+                project = args.project or config["project_id"]
+                if args.action == "evaluate":
+                    result = client.evaluate_decision(project, json.loads(Path(args.request).read_text(
+                        encoding="utf-8")), args.key)
+                elif args.action == "test":
+                    result = client.request("POST", f"projects/{project}/decision-settings:test",
+                                            {"profile": args.profile})
+                elif args.action == "history":
+                    result = client.decision_history(project, before=args.before, limit=args.limit)
+                elif args.action == "metrics":
+                    result = client.decision_metrics(project)
+                else:
+                    result = client.decision_status()
+                    if args.action == "profiles":
+                        result = result["profiles"]
+            except httpx.HTTPStatusError as exc:
+                code = response_error_code(exc.response) or f"HTTP {exc.response.status_code}"
+                print(f"Operation refused: {code}", file=sys.stderr)
+                return 1
+            except httpx.HTTPError as exc:
+                print(f"Hivemind service unavailable: {str(exc) or type(exc).__name__}", file=sys.stderr)
+                return 1
+            finally:
+                client.close()
             print(json.dumps(result))
-            return
+            return 0
         if args.command == "resolve-effect":
             from .agent_session import SessionLock
             from .recovery import Journal

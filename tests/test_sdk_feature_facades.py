@@ -50,6 +50,35 @@ def test_sdk_timer_standup_and_workfloor_facades():
     ]
 
 
+def test_sdk_decision_facades_record_routes_and_keys():
+    client, calls = recording_client()
+    try:
+        assert client.decision_status() == {"ok": True}
+        assert client.decision_settings("project-1") == {"ok": True}
+        assert client.configure_decisions("project-1", {"mode": "shadow"}, "settings-key") == {"ok": True}
+        assert client.evaluate_decision("project-1", {"strategy": "complexity"}, "eval-key") == {"ok": True}
+        assert client.decision_history("project-1") == {"ok": True}
+        assert client.decision_history("project-1", before=14) == {"ok": True}
+        assert client.decision_history("project-1", limit=25) == {"ok": True}
+        assert client.decision_history("project-1", before=14, limit=25) == {"ok": True}
+        assert client.decision("project-1", "decision-1") == {"ok": True}
+        assert client.decision_metrics("project-1") == {"ok": True}
+    finally:
+        client.close()
+    assert calls == [
+        ("GET", "decision-engine/status", None, None),
+        ("GET", "projects/project-1/decision-settings", None, None),
+        ("PUT", "projects/project-1/decision-settings", {"mode": "shadow"}, "settings-key"),
+        ("POST", "projects/project-1/decisions:evaluate", {"strategy": "complexity"}, "eval-key"),
+        ("GET", "projects/project-1/decisions", None, None),
+        ("GET", "projects/project-1/decisions?before=14", None, None),
+        ("GET", "projects/project-1/decisions?limit=25", None, None),
+        ("GET", "projects/project-1/decisions?before=14&limit=25", None, None),
+        ("GET", "projects/project-1/decisions/decision-1", None, None),
+        ("GET", "projects/project-1/decisions:metrics", None, None),
+    ]
+
+
 def test_sdk_telemetry_mention_and_pipeline_status_facades():
     client, calls = recording_client()
     try:

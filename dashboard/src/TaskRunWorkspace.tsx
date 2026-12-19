@@ -707,7 +707,7 @@ export function TaskRunWorkspace(props: TaskRunWorkspaceProps) {
           <RequestHelpForm project={project} task={selected} disabled={actionBusy}
             onFiled={() => { void load(); }} onError={reportMessage}/>}
 
-        {role==="admin" && <Decisions project={project} source={{kind:"task",id:selected.id,revision:selected.revision}}/>}
+          {role==="admin" && <Decisions project={project} source={{kind:"task",id:selected.id,revision:selected.revision}}/>}
           <ContractsPanel project={project} taskId={selected.id} canOperate={canOperate}
           execution={selected.execution
             ? {id: selected.execution.id, run_id: selected.execution.run_id}

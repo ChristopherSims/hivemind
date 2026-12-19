@@ -1737,8 +1737,21 @@ OPERATIONS = {
         "Read decision settings", "Administrator only. Read the current mode, strategy overrides and workspace settings revision."),
     "PUT /v1/projects/{project_id}/decision-settings": (
         "Configure workspace decisions", "Administrator only. Set the mode and model profiles with an expected revision and idempotency key."),
-    "POST /v1/projects/{project_id}/decision-settings:test": (
-        "Test a local profile", "Administrator only. Run a fixed synthetic question against a configured profile without workspace content."),
+    "POST /v1/projects/{project_id}/decision-settings:test": {
+        "summary": "Test a local profile",
+        "description": (
+            "Administrator only. Run a fixed synthetic question against a configured profile without "
+            "workspace content. This route accepts no Idempotency-Key header and persists nothing: each "
+            "call runs a fresh bounded local inference and returns its status, choice, confidence and "
+            "latency."),
+        "read_only": True,
+        "side_effects": (
+            "No domain mutation and no canonical rows are written; runs one detached local profile "
+            "inference and returns its result."),
+        "retry_safety": (
+            "No Idempotency-Key is accepted. Repeated calls each run a new detached inference and "
+            "nothing from an earlier call is reused or persisted; a slow call cannot mutate state."),
+    },
     "POST /v1/projects/{project_id}/decisions:evaluate": (
         "Evaluate a versioned source", "Administrator only. Evaluate a bounded strategy with a canonical reference and idempotency key. Never starts a run."),
     "GET /v1/projects/{project_id}/decisions": (
@@ -1749,8 +1762,22 @@ OPERATIONS = {
         "Poll decision events", "Administrator only. Return a cursor and recent authorized terminal decisions for the Workfloor."),
     "GET /v1/projects/{project_id}/decisions/{decision_id}": (
         "Read a decision", "Administrator only. Read one retained decision with current source and destination visibility."),
-    "POST /v1/projects/{project_id}/decisions:recipient": (
-        "Suggest a recipient", "Explicit private preview of a draft. Does not send the message or persist text."),
+    "POST /v1/projects/{project_id}/decisions:recipient": {
+        "summary": "Suggest a recipient",
+        "description": (
+            "Administrator only. Explicit private preview of a draft message: choose the best project "
+            "agent recipient from a bounded roster. Does not send the message or persist text. This "
+            "route accepts no Idempotency-Key header: each call runs a fresh detached inference, and a "
+            "late result is discarded if the settings revision changed mid-inference."),
+        "read_only": True,
+        "side_effects": (
+            "No domain mutation and the draft text is never persisted. Runs one detached provider "
+            "inference over a bounded recipient roster and returns a suggestion or rejection."),
+        "retry_safety": (
+            "No Idempotency-Key is accepted. Repeated calls run a new detached inference; a result "
+            "arriving after a settings change is discarded with 412 revision_conflict, so inspect "
+            "current settings before retrying."),
+    },
     "POST /v1/projects/{project_id}/routing:query": (
         "Query eligible routing candidates",
         "Deterministic read-only query of which currently eligible agent/run pairs could take queued "

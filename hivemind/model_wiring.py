@@ -215,7 +215,13 @@ def integration_options(filename):
         options.setdefault("artifact_contracts", {})["policy"] = ContractPolicy(**item)
     if "decision_engine" in config:
         from .decision_engine import DecisionPolicy
-        options["decision_api"] = {"policy": DecisionPolicy.model_validate(config["decision_engine"])}
+        item = config["decision_engine"]
+        if not isinstance(item, dict):
+            raise ValueError("Invalid decision engine configuration")
+        try:
+            options["decision_api"] = {"policy": DecisionPolicy.model_validate(item)}
+        except ValueError:
+            raise ValueError("Invalid decision engine configuration") from None
     if "capability_routing" in config:
         from .capability_routing import RoutingPolicy
         item = config["capability_routing"]

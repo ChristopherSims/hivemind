@@ -63,9 +63,14 @@ def hivemind_classify_task(project_id: str, task_id: str, revision: int, idempot
 
 
 @server.tool(annotations=READ_ONLY)
-def hivemind_decision_history(project_id: str, before: int | None = None) -> list:
+def hivemind_decision_history(project_id: str, before: int | None = None, limit: int | None = None) -> list:
     """Read recent workspace evaluations. Requires admin."""
-    query = "" if before is None else f"?before={before}"
+    params = []
+    if before is not None:
+        params.append(f"before={before}")
+    if limit is not None:
+        params.append(f"limit={limit}")
+    query = "?" + "&".join(params) if params else ""
     return call("GET", f"projects/{project_id}/decisions{query}")
 
 

@@ -10982,7 +10982,7 @@
     "/v1/projects/{project_id}/decision-settings:test": {
       "post": {
         "summary": "Test a local profile",
-        "description": "Administrator only. Run a fixed synthetic question against a configured profile without workspace content.\n\nAdmin-only local model evaluations and configuration. Model output never grants dispatch authority.\n\nAuthority: Authenticated principal; current project, private-resource, source, role and execution checks remain enforced by the server. Operator-only actions require their existing grants.\n\nSide effects: May change canonical state; obey revisions, claims, controls and command idempotency.\n\nRetry safety: Preserve the exact payload and Idempotency-Key. Reconcile uncertain effects before retrying.\n\nLimits: Request/schema and operation-specific bounds apply. Unsupported capabilities fail closed.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "description": "Administrator only. Run a fixed synthetic question against a configured profile without workspace content. This route accepts no Idempotency-Key header and persists nothing: each call runs a fresh bounded local inference and returns its status, choice, confidence and latency.\n\nAdmin-only local model evaluations and configuration. Model output never grants dispatch authority.\n\nAuthority: Authenticated principal; current project, private-resource, source, role and execution checks remain enforced by the server. Operator-only actions require their existing grants.\n\nSide effects: No domain mutation and no canonical rows are written; runs one detached local profile inference and returns its result.\n\nRetry safety: No Idempotency-Key is accepted. Repeated calls each run a new detached inference and nothing from an earlier call is reused or persisted; a slow call cannot mutate state.\n\nLimits: Request/schema and operation-specific bounds apply. Unsupported capabilities fail closed.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
         "operationId": "probe_v1_projects__project_id__decision_settings_test_post",
         "parameters": [
           {
@@ -11094,7 +11094,7 @@
     "/v1/projects/{project_id}/decisions:recipient": {
       "post": {
         "summary": "Suggest a recipient",
-        "description": "Explicit private preview of a draft. Does not send the message or persist text.\n\nAdmin-only local model evaluations and configuration. Model output never grants dispatch authority.\n\nAuthority: Authenticated principal; current project, private-resource, source, role and execution checks remain enforced by the server. Operator-only actions require their existing grants.\n\nSide effects: May change canonical state; obey revisions, claims, controls and command idempotency.\n\nRetry safety: Preserve the exact payload and Idempotency-Key. Reconcile uncertain effects before retrying.\n\nLimits: Request/schema and operation-specific bounds apply. Unsupported capabilities fail closed.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "description": "Administrator only. Explicit private preview of a draft message: choose the best project agent recipient from a bounded roster. Does not send the message or persist text. This route accepts no Idempotency-Key header: each call runs a fresh detached inference, and a late result is discarded if the settings revision changed mid-inference.\n\nAdmin-only local model evaluations and configuration. Model output never grants dispatch authority.\n\nAuthority: Authenticated principal; current project, private-resource, source, role and execution checks remain enforced by the server. Operator-only actions require their existing grants.\n\nSide effects: No domain mutation and the draft text is never persisted. Runs one detached provider inference over a bounded recipient roster and returns a suggestion or rejection.\n\nRetry safety: No Idempotency-Key is accepted. Repeated calls run a new detached inference; a result arriving after a settings change is discarded with 412 revision_conflict, so inspect current settings before retrying.\n\nLimits: Request/schema and operation-specific bounds apply. Unsupported capabilities fail closed.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
         "operationId": "recipient_v1_projects__project_id__decisions_recipient_post",
         "parameters": [
           {
@@ -11272,6 +11272,18 @@
                 }
               ],
               "title": "After"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 200,
+              "title": "Limit"
             }
           }
         ],

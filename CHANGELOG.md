@@ -13,6 +13,13 @@ describes the request/response contract, not this release.
   support, 13 strategies, revision-checked settings, local history and routing metrics.
 - Decision controls, private draft recipient suggestions, and reduced-motion-aware
   pixel fairies in Workfloor. Added CLI, SDK, HTTP and main stdio MCP entry points.
+- Decision review hardening: settings responses and the inspector report the effective mode
+  and per-strategy limits, policy clamping and unavailable strategies, and a 412 conflict
+  refreshes instead of overwriting; scheduled goal preselection is deterministic and bounded;
+  strategy inputs carry bounded scope, validity, priority, dependency and blocker facts; the
+  decision event feed pages in ascending order; operation catalog entries describe the
+  keyless preview routes honestly; CLI refusal exits and history paging help are explicit;
+  the SDK pages decision history; offline, harness, SDK, CLI and MCP tests cover these paths.
 
 ### Changed
 

@@ -59,8 +59,35 @@ class Decisions:
 
     def settings(self, p, project):
         rows = self.store.list("decision_settings", project, p, 1)
-        return rows[0] if rows else {"revision": 0, "profile": self.policy.default_profile,
-                                     "mode": "off", "strategies": {}}
+        stored = rows[0] if rows else {"revision": 0, "profile": self.policy.default_profile,
+                                       "mode": "off", "strategies": {}}
+        return {**stored, "effective": self.effective(stored)}
+
+    def effective(self, settings):
+        """Report the clamped mode each selected strategy would actually run at."""
+        stale = settings.get("policy_digest") != digest(self.policy.model_dump())
+        strategies = {}
+        best = None
+        for strategy in settings.get("strategies") or {}:
+            limit = self.policy.strategies.get(strategy, Limit())
+            ceiling = 3 if strategy == "agent_routing" else 2
+            if stale:
+                ceiling = 1
+            entry = {"mode": None, "max_mode": MODES[min(MODES.index(limit.max_mode), ceiling)],
+                     "min_confidence": limit.min_confidence, "min_margin": limit.min_margin,
+                     "available": False}
+            if settings.get("mode") != "off" and limit.enabled and strategy in STRATEGIES:
+                try:
+                    mode = self.resolve(settings, strategy)[2]
+                except Problem:
+                    mode = None
+                if mode is not None:
+                    entry["mode"] = mode
+                    entry["available"] = True
+                    if best is None or MODES.index(mode) > MODES.index(best):
+                        best = mode
+            strategies[strategy] = entry
+        return {"mode": best or "off", "strategies": strategies}
 
     def profile(self, name):
         if not self.policy.enabled or not self.policy.allow_model_calls:
@@ -87,6 +114,8 @@ class Decisions:
         old = self.settings(p, project)
         if body.expected_revision != old["revision"]:
             raise Problem("revision_conflict", 412)
+        if set(body.strategies) - set(STRATEGIES):
+            raise Problem("invalid_strategy", 422)
         data = body.model_dump(exclude={"expected_revision"})
         if body.mode != "off":
             self.profile(body.profile)
@@ -166,16 +195,19 @@ class Decisions:
         kinds, question, labels = STRATEGIES[strategy]
         if body.source.kind not in kinds.split() or (strategy in PAIR) != bool(body.other):
             raise Problem("invalid_decision_source", 422)
+        refs = [body.source]
         items = [self.read(p, project, body.source)]
         if body.other:
             allowed = ("memory", "artifact", "task") if strategy == "context" else (body.source.kind,)
             if body.other.kind not in allowed or body.other.id == body.source.id:
                 raise Problem("invalid_comparison", 422)
+            refs.append(body.other)
             items.append(self.read(p, project, body.other))
         fields = ("title", "description", "summary", "text", "objective", "statement",
                   "status", "deadline", "due_date", "expires_at")
         documents = []
-        for item in items:
+        memory_strategies = {"conflict", "duplicate", "retention", "memory_classification"}
+        for ref, item in zip(refs, items, strict=True):
             doc = {key: item[key][:1500] for key in fields if isinstance(item.get(key), str)}
             segments = item.get("content") or item.get("segments")
             if isinstance(segments, dict) and segments.get("segments"):
@@ -185,6 +217,15 @@ class Decisions:
                                        if isinstance(s, dict) and s.get("type") == "text")[:1500]
             elif isinstance(segments, dict) and isinstance(segments.get("text"), str):
                 doc["text"] = segments["text"][:1500]
+            if strategy in memory_strategies and ref.kind == "memory":
+                validity = item.get("validity") if isinstance(item.get("validity"), dict) else {}
+                bounded = {
+                    "scope_kind": item.get("scope_kind"), "scope_owner_id": item.get("scope_owner_id"),
+                    "created_at": item.get("created_at"), "updated_at": item.get("updated_at"),
+                    "valid_from": validity.get("valid_from"), "valid_until": validity.get("valid_until")}
+                for key, value in bounded.items():
+                    if isinstance(value, str) and value:
+                        doc[key] = value[:64]
             documents.append(doc)
         if strategy == "handoff":
             execution = items[0].get("execution") or {}
@@ -192,8 +233,22 @@ class Decisions:
             documents[0]["checkpoint_available"] = bool(execution.get("checkpoint"))
         if strategy == "priority":
             schedule = items[0].get("scheduling") or {}
-            documents[0]["priority"] = schedule.get("priority", items[0].get("priority"))
+            priority = items[0].get("priority")
+            if priority is None:
+                priority = schedule.get("priority")
+            documents[0]["priority"] = 0 if priority is None else priority
             documents[0]["dependency_count"] = len(items[0].get("depends_on") or [])
+            blocked = getattr(self.service, "blocked_tasks", None)
+            if blocked is not None and getattr(blocked.policy, "explain_enabled", False):
+                try:
+                    facts = blocked.explain(p, project, body.source.id)
+                    recorded = facts.get("blockers") or []
+                    documents[0]["blocker_codes"] = sorted({
+                        entry["code"] for entry in recorded
+                        if isinstance(entry, dict) and isinstance(entry.get("code"), str)})[:32]
+                    documents[0]["blocker_count"] = len(recorded)
+                except Exception:
+                    pass
         if strategy == "blocker":
             blocked = self.service.blocked_tasks
             if not blocked.policy.explain_enabled:
@@ -359,18 +414,21 @@ class Decisions:
         finally:
             self.polling.release()
 
-    def prepare_goal(self, p, goal_id, request, key):
+    def prepare_goal(self, p, goal_id, request, key, scheduled=False):
         """Preselect one ready task before the goal transaction, bounded by one deadline."""
-        if not request.dispatch or p["role"] != "admin" or not key or len(key) > 128:
+        if not request.dispatch or p["role"] != "admin" or len(key or "") > 128:
+            return
+        if not key and not scheduled:
             return
         try:
             with self.store.lock:
-                if self.store.db.execute("SELECT 1 FROM commands WHERE principal=? AND operation=? AND key=?",
-                                         (p["id"], "goals-tick:" + goal_id, key)).fetchone():
-                    return
                 goal = self.store.get(goal_id, p, "goal")
                 project = goal["project_id"]
                 self.access(p, project)
+                if not scheduled and self.store.db.execute(
+                        "SELECT 1 FROM commands WHERE principal=? AND operation=? AND key=?",
+                        (p["id"], "goals-tick:" + goal_id, key)).fetchone():
+                    return
                 if request.expected_epoch not in (None, goal["epoch"]) or goal.get("hold"):
                     return
                 if request.coordinator_epoch is not None:
@@ -382,11 +440,19 @@ class Decisions:
                 task = next((item for item in tasks if item["dependencies_met"] and item["dispatchable"]), None)
                 if not task:
                     return
+                if scheduled:
+                    # Deterministic per-input tick key plus a 30s wall-clock bucket: an unchanged
+                    # goal yields the same ticket, so evaluate() replays its decision-reserve
+                    # ledger entry instead of calling the provider again.
+                    key = digest(["goal-tick", project, goal_id, goal.get("plan_revision"),
+                                  goal["revision"], goal.get("epoch"), settings["revision"],
+                                  self.policy.model_dump(), task["id"], task["revision"],
+                                  int(time.time() // 30)])
                 source = DecisionSource(kind="task", id=task["id"], revision=task["revision"])
                 evaluation = EvaluateDecision(strategy="agent_routing", source=source)
                 ticket = digest(["goal", goal_id, key, request.model_dump()])
             self.evaluate(p, project, evaluation, ticket)
-        except Problem:
+        except Exception:
             # Existing tick code independently enforces all command and dispatch gates.
             return
 
@@ -395,20 +461,63 @@ class Decisions:
         if not self.policy.enabled or p["role"] != "admin":
             return candidates
         project = task["project_id"]
-        for row in self.store.list("decision_evaluation", project, p, 50):
-            if row["source"]["id"] != task["id"] or row["strategy"] != "agent_routing":
-                continue
-            if (row["mode"] != "automatic" or row["status"] != "recommended"
-                    or not 0 <= time.time() - row["timestamp"] < 30):
-                break
+        try:
+            self.access(p, project)
+            rows = self.store.db.execute(
+                "SELECT body FROM resources WHERE kind='decision_evaluation' AND project=? AND deleted=0 "
+                "AND json_extract(body,'$.strategy')='agent_routing' "
+                "AND json_extract(body,'$.source.id')=? ORDER BY seq DESC LIMIT 200",
+                (project, task["id"])).fetchall()
+        except Exception:
+            return candidates
+        now = time.time()
+        for row in rows:
             try:
-                request = EvaluateDecision(strategy="agent_routing", source=row["source"])
-                if self.snapshot(p, project, request)[-1] == row["snapshot"]:
-                    return sorted(candidates, key=lambda c: c["run_id"] != row["recommendation"]["run_id"])
-            except Problem:
+                evaluation = json.loads(row["body"])
+            except Exception:
+                continue
+            source = evaluation.get("source")
+            if not isinstance(source, dict) or source.get("id") != task["id"]:
+                continue
+            if evaluation.get("mode") != "automatic" or evaluation.get("status") != "recommended":
+                # Newer manual/shadow/advisory decisions never suppress a fresh automatic one.
+                continue
+            timestamp = evaluation.get("timestamp")
+            if not isinstance(timestamp, (int, float)) or not 0 <= now - timestamp < 30:
+                return candidates
+            try:
+                request = EvaluateDecision(strategy="agent_routing", source=source)
+                if self.snapshot(p, project, request)[-1] == evaluation.get("snapshot"):
+                    recommendation = evaluation.get("recommendation")
+                    run_id = recommendation.get("run_id") if isinstance(recommendation, dict) else None
+                    if run_id:
+                        return sorted(candidates, key=lambda c: c["run_id"] != run_id)
+            except Exception:
                 pass
-            break
+            return candidates
         return candidates
+
+    def event_cursor(self, p, project):
+        """Seed cursor to the newest retained evaluation sequence (0 when none)."""
+        self.access(p, project)
+        row = self.store.db.execute(
+            "SELECT MAX(seq) AS seq FROM resources WHERE kind='decision_evaluation' "
+            "AND project=? AND deleted=0", (project,)).fetchone()
+        return row["seq"] if row and row["seq"] is not None else 0
+
+    def events_after(self, p, project, after, limit):
+        """Oldest still-unseen visible evaluations after a cursor, in ascending order."""
+        self.access(p, project)
+        rows = self.store.db.execute(
+            "SELECT id, seq FROM resources WHERE kind='decision_evaluation' AND project=? AND deleted=0 "
+            "AND seq > ? ORDER BY seq ASC LIMIT ?", (project, after, limit)).fetchall()
+        visible = []
+        for row in rows:
+            try:
+                visible.append(self.authorized(p, project, row["id"]))
+            except Problem:
+                continue
+        return visible, (rows[-1]["seq"] if rows else after)
 
 
 def install(app, service, principal, command, envelope, policy=None, engine=None, **options):
@@ -442,8 +551,10 @@ def install(app, service, principal, command, envelope, policy=None, engine=None
     async def update(project_id: str, body: DecisionSettings, p=Depends(principal),
                idempotency_key: str | None = Header(None)):
         decisions.access(p, project_id)
-        return command(p, "decision-settings:" + project_id, idempotency_key, body,
-                       lambda: decisions.configure(p, project_id, body))
+        result = command(p, "decision-settings:" + project_id, idempotency_key, body,
+                         lambda: decisions.configure(p, project_id, body))
+        saved = result["data"]
+        return {**result, "data": {**saved, "effective": decisions.effective(saved)}}
 
     @app.post(base + "/decision-settings:test")
     def probe(project_id: str, body: ProfileTest, p=Depends(principal)):
@@ -504,13 +615,16 @@ def install(app, service, principal, command, envelope, policy=None, engine=None
                          "mean_latency_ms": sum(r["latency_ms"] for r in rows) / len(rows) if rows else None})
 
     @app.get(base + "/decisions:events")
-    async def events(project_id: str, after: int | None = None, p=Depends(principal)):
-        rows = decisions.recent(p, project_id, after=after, limit=1 if after is None else 200)
-        return envelope({"cursor": rows[0]["ingestion_seq"] if rows else after or 0, "events": [
+    async def events(project_id: str, after: int | None = None, limit: int = Query(200, ge=1, le=200),
+                     p=Depends(principal)):
+        if after is None:
+            return envelope({"cursor": decisions.event_cursor(p, project_id), "events": []})
+        rows, last = decisions.events_after(p, project_id, after, limit)
+        return envelope({"cursor": rows[-1]["ingestion_seq"] if rows else last, "events": [
             {"decision_id": r["id"], "strategy": r["strategy"], "status": r["status"], "mode": r["mode"],
              "origin_agent_id": r.get("origin_agent_id"),
              "agent_id": r["recommendation"]["agent_id"] if isinstance(r["recommendation"], dict) else None}
-            for r in reversed(rows) if after is not None and r["ingestion_seq"] > after]})
+            for r in rows]})
 
     @app.get(base + "/decisions/{decision_id}")
     async def detail(project_id: str, decision_id: str, p=Depends(principal)):

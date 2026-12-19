@@ -6,10 +6,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 from conftest import World
+from hivemind import decision_api
 from hivemind.api import create_app
+from hivemind.blocked_tasks import BlockedTasksPolicy
 from hivemind.capability_routing import RoutingPolicy
 from hivemind.cli import initialize
 from hivemind.decision_engine import STRATEGIES, DecisionPolicy, Engine, Limit, Profile, predict
+from hivemind.goal_orchestration import GoalRunner, GoalSchedule, GoalTick
+from hivemind.storage import canonical, digest, uid
 
 
 def tamev():
@@ -27,8 +31,10 @@ def pilot(tmp_path):
                             profiles=profiles, strategies={s: Limit(enabled=True, max_mode="automatic")
                                                           for s in STRATEGIES})
     engine = Engine(policy, lambda *args: {"choice": "routine", "confidence": .9})
-    app = create_app(tmp_path, workers=False, capability_options={"decision_api": {"engine": engine},
-                     "capability_routing": {"policy": RoutingPolicy(enabled=True)}})
+    app = create_app(tmp_path, workers=False, capability_options={
+        "decision_api": {"engine": engine},
+        "capability_routing": {"policy": RoutingPolicy(enabled=True)},
+        "blocked_tasks": {"policy": BlockedTasksPolicy(explain_enabled=True)}})
     with TestClient(app) as client:
         yield World(app, client, config), engine
 
@@ -338,4 +344,551 @@ def test_restore_without_provider_preserves_history_and_allows_off(pilot, tmp_pa
         off = other.call("PUT", base + "decision-settings", {"profile": prefs["profile"],
                          "mode": "off", "expected_revision": prefs["revision"]})
         assert off["mode"] == "off"
+
+
+class FakeClock:
+    """Deterministic decision_api clock; monotonic stays real for latency math."""
+
+    def __init__(self, value=None):
+        self.value = time.time() if value is None else value
+
+    def time(self):
+        return self.value
+
+    def monotonic(self):
+        return time.monotonic()
+
+
+def admin_principal(w):
+    store = w.app.state.store
+    return dict(store.db.execute("SELECT * FROM principals WHERE role='admin'").fetchone())
+
+
+def routing_agents(w, names=("Alpha", "Beta")):
+    agents = []
+    for name in names:
+        agent = w.agent(name)
+        token = w.credential(agent)
+        run = w.run(agent, token)
+        store = w.app.state.store
+        with store.transaction():
+            store.save("run", w.project, agent["id"], dict(run, purpose="task_worker"), expected=1)
+        w.call("POST", f"agents/{agent['id']}/routing-declaration",
+               {"runtime": "factory", "tools": ["read"]}, token=token)
+        agents.append((agent, token, run))
+    return agents
+
+
+def reconfigure(w, strategies, mode="automatic", background=False):
+    path = f"projects/{w.project}/decision-settings"
+    settings = {"profile": "laya-local", "strategies": dict.fromkeys(strategies, ""),
+                "mode": mode, "background": background}
+    current = w.call("GET", path)["revision"]
+    first = w.call("PUT", path, dict(settings, expected_revision=current))
+    saved = w.call("PUT", path, dict(settings, expected_revision=first["revision"]))
+    assert saved["mode"] == mode
+    return saved
+
+
+def scheduled_goal(w, engine):
+    enable(w, ["agent_routing"], "automatic")
+    routing_agents(w)
+    calls = []
+
+    def choose(*args):
+        calls.append(1)
+        return {"choice": "worker1", "confidence": .99}
+
+    engine.provider = choose
+    goal = w.call("POST", "goals", {"project_id": w.project, "title": "Scheduled",
+                                    "statement": "Run checks", "steps": [{"title": "Check", "key": "check"}]})
+    return goal, calls
+
+
+def runner_for(w):
+    owner = admin_principal(w)
+    return GoalRunner(w.app.state.service, w.app.state.goal_orchestration, GoalSchedule(
+        enabled=True, operator_principal_id=owner["id"], project_ids=[w.project],
+        interval_seconds=1))
+
+
+def test_scheduled_goal_preselection_reuses_bucket_and_bounds_provider(pilot, monkeypatch):
+    w, engine = pilot
+    goal, calls = scheduled_goal(w, engine)
+    monkeypatch.setattr(w.app.state.goal_orchestration, "tick", lambda *args, **kwargs: None)
+    clock = FakeClock()
+    monkeypatch.setattr(decision_api, "time", clock)
+    runner = runner_for(w)
+    runner.scheduled_tick()
+    assert len(calls) == 1
+    runner.last = None
+    runner.scheduled_tick()
+    assert len(calls) == 1
+    assert len(w.call("GET", f"projects/{w.project}/decisions")) == 1
+    # A new 30 second bucket allows one new evaluation for the unchanged goal.
+    clock.value += 30
+    runner.last = None
+    runner.scheduled_tick()
+    assert len(calls) == 2
+    assert len(w.call("GET", f"projects/{w.project}/decisions")) == 2
+
+
+def test_prepare_goal_gates_hold_stale_epoch_and_wrong_coordinator(pilot):
+    w, engine = pilot
+    goal, calls = scheduled_goal(w, engine)
+    view = w.call("GET", f"goals/{goal['id']}")
+    epoch = view["goal"]["epoch"]
+    decisions = w.app.state.service.decisions
+    owner = admin_principal(w)
+    decisions.prepare_goal(owner, goal["id"], GoalTick(expected_epoch=epoch + 3), "gate-stale-epoch")
+    assert calls == []
+    decisions.prepare_goal(owner, goal["id"], GoalTick(coordinator_epoch=99), "gate-wrong-coordinator")
+    assert calls == []
+    store = w.app.state.store
+    with store.transaction():
+        row = store.raw(goal["id"], "goal")
+        body = json.loads(row["body"])
+        body["hold"] = {"reason": "test_hold"}
+        store.save("goal", w.project, row["owner"], body, expected=row["revision"])
+    decisions.prepare_goal(owner, goal["id"], GoalTick(), "gate-held")
+    assert calls == []
+    runner = runner_for(w)
+    runner.scheduled_tick()
+    assert calls == []
+
+
+def test_preselection_failures_never_fail_the_tick(pilot, monkeypatch):
+    w, engine = pilot
+    goal, calls = scheduled_goal(w, engine)
+    decisions = w.app.state.service.decisions
+
+    def explode(*args, **kwargs):
+        raise RuntimeError("preselection exploded")
+
+    monkeypatch.setattr(decisions, "prepare_goal", explode)
+    runner = runner_for(w)
+    runner.scheduled_tick()
+    view = w.call("GET", f"goals/{goal['id']}")
+    task = view["tasks"][0]
+    assert task.get("execution") or task["status"] == "in_progress"
+    assert calls == []
+    result = w.call("POST", f"goals/{goal['id']}:tick", {}, key="tick-after-failure")
+    assert result["goal"]["id"] == goal["id"]
+
+
+def test_scheduled_preselection_bounds_wait_and_respects_dispatch(pilot, monkeypatch):
+    w, engine = pilot
+    goal, calls = scheduled_goal(w, engine)
+    ticked = []
+    monkeypatch.setattr(w.app.state.goal_orchestration, "tick", lambda *args, **kwargs: ticked.append(1))
+    clock = FakeClock()
+    monkeypatch.setattr(decision_api, "time", clock)
+    runner = runner_for(w)
+    runner.config.dispatch = False
+    runner.scheduled_tick()
+    assert calls == [] and len(ticked) == 1
+    runner.config.dispatch = True
+    runner.last = None
+    decisions = w.app.state.service.decisions
+    engine.policy.timeout_ms = 100
+    monkeypatch.setattr(decisions, "prepare_goal", lambda *args, **kwargs: time.sleep(1.5))
+    started = time.monotonic()
+    runner.scheduled_tick()
+    assert time.monotonic() - started < 1.2
+    assert len(ticked) == 2
+    assert calls == []
+
+
+def test_memory_snapshot_includes_scope_and_time_fields(pilot):
+    w, engine = pilot
+    enable(w, ["conflict", "duplicate"], "advisory")
+    refs = []
+    for text in ("Use tabs", "Use spaces"):
+        post = w.post(text)
+        memory = w.call("POST", "memories", {
+            "project_id": w.project, "title": "Style",
+            "content": {"media_type": "text/plain", "text": text},
+            "scope_kind": "project", "scope_owner_id": w.project,
+            "validity": {"valid_from": "2020-01-01T00:00:00Z", "valid_until": "2999-01-01T00:00:00Z"},
+            "evidence_refs": [{"kind": "board_post", "id": post["id"], "revision": post["revision"]}]})
+        refs.append({"kind": "memory", "id": memory["id"], "revision": memory["revision"]})
+    base = f"projects/{w.project}/decisions:evaluate"
+    captured = []
+
+    def capture(profile, state, question, choices, timeout):
+        captured.append(json.loads(state))
+        return {"choice": next(iter(choices))}
+
+    engine.provider = capture
+    for strategy in ("conflict", "duplicate"):
+        body = {"strategy": strategy, "source": refs[0], "other": refs[1]}
+        assert w.call("POST", base, body)["status"] == "recommended"
+        documents = captured[-1]
+        assert len(documents) == 2
+        for document in documents:
+            assert document["scope_kind"] == "project"
+            assert document["scope_owner_id"] == w.project
+            assert document["created_at"] and document["updated_at"]
+            assert document["valid_from"] == "2020-01-01T00:00:00Z"
+            assert document["valid_until"] == "2999-01-01T00:00:00Z"
+            for key in ("scope_kind", "scope_owner_id", "created_at", "updated_at",
+                        "valid_from", "valid_until"):
+                assert len(document[key]) <= 64
+
+
+def test_priority_snapshot_includes_priority_dependencies_and_blockers(pilot):
+    w, engine = pilot
+    enable(w, ["priority"], "advisory")
+    plan = w.call("POST", "task-plans", {"project_id": w.project, "title": "Ordered", "tasks": [
+        {"key": "first", "title": "First"},
+        {"key": "second", "title": "Second", "depends_on": ["first"], "priority": 7}]})
+    target = {task["plan_key"]: task for task in plan["tasks"]}["second"]
+    captured = []
+
+    def capture(profile, state, question, choices, timeout):
+        captured.append(json.loads(state))
+        return {"choice": next(iter(choices))}
+
+    engine.provider = capture
+    result = w.call("POST", f"projects/{w.project}/decisions:evaluate", {
+        "strategy": "priority", "source": {"kind": "task", "id": target["id"], "revision": target["revision"]}})
+    assert result["status"] == "recommended"
+    document = captured[0][0]
+    assert document["priority"] == 7
+    assert document["dependency_count"] == 1
+    assert "dependency_incomplete" in document["blocker_codes"]
+    assert document["blocker_count"] >= 1
+
+
+def test_blocker_strategy_classifies_recorded_blocker(pilot):
+    w, engine = pilot
+    enable(w, ["blocker"], "advisory")
+    plan = w.call("POST", "task-plans", {"project_id": w.project, "title": "Blocked plan", "tasks": [
+        {"key": "upstream", "title": "Upstream"},
+        {"key": "downstream", "title": "Downstream", "depends_on": ["upstream"]}]})
+    target = {task["plan_key"]: task for task in plan["tasks"]}["downstream"]
+    captured = []
+
+    def classify(profile, state, question, choices, timeout):
+        captured.append(json.loads(state)[0])
+        # Choose a label that is not the first option, driven by the captured blocker facts.
+        return {"choice": "clarification" if "dependency_incomplete" in captured[-1].get("blockers", [])
+                else next(iter(choices))}
+
+    engine.provider = classify
+    result = w.call("POST", f"projects/{w.project}/decisions:evaluate", {
+        "strategy": "blocker", "source": {"kind": "task", "id": target["id"], "revision": target["revision"]}})
+    assert result["status"] == "recommended"
+    assert result["recommendation"] == "clarification"
+    assert captured[0]["blockers"] == ["dependency_incomplete"]
+
+
+def test_decision_settings_effective_and_invalid_strategy(pilot):
+    w, engine = pilot
+    path = f"projects/{w.project}/decision-settings"
+    rejected = w.call("PUT", path, {"profile": "laya-local", "mode": "off",
+                                    "strategies": {"bogus_strategy": ""}, "expected_revision": 0}, status=422)
+    assert rejected["error"]["code"] == "invalid_strategy"
+    assert w.call("GET", path)["revision"] == 0
+    assert w.call("GET", path)["effective"] == {"mode": "off", "strategies": {}}
+    saved = reconfigure(w, ["agent_routing", "complexity", "memory_classification"], "automatic")
+    assert saved["effective"]["mode"] == "automatic"
+    assert saved["effective"]["strategies"]["agent_routing"] == {
+        "mode": "automatic", "max_mode": "automatic", "min_confidence": 0.85,
+        "min_margin": 0.0, "available": True}
+    # Non-routing strategies are capped at advisory by resolve() and by the reported ceiling.
+    assert saved["effective"]["strategies"]["complexity"]["mode"] == "advisory"
+    assert saved["effective"]["strategies"]["complexity"]["max_mode"] == "advisory"
+    memory = saved["effective"]["strategies"]["memory_classification"]
+    assert memory["available"] is True and memory["mode"] == "advisory"
+    assert memory["max_mode"] == "advisory"
+    assert w.call("GET", path)["effective"] == saved["effective"]
+
+
+def test_effective_mode_clamps_reported_max_mode_and_reports_off_unavailable(pilot):
+    w, engine = pilot
+    path = f"projects/{w.project}/decision-settings"
+    saved = reconfigure(w, ["complexity", "agent_routing"], "automatic")
+    assert saved["effective"]["strategies"]["complexity"]["max_mode"] == "advisory"
+    assert saved["effective"]["strategies"]["agent_routing"]["max_mode"] == "automatic"
+    # A changed trusted policy digest clamps the reported ceiling to shadow until settings are re-saved.
+    engine.policy.strategies["agent_routing"] = Limit(enabled=True, max_mode="automatic",
+                                                      min_confidence=0.5)
+    stale = w.call("GET", path)
+    assert stale["effective"]["strategies"]["agent_routing"]["max_mode"] == "shadow"
+    assert stale["effective"]["mode"] == "shadow"
+    # Off mode reports every selected strategy unavailable with no effective mode.
+    off = w.call("PUT", path, {"profile": "laya-local", "mode": "off",
+                              "strategies": saved["strategies"], "expected_revision": stale["revision"]})
+    assert off["effective"]["mode"] == "off"
+    assert off["effective"]["strategies"]["complexity"] == {
+        "mode": None, "max_mode": "advisory", "min_confidence": 0.85,
+        "min_margin": 0.0, "available": False}
+
+
+def test_effective_mode_reports_policy_ceiling_and_ignores_unavailable_strategies(pilot):
+    w, engine = pilot
+    path = f"projects/{w.project}/decision-settings"
+    enable(w, ["agent_routing", "complexity"], "automatic")
+    engine.policy.strategies["complexity"] = Limit(enabled=True, max_mode="shadow",
+                                                  min_confidence=0.7, min_margin=0.2)
+    saved = reconfigure(w, ["agent_routing", "complexity"], "automatic")
+    assert saved["effective"]["strategies"]["complexity"] == {
+        "mode": "shadow", "max_mode": "shadow", "min_confidence": 0.7,
+        "min_margin": 0.2, "available": True}
+    assert saved["effective"]["strategies"]["agent_routing"]["mode"] == "automatic"
+    assert saved["effective"]["mode"] == "automatic"
+    # A selected strategy the policy no longer enables is reported unavailable and ignored.
+    engine.policy.strategies["complexity"] = Limit(enabled=False)
+    store = w.app.state.store
+    row = store.raw(w.call("GET", path)["id"], "decision_settings")
+    with store.transaction():
+        body = json.loads(row["body"])
+        body["policy_digest"] = digest(engine.policy.model_dump())
+        store.save("decision_settings", w.project, row["owner"], body, expected=row["revision"], index=False)
+    current = w.call("GET", path)
+    assert current["effective"]["strategies"]["complexity"] == {
+        "mode": None, "max_mode": "shadow", "min_confidence": 0.85,
+        "min_margin": 0.0, "available": False}
+    assert current["effective"]["strategies"]["agent_routing"]["mode"] == "automatic"
+    assert current["effective"]["mode"] == "automatic"
+    engine.policy.strategies["agent_routing"] = Limit(enabled=False)
+    row = store.raw(current["id"], "decision_settings")
+    with store.transaction():
+        body = json.loads(row["body"])
+        body["policy_digest"] = digest(engine.policy.model_dump())
+        store.save("decision_settings", w.project, row["owner"], body, expected=row["revision"], index=False)
+    assert w.call("GET", path)["effective"]["mode"] == "off"
+
+
+def test_automatic_mode_abstains_below_confidence_and_margin(pilot):
+    w, engine = pilot
+    url = f"projects/{w.project}/decisions:evaluate"
+    enable(w, ["agent_routing"], "automatic")
+    routing_agents(w)
+    task = w.call("POST", "tasks", {"project_id": w.project, "title": "Abstain"})
+    body = {"strategy": "agent_routing", "source": {"kind": "task", "id": task["id"], "revision": 1}}
+    engine.provider = lambda *args: {"choice": "worker0", "confidence": .5}
+    first = w.call("POST", url, body)
+    assert first["mode"] == "automatic"
+    assert first["status"] == "abstained" and first["reason"] == "low_confidence"
+    assert first["recommendation"] is None
+    engine.policy.strategies["agent_routing"] = Limit(enabled=True, max_mode="automatic", min_margin=0.9)
+    reconfigure(w, ["agent_routing"], "automatic")
+    engine.provider = lambda *args: {
+        "choice": "worker0", "confidence": .9, "scores": {
+            "worker0": .9, "worker1": .1, "abstain": .0}}
+    second = w.call("POST", url, body)
+    assert second["status"] == "abstained" and second["reason"] == "insufficient_margin"
+    assert second["recommendation"] is None
+
+
+def test_order_prefers_fresh_automatic_recommendation_over_newer_advisory(pilot):
+    w, engine = pilot
+    enable(w, ["agent_routing"], "automatic")
+    routing_agents(w)
+    engine.provider = lambda *args: {"choice": "worker1", "confidence": .99}
+    task = w.call("POST", "tasks", {"project_id": w.project, "title": "Routed"})
+    source = {"kind": "task", "id": task["id"], "revision": 1}
+    first = w.call("POST", f"projects/{w.project}/decisions:evaluate",
+                   {"strategy": "agent_routing", "source": source})
+    assert first["status"] == "recommended"
+    decisions = w.app.state.service.decisions
+    router = w.app.state.service.capability_routing
+    owner = admin_principal(w)
+    ranked = router.choose(owner, task)["eligible"]
+    recommended = first["recommendation"]["run_id"]
+    assert ranked[0]["run_id"] != recommended
+    assert decisions.order(owner, task, ranked)[0]["run_id"] == recommended
+    store = w.app.state.store
+    with store.transaction():
+        store.save("decision_evaluation", w.project, owner["id"], {
+            "id": uid("decision_evaluation"), "project_id": w.project, "strategy": "agent_routing",
+            "source": source, "mode": "advisory", "status": "recommended",
+            "snapshot": "not-the-current-snapshot", "timestamp": time.time(),
+            "recommendation": {"agent_id": ranked[0]["agent_id"], "run_id": ranked[0]["run_id"]},
+        }, index=False)
+    assert decisions.order(owner, task, ranked)[0]["run_id"] == recommended
+
+
+def test_order_ignores_stale_and_changed_snapshot_rows(pilot, monkeypatch):
+    w, engine = pilot
+    enable(w, ["agent_routing"], "automatic")
+    routing_agents(w)
+    engine.provider = lambda *args: {"choice": "worker1", "confidence": .99}
+    task = w.call("POST", "tasks", {"project_id": w.project, "title": "Routed"})
+    first = w.call("POST", f"projects/{w.project}/decisions:evaluate", {
+        "strategy": "agent_routing", "source": {"kind": "task", "id": task["id"], "revision": 1}})
+    decisions = w.app.state.service.decisions
+    router = w.app.state.service.capability_routing
+    owner = admin_principal(w)
+    ranked = router.choose(owner, task)["eligible"]
+    recommended = first["recommendation"]["run_id"]
+    clock = FakeClock()
+    monkeypatch.setattr(decision_api, "time", clock)
+    assert decisions.order(owner, task, ranked)[0]["run_id"] == recommended
+    clock.value += 31
+    assert decisions.order(owner, task, ranked) == ranked
+    clock.value -= 31
+    assert decisions.order(owner, task, ranked)[0]["run_id"] == recommended
+    store = w.app.state.store
+    with store.transaction():
+        row = store.raw(task["id"], "task")
+        changed = json.loads(row["body"])
+        changed["title"] = "Changed title"
+        store.save("task", w.project, row["owner"], changed, expected=row["revision"])
+    assert decisions.order(owner, task, ranked) == ranked
+
+
+def test_cross_project_principals_cannot_read_decisions(pilot):
+    w, engine = pilot
+    enable(w, ["complexity"], "advisory")
+    task = w.call("POST", "tasks", {"project_id": w.project, "title": "Private"})
+    result = w.call("POST", f"projects/{w.project}/decisions:evaluate", {
+        "strategy": "complexity", "source": {"kind": "task", "id": task["id"], "revision": 1}})
+    store = w.app.state.store
+    other = uid("project")
+    with store.transaction():
+        store.db.execute("INSERT INTO projects(id,title) VALUES(?,?)", (other, "Other"))
+    for token in (w.credential(role="observer", project=other), w.credential(role="agent", project=other)):
+        w.call("GET", f"projects/{w.project}/decisions", token=token, status=404)
+        w.call("GET", f"projects/{w.project}/decisions/{result['id']}", token=token, status=404)
+        w.call("GET", f"projects/{w.project}/decisions:events?after=0", token=token, status=404)
+        w.call("GET", f"projects/{other}/decisions", token=token, status=403)
+        w.call("GET", f"projects/{other}/decisions/{result['id']}", token=token, status=403)
+    other_admin = w.credential(role="admin", project=other)
+    assert w.call("GET", f"projects/{other}/decisions", token=other_admin) == []
+    assert w.call("GET", f"projects/{other}/decisions:events?after=0", token=other_admin)["events"] == []
+    w.call("GET", f"projects/{other}/decisions/{result['id']}", token=other_admin, status=404)
+
+
+def test_pending_and_expired_evaluation_reservations_conflict(pilot):
+    w, engine = pilot
+    enable(w, ["complexity"], "advisory")
+    task = w.call("POST", "tasks", {"project_id": w.project, "title": "Reserve"})
+    source = {"kind": "task", "id": task["id"], "revision": 1}
+    body = {"strategy": "complexity", "source": source}
+    url = f"projects/{w.project}/decisions:evaluate"
+    owner = admin_principal(w)
+    store = w.app.state.store
+    for key, reserved_at, code in (("pending-key", time.time(), "decision_pending"),
+                                   ("expired-key", time.time() - 30, "decision_expired")):
+        with store.transaction():
+            store.db.execute("INSERT INTO commands VALUES(?,?,?,?,?)", (
+                owner["id"], "decision-reserve:" + w.project, key, digest(body),
+                canonical({"ticket": "evaluation_missing_" + key, "reserved_at": reserved_at})))
+        failed = w.call("POST", url, body, key=key, status=409)
+        assert failed["error"]["code"] == code
+
+
+def test_revoked_destination_hides_evaluation(pilot):
+    w, engine = pilot
+    enable(w, ["agent_routing"], "automatic")
+    routing_agents(w)
+    engine.provider = lambda *args: {"choice": "worker1", "confidence": .99}
+    task = w.call("POST", "tasks", {"project_id": w.project, "title": "Routed"})
+    base = f"projects/{w.project}/decisions"
+    result = w.call("POST", base + ":evaluate", {
+        "strategy": "agent_routing", "source": {"kind": "task", "id": task["id"], "revision": 1}})
+    assert result["recommendation"]["run_id"]
+    assert w.call("GET", base) == [result]
+    store = w.app.state.store
+    run_id = result["recommendation"]["run_id"]
+    with store.transaction():
+        row = store.raw(run_id, "run")
+        store.delete(run_id, admin_principal(w), row["revision"])
+    assert w.call("GET", base) == []
+    w.call("GET", base + "/" + result["id"], status=404)
+    assert w.call("GET", base + ":events?after=0")["events"] == []
+
+
+def test_engine_busy_and_provider_failure_fall_back():
+    policy = DecisionPolicy(enabled=True, allow_model_calls=True)
+    engine = Engine(policy, lambda *args: {"choice": "a"})
+    assert engine.slots.acquire(False) and engine.slots.acquire(False)
+    try:
+        assert engine.decide(None, "data", "choose", {"a": "task"}) == {
+            "status": "fallback", "reason": "busy"}
+    finally:
+        engine.slots.release()
+        engine.slots.release()
+
+    def failing(*args):
+        raise RuntimeError("provider unavailable")
+
+    broken = Engine(policy, failing)
+    assert broken.decide(None, "data", "choose", {"a": "task"}) == {
+        "status": "fallback", "reason": "invalid_or_unavailable"}
+
+
+def test_event_feed_pages_bursts_without_skipping(pilot):
+    w, engine = pilot
+    enable(w, ["complexity"], "advisory")
+    base = f"projects/{w.project}/decisions:events"
+    seeded = w.call("GET", base)
+    assert seeded["events"] == [] and seeded["cursor"] == 0
+    tasks = [w.call("POST", "tasks", {"project_id": w.project, "title": title})
+             for title in ("One", "Two", "Three")]
+    for task in tasks:
+        w.call("POST", f"projects/{w.project}/decisions:evaluate", {
+            "strategy": "complexity", "source": {"kind": "task", "id": task["id"], "revision": 1}})
+    first = w.call("GET", base + "?after=0&limit=2")
+    assert len(first["events"]) == 2
+    second = w.call("GET", base + "?after=" + str(first["cursor"]) + "&limit=2")
+    assert len(second["events"]) == 1
+    assert second["cursor"] > first["cursor"]
+    third = w.call("GET", base + "?after=" + str(second["cursor"]) + "&limit=2")
+    assert third == {"cursor": second["cursor"], "events": []}
+    seeded_after = w.call("GET", base)
+    assert seeded_after["events"] == [] and seeded_after["cursor"] == second["cursor"]
+
+
+def test_runtime_hint_requires_matching_profile_runtime_tools_and_project(pilot):
+    from types import SimpleNamespace
+    w, engine = pilot
+    engine.policy.reasoning_profiles = {"routine": "reasoner"}
+    enable(w, ["complexity"], "advisory")
+    engine.provider = lambda *args: {"choice": "routine", "confidence": .9}
+    profile = SimpleNamespace(project_id=w.project, allow_model_calls=True, runtime="factory",
+                              model="demo-model", permissions=SimpleNamespace(allowed_tools={"read"}))
+    provisioner = SimpleNamespace(policy=SimpleNamespace(enabled=True), profiles={"reasoner": profile})
+    w.app.state.worker_provisioner = provisioner
+    url = f"projects/{w.project}/decisions:evaluate"
+
+    def evaluate(task):
+        return w.call("POST", url, {"strategy": "complexity", "source": {
+            "kind": "task", "id": task["id"], "revision": task["revision"]}})
+
+    matching = w.call("POST", "tasks", {"project_id": w.project, "title": "Matching", "routing": {
+        "required_runtime": "factory", "required_tools": ["read"]}})
+    assert evaluate(matching)["reasoning"] == {
+        "profile": "reasoner", "runtime": "factory", "model": "demo-model"}
+    wrong_runtime = w.call("POST", "tasks", {"project_id": w.project, "title": "Wrong runtime", "routing": {
+        "required_runtime": "codex"}})
+    assert "reasoning" not in evaluate(wrong_runtime)
+    wrong_tools = w.call("POST", "tasks", {"project_id": w.project, "title": "Wrong tools", "routing": {
+        "required_tools": ["shell"]}})
+    assert "reasoning" not in evaluate(wrong_tools)
+    plain = w.call("POST", "tasks", {"project_id": w.project, "title": "Plain task"})
+    profile.project_id = "other_project"
+    assert "reasoning" not in evaluate(plain)
+    profile.project_id = w.project
+    provisioner.policy.enabled = False
+    assert "reasoning" not in evaluate(plain)
+
+
+@pytest.mark.parametrize("section", [
+    {"decision_engine": "not-an-object"},
+    {"decision_engine": {"profiles": {"laya-local": {"port": 80, "revision": "fixture"}}}},
+    {"decision_engine": {"profiles": {"laya-local": {"revision": "fixture"}}}},
+    {"decision_engine": {"profiles": {"laya-local": {"port": 8000, "revision": "fixture",
+                                                     "strategies": ["unknown_strategy"]}}}},
+])
+def test_decision_engine_configuration_rejects_invalid_sections(tmp_path, section):
+    from hivemind.model_wiring import integration_options
+    filename = tmp_path / "invalid.json"
+    filename.write_text(json.dumps(section))
+    with pytest.raises(ValueError) as failure:
+        integration_options(filename)
+    assert failure.value.args == ("Invalid decision engine configuration",)
 

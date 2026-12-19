@@ -1,5 +1,5 @@
-import {DecisionFairies} from "./DecisionFairies";
 /** Neon Workfloor. Server snapshots own the roster, the operator owns the view. */
+import {DecisionFairies} from "./DecisionFairies";
 import React, {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import "@fontsource/press-start-2p/400.css";
 import "@fontsource/vt323/400.css";
@@ -12,7 +12,7 @@ import {
   bindingInfoFromAgent, bindingInfoFromEntry, fetchAgentActivity,
   type AgentActivityEntry, type RuntimeBindingInfo,
 } from "./runtime-binding";
-import {api, currentOperator} from "./api";
+import {api, ApiError, currentOperator} from "./api";
 import {useStudio} from "./useStudio";
 import {fetchWorkfloorHistory} from "./workfloor-history";
 import {ChatBubble, ChatComposer, CommsBar, CourierPacket, StationMenu, WorkfloorAttachmentChips, WorkfloorDockComposer} from "./WorkfloorChat";
@@ -451,12 +451,22 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
       const result=await api<{agent_id?:string;status:string}>(
         "projects/"+encodeURIComponent(project)+"/decisions:recipient","POST",{text:dockText});
       if(draftGeneration.current!==generation) return;
-      sectionRef.current?.dispatchEvent(new CustomEvent("private-decision",{detail:result}));
-      if(result.agent_id && cardByIdRef.current.has(result.agent_id))
+      if(result.agent_id && cardByIdRef.current.has(result.agent_id)) {
         setSuggestion({id:result.agent_id,draft:dockText,accepted:false});
-      else setDockError("No recipient recommendation available.");
-    } catch {
-      if(draftGeneration.current===generation) setDockError("Recipient suggestions require advisory chat decisions.");
+        sectionRef.current?.dispatchEvent(new CustomEvent("private-decision",
+          {detail:{agent_id:result.agent_id,status:result.status}}));
+      } else setDockError("No recipient recommendation available.");
+    } catch (e) {
+      if(draftGeneration.current!==generation) return;
+      const code=e instanceof ApiError?e.code:undefined;
+      const status=e instanceof ApiError?e.status:undefined;
+      if(code==="advisory_required") setDockError("Recipient suggestions require advisory chat decisions.");
+      else if(code==="feature_disabled") setDockError("Local decision models are disabled by server policy.");
+      else if(code==="strategy_disabled") setDockError("Enable the chat strategy in Decisions settings.");
+      else if(code==="no_recipients") setDockError("No visible agents on the floor to suggest.");
+      else if(status===undefined||status>=500) setDockError("Suggestion unavailable; try again.");
+      else if(code==="decision_profile_unavailable"||status===422) setDockError("Check the decision model settings for chat suggestions.");
+      else setDockError("Suggestion unavailable.");
     }
   }
   const [dockBusy, setDockBusy] = useState(false);
@@ -1307,7 +1317,7 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
           <span className="wf-project">{projectTitle ?? project}</span>
           {phase === "ready" && <div className="wf-row wf-actions">
             {role==="admin" && <DecisionFairies project={project}/>}
-          <button aria-label="Find on floor" title="Search (Ctrl+K)" onClick={() => setFind(true)}><ControlGlyph icon="search"/></button>
+            <button aria-label="Find on floor" title="Search (Ctrl+K)" onClick={() => setFind(true)}><ControlGlyph icon="search"/></button>
             <button className="wf-activity" aria-label="Toggle activity" aria-pressed={panelOpen}
               onClick={() => { setSelected(""); setPanel(!panelOpen || !!selected); }}>
               <ActivityGlyph/><span>Activity</span></button>

@@ -87,8 +87,14 @@ class Client:
     def evaluate_decision(self, project_id, request, key=None):
         return self.request("POST", f"projects/{project_id}/decisions:evaluate", request, key)
 
-    def decision_history(self, project_id, before=None):
-        query = "" if before is None else f"?before={int(before)}"
+    def decision_history(self, project_id, before=None, limit=None):
+        from urllib.parse import urlencode
+        params = {}
+        if before is not None:
+            params["before"] = int(before)
+        if limit is not None:
+            params["limit"] = int(limit)
+        query = "?" + urlencode(params) if params else ""
         return self.request("GET", f"projects/{project_id}/decisions{query}")
 
     def decision(self, project_id, decision_id):

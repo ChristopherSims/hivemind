@@ -117,8 +117,12 @@ export class Hivemind {
   evaluateDecision(project: string, body: {strategy: string; source: DecisionSource; other?: DecisionSource}, key: string) {
     return this.request<DecisionResult>("POST", `projects/${encodeURIComponent(project)}/decisions:evaluate`, body, key);
   }
-  decisionHistory(project: string, before?: number) {
-    const query = before === undefined ? "" : `?before=${before}`;
+  decisionHistory(project: string, before?: number, limit?: number) {
+    const params = [
+      ...(before === undefined ? [] : [`before=${before}`]),
+      ...(limit === undefined ? [] : [`limit=${limit}`]),
+    ];
+    const query = params.length ? `?${params.join("&")}` : "";
     return this.request<DecisionResult[]>("GET", `projects/${encodeURIComponent(project)}/decisions${query}`);
   }
   decision(project: string, id: string) {

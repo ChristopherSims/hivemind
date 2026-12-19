@@ -139,6 +139,22 @@ sweeping are disabled prerequisites. See [project workspaces](dashboard-search.m
   opted in and fail closed: no live cross-machine transport, no live provider or host
   validation, and no OS sandbox claim. See [protocol runtimes](protocol-runtimes.md),
   [telemetry](telemetry.md), and [memory provider integration](memory-provider-integration.md).
+- **Decisions:** optional local decision models are admin-only, with thirteen strategies,
+  a `GET`/`PUT /decision-settings` revision contract and an `effective` block reporting
+  the clamped mode and limits. Only `agent_routing` has a workflow integration (scheduled
+  goal preselection and dispatch ordering) and only `chat` has a private recipient
+  preview; the other eleven strategies are advisory classification evaluations with no
+  workflow mutation and no dedicated workflow UI. Phase 6 evidence (pilot measurements,
+  calibration, approved promotion thresholds, recorded model comparison) is pending, so
+  automatic mode remains unvalidated and requires explicit trusted policy approval.
+  Scheduled preselection is best-effort and bounded by the policy timeout, concurrent
+  provider calls are capped at two per process, and a timed-out provider thread may still
+  finish in the background. Decision events are paged at 200 per poll and background work
+  scans the 64 most recently updated background-enabled workspace settings rows per pass.
+  The TAMEV calibration exponents are fixed synthetic constants. Administrators are
+  global to this single-owner design and can read every project's decision history;
+  decision rows are admin-only. See [local decision models](decisions.md) for the full
+  list of limitations and safety boundaries.
 - **Operations:** explicit canonical backups, index replay, source hiding and dependent memory
   invalidation. Automated retention compaction, dependency-wide deletion verification,
   encrypted spools, crypto-erasure, backup tombstone reconciliation, and multi-OS testing

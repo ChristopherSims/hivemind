@@ -85,6 +85,55 @@ def test_goal_tools_call_canonical_routes(monkeypatch):
     ]
 
 
+def test_decision_tools_call_canonical_routes(monkeypatch):
+    calls = []
+    monkeypatch.setattr(mcp, "call",
+                        lambda method, path, body=None, key=None:
+                        calls.append((method, path, body, key)) or {"ok": True})
+    source = {"kind": "task", "id": "task_1", "revision": 3}
+
+    assert mcp.hivemind_decide(
+        "project_1", {"strategy": "complexity", "source": source}, "decide-key") == {"ok": True}
+    assert mcp.hivemind_classify_task("project_1", "task_1", 3, "classify-key") == {"ok": True}
+    assert mcp.hivemind_recommend_agent("project_1", "task_1", 3, "recommend-key") == {"ok": True}
+    assert mcp.hivemind_decision_history("project_1", before=14) == {"ok": True}
+    assert mcp.hivemind_decision_history("project_1", before=14, limit=10) == {"ok": True}
+    assert mcp.hivemind_decision_history("project_1", limit=20) == {"ok": True}
+    assert mcp.hivemind_decision_history("project_1") == {"ok": True}
+    assert calls == [
+        ("POST", "projects/project_1/decisions:evaluate",
+         {"strategy": "complexity", "source": source}, "decide-key"),
+        ("POST", "projects/project_1/decisions:evaluate",
+         {"strategy": "complexity", "source": source}, "classify-key"),
+        ("POST", "projects/project_1/decisions:evaluate",
+         {"strategy": "agent_routing", "source": source}, "recommend-key"),
+        ("GET", "projects/project_1/decisions?before=14", None, None),
+        ("GET", "projects/project_1/decisions?before=14&limit=10", None, None),
+        ("GET", "projects/project_1/decisions?limit=20", None, None),
+        ("GET", "projects/project_1/decisions", None, None),
+    ]
+
+
+def test_decision_tool_bodies_match_evaluate_model(monkeypatch):
+    from hivemind.decision_api import EvaluateDecision
+
+    bodies = []
+    monkeypatch.setattr(mcp, "call",
+                        lambda method, path, body=None, key=None:
+                        bodies.append((path, body)) or {"ok": True})
+    mcp.hivemind_decide("project_1", {"strategy": "complexity", "source": {
+        "kind": "task", "id": "task_1", "revision": 3}}, "decide-key")
+    mcp.hivemind_classify_task("project_1", "task_1", 3, "classify-key")
+    mcp.hivemind_recommend_agent("project_1", "task_1", 3, "recommend-key")
+    assert [path for path, _ in bodies] == ["projects/project_1/decisions:evaluate"] * 3
+    parsed = [EvaluateDecision.model_validate(body) for _, body in bodies]
+    assert [(p.strategy, p.source.kind, p.source.id, p.source.revision) for p in parsed] == [
+        ("complexity", "task", "task_1", 3),
+        ("complexity", "task", "task_1", 3),
+        ("agent_routing", "task", "task_1", 3),
+    ]
+
+
 def test_budget_and_workfloor_tools_call_canonical_routes(monkeypatch):
     calls = []
     monkeypatch.setattr(mcp, "call",

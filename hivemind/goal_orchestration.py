@@ -59,6 +59,7 @@ the explicit goal statement, so no unrelated project context leaks into plans.
 
 import json
 import re
+import threading
 import time
 
 from fastapi import Depends, Header, Request
@@ -68,7 +69,7 @@ from pydantic import Field, StrictBool, field_validator, model_validator
 from . import models as m
 from .models import ID
 from .scheduling import PlannedTask, Scheduling, TaskDispatch, TaskPlanCreate
-from .storage import Problem, digest, now, uid
+from .storage import Problem, digest, now
 
 MAX_GOAL_TASKS = 64
 REVISION_LIMIT = 20
@@ -761,6 +762,22 @@ class GoalOrchestration:
                 "budget_denied": denied, "goal": self.view(principal, goal_id)}
 
 
+def preselect_bounded(decisions, principal, goal_id, tick):
+    """Best-effort detached preselection bounded by the policy deadline.
+
+    The canonical tick runs next regardless; a slow or failing provider thread can
+    never delay the shared worker loop past ``timeout_ms`` plus a small margin.
+    """
+    def work():
+        try:
+            decisions.prepare_goal(principal, goal_id, tick, None, scheduled=True)
+        except Exception:
+            return
+    thread = threading.Thread(target=work, daemon=True, name=f"goal-preselect-{goal_id[:32]}")
+    thread.start()
+    thread.join(decisions.policy.timeout_ms / 1000 + 0.5)
+
+
 class GoalRunner:
     """Explicit operator-configured goal ticks under fresh canonical authority.
 
@@ -792,8 +809,12 @@ class GoalRunner:
                     goals = self.service.store.list("goal", project, dict(owner), GOAL_LIST_LIMIT) if owner else []
                 active = next((g for g in goals if not g.get("hold") and g.get("current_plan_id")), None)
                 if active:
-                    decisions.prepare_goal(dict(owner), active["id"], GoalTick(limit=self.config.tick_limit),
-                                           uid("scheduled"))
+                    tick = GoalTick(limit=self.config.tick_limit, dispatch=self.config.dispatch)
+                    try:
+                        preselect_bounded(decisions, dict(owner), active["id"], tick)
+                    except Exception:
+                        # Preselection is best-effort; the canonical tick below still runs.
+                        pass
             with self.service.store.transaction():
                 row = self.service.store.db.execute(
                     "SELECT * FROM principals WHERE id=?",
@@ -1039,7 +1060,11 @@ def install(app, service, principal, command, envelope, *, plan_provider=None,
                         idempotency_key: str | None = Header(None)):
         decisions = getattr(service, "decisions", None)
         if decisions and decisions.policy.enabled:
-            await app.state.run_detached(decisions.prepare_goal, p, goal_id, body, idempotency_key)
+            try:
+                await app.state.run_detached(decisions.prepare_goal, p, goal_id, body, idempotency_key)
+            except Exception:
+                # Preselection is best-effort; the canonical tick below still enforces every gate.
+                pass
         with service.store.lock:
             result = command(p, "goals-tick:" + goal_id, idempotency_key, body,
                              lambda: orchestration.tick(p, goal_id, body))

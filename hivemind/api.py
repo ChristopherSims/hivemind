@@ -186,6 +186,12 @@ def create_app(directory=".hivemind-data", encoder=None, workers=True, capabilit
                     await threaded(app.state.decision_runner.scheduled_tick)
                 except Exception as error:
                     app.state.decision_runner_error = type(error).__name__
+                    logger.warning(
+                        "Decision runner tick failed",
+                        extra={"automation": "decision_runner", "error_type": type(error).__name__},
+                    )
+                else:
+                    app.state.decision_runner_error = None
                 await asyncio.sleep(2)
 
         decisions = asyncio.create_task(decision_worker()) if workers and getattr(app.state, "decision_runner", None) else None

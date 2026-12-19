@@ -1,7 +1,8 @@
 # HTTP endpoint reference
 
 Authoritative machine contract: [`spec/openapi.json`](../spec/openapi.json) (262 paths,
-302 `/v1` operations) and [`spec/schemas`](../spec/schemas) -- this guide groups the live
+301 `/v1` operations; 302 total operations including `GET /.well-known/hivemind`) and
+[`spec/schemas`](../spec/schemas) -- this guide groups the live
 surface and explains how agent harnesses use it. Interactive docs are served at `/docs`
 on the running service.
 
@@ -12,15 +13,15 @@ profiles. The following paths are relative to `/v1/projects/{project_id}`.
 
 | Method and path | Behavior |
 | --- | --- |
-| GET /decision-settings | Read workspace mode, profile, strategy choices and revision |
-| PUT /decision-settings | Save with expected_revision and Idempotency-Key |
-| POST /decision-settings:test | Run a fixed synthetic probe on one profile |
+| GET /decision-settings | Read workspace mode, profile, strategy choices and revision, plus the `effective` mode and limits object |
+| PUT /decision-settings | Save with expected_revision and Idempotency-Key and return the `effective` object. Unknown strategy keys are rejected with 422 `invalid_strategy` in every mode; an override profile missing from trusted policy returns 409 |
+| POST /decision-settings:test | Run a fixed synthetic probe on one profile. Accepts no Idempotency-Key, persists no domain state and runs a new detached inference on each call |
 | POST /decisions:evaluate | Evaluate a versioned source, with Idempotency-Key |
-| POST /decisions:recipient | Explicit ephemeral recipient preview, no chat send |
-| GET /decisions | History with optional before sequence and limit up to 200 |
+| POST /decisions:recipient | Ephemeral recipient preview. Accepts no Idempotency-Key, persists no domain state, requires advisory chat and runs a new detached inference per call; it does not send or store the draft |
+| GET /decisions | History with optional `before` sequence cursor and `limit` (1 to 200, default 50) |
 | GET /decisions/{decision_id} | Authorized detail and available task outcome |
-| GET /decisions:metrics | Status counts, latency and assignment comparisons |
-| GET /decisions:events | Omit after to seed the cursor, then poll with after |
+| GET /decisions:metrics | Status counts, latency and assignment comparisons over the newest 200 visible records |
+| GET /decisions:events | Omit `after` to seed the cursor, then poll with `after` and an optional `limit` (1 to 200). Events return in ascending order so a burst larger than one page is paged without skipping |
 
 See [local decision models](decisions.md) for request examples and mode restrictions.
 

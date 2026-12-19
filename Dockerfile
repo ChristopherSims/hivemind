@@ -3,6 +3,8 @@
 # One Dockerfile, two images:
 #   docker build -t hivemind:dev .                              # slim: API + dashboard + MCP
 #   docker build --build-arg WITH_EMBEDDINGS=1 -t hivemind:emb . # + google/embeddinggemma-2
+# Optional build args on either image: WITH_EMBEDDINGS=1 as above, WITH_DECISIONS=1 adds the
+# TAMEV CPU decision extras (`--extra decisions`).
 #
 # The slim image carries no torch on purpose: the embedding model is 744M parameters and belongs in
 # its own process (`embed` mode), which the API reaches over HTTP via HIVEMIND_EMBEDDING_URL.

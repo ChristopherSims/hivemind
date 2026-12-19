@@ -155,6 +155,31 @@ def test_idempotency_claims_match_handler_contracts(full_app):
     assert trigger["retry_safety"].startswith("No Idempotency-Key is accepted")
 
 
+def test_keyless_decision_preview_routes_do_not_claim_mutation_or_idempotency(full_app):
+    operations = {item["id"]: item for item in tool_context.manifest(full_app)["operations"]}
+    default_side = "May change canonical state; obey revisions, claims, controls and command idempotency."
+    default_retry = "Preserve the exact payload and Idempotency-Key. Reconcile uncertain effects before retrying."
+    for operation_id in ("POST /v1/projects/{project_id}/decision-settings:test",
+                         "POST /v1/projects/{project_id}/decisions:recipient"):
+        entry = OPERATIONS[operation_id]
+        assert isinstance(entry, dict), operation_id
+        assert entry.get("read_only") is True, operation_id
+        retry = entry.get("retry_safety")
+        assert isinstance(retry, str) and retry.startswith("No Idempotency-Key is accepted"), operation_id
+        descriptor = operations[operation_id]
+        assert descriptor["side_effects"] != default_side, operation_id
+        assert descriptor["retry_safety"] != default_retry, operation_id
+        assert "No domain mutation" in descriptor["side_effects"], operation_id
+        assert "No Idempotency-Key is accepted" in descriptor["retry_safety"], operation_id
+        assert "idempotent by idempotency-key" not in descriptor["description"].lower(), operation_id
+    probe, recipient = (operations[operation_id] for operation_id in (
+        "POST /v1/projects/{project_id}/decision-settings:test",
+        "POST /v1/projects/{project_id}/decisions:recipient"))
+    assert "persists nothing" in probe["description"]
+    assert "never persisted" in recipient["side_effects"]
+    assert "late result is discarded" in recipient["description"]
+
+
 def test_phone_pairing_metadata_is_explicit_and_accurate(full_app):
     catalog = tool_context.manifest(full_app)
     operations = {item["id"]: item for item in catalog["operations"]}

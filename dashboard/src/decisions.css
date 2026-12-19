@@ -1,3 +1,7 @@
+/* Decisions inspector and fairy effects.
+ * .dc-panel (dialog), .dc-flight (flights mount on document.body) and .dc-reader (status
+ * portal on document.body) are intentionally top-layer/portal rules with no Workfloor scope.
+ * Beacon rules are scoped under the Neon Workfloor because the beacon lives in its HUD. */
 .dc-panel { color:#e5f5ff; background:#101827; border:1px solid #485975; border-radius:16px;
   padding:20px; width:min(580px,94vw); max-height:88dvh; box-sizing:border-box; overflow:auto;
   font:14px/1.45 system-ui; overflow-wrap:anywhere; color-scheme:dark; }
@@ -16,10 +20,22 @@
 .dc-panel .dc-primary {background:#9ce8dc;color:#0b2031;}
 .dc-panel button:disabled {opacity:.55;}
 .dc-panel [role=status] {color:#f6d591;}
-.workfloor[data-wf-theme="neon"] .dc-beacon {display:flex;align-items:center;position:relative;}
+.dc-panel .dc-note {color:#f6d591;}
+.dc-panel .dc-focus {color:#80f2dc;}
+.dc-panel .dc-disagree {color:#ffc267;}
+.dc-panel article[data-focus] {border-color:#80f2dc;outline:2px solid #80f2dc;outline-offset:2px;}
+.dc-panel .dc-unavailable {border:1px dashed #ffc267;border-radius:8px;padding:6px 8px;}
+.dc-panel .dc-filters {justify-content:flex-start;}
+.workfloor[data-wf-theme="neon"] .dc-beacon {display:flex;align-items:center;gap:2px;position:relative;}
 .workfloor[data-wf-theme="neon"] .dc-beacon small {position:absolute;right:0;top:0;background:#101827;color:#80f2dc;font:11px monospace;pointer-events:none;}
 .workfloor[data-wf-theme="neon"] .dc-beacon button.decision-trigger {color:#9af9ed;padding:3px;min-width:30px;}
-.workfloor[data-wf-theme="neon"] .dc-beacon button svg {width:24px;height:24px;display:block;}
+.workfloor[data-wf-theme="neon"] .dc-beacon button.decision-trigger svg {width:24px;height:24px;display:block;}
+.workfloor[data-wf-theme="neon"] .dc-beacon .dc-static {display:inline-flex;width:14px;height:14px;color:#60eaff;}
+.workfloor[data-wf-theme="neon"] .dc-beacon .dc-static[data-tone=shadow] {color:#c199ff;}
+.workfloor[data-wf-theme="neon"] .dc-beacon .dc-static[data-tone=pause] {color:#ffc267;}
+.workfloor[data-wf-theme="neon"] .dc-beacon .dc-static[data-tone=automatic] {color:#64fc98;}
+.workfloor[data-wf-theme="neon"] .dc-beacon .dc-static svg {width:100%;height:100%;display:block;}
+.workfloor[data-wf-theme="neon"] .dc-beacon button.dc-clear {padding:0 3px;min-width:0;font:9px/1.2 monospace;color:#b7c8df;}
 .dc-reader {position:fixed;clip-path:inset(100%);width:1px;height:1px;overflow:hidden;}
 .dc-flight {position:fixed;pointer-events:none;left:0;top:0;width:48px;height:48px;z-index:99999;color:#60eaff;filter:drop-shadow(0 0 6px currentColor);}
 .dc-flight[data-tone=shadow] {color:#c199ff;}

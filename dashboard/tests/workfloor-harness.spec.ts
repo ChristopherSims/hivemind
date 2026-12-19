@@ -1,4 +1,4 @@
-import {expect, test, type Page, type Route} from "@playwright/test";
+import {expect, test, type Locator, type Page, type Route} from "@playwright/test";
 import {spawn, type ChildProcess} from "node:child_process";
 import {readFileSync} from "node:fs";
 import {resolve} from "node:path";
@@ -14,6 +14,11 @@ const HISTORY_ROUTE = "**/v1/projects/*/workfloor-state-history*";
 const CHAT_ROUTE = "**/v1/projects/*/workfloor-messages*";
 const MENTION_ROUTE = "**/v1/projects/*/mention-options*";
 const AGENTS_ROUTE = "**/v1/agents?*";
+const DECISION_STATUS_ROUTE = "**/v1/decision-engine/status";
+const DECISION_SETTINGS_ROUTE = "**/v1/projects/*/decision-settings";
+const DECISIONS_ROUTE = "**/v1/projects/*/decisions";
+const DECISION_METRICS_ROUTE = "**/v1/projects/*/decisions:metrics";
+const DECISION_EVENTS_ROUTE = "**/v1/projects/*/decisions:events*";
 const STATE_ORDER = ["working", "attention", "idle", "offline", "unknown"];
 
 let harness: ChildProcess | null = null;
@@ -236,6 +241,41 @@ async function stub(page: Page, body: unknown = snapshot()) {
       body: JSON.stringify({data: {items: [], cursor: null}}),
     });
   });
+  // Decision inspector and fairy defaults: quiet and offline so no admin test reaches the
+  // unstubbed Vite server. Individual tests register their own overrides after stub().
+  await page.route(DECISION_STATUS_ROUTE, (route: Route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({data: {enabled: false,
+      profiles: {"laya-local": {model: "Laya", revision: "one", strategies: ["agent_routing"]}},
+      strategies: {agent_routing: {sources: ["task"], max_mode: "advisory", min_confidence: 0.85, min_margin: 0.05}}}}),
+  }));
+  await page.route(DECISION_SETTINGS_ROUTE, (route: Route) => {
+    if (route.request().method() === "PUT") {
+      const body = JSON.parse(route.request().postData() ?? "{}") as Record<string, unknown>;
+      return route.fulfill({
+        status: 200, contentType: "application/json",
+        body: JSON.stringify({data: {revision: Number(body.expected_revision ?? 0) + 1,
+          mode: body.mode ?? "off", profile: body.profile ?? "laya-local",
+          background: body.background ?? false, strategies: body.strategies ?? {},
+          effective: {mode: body.mode ?? "off", strategies: {}}}}),
+      });
+    }
+    return route.fulfill({
+      status: 200, contentType: "application/json",
+      body: JSON.stringify({data: {revision: 0, mode: "off", profile: "laya-local", strategies: {},
+        effective: {mode: "off", strategies: {}}}}),
+    });
+  });
+  await page.route(DECISIONS_ROUTE, (route: Route) => route.fulfill({
+    status: 200, contentType: "application/json", body: JSON.stringify({data: []}),
+  }));
+  await page.route(DECISION_METRICS_ROUTE, (route: Route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({data: {count: 0, p95_ms: null, observed_assignments: 0, matching_assignments: 0}}),
+  }));
+  await page.route(DECISION_EVENTS_ROUTE, (route: Route) => route.fulfill({
+    status: 200, contentType: "application/json", body: JSON.stringify({data: {cursor: 0, events: []}}),
+  }));
 }
 
 type MentionOptionStub = {
@@ -522,6 +562,7 @@ test.describe("workfloor (isolated harness)", () => {
     await page.getByRole("button",{name:"Suggest recipient"}).click();
     await expect(page.locator(".dc-reader")).toContainText("recommended");
     await expect(page.locator(".dc-flight")).toHaveCount(0);
+    await expect(page.locator(".dc-static")).toBeVisible();
     expect(state.posts).toHaveLength(0);
     await page.getByRole("button",{name:"Use "+target.display_name}).click();
     await input.fill("Review this task today");
@@ -530,6 +571,350 @@ test.describe("workfloor (isolated harness)", () => {
     await input.press("Enter");
     await expect.poll(()=>state.posts.length).toBe(1);
     expect(state.posts[0].to).toBe(target.id);
+  });
+
+  /* -------------------------------------------------------------------------------------
+   * Decisions inspector and Workfloor fairy coverage. stub() provides quiet decision
+   * defaults; these tests override per scenario and register handlers after stub().
+   * ----------------------------------------------------------------------------------- */
+
+  type DecisionEventStub = {decision_id: string; strategy: string; mode: string; status: string;
+    agent_id?: string; origin_agent_id?: string; demo?: boolean};
+
+  function decisionEvent(over: Partial<DecisionEventStub> & {decision_id: string}): DecisionEventStub {
+    return {strategy: "agent_routing", mode: "advisory", status: "recommended", ...over};
+  }
+
+  /** Enabled decision status with two models and automatic-capable agent routing. */
+  function enabledDecisionStatus(over: Record<string, unknown> = {}) {
+    return {
+      enabled: true,
+      profiles: {
+        "laya-local": {model: "Laya", revision: "one", strategies: ["agent_routing", "chat"]},
+        tamev: {model: "TAMEV", revision: "two", strategies: ["agent_routing", "chat"]},
+      },
+      strategies: {
+        agent_routing: {sources: ["task"], max_mode: "automatic", min_confidence: 0.85, min_margin: 0.05},
+        chat: {sources: ["message", "workfloor_message"], max_mode: "advisory", min_confidence: 0.75,
+          min_margin: 0.05},
+      },
+      ...over,
+    };
+  }
+
+  function flightSamples(page: Page, ms: number) {
+    return page.evaluate(async limit => {
+      const samples: Array<{x: number; y: number; t: number}> = [];
+      const start = performance.now();
+      while (performance.now() - start < limit) {
+        const el = document.querySelector(".dc-flight");
+        if (el) {
+          const rect = el.getBoundingClientRect();
+          samples.push({x: rect.left + rect.width / 2, y: rect.top + rect.height / 2,
+            t: performance.now() - start});
+        }
+        await new Promise(resolve => setTimeout(resolve, 20));
+      }
+      return samples;
+    }, ms);
+  }
+
+  function beaconCenter(page: Page) {
+    return page.evaluate(() => {
+      const rect = document.querySelector(".dc-beacon")!.getBoundingClientRect();
+      return {x: rect.left + rect.width / 2, y: rect.top + rect.height / 2};
+    });
+  }
+
+  test("decision settings 412 conflict refreshes revision and allows a retry", async ({page}) => {
+    await page.setViewportSize({width: 1280, height: 900});
+    await stub(page);
+    let revision = 1;
+    const puts: Array<Record<string, unknown>> = [];
+    await page.route(DECISION_STATUS_ROUTE, route => route.fulfill({json: {data: enabledDecisionStatus()}}));
+    await page.route(DECISION_SETTINGS_ROUTE, route => {
+      if (route.request().method() === "PUT") {
+        const body = route.request().postDataJSON() as Record<string, unknown>;
+        puts.push(body);
+        if (puts.length === 1) {
+          revision = 2;
+          return route.fulfill({status: 412, json: {error: {message: "revision conflict", code: "revision_conflict"}}});
+        }
+        return route.fulfill({json: {data: {revision: 3, mode: body.mode, profile: body.profile,
+          strategies: body.strategies, effective: {mode: "shadow", strategies: {}}}}});
+      }
+      return route.fulfill({json: {data: {revision, mode: revision === 1 ? "shadow" : "advisory",
+        profile: "laya-local", strategies: {agent_routing: ""},
+        effective: {mode: revision === 1 ? "shadow" : "advisory", strategies: {}}}}});
+    });
+    await page.goto(HARNESS + "?role=admin");
+    await expect(page.locator(".station")).toHaveCount(12);
+    await page.getByRole("button", {name: "Decisions", exact: true}).click();
+    const dialog = page.locator("dialog.dc-panel");
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText("Settings revision 1");
+    await dialog.getByRole("button", {name: "Save settings"}).click();
+    await expect(dialog.locator("[role=status]")).toContainText("Settings changed elsewhere; review and save again.");
+    await expect(dialog).toContainText("Settings revision 2");
+    await dialog.getByRole("button", {name: "Save settings"}).click();
+    await expect.poll(() => puts.length).toBe(2);
+    expect(puts[0].expected_revision).toBe(1);
+    expect(puts[1].expected_revision).toBe(2);
+  });
+
+  test("unavailable saved strategy row can be unchecked and is excluded on save", async ({page}) => {
+    await page.setViewportSize({width: 1280, height: 900});
+    await stub(page);
+    let saved: Record<string, unknown> | null = null;
+    await page.route(DECISION_STATUS_ROUTE, route => route.fulfill({json: {data: enabledDecisionStatus({
+      strategies: {
+        agent_routing: {sources: ["task"], max_mode: "advisory", min_confidence: 0.85, min_margin: 0.05},
+        chat: {sources: ["message", "workfloor_message"], max_mode: "advisory", min_confidence: 0.75,
+          min_margin: 0.05},
+      },
+    })}}));
+    await page.route(DECISION_SETTINGS_ROUTE, route => {
+      if (route.request().method() === "PUT") {
+        saved = route.request().postDataJSON() as Record<string, unknown>;
+        const body = saved as unknown as {mode: string; profile: string; strategies: Record<string, string>};
+        return route.fulfill({json: {data: {revision: 1, mode: body.mode, profile: body.profile,
+          strategies: body.strategies, effective: {mode: "shadow", strategies: {}}}}});
+      }
+      return route.fulfill({json: {data: {revision: 0, mode: "shadow", profile: "laya-local",
+        strategies: {agent_routing: "", complexity: ""}, effective: {mode: "shadow", strategies: {}}}}});
+    });
+    await page.goto(HARNESS + "?role=admin");
+    await expect(page.locator(".station")).toHaveCount(12);
+    await page.getByRole("button", {name: "Decisions", exact: true}).click();
+    const dialog = page.locator("dialog.dc-panel");
+    const row = dialog.locator(".dc-unavailable");
+    await expect(row).toContainText("complexity · unavailable (policy disabled)");
+    const checkbox = row.getByRole("checkbox", {name: /complexity/});
+    await expect(checkbox).toBeChecked();
+    // Unchecking removes the unavailable key, so the row unmounts; click rather than uncheck,
+    // which would wait for the detached input to settle.
+    await checkbox.click();
+    await expect(row).toHaveCount(0);
+    await dialog.getByRole("button", {name: "Save settings"}).click();
+    await expect.poll(() => saved).not.toBeNull();
+    expect((saved as unknown as {strategies: Record<string, string>}).strategies).toEqual({agent_routing: ""});
+  });
+
+  test("saved per-strategy override missing from policy shows an unavailable option", async ({page}) => {
+    await page.setViewportSize({width: 1280, height: 900});
+    await stub(page);
+    await page.route(DECISION_STATUS_ROUTE, route => route.fulfill({json: {data: enabledDecisionStatus()}}));
+    await page.route(DECISION_SETTINGS_ROUTE, route => route.fulfill({json: {data: {revision: 1, mode: "advisory",
+      profile: "laya-local", strategies: {agent_routing: "gone-profile", chat: ""},
+      effective: {mode: "advisory", strategies: {}}}}}));
+    await page.goto(HARNESS + "?role=admin");
+    await expect(page.locator(".station")).toHaveCount(12);
+    await page.getByRole("button", {name: "Decisions", exact: true}).click();
+    const dialog = page.locator("dialog.dc-panel");
+    const select = dialog.getByLabel("agent routing model");
+    await expect(select).toHaveValue("gone-profile");
+    await expect(select.locator("option", {hasText: "gone-profile (unavailable)"})).toHaveCount(1);
+  });
+
+  test("seven simultaneous decision events cap flights at six and show overflow count", async ({page}) => {
+    await page.setViewportSize({width: 1280, height: 900});
+    await stub(page);
+    const events = Array.from({length: 7}, (_, index) =>
+      decisionEvent({decision_id: "evt-" + (index + 1), agent_id: "agent-w1"}));
+    let sent = false;
+    await page.route(DECISION_EVENTS_ROUTE, route => {
+      if (sent) return route.fulfill({json: {data: {cursor: 7, events: []}}});
+      sent = true;
+      return route.fulfill({json: {data: {cursor: 7, events}}});
+    });
+    await page.goto(HARNESS + "?role=admin");
+    await expect(page.locator(".station")).toHaveCount(12);
+    const peak = await page.evaluate(async () => {
+      const deadline = performance.now() + 2400;
+      let most = 0;
+      while (performance.now() < deadline) {
+        most = Math.max(most, document.querySelectorAll(".dc-flight").length);
+        await new Promise(resolve => setTimeout(resolve, 20));
+      }
+      return most;
+    });
+    expect(peak).toBeGreaterThan(0);
+    expect(peak).toBeLessThanOrEqual(6);
+    await expect(page.locator(".dc-beacon small")).toBeVisible();
+    await expect(page.locator(".dc-beacon small")).toContainText("+1");
+    await expect(page.locator(".dc-flight")).toHaveCount(0);
+  });
+
+  test("decision replay animates locally without POST or PUT", async ({page}) => {
+    await page.setViewportSize({width: 1280, height: 900});
+    await stub(page);
+    const writes: string[] = [];
+    page.on("request", request => {
+      if (["POST", "PUT", "PATCH", "DELETE"].includes(request.method())) {
+        writes.push(request.method() + " " + request.url());
+      }
+    });
+    await page.route(DECISION_STATUS_ROUTE, route => route.fulfill({json: {data: enabledDecisionStatus()}}));
+    await page.route(DECISION_SETTINGS_ROUTE, route => route.fulfill({json: {data: {
+      revision: 1, mode: "advisory", profile: "laya-local", strategies: {agent_routing: ""},
+      demo_agents: ["agent-w1", "agent-w2"],
+      effective: {mode: "advisory", strategies: {agent_routing: {mode: "advisory", max_mode: "automatic",
+        min_confidence: 0.85, min_margin: 0.05, available: true}}},
+    }}}));
+    await page.goto(HARNESS + "?role=admin");
+    await expect(page.locator(".station")).toHaveCount(12);
+    await page.getByRole("button", {name: "Decisions", exact: true}).click();
+    const dialog = page.locator("dialog.dc-panel");
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", {name: "Demo fairy flight"}).click();
+    await expect(page.locator(".dc-flight")).toHaveCount(1);
+    await expect(page.locator(".dc-reader")).toContainText("Demo /");
+    expect(writes.filter(entry => entry.includes("decision"))).toEqual([]);
+  });
+
+  test("decision fairy uses beacon anchor for hidden, ghost and removed stations", async ({page}) => {
+    await page.setViewportSize({width: 1280, height: 900});
+    await stub(page);
+    const base = snapshot();
+    const state = {current: base};
+    await page.route(STUDIO_ROUTE, route => route.fulfill({
+      status: 200, contentType: "application/json", body: JSON.stringify({data: state.current}),
+    }));
+    await page.goto(HARNESS + "?role=admin");
+    await expect(page.locator(".station")).toHaveCount(12);
+    const beacon = await beaconCenter(page);
+    const nearBeacon = (samples: Array<{x: number; y: number; t: number}>, minT = 0) => {
+      const late = samples.filter(sample => sample.t >= minT);
+      return late.length > 0 && late.every(sample =>
+        Math.hypot(sample.x - beacon.x, sample.y - beacon.y) < 220);
+    };
+    const dispatch = (agentId: string) => page.locator(".workfloor").evaluate((el, id) => {
+      el.dispatchEvent(new CustomEvent("private-decision", {detail: {agent_id: id, status: "recommended"}}));
+    }, agentId);
+
+    // Filtered-out station: the attention filter hides the working station of agent-w1.
+    await page.locator('.fbtn[data-filter="attention"]').click();
+    await expect(page.locator('.station[data-id="agent-w1"]')).toBeHidden();
+    await dispatch("agent-w1");
+    const hiddenSamples = await flightSamples(page, 1100);
+    expect(nearBeacon(hiddenSamples)).toBe(true);
+
+    // Despawn ghost station: remove agent-w3 from the roster, refresh and target its ghost.
+    await page.locator('.fbtn[data-filter="all"]').click();
+    state.current = snapshotOf(base.agents.filter(agent => agent.id !== "agent-w3"));
+    await page.getByTestId("harness-refresh").click();
+    const ghost = page.locator('.station.wf-ghost[data-id="agent-w3"]');
+    await expect(ghost).toBeVisible();
+    await dispatch("agent-w3");
+    const ghostSamples = await flightSamples(page, 1100);
+    expect(nearBeacon(ghostSamples)).toBe(true);
+
+    // Station removed mid-flight: the flight redirects and lands at the beacon, not the corner.
+    await dispatch("agent-w1");
+    await page.waitForTimeout(260);
+    await page.locator('.fbtn[data-filter="attention"]').click();
+    const removedSamples = await flightSamples(page, 760);
+    const tail = removedSamples.slice(-3);
+    expect(tail.length).toBeGreaterThan(0);
+    expect(tail.every(sample => Math.hypot(sample.x - beacon.x, sample.y - beacon.y) < 80)).toBe(true);
+  });
+
+  test("decision fairies stop polling and leave no flights after navigating away", async ({page}) => {
+    const errors: string[] = [];
+    page.on("pageerror", error => errors.push(error.message));
+    page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
+    await page.setViewportSize({width: 1280, height: 900});
+    await stub(page);
+    let polls = 0;
+    await page.route(DECISION_EVENTS_ROUTE, route => {
+      polls += 1;
+      return route.fulfill({json: {data: {cursor: 1, events: [
+        decisionEvent({decision_id: "evt-away", agent_id: "agent-w1"})]}}});
+    });
+    await page.goto(HARNESS + "?role=admin");
+    await expect(page.locator(".station")).toHaveCount(12);
+    await expect(page.locator(".dc-flight")).toHaveCount(1);
+    await expect.poll(() => polls, {timeout: 5000}).toBeGreaterThanOrEqual(2);
+    await page.goto("about:blank");
+    const settled = polls;
+    await page.waitForTimeout(2600);
+    expect(polls).toBe(settled);
+    expect(errors).toEqual([]);
+  });
+
+  test("suggestion acceptance keeps the operator packet until send", async ({page}) => {
+    const feed = chatStub();
+    await page.setViewportSize({width: 1280, height: 900});
+    await stub(page);
+    await stubChat(page, feed);
+    await page.route("**/v1/projects/*/decisions:recipient", route => route.fulfill({
+      json: {data: {agent_id: "agent-nexus", status: "recommended"}}}));
+    await page.goto(HARNESS + "?role=admin");
+    await expect(page.locator(".station")).toHaveCount(12);
+    const input = page.getByTestId("wf-dock-composer").getByLabel("Workfloor message");
+    await input.fill("Review this task");
+    const expand = page.getByRole("button", {name: "Expand", exact: true});
+    if (await expand.isVisible()) await expand.click();
+    await page.evaluate(() => {
+      const floor = document.querySelector(".workfloor")!;
+      const store = window as unknown as {__wfPrivateDetail?: unknown; __wfOpPacket?: boolean};
+      store.__wfPrivateDetail = null;
+      store.__wfOpPacket = false;
+      floor.addEventListener("private-decision", event => {
+        store.__wfPrivateDetail = (event as CustomEvent).detail;
+      });
+      const observer = new MutationObserver(() => {
+        if (document.querySelector(".fx-packet.operator")) store.__wfOpPacket = true;
+      });
+      observer.observe(document.body, {childList: true, subtree: true});
+    });
+    await page.getByRole("button", {name: "Suggest recipient"}).click();
+    const accept = page.getByRole("button", {name: "Use Nexus"});
+    await expect(accept).toBeVisible();
+    expect(await page.evaluate(() =>
+      (window as unknown as {__wfPrivateDetail?: unknown}).__wfPrivateDetail))
+      .toEqual({agent_id: "agent-nexus", status: "recommended"});
+    await accept.click();
+    await expect(page.getByLabel("Recipient", {exact: true})).toHaveValue("agent-nexus");
+    expect(feed.posts).toHaveLength(0);
+    expect(await page.evaluate(() => (window as unknown as {__wfOpPacket?: boolean}).__wfOpPacket)).toBe(false);
+    await expect(page.locator(".fx-packet.operator")).toHaveCount(0);
+    await input.press("Enter");
+    await expect.poll(() => feed.posts.length).toBe(1);
+    expect(feed.posts[0]).toEqual({to: "agent-nexus", text: "Review this task"});
+    expect(await page.evaluate(() => (window as unknown as {__wfOpPacket?: boolean}).__wfOpPacket)).toBe(true);
+  });
+
+  test("mobile dock suggestion controls fit without horizontal overflow", async ({page}) => {
+    await page.setViewportSize({width: 390, height: 844});
+    await stub(page);
+    await stubChat(page, chatStub());
+    await page.route("**/v1/projects/*/decisions:recipient", route => route.fulfill({
+      json: {data: {agent_id: "agent-nexus", status: "recommended"}}}));
+    await page.goto(HARNESS + "?role=admin");
+    await expect(page.locator(".station")).toHaveCount(12);
+    const input = page.getByTestId("wf-dock-composer").getByLabel("Workfloor message");
+    await input.fill("Review this task");
+    const expand = page.getByRole("button", {name: "Expand", exact: true});
+    if (await expand.isVisible()) await expand.click();
+    const fits = (locator: Locator) => locator.evaluate(el => {
+      const rect = el.getBoundingClientRect();
+      return rect.left >= -1 && rect.right <= innerWidth + 1;
+    });
+    const noOverflow = () => page.evaluate(() =>
+      document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    const suggest = page.getByRole("button", {name: "Suggest recipient"});
+    await expect(suggest).toBeVisible();
+    expect(await fits(suggest)).toBe(true);
+    expect(await noOverflow()).toBeLessThanOrEqual(0);
+    await suggest.click();
+    const accept = page.getByRole("button", {name: "Use Nexus"});
+    await expect(accept).toBeVisible();
+    expect(await fits(accept)).toBe(true);
+    expect(await noOverflow()).toBeLessThanOrEqual(0);
+    const filtersOverflow = await page.locator(".wf-console-dock .wf-filters")
+      .evaluate(el => el.scrollWidth - el.clientWidth);
+    expect(filtersOverflow).toBeLessThanOrEqual(1);
   });
 
   test("renders state counts and four zoned rooms in the Neon HUD, with no legacy state bars",

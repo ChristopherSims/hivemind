@@ -151,7 +151,7 @@ export function MemoryReview({project, admin=false, refreshVersion = 0}: {admin?
             setValidUntil(utcToLocalInput(memory.validity?.valid_until));
             setSource(""); setHistory(null);
           }}>Propose new version</button>}
-        {admin && <Decisions project={project} source={{kind:"memory",id:memory.id,revision:memory.revision}}/>}
+          {admin && <Decisions project={project} source={{kind:"memory",id:memory.id,revision:memory.revision}}/>}
           <button disabled={busy} onClick={async () => {
           try { setHistory(await api<Memory[]>(`memories/${memory.id}/versions`)); setHistoryId(memory.id); }
           catch (e) { setError(String(e)); }
