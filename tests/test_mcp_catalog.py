@@ -50,3 +50,20 @@ def test_timer_tools_call_canonical_routes(monkeypatch):
         ("POST", "agents/agent_1/timers", request, "timer-key"),
         ("POST", "timers/timer_1:fire", {}, "fire-key"),
     ]
+
+
+def test_standup_tools_call_canonical_routes(monkeypatch):
+    calls = []
+    monkeypatch.setattr(mcp, "call",
+                        lambda method, path, body=None, key=None:
+                        calls.append((method, path, body, key)) or {"ok": True})
+
+    assert mcp.hivemind_list_standups("project_1", limit=10, agent_id="agent_1",
+                                      period_start="2026-12-18T00:00:00Z") == {"ok": True}
+    assert mcp.hivemind_post_standup("agent_1", {"markdown": "Done: X\nNext: Y"},
+                                     "standup-key") == {"ok": True}
+    assert calls == [
+        ("GET", "projects/project_1/standups?limit=10&agent_id=agent_1"
+                "&period_start=2026-12-18T00%3A00%3A00Z", None, None),
+        ("POST", "agents/agent_1/standups", {"markdown": "Done: X\nNext: Y"}, "standup-key"),
+    ]
