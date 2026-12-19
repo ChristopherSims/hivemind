@@ -135,7 +135,7 @@ def test_session_note_includes_blocked_status_for_bound_task(hooks_blocked_world
     config = {"project_id": world.project, "agent_id": b["id"]}
     text = note(world, config, task_id=down["id"])
     assert "Task gate status: blocked" in text
-    assert f"Assignment: Downstream — status {down['status']}" in text
+    assert f"Assignment: Downstream - status {down['status']}" in text
     assert "unfinished upstream" in text.lower() or "Unfinished upstream" in text
 
 
@@ -270,3 +270,36 @@ def test_auto_checkpoint_files_progress_on_bound_task(hooks_world, tmp_path):
     checkpoint = (updated.get("execution") or {}).get("checkpoint") or {}
     assert checkpoint.get("summary", "").startswith("Auto-checkpoint")
     assert updated["status"] == "running"  # progress, never independent verification
+
+
+def test_session_note_is_ascii_and_has_single_assignment_line(hooks_blocked_world):
+    world = hooks_blocked_world
+    b = world.agent()
+    tb = world.credential(b)
+    world.run(b, tb)
+    upstream = world.scope("upstream", paths=["src/up"])
+    downstream = world.scope("down", paths=["src/down"])
+    world.call("POST", "task-plans", {
+        "project_id": world.project, "title": "chain",
+        "tasks": [{"key": "up", "title": "Upstream", "scope_ids": [upstream["id"]],
+                   "depends_on": []},
+                  {"key": "down", "title": "Downstream", "scope_ids": [downstream["id"]],
+                   "depends_on": ["up"]}]}, tb)
+    tasks = world.call("GET", f"tasks?project_id={world.project}")
+    down = next(t for t in tasks if t["title"] == "Downstream")
+    config = {"project_id": world.project, "agent_id": b["id"]}
+    text = note(world, config, task_id=down["id"])
+    assert all(ord(char) < 128 for char in text)
+    assert text.count("Assignment:") == 1
+    assert "\u2026" not in text
+
+
+def test_session_note_degraded_fallback_is_ascii():
+    class FailingClient:
+        def assemble_context(self, request):
+            raise RuntimeError("service down")
+
+    config = {"project_id": "project_test", "agent_id": "agent_test"}
+    text = session_context_note(FailingClient(), config, request={}, task_id="task_1", state={})
+    assert all(ord(char) < 128 for char in text)
+    assert "context packet unavailable" in text
