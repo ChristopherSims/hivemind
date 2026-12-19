@@ -45,3 +45,12 @@ def test_limitations_interoperability_bullet_matches_implemented_surfaces():
     assert "contract-tested" in bullet
     for token in ("A2A", "Agent Client Protocol", "OpenTelemetry", "vendor-hosted", "memory product"):
         assert token in bullet, token
+
+
+def test_runtime_messaging_docs_read_as_current_usage():
+    text = doc("docs/runtime-messaging.md")
+    assert "owned by the `agent_worker` checkpoint" not in text
+    assert "checkpoint owner" not in text
+    assert "Two small patches wire the gateway in" not in text
+    assert "messaging_policy" in text and "messaging_delegate" in text
+    assert "result_contract" in text

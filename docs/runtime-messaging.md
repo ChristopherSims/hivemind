@@ -139,7 +139,7 @@ executor = VendorMessagingExecutor(
     client, project_id, agent_id, run_id,
     runtime_factory=lambda: FactoryRuntime({**options,
         "state_file": str(private_dir / "vendor-messaging.json"),
-        "result_contract": "message",       # parent-owned VendorRuntime opt-in
+        "result_contract": "message",       # VendorRuntime opt-in
         "enabled": True, "allow_model_calls": True}, sdk=sdk),
     handler_journal=worker.handler_journal,
     allowed_senders=["agent-peer"], allow_replies=True,
@@ -150,59 +150,49 @@ Use a dedicated messaging state file, separate from any task-execution runtime, 
 executor's phase/state identity stays independent. `runtime=` may be passed instead of a
 factory for an already-constructed runtime.
 
-## Worker wiring (owned by the agent_worker checkpoint)
+## Worker messaging wiring
 
-Two small patches wire the gateway in (applied by the checkpoint owner, not this module):
+`AgentWorker` already accepts keyword-only `messaging_policy=None`, `messaging_adapter=None`,
+and `messaging_delegate=None` (`hivemind/agent_worker.py:101-103`). When `messaging_policy`
+is set, `AgentWorker` builds `RuntimeMessageGateway` with `handler_journal=self.handler_journal`:
 
 ```python
-# AgentWorker.__init__ gains keyword-only params: messaging_policy=None, messaging_adapter=None
-# (messaging_adapter is typically a VendorMessagingExecutor built as shown above; the CLI
-# feeds its --notification-type allowlist into both MessagingPolicy.allowed_notification_types
-# and VendorMessagingExecutor.allowed_notification_types)
 self.messaging = None
 if messaging_policy is not None:
     from .runtime_messaging import RuntimeMessageGateway
     self.messaging = RuntimeMessageGateway(
-        client, project_id, agent_id, run_id, adapter=messaging_adapter or runtime,
+        client, project_id, agent_id, run_id,
+        adapter=messaging_adapter or runtime,
         policy=messaging_policy, handler_journal=self.handler_journal)
-
-# _poll_messages / _poll_notifications resolve the gateway first:
-handler = self.messaging.message_handler if self.messaging else None
-if handler is None:
-    handler = getattr(self.runtime, "handle_message", None) if self.runtime else None
 ```
 
-Gateway handlers journal internally, so the worker must not wrap them in a second
-`HandlerJournal.handle`; legacy runtime handlers keep the existing wrap. Notifications
-that raise `MessagingError` are definite rejections: the poll skips them unacked.
+`_poll_messages` and `_poll_notifications` resolve the gateway handler first, then fall back
+to the runtime (`runtime.handle_message` and `runtime.review_notification`). When
+`messaging_delegate` is set (for example an assigned-run concurrency supervisor), both polls
+return without touching mail or notices in the primary loop. Gateway handlers journal
+internally, so the worker does not wrap them in a second `HandlerJournal.handle`; legacy
+runtime handlers keep the existing wrap. `MessagingError` notifications (a `PermissionError`
+subclass) are skipped and left unacked.
 
-## Vendor runtime contract opt-in (owned by the vendor_runtimes checkpoint)
+## Vendor result contract opt-in
 
 No `handle_message` no-op hooks are added to the vendor runtimes; message handling goes
-through the existing `execute` surface. The one parent-owned change is a private result
-contract opt-in on `VendorRuntime`:
+through the existing `execute` surface. `VendorRuntime` accepts `result_contract` values of
+`None`, `"git_review"`, or `"message"` and rejects anything else at construction, so
+`result_contract="message"` is an explicit, validated opt-in:
 
 ```python
-# VendorRuntime.__init__: accept and validate the private opt-in
+# VendorRuntime.__init__: accept and validate the structured result contract opt-in
 self.result_contract = options.get("result_contract")
-if self.result_contract not in (None, "message"):
-    raise ValueError("Unsupported result contract")
-
-# VendorRuntime._settled: parse and validate the structured contract when opted in;
-# the default path stays hash-only and stores nothing new.
-def _settled(self, status, result=""):
-    ...
-    settled = {...existing mapping...}
-    if self.result_contract == "message" and status == "completed":
-        contract = json.loads(result)  # the turn's JSON object
-        if (not isinstance(contract, dict) or not isinstance(contract.get("handled"), bool)
-                or (contract.get("reply_text") is not None
-                    and not isinstance(contract["reply_text"], str))):
-            raise UnknownOutcome("Vendor returned an invalid message contract")
-        settled["message_result"] = {"handled": contract["handled"],
-                                     "reply_text": contract.get("reply_text")}
-    return settled
+if self.result_contract not in (None, "git_review", "message"):
+    raise ValueError("Unsupported structured runtime result contract")
 ```
+
+With `result_contract="message"`, a completed turn parses the structured result through
+`structured_result` (which validates `handled` as a strict bool and `reply_text` as an
+optional bounded string, redacts secrets, and bounds the payload) and adds
+`outcome["message_result"] = {"handled": ..., "reply_text": ...}`. The default hash-only
+path stores nothing new.
 
 `VendorMessagingExecutor` treats a missing `message_result` as `UnknownOutcome`, so a
 runtime without the opt-in can never produce a confirmed ack.
