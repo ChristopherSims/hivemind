@@ -1,6 +1,7 @@
 import {test, expect, type Page} from "@playwright/test";
 import {readFileSync} from "node:fs";
 import {resolve} from "node:path";
+import {openTab} from "./nav";
 
 function fixture() {
   return JSON.parse(readFileSync(resolve("../.hivemind-test/browser.json"), "utf8"));
@@ -60,7 +61,7 @@ test("the board shows an image and renders it from the canonical bytes endpoint"
 test("an agent DM carries its image into the per-agent conversation", async ({page}) => {
   const data = fixture();
   await login(page);
-  await page.getByRole("button", {name: "Agent conversations"}).click();
+  await openTab(page, "Agent conversations");
   const images = page.getByTestId("chat-image");
   await expect(images.first()).toBeVisible();
   // The DM's image is the one uploaded by the agent, not the board's.

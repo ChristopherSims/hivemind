@@ -1,6 +1,7 @@
 import {test, expect, Page} from "@playwright/test";
 import {readFileSync} from "node:fs";
 import {resolve} from "node:path";
+import {openTab} from "./nav";
 
 function fixture() { return JSON.parse(readFileSync(resolve("../.hivemind-test/browser.json"), "utf8")); }
 async function login(page: Page) {
@@ -69,7 +70,7 @@ test("conversation and agent pages search old history while read marking covers 
     expect(response.ok()).toBeTruthy();
   }
   await login(page);
-  await page.getByRole("button", {name: "Agent conversations", exact: true}).click();
+  await openTab(page, "Agent conversations");
   await expect(page.getByText("Conversation archive 120", {exact: true})).toBeVisible();
   await expect(page.getByText("Conversation archive 000", {exact: true})).toHaveCount(0);
   await page.getByRole("button", {name: "Load earlier conversations"}).click();

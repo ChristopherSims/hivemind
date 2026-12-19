@@ -306,7 +306,7 @@ test.describe("live studio (isolated harness)", () => {
     await expect(bar.getByTestId("agent-status-dot")).toHaveAttribute("data-online", "true");
     // One agent is blocked with a stale heartbeat: a measured attention signal.
     await expect(bar.getByTestId("agent-status-alert")).toHaveText("1");
-    await bar.getByRole("button", {name: "Agent status"}).click();
+    await bar.locator(".agent-status-trigger").click();
     const panel = page.getByTestId("agent-status-panel");
     await expect(panel).toBeVisible();
     await expect(panel).toContainText("1 online · 3 registered");
@@ -378,7 +378,7 @@ test.describe("live studio (isolated harness)", () => {
     await installFake(page, {"proj-1": snapshot()});
     await page.goto(HARNESS);
     const bar = page.getByTestId("agent-status-bar");
-    await bar.getByRole("button", {name: "Agent status"}).click();
+    await bar.locator(".agent-status-trigger").click();
     const panel = page.getByTestId("agent-status-panel");
     const jump = panel.getByTestId("agent-status-jump");
     const head = await panel.locator(".agent-status-head").boundingBox();

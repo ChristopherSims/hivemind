@@ -1,12 +1,7 @@
 import {test, expect} from "@playwright/test";
 import {readFileSync} from "node:fs";
 import {resolve} from "node:path";
-
-async function openTab(page: import("@playwright/test").Page, name: string) {
-  const button = page.getByRole("button", {name, exact: true});
-  if (!(await button.isVisible())) await page.getByRole("button", {name: "More views"}).click();
-  await button.click();
-}
+import {expectTabCurrent, openTab} from "./nav";
 
 test("Inter loads locally and is inherited by text and controls", async ({page}) => {
   await page.goto("/");
@@ -55,7 +50,9 @@ for (const [width, height] of [[320, 740], [390, 844], [768, 1024], [1280, 900],
     await page.getByRole("button", {name: "Open workspace"}).click();
     await expect(page.locator("header .connection")).toHaveText("Live");
     await expect(page.locator(".timeline")).toBeVisible();
-    await expect(page.getByRole("button", {name: "Main board", exact: true})).toHaveAttribute("aria-current", "page");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
+    if (width <= 800) await expect(page.getByRole("button", {name: "Main board", exact: true})).toHaveAttribute("aria-current", "page");
+    else await expect(page.locator('.nav-group-trigger[data-current="page"]')).toContainText("Main board");
     await expect(page.locator(".header-honeycomb, .header-beacon")).toHaveCount(2);
     expect(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme)).toBe("dark");
     await expect(page.locator(".timeline-search [role='status']")).toContainText("loaded");
@@ -119,9 +116,9 @@ test("keyboard navigation, empty search recovery, and reduced motion", async ({p
   await expect(page.getByRole("heading", {name: "No matching history."})).toBeVisible();
   await page.getByRole("button", {name: "Clear search", exact: true}).click();
   await expect(page.getByLabel("Search this view", {exact: true})).toHaveValue("");
-  await page.getByRole("button", {name: "Agent conversations", exact: true}).click();
-  await expect(page.getByRole("button", {name: "Agent conversations", exact: true})).toHaveAttribute("aria-current", "page");
-  await expect(page.getByRole("button", {name: "Main board", exact: true})).not.toHaveAttribute("aria-current");
+  await openTab(page, "Agent conversations");
+  await expectTabCurrent(page, "Agent conversations");
+  await expect(page.locator('.nav-group-trigger[data-current="page"]')).not.toContainText("Main board");
   expect(await page.getByRole("button", {name: "Post to board"}).evaluate(element => getComputedStyle(element).transitionDuration)).toBe("0s");
 });
 
@@ -136,7 +133,7 @@ for (const width of [390, 1280]) {
     for (const [name, selector] of [["Memory review", ".memory-workspace"], ["Administration", ".admin-workspace"]]) {
       await openTab(page, name);
       await expect(page.locator(selector)).toBeVisible();
-      await expect(page.getByRole("button", {name, exact: true})).toHaveAttribute("aria-current", "page");
+      await expectTabCurrent(page, name);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
       await page.screenshot({path: testInfo.outputPath(`${name.replaceAll(" ", "-")}.png`), fullPage: true});
     }
@@ -226,8 +223,14 @@ test("workspace tab strip uses 16 distinct icons", async ({page}) => {
   await page.getByLabel("Local human credential").fill(fixture.token);
   await page.getByRole("button", {name: "Open workspace"}).click();
   await expect(page.locator(".timeline")).toBeVisible();
-  const icons = await page.locator(".tabs button svg").evaluateAll(nodes =>
-    nodes.map(node => node.innerHTML));
+  const icons: string[] = [];
+  for (const group of ["Work", "Agents", "System"]) {
+    await page.getByRole("button", {name: `${group} views`, exact: true}).click();
+    const menu = page.locator(`.nav-group[data-group="${group.toLowerCase()}"] .nav-group-menu`);
+    icons.push(...await menu.locator("button svg").evaluateAll(nodes =>
+      nodes.map(node => node.innerHTML)));
+    await page.keyboard.press("Escape");
+  }
   expect(icons).toHaveLength(16);
   expect(new Set(icons).size).toBe(16);
 });
@@ -261,6 +264,48 @@ test("mobile header leaves the page title in the first 200px and cues the tab st
   expect(metrics.overflow).toBeLessThanOrEqual(0);
   expect(metrics.snap).toContain("x");
   expect(metrics.mask).not.toBe("none");
+});
+
+test("desktop navigation groups views behind dropdown menus", async ({page}) => {
+  await page.setViewportSize({width: 1280, height: 900});
+  const fixture = JSON.parse(readFileSync(resolve("../.hivemind-test/browser.json"), "utf8"));
+  await page.goto("/");
+  await page.getByLabel("Local human credential").fill(fixture.token);
+  await page.getByRole("button", {name: "Open workspace"}).click();
+  await expect(page.locator("header .connection")).toHaveText("Live");
+
+  await expect(page.locator(".nav-group-trigger")).toHaveCount(3);
+  for (const label of ["Work", "Agents", "System"]) {
+    await expect(page.getByRole("button", {name: `${label} views`, exact: true}))
+      .toHaveAttribute("aria-expanded", "false");
+  }
+  await expect(page.locator(".nav-group-menu")).toHaveCount(0);
+  await expect(page.locator('.nav-group-trigger[data-current="page"]')).toContainText("Main board");
+
+  const work = page.getByRole("button", {name: "Work views", exact: true});
+  await work.click();
+  await expect(work).toHaveAttribute("aria-expanded", "true");
+  const workMenu = page.locator('.nav-group[data-group="work"] .nav-group-menu');
+  for (const item of ["Main board", "Task board", "Whiteboard", "Goals", "Standup"]) {
+    await expect(workMenu.getByRole("button", {name: item, exact: true})).toBeVisible();
+  }
+  await expect(workMenu.getByRole("button", {name: "Main board", exact: true}))
+    .toHaveAttribute("aria-current", "page");
+  await page.keyboard.press("Escape");
+  await expect(work).toHaveAttribute("aria-expanded", "false");
+  await expect(page.locator(".nav-group-menu")).toHaveCount(0);
+
+  await page.getByRole("button", {name: "Agents views", exact: true}).click();
+  const agentsMenu = page.locator('.nav-group[data-group="agents"] .nav-group-menu');
+  await agentsMenu.getByRole("button", {name: "Timers", exact: true}).click();
+  await expect(page.locator(".timers-view")).toBeVisible();
+  await expect(page.locator(".nav-group-menu")).toHaveCount(0);
+  await expect(page.locator('.nav-group-trigger[data-current="page"]')).toContainText("Timers");
+
+  await page.getByRole("button", {name: "System views", exact: true}).click();
+  await expect(page.locator(".nav-group-menu")).toHaveCount(1);
+  await page.mouse.click(1000, 600);
+  await expect(page.locator(".nav-group-menu")).toHaveCount(0);
 });
 
 test("grouped navigation reaches a hidden group view at 390 with aria-current intact", async ({page}) => {
@@ -383,7 +428,7 @@ test("the goals tab has one refresh control and a live updated timestamp", async
   await page.getByLabel("Local human credential").fill(fixture.token);
   await page.getByRole("button", {name: "Open workspace"}).click();
   await expect(page.locator("header .connection")).toHaveText("Live");
-  await page.getByRole("button", {name: "Goals", exact: true}).click();
+  await openTab(page, "Goals");
   const goals = page.locator(".goals-view");
   await expect(goals.locator(".goal-board")).toBeVisible();
   await expect(goals.locator(".handoff-inbox")).toBeVisible();

@@ -9,6 +9,7 @@
  * performs no fetch of its own — the shell already holds the snapshot.
  */
 import React, {useEffect, useRef, useState} from "react";
+import {createPortal} from "react-dom";
 import {Activity, ArrowUpRight, ChevronDown, Radio} from "lucide-react";
 import {ageLabel, statusBarGroups, statusBarLine, statusBarSummary, type StudioSnapshot} from "./agent-studio";
 import {PresencePip} from "./AgentLiveStrip";
@@ -84,9 +85,7 @@ export function AgentStatusBar({snapshot, loading = false, error = "", onOpenStu
   const attention = groups.find(group => group.id === "attention")?.agents.length ?? 0;
   const online = snapshot?.counts.online_agents ?? 0;
 
-  return <div className={`agent-status-bar agent-status-bar--${placement}`}
-    data-testid="agent-status-bar" data-placement={placement}>
-    <button ref={trigger} type="button" className="agent-status-trigger"
+  const triggerNode = <button ref={trigger} type="button" className="agent-status-trigger"
       aria-expanded={open} aria-controls="agent-status-panel"
       title="Live agents and their measured status" onClick={() => setOpen(current => !current)}>
       <Radio className="ui-icon" aria-hidden="true"/>
@@ -100,10 +99,10 @@ export function AgentStatusBar({snapshot, loading = false, error = "", onOpenStu
       {attention > 0 && <span className="agent-status-alert" data-testid="agent-status-alert">
         {attention}</span>}
       <ChevronDown className="ui-icon agent-status-chevron" aria-hidden="true"/>
-    </button>
+    </button>;
 
-    {open && <div ref={panel} id="agent-status-panel" className="agent-status-panel"
-      role="dialog" aria-label="Agent status" data-testid="agent-status-panel">
+  const panelNode = open ? <div ref={panel} id="agent-status-panel" className="agent-status-panel"
+    role="dialog" aria-label="Agent status" data-testid="agent-status-panel">
       <header className="agent-status-head">
         <div>
           <strong>Agents</strong>
@@ -152,6 +151,10 @@ export function AgentStatusBar({snapshot, loading = false, error = "", onOpenStu
       <footer className="agent-status-foot">
         <span>Presence is heartbeat recency, not verified work.</span>
       </footer>
-    </div>}
+    </div> : null;
+  return <div className={`agent-status-bar agent-status-bar--${placement}`}
+    data-testid="agent-status-bar" data-placement={placement}>
+    {triggerNode}
+    {panelNode && (placement === "tabs" ? createPortal(panelNode, document.body) : panelNode)}
   </div>;
 }

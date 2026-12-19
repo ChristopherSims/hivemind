@@ -1,6 +1,7 @@
 import {expect, test} from "@playwright/test";
 import {readFileSync} from "node:fs";
 import {resolve} from "node:path";
+import {expectTabCurrent, openTab} from "./nav";
 
 const workspaces = [
   {path: "tasks", label: "Tasks & runs", selector: '[data-testid="task-run-workspace"]'},
@@ -25,7 +26,7 @@ test("a late initial snapshot cannot replace explicit workspace navigation", asy
   await page.goto("/");
   await page.getByLabel("Local human credential").fill(fixture.token);
   await page.getByRole("button", {name: "Open workspace"}).click();
-  await page.getByRole("button", {name: "Tasks & runs", exact: true}).click();
+  await openTab(page, "Tasks & runs");
   await expect(page.getByTestId("task-run-workspace")).toBeVisible();
   release();
   await expect(page.getByTestId("task-run-workspace")).toBeVisible();
@@ -36,8 +37,7 @@ test("a late initial snapshot cannot replace explicit workspace navigation", asy
   await expect(palette.getByText("Droid worker", {exact: true})).toBeVisible();
   await palette.getByLabel("Filter commands").press("Escape");
   await expect(palette).toHaveCount(0);
-  await expect(page.getByRole("button", {name: "Tasks & runs", exact: true}))
-    .toHaveAttribute("aria-current", "page");
+  await expectTabCurrent(page, "Tasks & runs");
   await expect(page.getByTestId("task-run-workspace")).toBeVisible();
   await expect(page.getByLabel("Shared board message")).toHaveCount(0);
 });
@@ -67,12 +67,11 @@ for (const workspace of workspaces) {
     await page.getByRole("button", {name: "Open workspace"}).click();
     await expect(page.locator(workspace.selector)).toBeVisible();
     await expect(page.locator("header .connection")).toHaveText("Live");
-    await expect(page.getByRole("button", {name: workspace.label, exact: true}))
-      .toHaveAttribute("aria-current", "page");
+    await expectTabCurrent(page, workspace.label);
     await expect(page.getByLabel("Shared board message")).toHaveCount(0);
-    await page.getByRole("button", {name: "Main board", exact: true}).click();
+    await openTab(page, "Main board");
     await expect(page.getByLabel("Shared board message")).toBeVisible();
-    await page.getByRole("button", {name: workspace.label, exact: true}).click();
+    await openTab(page, workspace.label);
     await expect(page.locator(workspace.selector)).toBeVisible();
     expect(new URL(page.url()).pathname).toBe(`/projects/${fixture.project_id}/${workspace.path}`);
   });

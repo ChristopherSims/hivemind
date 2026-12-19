@@ -2,6 +2,7 @@ import {test, expect, type Page, type Route} from "@playwright/test";
 import {spawn, type ChildProcess} from "node:child_process";
 import {resolve} from "node:path";
 import {fileURLToPath} from "node:url";
+import {openTab} from "./nav";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const url = "http://127.0.0.1:5208";
@@ -197,7 +198,7 @@ test("self-rotation replaces the browser session without losing the masked one-t
     }
     return false;
   });
-  await page.getByRole("button", {name: "Administration", exact: true}).click();
+  await openTab(page, "Administration");
   await page.getByRole("button", {name: "Credentials", exact: true}).click();
   const credentials = page.getByTestId("credential-management");
   await credentials.getByRole("button", {name: "Review rotation"}).click();

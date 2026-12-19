@@ -1,6 +1,7 @@
 import {expect, test, type Page} from "@playwright/test";
 import {readFileSync} from "node:fs";
 import {resolve} from "node:path";
+import {expectTabAvailable} from "./nav";
 
 /**
  * The dashboard accepts a bootstrap credential at load time: a
@@ -21,7 +22,7 @@ async function inject(page: Page, value: string) {
 test("an injected credential skips the login screen", async ({page}) => {
   await inject(page, fixture().token);
   await page.goto("/");
-  await expect(page.getByRole("button", {name: "Agent conversations", exact: true})).toBeVisible();
+  await expectTabAvailable(page, "Agent conversations");
   await expect(page.getByLabel("Local human credential")).toHaveCount(0);
 });
 

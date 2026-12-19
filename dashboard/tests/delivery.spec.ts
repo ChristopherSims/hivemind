@@ -1,6 +1,7 @@
 import {test, expect, Page} from "@playwright/test";
 import {readFileSync} from "node:fs";
 import {resolve} from "node:path";
+import {openTab} from "./nav";
 
 function fixture() { return JSON.parse(readFileSync(resolve("../.hivemind-test/browser.json"), "utf8")); }
 async function login(page: Page, observer = false) {
@@ -8,7 +9,7 @@ async function login(page: Page, observer = false) {
   await page.goto("/");
   await page.getByLabel("Local human credential").fill(observer ? data.observer_token : data.token);
   await page.getByRole("button", {name: "Open workspace"}).click();
-  await page.getByRole("button", {name: "Agent conversations", exact: true}).click();
+  await openTab(page, "Agent conversations");
   await expect(page.getByRole("button", {name: "Mark displayed conversations read"})).toBeVisible();
   return data;
 }

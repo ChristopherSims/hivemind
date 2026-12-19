@@ -2,6 +2,7 @@ import {test, expect, Page, APIRequestContext} from "@playwright/test";
 import {readFileSync} from "node:fs";
 import {resolve} from "node:path";
 import {localInputToUtc, utcToLocalInput, memoryEmptyCopy} from "../src/memory-review-model";
+import {openTab} from "./nav";
 
 function fixture() { return JSON.parse(readFileSync(resolve("../.hivemind-test/browser.json"), "utf8")); }
 async function login(page: Page) {
@@ -9,7 +10,7 @@ async function login(page: Page) {
   await page.goto("/");
   await page.getByLabel("Local human credential").fill(data.token);
   await page.getByRole("button", {name: "Open workspace"}).click();
-  await page.getByRole("button", {name: "Memory review", exact: true}).click();
+  await openTab(page, "Memory review");
   await expect(page.getByRole("heading", {name: "Review facts, not assumptions."})).toBeVisible();
   return data;
 }

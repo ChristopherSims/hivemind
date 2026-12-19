@@ -2,6 +2,7 @@ import {test, expect, Page, APIRequestContext} from "@playwright/test";
 import {readFileSync} from "node:fs";
 import {resolve} from "node:path";
 import {applyMentionRemoval, findMentionToken} from "../src/mentionCaret";
+import {expectTabCurrent} from "./nav";
 
 function fixture() { return JSON.parse(readFileSync(resolve("../.hivemind-test/browser.json"), "utf8")); }
 
@@ -18,7 +19,7 @@ async function login(page: Page, token = fixture().token) {
   await page.goto("/");
   await page.getByLabel("Local human credential").fill(token);
   await page.getByRole("button", {name: "Open workspace"}).click();
-  await expect(page.getByRole("button", {name: "Main board", exact: true})).toBeVisible();
+  await expectTabCurrent(page, "Main board");
 }
 
 async function composerField(page: Page) {

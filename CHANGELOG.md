@@ -28,6 +28,10 @@ describes the request/response contract, not this release.
   the command palette exposes combobox semantics with Escape focus return and the status trigger
   focuses its panel; the dock CLEAR action confirms, its hint follows the pointer type, and the
   standalone page no longer links to itself (UX-03, UX-10, UX-11, UX-18).
+- **Desktop navigation dropdowns.** Work, Agents and System render as pill dropdown triggers that
+  show the active view for that group; opening one lists its views, selecting closes the menu,
+  and Escape or an outside click dismisses it. The narrow-width strip and More views panel are
+  unchanged and the five Work tabs clear the sticky More control at 390 px.
 - **Whiteboard, timers and goals.** Whiteboard gains fit mode, zoom controls, a keyboard hint and
   visible save state; Timers lists existing timers above the form with a neutral title
   placeholder and shows the absolute local next fire beside the relative label; Goals and

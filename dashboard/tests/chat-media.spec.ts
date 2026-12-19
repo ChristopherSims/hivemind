@@ -1,6 +1,7 @@
 import {test, expect, type Page} from "@playwright/test";
 import {readFileSync} from "node:fs";
 import {resolve} from "node:path";
+import {openTab} from "./nav";
 
 function fixture() {
   return JSON.parse(readFileSync(resolve("../.hivemind-test/browser.json"), "utf8"));
@@ -100,7 +101,7 @@ test("an HTML body claiming video/mp4 is refused with a reason", async ({page}) 
 
 test("the studio plays a run-attached clip", async ({page}) => {
   await login(page);
-  await page.getByRole("button", {name: /^Live studio/}).click();
+  await openTab(page, "Live studio");
   const files = page.getByTestId("studio-screenshot-feed").getByTestId("studio-files");
   await expect(files).toBeVisible();
   const clip = files.getByTestId("chat-media").first();

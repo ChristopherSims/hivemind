@@ -1,6 +1,7 @@
 import {test, expect, Page, APIRequestContext} from "@playwright/test";
 import {readFileSync} from "node:fs";
 import {resolve} from "node:path";
+import {expectTabAbsent, expectTabAvailable, openTab} from "./nav";
 
 function fixture() { return JSON.parse(readFileSync(resolve("../.hivemind-test/browser.json"), "utf8")); }
 async function call(request: APIRequestContext, path: string, method: string, body?: unknown) {
@@ -15,7 +16,7 @@ async function login(page: Page, token = fixture().token) {
   await page.goto("/");
   await page.getByLabel("Local human credential").fill(token);
   await page.getByRole("button", {name: "Open workspace"}).click();
-  await page.getByRole("button", {name: "Administration", exact: true}).click();
+  await openTab(page, "Administration");
   await expect(page.getByRole("heading", {name: "People, permissions & peace of mind."})).toBeVisible();
   await expect(page.getByRole("button", {name: "Refresh administration"})).toBeEnabled();
 }
@@ -130,8 +131,8 @@ test("human operators lack worker controls; observers lack administration", asyn
   await page.getByRole("button", {name: "Sign out"}).click();
   await page.getByLabel("Local human credential").fill(data.observer_token);
   await page.getByRole("button", {name: "Open workspace"}).click();
-  await expect(page.getByRole("button", {name: "Memory review", exact: true})).toBeVisible();
-  await expect(page.getByRole("button", {name: "Administration", exact: true})).toHaveCount(0);
+  await expectTabAvailable(page, "Memory review");
+  await expectTabAbsent(page, "Administration");
 });
 
 test("admin worker view states monitoring limitations; deep links and mobile layout work", async ({page}) => {

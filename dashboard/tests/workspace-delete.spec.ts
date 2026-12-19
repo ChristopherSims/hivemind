@@ -3,6 +3,7 @@ import {spawn, type ChildProcess} from "node:child_process";
 import {readFileSync} from "node:fs";
 import {resolve} from "node:path";
 import {fileURLToPath} from "node:url";
+import {openTab} from "./nav";
 
 const DASHBOARD = fileURLToPath(new URL("..", import.meta.url));
 const HARNESS_PORT = 5228;
@@ -283,7 +284,7 @@ test.describe("administration (browser fixture)", () => {
     await page.getByLabel("Local human credential").fill(fixture.token);
     await page.getByRole("button", {name: "Open workspace"}).click();
     await expect(page.locator("header .connection")).toHaveText("Live");
-    await page.getByRole("button", {name: "Administration", exact: true}).click();
+    await openTab(page, "Administration");
     await expect(page.locator(".admin-workspace")).toBeVisible();
     const section = page.locator(".wf-del");
     await expect(section).toBeVisible();

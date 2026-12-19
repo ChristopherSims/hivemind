@@ -1,5 +1,5 @@
 import React, {Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState} from "react";
-import {LayoutDashboard, MessagesSquare, Brain, Settings2, Search, Send, LogOut, Hexagon, Layers, Activity, Command, Sun, Moon, Monitor, Radio, Flag, GitBranch, SquareKanban, StickyNote, ClipboardList, Timer, ListTree, GitMerge, ShieldCheck, X, MoreHorizontal, RefreshCw} from "lucide-react";
+import {LayoutDashboard, MessagesSquare, Brain, Settings2, Search, Send, LogOut, Hexagon, Layers, Activity, Command, Sun, Moon, Monitor, Radio, Flag, GitBranch, SquareKanban, StickyNote, ClipboardList, Timer, ListTree, GitMerge, ShieldCheck, X, MoreHorizontal, RefreshCw, ChevronDown} from "lucide-react";
 import {WorkfloorPixelIcon} from "./WorkfloorPixelIcon";
 import {TooltipProvider} from "./ui";
 import "@fontsource-variable/inter/standard.css";
@@ -184,6 +184,7 @@ function App() {
   const [viewReady, setViewReady] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [navMoreOpen, setNavMoreOpen] = useState(false);
+  const [openNavGroup, setOpenNavGroup] = useState<string | null>(null);
   const [headerMore, setHeaderMore] = useState(false);
   const [activeRun, setActiveRun] = useState<string | null>(null);
   const [studioFocus, setStudioFocus] = useState<string | null>(null);
@@ -218,6 +219,8 @@ function App() {
 
   function selectTab(next: string) {
     navigationIntent.current++;
+    setOpenNavGroup(null);
+    setNavMoreOpen(false);
     setActiveRun(null);
     setStudioFocus(null);
     setFocusedTask(null);
@@ -859,8 +862,25 @@ function App() {
   const renderTab = (item: NavItem) => <button key={item.id} aria-label={item.label}
     aria-current={tab === item.id ? "page" : undefined}
     className={tab === item.id ? "selected" : ""}
-    onClick={() => { setNavMoreOpen(false); selectTab(item.id); }}>
+    onClick={() => { setOpenNavGroup(null); setNavMoreOpen(false); selectTab(item.id); }}>
     {tabIcon(item.id)}{item.label}{tabBadge(item.id)}</button>;
+
+  useEffect(() => {
+    if (!openNavGroup) return;
+    function onPointerDown(event: PointerEvent) {
+      const target = event.target as Element | null;
+      if (!target?.closest(".nav-group")) setOpenNavGroup(null);
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") setOpenNavGroup(null);
+    }
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [openNavGroup]);
 
   const renderTimelineItem = useCallback((item: Item) => isOptimisticPost(item)
     ? <OptimisticPost row={item} onRetry={optimistic.retry} onCancel={optimistic.cancel} renderMention={id => name(id)}/>
@@ -986,11 +1006,24 @@ function App() {
       <nav className="tabs" aria-label="Workspace tabs">
         {mobile && authenticated && !accessRevoked && project && <AgentStatusBar snapshot={studio.snapshot}
           loading={studio.loading} error={studio.error} onOpenStudio={openStudio} placement="tabs"/>}
-        {!mobile && navGroups.map(group => <div key={group.id} className="nav-group"
-          role="group" aria-label={group.label}>
-          <span className="nav-group-label" aria-hidden="true">{group.label}</span>
-          {group.items.map(renderTab)}
-        </div>)}
+        {!mobile && navGroups.map(group => {
+          const open = openNavGroup === group.id;
+          const active = group.items.find(item => item.id === tab);
+          return <div key={group.id} className="nav-group" data-group={group.id}
+            data-open={open ? "true" : "false"} role="group" aria-label={group.label}>
+            <button type="button" className={`nav-group-trigger${active ? " has-active" : ""}`}
+              aria-haspopup="true" aria-expanded={open} aria-label={`${group.label} views`}
+              data-current={active ? "page" : undefined}
+              onClick={() => setOpenNavGroup(open ? null : group.id)}>
+              <span className="nav-group-title">{group.label}</span>
+              {active && <span className="nav-group-current">{active.label}</span>}
+              <ChevronDown className="ui-icon nav-chevron" aria-hidden="true"/>
+            </button>
+            {open && <div className="nav-group-menu" role="group" aria-label={`${group.label} views`}>
+              {group.items.map(renderTab)}
+            </div>}
+          </div>;
+        })}
         {mobile && mobileTabs.map(renderTab)}
         {mobile && <button type="button" className="nav-more" aria-expanded={navMoreOpen}
           aria-label="More views" onClick={() => setNavMoreOpen(open => !open)}>

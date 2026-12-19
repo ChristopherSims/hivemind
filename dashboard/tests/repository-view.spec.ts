@@ -1,6 +1,7 @@
 import {expect, test, type Page} from "@playwright/test";
 import {readFileSync} from "node:fs";
 import {resolve} from "node:path";
+import {openTab} from "./nav";
 
 /**
  * The Repository tab used to break the whole panel: `repository` was missing from
@@ -28,7 +29,7 @@ test("the repository tab stays a project view and renders its own panel", async 
   const project = page.url().match(/projects\/([^/]+)/)?.[1];
   expect(project).toBeTruthy();
 
-  await page.getByRole("button", {name: "Repository"}).click();
+  await openTab(page, "Repository");
 
   await expect(page).toHaveURL(new RegExp(`/projects/${project}/repository`));
   // The regression's fingerprint: the view replaced by a shell-level error banner.

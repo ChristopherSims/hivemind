@@ -2,6 +2,7 @@ import {test, expect, Page, APIRequestContext} from "@playwright/test";
 import {readFileSync} from "node:fs";
 import {resolve} from "node:path";
 import {readViewState, viewPath, writeViewState} from "../src/view-state";
+import {expectTabAbsent, expectTabCurrent, openTab} from "./nav";
 
 function fixture() {
   return JSON.parse(readFileSync(resolve("../.hivemind-test/browser.json"), "utf8"));
@@ -88,7 +89,7 @@ test("mobile layout has no roster drawer and opens agent tabs from the palette",
   await expect(tab).toContainText(agent.display_name);
   await expect(page.locator(".timeline")).toBeVisible();
   await page.getByRole("button", {name: `Close ${agent.display_name} tab`}).click();
-  await expect(page.getByRole("button", {name: "Main board", exact: true})).toHaveAttribute("aria-current", "page");
+  await expectTabCurrent(page, "Main board");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
 });
 
@@ -133,7 +134,7 @@ test("agent-tab searches survive reload but changing tabs resets the filter", as
   await expect(page.locator(".tabs .agent-tab[aria-current='page']")).toHaveText(data.agents[0].display_name);
   await expect(page.getByLabel("Search this view", {exact: true})).toHaveValue("navigation breakpoint");
   await expect(page.locator(".timeline")).toHaveAttribute("data-vt-total", "1");
-  await page.getByRole("button", {name: "Main board", exact: true}).click();
+  await openTab(page, "Main board");
   await expect(page.getByLabel("Search this view", {exact: true})).toHaveValue("");
   expect(readViewState(new URL(page.url()).hash).query).toBe("");
   expect(new URL(page.url()).pathname).toBe(`/projects/${data.project_id}/board`);
@@ -143,7 +144,7 @@ test("inaccessible saved views and boards are discarded before restoring search"
   const data = fixture();
   await login(page, true, `/projects/${data.project_id}/conversations#q=private+filter&pages=20`);
   await expect(page.getByLabel("Search this view", {exact: true})).toHaveValue("");
-  await expect(page.getByRole("button", {name: "Agent conversations", exact: true})).toHaveCount(0);
+  await expectTabAbsent(page, "Agent conversations");
   expect(readViewState(new URL(page.url()).hash).pages).toBe(1);
   await page.goto(`/projects/${data.project_id}/board#board=board_hidden&q=hidden+filter&pages=20`);
   await page.reload();

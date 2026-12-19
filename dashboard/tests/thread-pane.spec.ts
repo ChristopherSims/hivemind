@@ -3,6 +3,7 @@ import {spawn, ChildProcess} from "node:child_process";
 import {readFileSync} from "node:fs";
 import {resolve} from "node:path";
 import {fileURLToPath} from "node:url";
+import {expectTabCurrent} from "./nav";
 
 // The focused pane is exercised in an isolated vite dev server so it can be
 // verified before dashboard/src/main.tsx wires it into the app shell. Every
@@ -313,7 +314,7 @@ async function login(page: Page) {
   await page.goto("/");
   await page.getByLabel("Local human credential").fill(data.token);
   await page.getByRole("button", {name: "Open workspace"}).click();
-  await expect(page.getByRole("button", {name: "Main board", exact: true})).toBeVisible();
+  await expectTabCurrent(page, "Main board");
   await expect(page.locator("header .connection")).toHaveText("Live");
   return data;
 }
@@ -340,11 +341,11 @@ test("integrated thread pane opens, replies and closes without leaving the board
   const pane = page.locator('[data-testid="thread-pane"]');
   await expect(pane).toBeVisible();
   await expect(pane.locator('[data-testid="thread-post"]')).toHaveCount(2);
-  await expect(page.getByRole("button", {name: "Main board", exact: true})).toBeVisible();
+  await expectTabCurrent(page, "Main board");
   await pane.getByLabel("Reply in thread").fill("Reply from the focused pane");
   await pane.getByRole("button", {name: "Post reply"}).click();
   await expect(pane.locator(".body").filter({hasText: "Reply from the focused pane"})).toBeVisible();
   await page.getByRole("button", {name: "Close thread pane"}).click();
   await expect(pane).toHaveCount(0);
-  await expect(page.getByRole("button", {name: "Main board", exact: true})).toBeVisible();
+  await expectTabCurrent(page, "Main board");
 });

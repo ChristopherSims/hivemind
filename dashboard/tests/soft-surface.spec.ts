@@ -1,6 +1,7 @@
 import {expect, test, type Page} from "@playwright/test";
 import {readFileSync} from "node:fs";
 import {resolve} from "node:path";
+import {openTab} from "./nav";
 
 /**
  * The soft surface language is a set of tokens, and a token is only real if it is applied. A
@@ -68,7 +69,7 @@ test("surfaces stay soft: rounded, lifted, and pastel rather than boxed", async 
 
   // The empty state is a dashed, textured, lifted block: the texture is what stops it reading
   // as a failed load. Goals is empty in the fixture, so it always renders one.
-  await page.getByRole("button", {name: "Goals"}).click();
+  await openTab(page, "Goals");
   const empty = await page.locator(".goal-empty").first().evaluate(el => {
     const cs = getComputedStyle(el);
     return {radius: parseFloat(cs.borderTopLeftRadius), style: cs.borderTopStyle,

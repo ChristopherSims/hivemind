@@ -1,6 +1,7 @@
 import {test, expect, Page} from "@playwright/test";
 import {readFileSync} from "node:fs";
 import {resolve} from "node:path";
+import {expectTabCurrent, openTab} from "./nav";
 
 function fixture() {
   return JSON.parse(readFileSync(resolve("../.hivemind-test/browser.json"), "utf8"));
@@ -11,7 +12,7 @@ async function login(page: Page) {
   await page.getByLabel("Local human credential").fill(fixture().token);
   await page.getByRole("button", {name: "Open workspace"}).click();
   await expect(page.locator("header .connection")).toHaveText("Live");
-  await expect(page.getByRole("button", {name: "Main board", exact: true})).toBeVisible();
+  await expectTabCurrent(page, "Main board");
 }
 
 test("real EventSource binds the cursor of the displayed snapshot", async ({page}) => {
@@ -31,7 +32,7 @@ test("real EventSource binds the cursor of the displayed snapshot", async ({page
 
 test("revoked real session clears private conversations and agent tabs", async ({page}) => {
   await login(page);
-  await page.getByRole("button", {name: "Agent conversations", exact: true}).click();
+  await openTab(page, "Agent conversations");
   await expect(page.getByText("Can you confirm the navigation breakpoint?")).toBeVisible();
   await page.getByRole("button", {name: "Open command palette"}).click();
   const palette = page.getByRole("dialog", {name: "Command palette"});
