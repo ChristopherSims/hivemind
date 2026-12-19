@@ -716,6 +716,8 @@ class Scheduling:
 
 def install(app, service, principal, command, envelope):
     """Register task-scheduling endpoints on the application built by ``create_app``."""
+    from .telemetry import span_for
+
     scheduling = Scheduling(service)
     endpoints = []
 
@@ -736,8 +738,9 @@ def install(app, service, principal, command, envelope):
     @app.post("/v1/projects/{project_id}/tasks:dispatch")
     async def tasks_dispatch(project_id: str, body: TaskDispatch, p=Depends(principal),
                              idempotency_key: str | None = Header(None)):
-        result = command(p, "scheduling-dispatch:" + project_id, idempotency_key, body,
-                         lambda: scheduling.dispatch(p, project_id, body))
+        with span_for(app, "tasks.dispatch", project_id=project_id):
+            result = command(p, "scheduling-dispatch:" + project_id, idempotency_key, body,
+                             lambda: scheduling.dispatch(p, project_id, body))
         if result["data"]["task"] is None and result["data"].get("conflict"):
             return JSONResponse(result, status_code=409)
         return result

@@ -92,3 +92,21 @@ def test_memory_pipeline_process_emits_static_span(world, tmp_path):
         assert any(row["name"] == "memory_pipeline.process" for row in rows)
     finally:
         telemetry.close()
+
+
+def test_tasks_dispatch_emits_static_span(world, tmp_path):
+    telemetry = Telemetry(configured(tmp_path))
+    world.app.state.telemetry = telemetry
+    try:
+        agent = world.agent("Dispatcher")
+        token = world.credential(agent)
+        run = world.run(agent, token)
+        response = world.client.post(
+            f"/v1/projects/{world.project}/tasks:dispatch",
+            json={"agent_id": agent["id"], "run_id": run["id"]},
+            headers={"Authorization": "Bearer " + token, "Idempotency-Key": uid("key")})
+        assert response.status_code in (200, 409)
+        rows = [json.loads(row[0]) for row in telemetry.db.execute("SELECT body FROM spans")]
+        assert any(row["name"] == "tasks.dispatch" for row in rows)
+    finally:
+        telemetry.close()
