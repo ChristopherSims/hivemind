@@ -221,7 +221,7 @@ test.describe("whiteboard (isolated harness)", () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
       .toBeLessThanOrEqual(0);
     expect(await page.locator('[data-testid="wb-viewport"]').evaluate(
-      element => element.scrollWidth > element.clientWidth)).toBe(true);
+      element => element.scrollWidth <= element.clientWidth)).toBe(true);
   });
 
   test("empty whiteboard has a dashed empty state and no overflow at phone width", async ({page}) => {
@@ -275,6 +275,33 @@ test.describe("whiteboard (isolated harness)", () => {
       const [hi, lo] = [lum(note), lum("#2f3440")].sort((a, b) => b - a);
       expect((hi + .05) / (lo + .05), note).toBeGreaterThanOrEqual(4.5);
     }
+  });
+
+  test("fit mode keeps a six-note board inside a 390px viewport and shows save state", async ({page}) => {
+    const notes = Array.from({length: 6}, (_, index) => note({id: `n${index + 1}`, text: `Note ${index + 1}`,
+      x: 40 + index * 240, y: 40 + (index % 3) * 220}));
+    await stub(page, {payload: fixture({notes})});
+    await page.setViewportSize({width: 390, height: 844});
+    await page.goto(HARNESS);
+    const viewport = page.getByTestId("wb-viewport");
+    await expect(viewport).toBeVisible();
+    await expect(page.getByRole("button", {name: "Fit board width"})).toHaveAttribute("aria-pressed", "true");
+    const right = await viewport.evaluate(el => el.getBoundingClientRect().right);
+    for (const card of await page.getByTestId("wb-note").all()) {
+      const left = await card.evaluate(el => el.getBoundingClientRect().left);
+      expect(left).toBeGreaterThanOrEqual(0);
+      expect(left).toBeLessThan(right);
+    }
+    const first = page.getByTestId("wb-note").first();
+    await expect(first).toHaveAttribute("aria-describedby", "wb-move-hint");
+    await expect(page.locator("#wb-move-hint")).toContainText("Arrow keys move this note");
+    const text = first.locator("textarea");
+    await text.fill("Changed note");
+    await expect(first.getByTestId("wb-save-state")).toHaveText("Unsaved");
+    await text.blur();
+    await expect(first.getByTestId("wb-save-state")).toHaveText("Saved");
+    await page.getByRole("button", {name: "Zoom out"}).click();
+    await expect(page.getByRole("button", {name: "Fit board width"})).toHaveAttribute("aria-pressed", "false");
   });
 });
 

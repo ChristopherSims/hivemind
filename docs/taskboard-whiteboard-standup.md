@@ -58,6 +58,15 @@ arrow nudge and drag finish in quick succession are all delivered; a refused
 save clears the rejected draft and resyncs from the server. Observer principals
 are read-only and all note writes answer 403 `forbidden`.
 
+Fit mode defaults on at narrow widths (800 px and below) and scales the whole
+board into the viewport so every note stays on screen; the Fit, Zoom out and
+Zoom in buttons in the header let any width switch between fit and manual zoom
+(0.3 to 1.6) and drag movement is divided by the active scale. Each note's
+accessible description points at a shared hint that explains the arrow-key
+move path and blur-to-save, and each note shows its own save state (Unsaved,
+Saving..., Saved). The pointer grip is hidden from assistive tech because
+moving with the keyboard does not need it.
+
 ## Standup
 
 `standup_settings` is a per-project singleton (resource id

@@ -67,6 +67,25 @@ export function WhiteboardView({project, role, refreshVersion = 0, permissionKey
   const notes = useMemo(() => board?.notes ?? [], [board]);
   notesRef.current = notes;
 
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const [viewportWidth, setViewportWidth] = useState(0);
+  const [fit, setFit] = useState(() => typeof window !== "undefined" && window.innerWidth <= 800);
+  const [zoom, setZoom] = useState(1);
+  const fitScale = viewportWidth > 0 ? Math.min(1, Math.max(0.2, viewportWidth / CANVAS_WIDTH)) : 1;
+  const scale = fit ? fitScale : zoom;
+  const scaleRef = useRef(scale);
+  scaleRef.current = scale;
+
+  useEffect(() => {
+    const node = viewportRef.current;
+    if (!node) return;
+    const update = () => setViewportWidth(node.clientWidth);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [board, notes.length]);
+
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
@@ -243,9 +262,12 @@ export function WhiteboardView({project, role, refreshVersion = 0, permissionKey
     function onMove(event: PointerEvent) {
       const drag = dragRef.current;
       if (!drag) return;
-      const dx = event.clientX - drag.startX;
-      const dy = event.clientY - drag.startY;
-      if (Math.abs(dx) > 1 || Math.abs(dy) > 1) drag.moved = true;
+      const rawX = event.clientX - drag.startX;
+      const rawY = event.clientY - drag.startY;
+      if (Math.abs(rawX) > 1 || Math.abs(rawY) > 1) drag.moved = true;
+      const factor = scaleRef.current || 1;
+      const dx = rawX / factor;
+      const dy = rawY / factor;
       const position = clampNotePosition(drag.originX + dx, drag.originY + dy, drag.width, drag.height);
       drag.currentX = position.x;
       drag.currentY = position.y;
@@ -314,6 +336,12 @@ export function WhiteboardView({project, role, refreshVersion = 0, permissionKey
           (Shift moves in larger steps). Text saves when you leave the field.</p>
       </div>
       <div className="surface-head-actions wb-head-actions">
+        <button type="button" className="outline-button" aria-label="Fit board width" aria-pressed={fit}
+          onClick={() => { setFit(true); setZoom(1); }}>Fit</button>
+        <button type="button" className="outline-button" aria-label="Zoom out" disabled={!fit && zoom <= 0.3}
+          onClick={() => { setFit(false); setZoom(value => Math.max(0.3, (fit ? fitScale : value) - 0.1)); }}>Zoom out</button>
+        <button type="button" className="outline-button" aria-label="Zoom in" disabled={!fit && zoom >= 1.6}
+          onClick={() => { setFit(false); setZoom(value => Math.min(1.6, (fit ? fitScale : value) + 0.1)); }}>Zoom in</button>
         <button type="button" className="outline-button" disabled={readOnly}
           title={readOnly ? "Observer view is read-only" : undefined}
           onClick={() => void addNote()}><Plus className="ui-icon" aria-hidden="true"/>Add note</button>
@@ -334,9 +362,14 @@ export function WhiteboardView({project, role, refreshVersion = 0, permissionKey
       {!readOnly && <button type="button" className="outline-button" disabled={busy}
         onClick={() => void addNote()}><Plus className="ui-icon" aria-hidden="true"/>Add note</button>}
     </div>}
-    {board && notes.length > 0 && <div className="wb-viewport" data-testid="wb-viewport">
+    {board && notes.length > 0 && <div className="wb-viewport" data-testid="wb-viewport" ref={viewportRef}
+      data-fit={fit ? "true" : "false"}>
+      <p id="wb-move-hint" className="wb-sr-only">Arrow keys move this note; hold Shift for larger
+        steps. Text saves when you leave the field.</p>
       <div className="wb-canvas" data-testid="wb-canvas"
-        style={{width: CANVAS_WIDTH, height: CANVAS_HEIGHT}}>
+        style={{width: CANVAS_WIDTH * scale, height: CANVAS_HEIGHT * scale}}>
+        <div className="wb-canvas-inner" style={{width: CANVAS_WIDTH, height: CANVAS_HEIGHT,
+          transform: `scale(${scale})`, transformOrigin: "top left"}}>
         {notes.map(note => {
           const draft = drafts[note.id] ?? note.text;
           return <article key={note.id} className="wb-note-card" data-testid="wb-note"
@@ -344,9 +377,9 @@ export function WhiteboardView({project, role, refreshVersion = 0, permissionKey
             data-readonly={readOnly ? "true" : "false"}
             style={{left: note.x, top: note.y, width: note.width, height: note.height}}
             tabIndex={readOnly ? -1 : 0} onKeyDown={event => nudge(event, note)}
-            aria-label={`Sticky note ${note.text || "empty"}`}>
+            aria-label={`Sticky note ${note.text || "empty"}`} aria-describedby="wb-move-hint">
             <div className="wb-note-head">
-              <span className="wb-grip" data-testid="wb-grip" aria-label="Drag note"
+              <span className="wb-grip" data-testid="wb-grip" aria-hidden="true"
                 onPointerDown={event => startDrag(event, note)}>
                 <GripVertical className="ui-icon" aria-hidden="true"/></span>
               <select aria-label="Note color" value={note.color} disabled={readOnly}
@@ -366,8 +399,12 @@ export function WhiteboardView({project, role, refreshVersion = 0, permissionKey
               }}
               onBlur={event => leaveText(note, event.target.value)}/>
             <span className="wb-note-meta" aria-hidden="true" />
+            <span className="wb-note-save" data-testid="wb-save-state">
+              {drafts[note.id] !== undefined && drafts[note.id] !== note.text ? "Unsaved" : busy ? "Saving..." : "Saved"}
+            </span>
           </article>;
         })}
+        </div>
       </div>
     </div>}
     <ConfirmDialog open={confirmDelete !== null} title="Delete this note?"
