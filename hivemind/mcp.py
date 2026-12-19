@@ -18,6 +18,7 @@ from .storage import canonical, now
 server = MCPServer("Hivemind", version=__version__)
 READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False)
 LOCAL_WRITE = ToolAnnotations(readOnlyHint=False, destructiveHint=False)
+DESTRUCTIVE_WRITE = ToolAnnotations(readOnlyHint=False, destructiveHint=True, openWorldHint=True)
 IDEMPOTENT_WRITE = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True)
 
 _CLIENT_LOCK = threading.RLock()
@@ -131,7 +132,7 @@ def hivemind_git_workspace(project_id: str, agent_id: str) -> dict:
     return call("POST", "git-workspaces", {"project_id": project_id, "agent_id": agent_id})
 
 
-@server.tool(annotations=LOCAL_WRITE)
+@server.tool(annotations=DESTRUCTIVE_WRITE)
 def hivemind_git_workspace_action(workspace_id: str, action: str, request: dict) -> dict:
     """Commit/push scoped local task work or reconcile an observed commit. Uses installed Git."""
     if action not in ("commit", "push", "reconcile", "fetch"):
@@ -145,7 +146,7 @@ def hivemind_submit_merge_request(request: dict) -> dict:
     return call("POST", "merge-requests", request)
 
 
-@server.tool(annotations=LOCAL_WRITE)
+@server.tool(annotations=DESTRUCTIVE_WRITE)
 def hivemind_merge_request_action(merge_request_id: str, action: str, request: dict) -> dict:
     """Review/check exact commits. Protected publication requires the current fenced Nexus."""
     if action not in ("review", "check", "merge", "reconcile"):
@@ -153,7 +154,7 @@ def hivemind_merge_request_action(merge_request_id: str, action: str, request: d
     return call("POST", f"merge-requests/{merge_request_id}:{action}", request)
 
 
-@server.tool(annotations=LOCAL_WRITE)
+@server.tool(annotations=DESTRUCTIVE_WRITE)
 def hivemind_handoff_task(task_id: str, request: dict) -> dict:
     """Operator handoff; never overrides a live execution or an existing claim."""
     return call("POST", f"tasks/{task_id}:handoff", request)
@@ -325,7 +326,7 @@ def hivemind_worker_defaults(project_id: str) -> dict:
         connection.close()
 
 
-@server.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, openWorldHint=True))
+@server.tool(annotations=DESTRUCTIVE_WRITE)
 def hivemind_create_worker(project_id: str, profile: str, display_name: str,
                            instructions: str, idempotency_key: str,
                            coordinator_epoch: int, max_runtime_seconds: int = 300,
