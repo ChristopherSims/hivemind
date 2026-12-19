@@ -302,6 +302,10 @@ schema export.
   finiteness, and normalization, not for semantic quality.
 * Suggestion comparison is bounded to `max_compare` most recent same-scope memories, and
   contradiction signals are deliberately conservative substring/token heuristics.
+* Offline proxy quality evaluation lives in `hivemind/quality_eval.py`
+  (`python -m hivemind.quality_eval`): fixed synthetic extraction, suggestion and context
+  ranking cases produce regression metrics labelled as proxy metrics, never quality
+  guarantees. The ranking corpus has one fixed relevant set and a 6000-token budget.
 * Job listings are visibility-filtered, so agent-private jobs are not inspectable by
   humans or observers; suggestions are the human-facing surface.
 * Freshness reflects whatever the configured snapshot reports. A `snapshot_provider` is

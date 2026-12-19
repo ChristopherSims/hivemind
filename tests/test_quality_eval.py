@@ -1,3 +1,5 @@
+import json
+
 from hivemind import quality_eval
 
 
@@ -17,3 +19,26 @@ def test_suggestion_proxy_flags_contradiction_but_not_unrelated():
     assert result["cases"][0]["flag"] is True
     assert result["cases"][0]["match"] is True
     assert result["cases"][1]["flag"] is False
+
+
+def test_context_ranking_proxy_uses_real_assembly_within_budget():
+    result = quality_eval.context_ranking_proxy(token_budget=6000)
+    assert result["proxy"] == "proxy_metrics_not_quality_guarantees"
+    assert result["within_budget"] is True
+    assert result["recall"] == 1
+    assert result["reciprocal_rank"] > 0
+
+
+def test_quality_eval_cli_prints_proxy_report(capsys):
+    assert quality_eval.main([]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["proxy_notice"] == "proxy_metrics_not_quality_guarantees"
+    assert "context_ranking" in payload
+
+
+def test_quality_eval_is_documented_as_proxy():
+    from pathlib import Path
+    text = (Path(__file__).resolve().parents[1] / "docs" / "memory-pipeline.md").read_text(
+        encoding="utf-8")
+    assert "quality_eval" in text
+    assert "proxy" in text.lower()
