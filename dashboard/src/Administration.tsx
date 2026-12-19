@@ -1,6 +1,7 @@
 import React, {useEffect, useRef, useState} from "react";
 import {api, ApiError} from "./api";
 import {CredentialManagement, type CredentialManagementProps} from "./CredentialManagement";
+import {ConnectAgentPanel} from "./ConnectAgentPanel";
 import WorkspaceDelete from "./WorkspaceDelete";
 
 type Person = {id: string; display_name: string; effective_role: string};
@@ -193,6 +194,7 @@ export function Administration({project, role, agents, refreshVersion = 0, proje
     </div>
     <nav className="admin-navigation" aria-label="Administration sections">
       {[["teams", "Teams & membership"], ["access", "Resource access"], ["grants", "Nexus grants"],
+        ["connect", "Connect an agent"],
         ...(role === "admin" ? [["workers", "Worker incidents"], ["credentials", "Credentials"]] : [])].map(([key, label]) =>
         <button key={key} disabled={busy} aria-pressed={section === key} className={section === key ? "selected" : ""}
           onClick={() => { setSection(key); setConfirm(""); setNotice(""); }}>{label}</button>)}
@@ -201,6 +203,8 @@ export function Administration({project, role, agents, refreshVersion = 0, proje
     {notice && <p role="status" className="admin-notice">{notice}</p>}
     {loading && <p role="status" className="muted">Loading canonical administration state…</p>}
     <fieldset className="admin-controls" disabled={busy || loading || !project}>
+    {section === "connect" && role === "admin" && <ConnectAgentPanel project={project}
+      role={role} agents={agents}/>}
     {section === "credentials" && role === "admin" && <CredentialManagement project={project} role={role}
       agents={agents} onBeforeSelfMutation={onBeforeSelfMutation} onSelfRotation={onSelfRotation}
       onSelfRevocation={onSelfRevocation} onSelfMutationUnchanged={onSelfMutationUnchanged} onError={onCredentialError}/>}

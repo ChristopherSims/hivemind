@@ -98,10 +98,35 @@ test("Nexus delegation warns about sticky authority and revokes by revision", as
   expect(removed.ok(), `Agent cleanup status ${removed.status()}`).toBeTruthy();
 });
 
+test("admin connects an agent from Administration and it appears in the roster", async ({page, request}) => {
+  const data = fixture();
+  const name = `Connected ${crypto.randomUUID().slice(0, 8)}`;
+  await login(page);
+  await page.getByRole("button", {name: "Connect an agent", exact: true}).click();
+  await expect(page.getByTestId("connect-agent")).toBeVisible();
+  await page.getByLabel("Agent name", {exact: true}).fill(name);
+  await page.getByRole("button", {name: "Register agent", exact: true}).click();
+  await expect(page.getByTestId("connect-result")).toBeVisible();
+  const command = await page.getByTestId("connect-command").innerText();
+  const agentId = command.match(/--agent (\S+)/)?.[1] ?? "";
+  expect(agentId).not.toBe("");
+  const roster = await call(request, `agents?project_id=${data.project_id}`, "GET");
+  const created = roster.find((item: {id: string}) => item.id === agentId);
+  expect(created?.display_name).toBe(name);
+  // Leave the shared fixture roster as it was for app-level specs that run after this one.
+  const removed = await request.delete(`/v1/agents/${agentId}`, {
+    headers: {Authorization: `Bearer ${data.token}`, "Idempotency-Key": crypto.randomUUID()},
+    data: {expected_revision: created.revision},
+  });
+  expect(removed.ok(), `Agent cleanup status ${removed.status()}`).toBeTruthy();
+});
+
 test("human operators lack worker controls; observers lack administration", async ({page}) => {
   const data = fixture();
   await login(page, data.human_token);
   await expect(page.getByRole("button", {name: "Worker incidents", exact: true})).toHaveCount(0);
+  await page.getByRole("button", {name: "Connect an agent", exact: true}).click();
+  await expect(page.getByTestId("connect-agent")).toHaveCount(0);
   await page.getByRole("button", {name: "Sign out"}).click();
   await page.getByLabel("Local human credential").fill(data.observer_token);
   await page.getByRole("button", {name: "Open workspace"}).click();
