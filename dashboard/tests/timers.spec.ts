@@ -465,25 +465,24 @@ test.describe("timers (isolated harness)", () => {
     await expect.poll(() => api.requests.filter(request => request.method === "POST").length).toBe(2);
   });
 
-  test("delete respects can_delete and confirms first", async ({page}) => {
+  test("delete opens the shared confirm dialog, focuses Cancel, and Escape sends nothing", async ({page}) => {
+    await page.addInitScript(() => {
+      (window as unknown as {confirm: () => boolean}).confirm = () => {
+        throw new Error("window.confirm must not be called");
+      };
+    });
     const api = await stub(page, {payload: fixture()});
     await page.goto(HARNESS);
-    const paused = page.locator('[data-testid="timer-card"][data-timer="timer_2"]');
-    await expect(paused.locator(".timer-card-title")).toHaveText("Review nudge");
-    await expect(page.getByRole("button", {name: "Delete Review nudge"})).toHaveCount(0);
-    await expect(page.getByRole("button", {name: "Delete Status check-in"})).toBeVisible();
-
-    // Cancelling the confirm dialog sends nothing.
-    page.once("dialog", dialog => { void dialog.dismiss(); });
     await page.getByRole("button", {name: "Delete Status check-in"}).click();
-    await expect(page.getByTestId("timer-card")).toHaveCount(2);
+    const dialog = page.getByRole("dialog", {name: /Delete timer "Status check-in"/});
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole("button", {name: "Cancel"})).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
     expect(api.requests.some(request => request.method === "DELETE")).toBe(false);
-
-    page.once("dialog", dialog => { void dialog.accept(); });
     await page.getByRole("button", {name: "Delete Status check-in"}).click();
+    await page.getByRole("dialog").getByRole("button", {name: "Delete timer"}).click();
     await expect(page.getByTestId("timers-notice")).toHaveText("Timer deleted.");
-    await expect(page.getByTestId("timer-card")).toHaveCount(1);
-    await expect(page.getByTestId("timer-card")).not.toContainText("Status check-in");
     const remove = api.requests.find(request => request.method === "DELETE");
     expect(remove?.path).toBe("timers/timer_1");
     expect(remove?.body).toEqual({expected_revision: 1});

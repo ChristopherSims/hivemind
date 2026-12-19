@@ -9,6 +9,7 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {RefreshCw, Timer} from "lucide-react";
 import {api, ApiError} from "./api";
+import {ConfirmDialog} from "./ConfirmDialog";
 import {
   MAX_INSTRUCTIONS, MAX_TITLE, asTimersPayload,
   fireStatusLabel, formatInterval, intervalToDraft, lastFireLabel, ownerLabel,
@@ -74,6 +75,7 @@ export function TimersView({project, role, refreshVersion = 0, permissionKey = "
   const [draft, setDraft] = useState<TimerDraft>(emptyDraft);
   const [editing, setEditing] = useState<{id: string; revision: number} | null>(null);
   const [formError, setFormError] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState<TimerRecord | null>(null);
   const generation = useRef(0);
   const mounted = useRef(true);
   const lastProject = useRef("");
@@ -299,7 +301,6 @@ export function TimersView({project, role, refreshVersion = 0, permissionKey = "
 
   async function removeTimer(timer: TimerRecord) {
     if (busy) return;
-    if (typeof window !== "undefined" && !window.confirm(`Delete timer "${timer.title}"?`)) return;
     setBusy(true);
     setError("");
     setNotice("");
@@ -446,7 +447,7 @@ export function TimersView({project, role, refreshVersion = 0, permissionKey = "
           onClick={() => startEdit(timer)}>Edit</button>
         {timer.can_delete && <button type="button" className="timer-action-danger"
           aria-label={`Delete ${timer.title}`} disabled={busy}
-          onClick={() => void removeTimer(timer)}>Delete</button>}
+          onClick={() => setConfirmDelete(timer)}>Delete</button>}
       </div>}
     </article>;
   }
@@ -513,5 +514,11 @@ export function TimersView({project, role, refreshVersion = 0, permissionKey = "
         })}
       </ol>
     </section>}
+    <ConfirmDialog open={Boolean(confirmDelete)}
+      title={`Delete timer "${confirmDelete?.title ?? ""}"?`}
+      body="Scheduled runs stop and the timer is removed. Its past fires stay in the history below."
+      confirmLabel="Delete timer" danger busy={busy}
+      onConfirm={() => { const timer = confirmDelete; setConfirmDelete(null); if (timer) void removeTimer(timer); }}
+      onCancel={() => { if (!busy) setConfirmDelete(null); }}/>
   </section>;
 }
