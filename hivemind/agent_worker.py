@@ -42,6 +42,7 @@ from .storage import digest, uid
 TERMINAL_STATUSES = ("completed", "failed")
 RUNTIME_STATUSES = ("running", "paused", "completed", "failed")
 CONTROL_HALTS = ("pause", "cancel", "steer")
+TASK_SCOPED_BUDGET_REFUSALS = ("budget_runtime_unsupported", "budget_capability_missing")
 
 
 class WorkerStopped(Exception):
@@ -763,6 +764,7 @@ class AgentWorker:
                     self._make_recovery_authority(task_id, execution_id, list(started.get("scope_ids") or []))
                 )
         final, aborted = None, None
+        budget_refusal = False
         maintenance_stop = threading.Event()
         self._maintenance_error = None
 
@@ -807,7 +809,13 @@ class AgentWorker:
             ):
                 self.git_automation.finish(started, execution_id, self.runtime, context, checkpoint)
         except WorkerStopped as error:
-            aborted = str(error)
+            code = str(error)
+            if code in TASK_SCOPED_BUDGET_REFUSALS:
+                budget_refusal = True
+                final = {"status": "failed", "progress": self.progress,
+                         "summary": f"Budget governance refused this task: {code}"}
+            else:
+                aborted = code
         except httpx.HTTPStatusError as error:
             aborted = problem_code(error) or f"http_{error.response.status_code}"
             self._relay_conflict(problem_code(error))
@@ -842,7 +850,9 @@ class AgentWorker:
             scheduled = (started.get("scheduling") or {}).get("state") == "dispatched"
             terminal = final["status"] in ("completed", "failed")
             recorded = self._commit(
-                task_id, execution_id, {**final, "status": "running"} if scheduled and terminal else final
+                task_id, execution_id,
+                {**final, "status": "running"} if scheduled and terminal and not budget_refusal
+                else final,
             )
             if correction and final["status"] == "completed":
                 refs = list(final.get("evidence_refs") or [])
@@ -889,7 +899,7 @@ class AgentWorker:
                     },
                     key=f"verification-{task_id}-{execution_id}",
                 )
-            if scheduled and terminal:
+            if scheduled and terminal and not budget_refusal:
                 recorded = self.client.request(
                     "POST",
                     f"tasks/{task_id}:dispatch-outcome",

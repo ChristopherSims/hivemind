@@ -171,8 +171,8 @@ def test_accepted_handoff_reaches_real_governed_recipient_prompt(governed):
         assert worker._execute(started, already_started=True)["status"] == "completed"
 
 
-def test_unsupported_runtime_is_never_invoked(governed):
-    client, project, agent, run, _, journal = governed
+def test_unsupported_runtime_fails_only_that_task_without_stopping(governed):
+    client, project, agent, run, task, journal = governed
 
     class UnsupportedRuntime:
         calls = 0
@@ -184,9 +184,12 @@ def test_unsupported_runtime_is_never_invoked(governed):
     worker = AgentWorker(client, project, agent, run, runtime, journal=journal,
                          enabled=True, budget_governance=WorkerBudgetGovernance(client, project))
     report = worker.tick()
-    assert report["status"] == "aborted"
-    assert report["error"] == "budget_runtime_unsupported"
+    assert report["status"] == "failed", report
+    assert worker.stopped is False
     assert runtime.calls == 0
+    current = client.task(task)
+    assert current["status"] == "failed"
+    assert "budget_runtime_unsupported" in str((current.get("execution") or {}).get("checkpoint"))
 
 
 def test_governed_worker_requires_private_durable_journal(governed):
