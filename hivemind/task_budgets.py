@@ -38,6 +38,7 @@ import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Literal
 
 from fastapi import Depends, Header, Request
 from pydantic import Field, field_validator
@@ -60,7 +61,12 @@ class TokenCounterUnavailable(Exception):
 class TaskBudget(m.Model):
     """A strict per-task budget. All fields explicit, non-negative, finite, and
     coercion-free. ``output_reserve`` is the mandatory declared hard output maximum;
-    zero would be an unbounded runtime claim and is rejected."""
+    zero would be an unbounded runtime claim and is rejected.
+
+    ``enforcement`` is explicit: ``hard`` (default) keeps the fail-closed reservation
+    contract; ``advisory`` is untrusted-reported accounting with no hard token or
+    cost cap.
+    """
     task_id: m.ID
     project_id: m.ID
     model_id: str = Field(min_length=1, max_length=256)
@@ -72,6 +78,7 @@ class TaskBudget(m.Model):
     currency: str = Field(min_length=1, max_length=32)
     output_reserve: int = Field(strict=True, ge=1, le=10**9)
     escalation_thresholds: tuple[float, ...] = (0.5, 0.8, 1.0)
+    enforcement: Literal["hard", "advisory"] = "hard"
 
     @field_validator("seconds_budget", mode="before")
     @classmethod
@@ -95,6 +102,8 @@ class TaskBudget(m.Model):
     def model_post_init(self, context, /):
         if self.currency not in CURRENCIES:
             raise ValueError("Currency must be an explicit governed unit")
+        if self.enforcement not in ("hard", "advisory"):
+            raise ValueError("Enforcement must be hard or advisory")
         seen = []
         for threshold in self.escalation_thresholds:
             if (type(threshold) not in (int, float) or isinstance(threshold, bool)

@@ -878,3 +878,10 @@ def test_disabled_policy_publishes_no_routes(world, tmp_path):
     assert service.task_budgets is not None and app.state.task_budgets is not None
     client = TestClient(app, raise_server_exceptions=False)
     assert client.get(f"/v1/projects/{world.project}/budgets/anything").status_code == 404
+
+
+def test_budget_enforcement_mode_is_explicit():
+    assert budget().enforcement == "hard"
+    assert budget(enforcement="advisory").enforcement == "advisory"
+    with pytest.raises(ValueError):
+        budget(enforcement="best_effort")
