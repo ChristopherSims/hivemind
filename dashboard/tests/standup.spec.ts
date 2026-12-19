@@ -225,16 +225,33 @@ test.describe("standup (isolated harness)", () => {
     await page.goto(HARNESS);
     await expect(page.getByTestId("standup-current")).toContainText("Every 15 min");
     api.payload.settings.revision = 9;
+    await page.getByRole("button", {name: "Every 30 min"}).click();
     await page.getByRole("button", {name: "Save schedule"}).click();
     await expect(page.getByTestId("standup-error")).toContainText("schedule changed in another tab");
     const put = api.requests.find(request => request.method === "PUT");
     expect((put?.body as {expected_revision: number}).expected_revision).toBe(1);
   });
 
-  test("start cycle now writes an explicit UTC anchor", async ({page}) => {
+  test("save is disabled while the schedule matches the payload and enables on a change", async ({page}) => {
+    await stub(page, {payload: fixture()});
+    await page.goto(HARNESS);
+    const save = page.getByRole("button", {name: "Save schedule"});
+    await expect(save).toBeDisabled();
+    await expect(page.getByTestId("standup-unsaved")).toHaveCount(0);
+    await page.getByRole("button", {name: "Every 30 min"}).click();
+    await expect(save).toBeEnabled();
+    await expect(page.getByTestId("standup-unsaved")).toHaveText("Unsaved schedule changes");
+  });
+
+  test("start cycle now confirms before writing an explicit UTC anchor", async ({page}) => {
     const api = await stub(page, {payload: fixture()});
     await page.goto(HARNESS);
     await page.getByRole("button", {name: "Start cycle now"}).click();
+    const dialog = page.getByRole("dialog", {name: "Start a new standup cycle now?"});
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText("moves the period boundary to now");
+    expect(api.requests.filter(request => request.method === "PUT")).toHaveLength(0);
+    await dialog.getByRole("button", {name: "Start cycle"}).click();
     await expect.poll(() => api.requests.filter(request => request.method === "PUT").length).toBe(1);
     const put = api.requests.find(request => request.method === "PUT");
     const body = put?.body as {anchor_at?: string; interval_minutes?: number; expected_revision?: number};

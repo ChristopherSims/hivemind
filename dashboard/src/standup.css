@@ -39,6 +39,7 @@
 .standup-interval input { width: 84px; font-size: var(--text-xs); }
 .standup-settings-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
 .standup-settings-actions .primary { padding: 6px 11px; font-size: var(--text-xs); }
+.standup-unsaved { align-self: center; font-size: 11px; color: var(--muted); }
 
 .standup-history { display: flex; flex-direction: column; gap: 8px; }
 .standup-history-head { display: flex; align-items: baseline; gap: 10px; }

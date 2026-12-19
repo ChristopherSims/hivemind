@@ -113,7 +113,10 @@ same agent credential, then send an image segment in `attachments`:
 ```
 
 Period boundaries are computed in UTC from `anchor_at` and `interval_minutes`.
-"Start cycle now" in the dashboard writes the current UTC time as `anchor_at`.
+In the dashboard, Save schedule is disabled while the controls match the stored
+settings and an unsaved marker appears when they differ. "Start cycle now" asks
+for confirmation, then writes the current UTC time as `anchor_at`; existing
+briefs stay in the history.
 The dashboard's Standup page is a read-only reader for the markdown files the
 agents wrote: the user never posts from the page. It lists a history of standup
 periods (newest first, the current one marked, each with its brief count), a

@@ -9,6 +9,7 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {ClipboardList, Download, RefreshCw} from "lucide-react";
 import {api, ApiError} from "./api";
+import {ConfirmDialog} from "./ConfirmDialog";
 import {SegmentList} from "./SegmentList";
 import {MarkdownBrief} from "./markdown-brief";
 import {
@@ -103,6 +104,10 @@ export function StandupView({project, role, refreshVersion = 0, permissionKey = 
     setIntervalValue(String(payload.settings.interval_minutes));
   }, [payload, settingsKey]);
 
+  const [confirmCycle, setConfirmCycle] = useState(false);
+  const dirty = Boolean(payload) && (enabled !== payload!.settings.enabled
+    || Number(intervalValue) !== payload!.settings.interval_minutes);
+
   const displayedPeriods = useMemo(() => payload ? periodsToDisplay(payload) : [], [payload]);
   const activePeriod = useMemo(() => {
     if (!payload) return null;
@@ -151,8 +156,7 @@ export function StandupView({project, role, refreshVersion = 0, permissionKey = 
   }
 
   function startCycleNow() {
-    const now = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
-    void saveSettings({anchor_at: now});
+    setConfirmCycle(true);
   }
 
   function choosePeriod(periodStart: string) {
@@ -251,8 +255,9 @@ export function StandupView({project, role, refreshVersion = 0, permissionKey = 
             onChange={event => setIntervalValue(event.target.value)}/>
         </label>
         <div className="standup-settings-actions">
-          <button type="button" className="primary" disabled={busy || readOnly}
+          <button type="button" className="primary" disabled={busy || readOnly || !dirty}
             onClick={() => void saveSettings()}>{busy ? "Saving…" : "Save schedule"}</button>
+          {dirty && <span className="standup-unsaved" role="status" data-testid="standup-unsaved">Unsaved schedule changes</span>}
           <button type="button" className="outline-button" disabled={busy || readOnly}
             onClick={startCycleNow}>Start cycle now</button>
         </div>
@@ -313,5 +318,12 @@ export function StandupView({project, role, refreshVersion = 0, permissionKey = 
           </>}
       </section>}
     </div>}
+    <ConfirmDialog open={confirmCycle} title="Start a new standup cycle now?"
+      body="This moves the period boundary to now. Existing briefs stay in the history."
+      confirmLabel="Start cycle" busy={busy}
+      onConfirm={() => { setConfirmCycle(false);
+        const now = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+        void saveSettings({anchor_at: now}); }}
+      onCancel={() => { if (!busy) setConfirmCycle(false); }}/>
   </section>;
 }
