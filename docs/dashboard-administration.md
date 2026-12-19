@@ -28,6 +28,21 @@ Administrators and project human operators can manage teams, policies and grants
 Only administrators get worker controls. Observers and agents do not get the
 Administration tab. The APIs enforce these rules independently of the UI.
 
+## Connect an agent
+
+The **Connect an agent** panel registers a new agent through the existing
+admin-only `POST /v1/agents` route, then prints the exact local CLI command to
+issue its credential:
+
+```bash
+hivemind issue-token --project <project-id> --agent <agent-id> --role agent --out agent-credential.json
+```
+
+There is no HTTP route that issues a new agent credential; credential creation
+stays CLI-only and the token is written to a private file. The panel never
+requests, displays or stores a token. A one-time HTTP credential issue for a new
+agent remains a server dependency.
+
 ## Deleting a workspace
 
 Administrators get a Danger zone / Delete workspace action backed by

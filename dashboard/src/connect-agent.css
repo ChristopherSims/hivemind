@@ -1,0 +1,25 @@
+.connect-agent { display: grid; gap: var(--space-3); padding: var(--space-4); margin: 16px 32px;
+  border: 1px solid var(--border); border-radius: var(--radius-panel); background: var(--surface); }
+.connect-agent .connect-head h2 { margin: 0; font-size: var(--text-xl); }
+.connect-agent .connect-head p { margin: var(--space-2) 0 0; font-size: var(--text-md); line-height: 1.7; }
+.connect-agent > p.muted { margin: 0; font-size: var(--text-sm); }
+.connect-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--space-3); align-items: end; margin: 0; }
+.connect-form .form-field { margin: 0; }
+.connect-form button { justify-self: start; }
+.connect-error { margin: 0; padding: var(--space-2) var(--space-3); border: 1px solid var(--danger-border);
+  border-radius: var(--radius-control); background: var(--danger-surface); color: var(--danger); }
+.connect-result { display: grid; gap: var(--space-2); padding: var(--space-4);
+  border: 1px solid var(--success-border); border-radius: var(--radius-control);
+  background: var(--success-surface); }
+.connect-result h3 { margin: 0; font-size: var(--text-lg); color: var(--success); }
+.connect-result p { margin: 0; line-height: 1.7; }
+.connect-result p.muted { font-size: var(--text-sm); }
+.connect-result pre { margin: 0; padding: var(--space-3); overflow-x: auto;
+  border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--bg);
+  color: var(--text); font-family: var(--font-mono, ui-monospace, monospace); font-size: var(--text-sm); }
+
+@media (max-width: 800px) {
+  .connect-agent { margin-left: 16px; margin-right: 16px; }
+  .connect-form button { min-height: 44px; justify-self: stretch; }
+}
