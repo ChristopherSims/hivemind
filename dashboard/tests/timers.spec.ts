@@ -534,7 +534,7 @@ test.describe("timers (isolated harness)", () => {
     await expect(page.getByTestId("timers")).toHaveAttribute("data-role", "agent");
     await expect(page.getByTestId("timer-form")).toHaveCount(0);
     await expect(page.getByTestId("timers-readonly"))
-      .toContainText("POST /v1/agents/<agent_id>/timers");
+      .toContainText("only admin and human operator roles can create or edit timers");
     await expect(page.getByTestId("timer-card")).toHaveCount(2);
     await expect(page.getByRole("button", {name: /^(Pause|Resume|Run now|Edit|Delete) /})).toHaveCount(0);
     expect(api.requests.some(request => request.method !== "GET")).toBe(false);
@@ -560,6 +560,22 @@ test.describe("timers (isolated harness)", () => {
     await expect(page.getByTestId("timers-error")).toContainText("boom");
     await expect(page.getByTestId("timer-card")).toHaveCount(0);
     await expect(page.getByTestId("timer-fires")).toHaveCount(0);
+  });
+
+  test("read-only timer copy names operators, not an API route", async ({page}) => {
+    await stub(page, {payload: fixture()});
+    await page.goto(`${HARNESS}?role=observer`);
+    await expect(page.getByTestId("timers-readonly")).not.toContainText("/v1/");
+    await expect(page.getByTestId("timers-readonly")).toContainText("Read-only view");
+  });
+
+  test("admin empty timer copy does not name API routes", async ({page}) => {
+    await stub(page, {payload: fixture({timers: [], fires: []})});
+    await page.goto(HARNESS);
+    const empty = page.getByTestId("timers-empty");
+    await expect(empty).toBeVisible();
+    await expect(empty).not.toContainText("/v1/");
+    await expect(empty).toContainText("Nothing fires until a target agent is connected and running");
   });
 
   test("fits phone and desktop widths with long titles and many agents", async ({page}) => {

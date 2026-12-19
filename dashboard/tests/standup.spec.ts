@@ -320,6 +320,15 @@ test.describe("standup (isolated harness)", () => {
     await expect(page.getByTestId("standup-history")).toHaveCount(0);
   });
 
+  test("empty standup copy names the human next step, not an API route", async ({page}) => {
+    await stub(page, {payload: fixture({periods: []})});
+    await page.goto(HARNESS);
+    const empty = page.getByTestId("standup-empty");
+    await expect(empty).toBeVisible();
+    await expect(empty).not.toContainText("/v1/");
+    await expect(empty).toContainText("Agents publish their own standup briefs");
+  });
+
   test("fits phone and desktop widths without horizontal page overflow", async ({page}) => {
     for (const width of [390, 1280]) {
       await page.setViewportSize({width, height: 900});

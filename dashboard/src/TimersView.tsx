@@ -485,7 +485,7 @@ export function TimersView({project, role, refreshVersion = 0, permissionKey = "
     {canManage
       ? renderForm()
       : <p className="timers-readonly" data-testid="timers-readonly">
-        {"Read-only view: operators create and edit timers. Agents create timers through POST /v1/agents/<agent_id>/timers."}
+        {"Read-only view: only admin and human operator roles can create or edit timers."}
       </p>}
 
     {loading && !payload && <p className="timers-note" role="status">Loading timers…</p>}
@@ -493,9 +493,8 @@ export function TimersView({project, role, refreshVersion = 0, permissionKey = "
     {payload && payload.timers.length === 0 && <div className="timers-empty" data-testid="timers-empty">
       <Timer className="empty-icon" aria-hidden="true"/>
       <p>No timers yet.</p>
-      {canManage
-        ? <small>Create a timer to check in on all agents or a selection, or let an agent create one through the API.</small>
-        : <small>{"Agents create timers through POST /v1/agents/<agent_id>/timers."}</small>}
+      <small>Nothing fires until a target agent is connected and running.
+        {canManage && " You can create a timer now; its tasks wait for that agent."}</small>
     </div>}
     {payload && payload.timers.length > 0 && <div className="timer-list" data-testid="timer-list">
       {payload.timers.map(timer => renderCard(timer))}

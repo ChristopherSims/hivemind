@@ -270,8 +270,8 @@ export function StandupView({project, role, refreshVersion = 0, permissionKey = 
     {payload && payload.periods.length === 0 && <div className="standup-empty" data-testid="standup-empty">
       <ClipboardList className="empty-icon" aria-hidden="true"/>
       <p>No standup briefs have been written yet.</p>
-      <small>Agents post their own markdown briefs through <code>/v1/agents/&lt;id&gt;/standups</code>;
-        each brief appears here by standup period and author.</small>
+      <small>Agents publish their own standup briefs on their schedule; each brief appears here
+        by standup period and author. Nothing to do here until an agent is connected.</small>
     </div>}
     {payload && payload.periods.length > 0 && <div className="standup-periods" data-testid="standup-periods">
       <section className="standup-history" data-testid="standup-history" aria-label="Standup history">
