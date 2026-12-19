@@ -100,18 +100,28 @@ test("disconnect one paired phone without changing the active code", async ({pag
     }}});
     return route.fulfill({json: {data: []}});
   });
+  await page.addInitScript(() => {
+    (window as unknown as {confirm: () => boolean}).confirm = () => {
+      throw new Error("window.confirm must not be called");
+    };
+  });
   await page.goto("http://127.0.0.1:8765/");
   await page.getByRole("button", {name:"Pair phone"}).click();
   const remove = page.getByRole("button", {name:"Disconnect Phone 012ABC"});
   await expect(remove).toBeEnabled();
   await page.screenshot({path: test.info().outputPath("phones.png")});
-  page.once("dialog", dialog => dialog.dismiss());
   await remove.click();
+  const confirm = page.getByRole("dialog", {name: /Disconnect Phone 012ABC/});
+  await expect(confirm).toBeVisible();
+  await expect(confirm.getByRole("button", {name: "Cancel"})).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(confirm).toHaveCount(0);
   expect(fail).toBe(true);
-  page.on("dialog", dialog => dialog.accept());
   await remove.click();
+  await confirm.getByRole("button", {name: "Disconnect phone", exact: true}).click();
   await expect(page.getByText(/Could not confirm disconnection/)).toBeVisible();
   await remove.click();
+  await confirm.getByRole("button", {name: "Disconnect phone", exact: true}).click();
   await expect(remove).toHaveCount(0);
   await expect(page.getByText("Phone 012ABC disconnected.")).toBeVisible();
   await expect(page.getByRole("button", {name:"Disconnect Phone 456DEF"})).toBeEnabled();
@@ -158,8 +168,9 @@ test("a pending pairing code can be cancelled when no phones are paired", async 
   await expect(page.getByText("01234567")).toBeVisible();
   const disconnectAll = page.getByRole("button", {name: "Disconnect all phones"});
   await expect(disconnectAll).toBeEnabled();
-  page.once("dialog", dialog => { void dialog.accept(); });
   await disconnectAll.click();
+  await page.getByRole("dialog", {name: "Disconnect all phones?"})
+    .getByRole("button", {name: "Disconnect all phones", exact: true}).click();
   await expect.poll(() => deletes).toBe(1);
   await expect(page.getByText("01234567")).toHaveCount(0);
   await expect(page.getByText("Disconnected phones: 0. Pending code cancelled.")).toBeVisible();

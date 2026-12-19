@@ -3,6 +3,7 @@ import {createPortal} from "react-dom";
 import {CheckCircle, Smartphone} from "lucide-react";
 import {QRCodeSVG} from "qrcode.react";
 import {api} from "./api";
+import {ConfirmDialog} from "./ConfirmDialog";
 
 function localHost(value: string) {
   if (/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(value)
@@ -46,6 +47,7 @@ export function PairPhone() {
   const [loadFailed, setLoadFailed] = useState(false);
   const [removing, setRemoving] = useState("");
   const [notice, setNotice] = useState("");
+  const [confirm, setConfirm] = useState<{kind: "one"; phone: Phone} | {kind: "all"} | null>(null);
   useEffect(() => {
     if (!code) return;
     const timer = window.setInterval(() => {
@@ -102,7 +104,6 @@ export function PairPhone() {
   }
 
   async function disconnect(phone: Phone) {
-    if (!window.confirm(`Disconnect ${phoneLabel(phone)}? It will need to pair again.`)) return;
     setRemoving(phone.id);
     setNotice("");
     try {
@@ -171,16 +172,27 @@ export function PairPhone() {
           : <ul>{phones.map(phone => <li key={phone.id}>
               <span>{phoneLabel(phone)}<small>Paired {new Date(phone.paired_at * 1000).toLocaleString()}</small></span>
               <button disabled={busy || !!removing} aria-label={`Disconnect ${phoneLabel(phone)}`}
-                onClick={() => void disconnect(phone)}>{removing === phone.id ? "Disconnecting..." : "Disconnect"}</button>
+                onClick={() => setConfirm({kind: "one", phone})}>{removing === phone.id ? "Disconnecting..." : "Disconnect"}</button>
             </li>)}</ul>}
       </section>
       {notice && <p role="status">{notice}</p>}
       <button disabled={busy} className="primary" onClick={() => void manage(false)}>
         {busy ? "Working..." : code ? "Replace code" : "Generate code"}</button>
-      <button disabled={busy || loading || !!removing || (!loadFailed && !phones.length && !code)} onClick={() => {
-        if (window.confirm("Disconnect all paired phones and cancel any pending code?")) void manage(true);
-      }}>Disconnect all phones</button>
+      <button disabled={busy || loading || !!removing || (!loadFailed && !phones.length && !code)}
+        onClick={() => setConfirm({kind: "all"})}>Disconnect all phones</button>
       <button onClick={() => dialog.current?.close()}>Close</button>
     </dialog>
+    <ConfirmDialog open={confirm !== null}
+      title={confirm?.kind === "one" ? `Disconnect ${phoneLabel(confirm.phone)}?` : "Disconnect all phones?"}
+      body={confirm?.kind === "one" ? "It will need to pair again to reconnect."
+        : "Every paired phone is signed out and any pending pairing code is cancelled."}
+      confirmLabel={confirm?.kind === "one" ? "Disconnect phone" : "Disconnect all phones"}
+      danger busy={busy || !!removing}
+      onConfirm={() => {
+        const next = confirm; setConfirm(null);
+        if (next?.kind === "one") void disconnect(next.phone);
+        else if (next?.kind === "all") void manage(true);
+      }}
+      onCancel={() => { if (!busy && !removing) setConfirm(null); }}/>
   </>;
 }
