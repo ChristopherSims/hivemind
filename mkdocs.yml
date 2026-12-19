@@ -127,6 +127,8 @@ nav:
       - "Dashboard administration": dashboard-administration.md
       - "Dashboard search and pagination": dashboard-search.md
       - "Chat images": chat-images.md
+      - "Task board, whiteboard and standup": taskboard-whiteboard-standup.md
+      - "Scheduled timers": timers.md
       - "Dashboard feature plan": dashboard-feature-plan.md
   - "Security and isolation":
       - "OS isolation policies": os-isolation.md
