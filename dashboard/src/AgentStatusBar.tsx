@@ -66,6 +66,19 @@ export function AgentStatusBar({snapshot, loading = false, error = "", onOpenStu
     };
   }, [open]);
 
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (open) {
+      wasOpen.current = true;
+      requestAnimationFrame(() => {
+        panel.current?.querySelector<HTMLButtonElement>(".agent-status-row")?.focus();
+      });
+    } else if (wasOpen.current) {
+      wasOpen.current = false;
+      requestAnimationFrame(() => trigger.current?.focus());
+    }
+  }, [open]);
+
   const agents = snapshot?.agents ?? [];
   const groups = statusBarGroups(agents);
   const attention = groups.find(group => group.id === "attention")?.agents.length ?? 0;
@@ -74,7 +87,7 @@ export function AgentStatusBar({snapshot, loading = false, error = "", onOpenStu
   return <div className={`agent-status-bar agent-status-bar--${placement}`}
     data-testid="agent-status-bar" data-placement={placement}>
     <button ref={trigger} type="button" className="agent-status-trigger"
-      aria-expanded={open} aria-controls="agent-status-panel" aria-label="Agent status"
+      aria-expanded={open} aria-controls="agent-status-panel"
       title="Live agents and their measured status" onClick={() => setOpen(current => !current)}>
       <Radio className="ui-icon" aria-hidden="true"/>
       {/* Dot only when a heartbeat measured at least one online agent; no dot

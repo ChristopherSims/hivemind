@@ -310,6 +310,33 @@ test("mobile shell hides desktop-only controls behind header More", async ({page
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
 });
 
+test("palette exposes combobox semantics and returns focus; status trigger names its reading", async ({page}) => {
+  const fixture = JSON.parse(readFileSync(resolve("../.hivemind-test/browser.json"), "utf8"));
+  await page.goto("/");
+  await page.getByLabel("Local human credential").fill(fixture.token);
+  await page.getByRole("button", {name: "Open workspace"}).click();
+  await expect(page.locator("header .connection")).toHaveText("Live");
+  const trigger = page.locator(".agent-status-trigger");
+  expect(await trigger.getAttribute("aria-label")).toBeNull();
+  expect((await trigger.innerText()).trim()).toMatch(/working|online|agent/);
+  const opener = page.getByRole("button", {name: "Open command palette"});
+  await opener.click();
+  const dialog = page.getByRole("dialog", {name: "Command palette"});
+  const combo = dialog.getByRole("combobox", {name: "Filter commands"});
+  await expect(combo).toHaveAttribute("aria-controls", "palette-listbox");
+  await expect(combo).toHaveAttribute("aria-expanded", "true");
+  await expect(dialog.locator("#palette-listbox")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(opener).toBeFocused();
+  await trigger.click();
+  const panel = page.getByTestId("agent-status-panel");
+  await expect(panel).toBeVisible();
+  await expect(panel.locator(".agent-status-row").first()).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+});
+
 test("reviewed look changes are recorded in the docs and changelog", () => {
   const studio = readFileSync(resolve("../docs/dashboard-live-studio.md"), "utf8");
   expect(studio).toContain("full-width hatch");

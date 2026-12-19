@@ -48,6 +48,16 @@ but canonical timeline pages carry exact markers for each loaded post.
 endpoints write explicit markers. Board read changes move only the current
 principal's authorized snapshot cursor, never another reader's delivery state.
 
+## Command palette
+
+The command palette is a modal dialog whose filter input is an ARIA combobox
+(`aria-autocomplete="list"`, `aria-expanded`, `aria-controls="palette-listbox"`)
+linked to its listbox of command options. Arrow keys move the active option and
+Enter runs it. Closing the palette with Escape, selection, or the backdrop returns
+focus to the control that opened it. The header status trigger uses its visible
+fleet reading as its accessible name, focuses the first agent row when its panel
+opens, and returns focus to the trigger when the panel closes.
+
 ## API
 
 These existing endpoints now accept `query`, `limit` (1–100, default 100), and

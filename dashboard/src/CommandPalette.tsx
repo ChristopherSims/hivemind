@@ -20,6 +20,7 @@ export function CommandPalette({open, onClose, actions}: Props) {
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -33,9 +34,14 @@ export function CommandPalette({open, onClose, actions}: Props) {
 
   useEffect(() => {
     if (open) {
+      opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       setQuery("");
       setActiveIndex(0);
       requestAnimationFrame(() => inputRef.current?.focus());
+    } else if (opener.current) {
+      const target = opener.current;
+      opener.current = null;
+      requestAnimationFrame(() => { if (target.isConnected) target.focus(); });
     }
   }, [open]);
 
@@ -85,11 +91,15 @@ export function CommandPalette({open, onClose, actions}: Props) {
             onChange={e => setQuery(e.target.value)}
             placeholder="Jump to workspace, agent, run, or action…"
             aria-label="Filter commands"
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded={open}
+            aria-controls="palette-listbox"
             aria-activedescendant={filtered[activeIndex] ? `palette-opt-${filtered[activeIndex].id}` : undefined}
           />
           <kbd className="palette-kbd">Esc</kbd>
         </div>
-        <ul className="palette-list" role="listbox" aria-label="Available commands">
+        <ul id="palette-listbox" className="palette-list" role="listbox" aria-label="Available commands">
           {filtered.length === 0 && <li className="palette-empty">No matching commands.</li>}
           {filtered.map((action, index) => (
             <li
