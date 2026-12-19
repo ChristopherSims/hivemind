@@ -27,7 +27,20 @@ Open Administration > Decisions or click the pixel fairy in Workfloor. Select th
 
 Provision [Laya](https://huggingface.co/convaiinnovations/laya) separately. Use a trusted, loopback-only inference service with local weights and a pinned revision. Do not expose a default all-interface listener. Configure its port and real revision in the trusted JSON. Only the administrator provisioning the service can attest to its actual checkpoint. The HTTP adapter cannot verify that checkpoint remotely. The service must accept local requests without an authorization header.
 
+From a pinned Laya checkout (for example commit `ed6524f5ce8961e6b8dbd25004fa9b8ac8e80ec5`), install `laya[serve]` into a separate environment and start a loopback-only server pointed at the local weights:
+
+```powershell
+$env:LAYA_HOST="127.0.0.1"; $env:LAYA_PORT="8137"; $env:LAYA_VEGA_DEFAULT="0"; $env:LAYA_PRELOAD="1"; $env:LAYA_MODELS="english"
+$env:HF_HUB_OFFLINE="1"
+$env:LAYA_EXTRA_MODELS='{"english":"C:/path/to/laya","multilingual":"C:/path/to/laya/multilingual","typed-decisions":"C:/path/to/laya/typed-decisions"}'
+laya-serve
+```
+
+`LAYA_EXTRA_MODELS` re-points the bundled checkpoint names at the pinned local checkout, so startup and inference need no Hub download; keep `HF_HUB_OFFLINE=1` to prove it. `LAYA_MODELS=english` preloads only the English encoder. The server's default `LAYA_HOST` is `0.0.0.0`, so set the loopback address explicitly. Leave `LAYA_API_KEY` unset on the listener this adapter uses, because the adapter sends no `Authorization` header.
+
 Hivemind posts a bounded choice question to `127.0.0.1:<port>/v1/systemone` without proxy discovery or redirects. The expected answer is `answers.selection.choice` plus optional numeric `confidence`. Do not configure an untrusted listener. A local process listening on that port can read submitted text. The synthetic test sends only an apple color question. Embedded TAMEV requires no listener.
+
+A real Laya `/v1/systemone` answer also carries `probabilities`, `answer_confidence`, `x_jev_confidence` and a `routing` block. `confidence` is Laya's own normalized confidence, `answer_confidence` is the top probability and `x_jev_confidence` is the Jev-compatible confidence formula. The adapter reads only `choice` and `confidence`, discards the routing metadata, and leaves scores and winning margin unset because option probabilities are not returned in a `scores` map.
 
 ## Modes and safeguards
 
@@ -99,4 +112,4 @@ Administrators are global in this single-owner design, so an administrator can r
 
 ## Reproducibility
 
-Run `scripts/benchmark_decisions.py` with the checkout path to measure cold and warm inference, eight synthetic labels and order reversal. These smoke examples cannot calibrate production routing. Set `HIVEMIND_TEST_TAMEV` to that directory when running `tests/test_decisions.py` for the real-model integration check. Normal tests use offline fixtures. Keep model files out of backups of the canonical store and reprovision them independently after restore.
+Run `scripts/benchmark_decisions.py` with the TAMEV checkout path, or with `--laya-port <port> --laya-revision <commit>` against a loopback `laya-serve` built from a pinned Laya checkout, to measure cold and warm inference, eight synthetic labels and order reversal. A measured CPU smoke run of the cloned English checkpoint at commit `ed6524f5ce8961e6b8dbd25004fa9b8ac8e80ec5` through `laya-serve` answered 8 of 8 routing tasks against 2 of 8 for the fixed-order baseline, with 0 of 8 reaching the default 0.85 confidence, one abstention after option-order reversal, and a warm median of about 590 ms on CPU torch. That is one synthetic smoke sample, not pilot evidence. These smoke examples cannot calibrate production routing. Set `HIVEMIND_TEST_TAMEV` to that directory when running `tests/test_decisions.py` for the real-model integration check. Normal tests use offline fixtures. Keep model files out of backups of the canonical store and reprovision them independently after restore.

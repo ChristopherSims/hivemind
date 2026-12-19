@@ -241,7 +241,9 @@ def test_laya_protocol_and_offline_defaults(monkeypatch):
             return self
 
         def read(self, limit):
-            return b'{"answers":{"selection":{"choice":"a","confidence":0.95}}}'
+            return (b'{"model":"laya-rl-agent","answers":{"selection":{"type":"choice","choice":"a",'
+                    b'"probabilities":{"a":0.97,"b":0.03},"confidence":0.95,"answer_confidence":0.97,'
+                    b'"x_jev_confidence":0.95}},"routing":{"model":"english"}}')
 
         def close(self):
             pass
@@ -251,8 +253,10 @@ def test_laya_protocol_and_offline_defaults(monkeypatch):
     assert Engine(DecisionPolicy()).decide(profile, "sample", "choose", {"a": "test"})["reason"] == "disabled"
     assert not captured
     engine = Engine(DecisionPolicy(enabled=True, allow_model_calls=True))
-    assert engine.decide(profile, "sample", "choose", {"a": "test"})["choice"] == "a"
+    result = engine.decide(profile, "sample", "choose", {"a": "test"})
+    assert result["choice"] == "a" and result["confidence"] == 0.95 and "scores" not in result
     assert captured[0]["questions"]["selection"]["criteria"]["a"] == "test"
+    assert captured[0]["questions"]["selection"]["criteria"]["abstain"] == "Insufficient evidence"
 
 
 def test_turning_off_in_flight_discards_result(pilot):

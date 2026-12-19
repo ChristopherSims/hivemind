@@ -20,6 +20,9 @@ describes the request/response contract, not this release.
   decision event feed pages in ascending order; operation catalog entries describe the
   keyless preview routes honestly; CLI refusal exits and history paging help are explicit;
   the SDK pages decision history; offline, harness, SDK, CLI and MCP tests cover these paths.
+- `scripts/benchmark_decisions.py` benchmarks a loopback `laya-serve` from a pinned Laya
+  checkout with `--laya-port` and `--laya-revision`. The decision guide documents offline
+  Laya provisioning and the real `/v1/systemone` response fields.
 
 ### Changed
 
