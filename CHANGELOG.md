@@ -9,6 +9,36 @@ describes the request/response contract, not this release.
 
 ### Changed
 
+- **UX honesty and single empty state.** Workfloor comms rows and demo stations carry a `DEMO`
+  tag read from the `demo` flag, and an all-demo floor shows one demo banner; Standup and Timers
+  copy no longer names API routes; goal cards resolve agent names and hide raw ids and revisions;
+  the task board shows one shared zero-card panel with `Add your first task`; view failures render
+  once inside their pane instead of a duplicate shell alert (UX-02, UX-04, UX-05, UX-06).
+- **Shared confirmations and preserved drafts.** A shared `ConfirmDialog` replaces browser
+  confirms for timer delete, phone disconnect, whiteboard note and task deletes; task detail
+  drafts survive card switches and refreshes; Standup marks unsaved schedule changes, disables
+  Save until edited, and confirms Start cycle (UX-07, UX-08, UX-14).
+- **Connect an agent and memory review.** Administration gains a `Connect an agent` panel for
+  admins that registers agents through `POST /v1/agents` and prints the CLI
+  `hivemind issue-token` command without storing a token; memory review shows per-card reasons
+  and converts local date pickers to UTC (UX-01, UX-09).
+- **Navigation and mobile chrome.** Workspace tabs are grouped into Work, Agents and System with
+  a narrow-width More views menu that keeps every view reachable in two clicks; the main board
+  eyebrow matches its tab label; desktop-only header controls move behind the mobile More menu;
+  the command palette exposes combobox semantics with Escape focus return and the status trigger
+  focuses its panel; the dock CLEAR action confirms, its hint follows the pointer type, and the
+  standalone page no longer links to itself (UX-03, UX-10, UX-11, UX-18).
+- **Whiteboard, timers and goals.** Whiteboard gains fit mode, zoom controls, a keyboard hint and
+  visible save state; Timers lists existing timers above the form with a neutral title
+  placeholder and shows the absolute local next fire beside the relative label; Goals and
+  Handoffs share one Refresh and show a live updated time (UX-12, UX-13, UX-19).
+- **Focus rings and touch targets.** Controls with `outline: none` gain explicit focus rings and
+  the shell tab strip, header actions and Workfloor dock meet 44 px touch targets at 390 px
+  (UX-15).
+- **Android connect and Agents.** The connect form column is centred and capped with
+  `Connect to server`, `Uses HTTPS on port 8443` and an eight-digit code hint; agent cards
+  collapse zero counters into one muted footer, hide unknown capture notes, label the zone, show
+  a visible Message button, and the header summarises stale heartbeats (UX-16, UX-17).
 - **Dashboard look cleanup.** Shared type scale tokens (`--text-2xs` to `--text-3xl`) in the theme,
   shared `.surface-head`, `.chip` and `.count-pill` primitives, literal font sizes swept onto
   tokens, one page-title scale, and unique tab icons (UI-01, UI-02, UI-04, UI-11). ASCII labels

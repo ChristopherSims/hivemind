@@ -33,7 +33,9 @@ column buttons on each card, or moved through the column select in the detail
 panel. Edits and moves are revision-fenced and stale revisions answer
 412 `revision_conflict`. Assignees must belong to the same project. Observer
 principals are read-only: they can view the board but all writes answer 403
-`forbidden`; agents and operators with project access may write.
+`forbidden`; agents and operators with project access may write. When the board
+has no cards it renders one shared empty panel with an `Add your first task`
+primary action instead of an empty caption under every column.
 
 ## Whiteboard
 
