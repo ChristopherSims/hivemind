@@ -292,6 +292,24 @@ test("the main board eyebrow matches the tab label", async ({page}) => {
   await expect(page.getByRole("heading", {name: "A shared view of the work."})).toBeVisible();
 });
 
+test("mobile shell hides desktop-only controls behind header More", async ({page}) => {
+  await page.setViewportSize({width: 390, height: 844});
+  const fixture = JSON.parse(readFileSync(resolve("../.hivemind-test/browser.json"), "utf8"));
+  await page.goto("/");
+  await page.getByLabel("Local human credential").fill(fixture.token);
+  await page.getByRole("button", {name: "Open workspace"}).click();
+  await expect(page.locator("header .connection")).toHaveText("Live");
+  await expect(page.getByRole("button", {name: "Pair phone"})).toHaveCount(0);
+  await expect(page.locator("header")).not.toContainText("\u2318K");
+  await expect(page.getByRole("button", {name: /^Switch to (light|dark) theme$/})).toHaveCount(0);
+  await page.getByRole("button", {name: "More header actions"}).click();
+  await expect(page.getByRole("button", {name: /^Switch to (light|dark) theme$/})).toBeVisible();
+  await expect(page.getByRole("button", {name: /app viewer tab/})).toBeVisible();
+  const headerBox = await page.locator("header").boundingBox();
+  expect(headerBox!.height).toBeLessThanOrEqual(150);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
+});
+
 test("reviewed look changes are recorded in the docs and changelog", () => {
   const studio = readFileSync(resolve("../docs/dashboard-live-studio.md"), "utf8");
   expect(studio).toContain("full-width hatch");

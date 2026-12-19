@@ -180,6 +180,7 @@ function App() {
   const [viewReady, setViewReady] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [navMoreOpen, setNavMoreOpen] = useState(false);
+  const [headerMore, setHeaderMore] = useState(false);
   const [activeRun, setActiveRun] = useState<string | null>(null);
   const [studioFocus, setStudioFocus] = useState<string | null>(null);
   // A task handed to Tasks & runs from the goal board; cleared once consumed so a
@@ -944,23 +945,28 @@ function App() {
         onClick={() => { window.location.assign(`/workfloor/${encodeURIComponent(project)}`); }}>
         <WorkfloorPixelIcon/><span>Workfloor</span>
       </button>}
-      <button type="button" className="header-icon-btn"
-        aria-label={viewerEnabled ? "Hide app viewer tab" : "Enable app viewer tab"}
-        aria-pressed={viewerEnabled}
-        title={viewerEnabled ? "Hide App Viewer tab" : "Add App Viewer tab for live app preview"}
-        onClick={() => (viewerEnabled ? disableViewerTab() : enableViewerTab(true))}>
-        <Monitor className="ui-icon" aria-hidden="true"/><span>{viewerEnabled ? "Viewer on" : "+ Viewer"}</span>
-      </button>
-      {role === "admin" && location.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname) && <PairPhone/>}
+      <div className="header-more-group" data-open={headerMore ? "true" : "false"}>
+        <button type="button" className="header-icon-btn"
+          aria-label={viewerEnabled ? "Hide app viewer tab" : "Enable app viewer tab"}
+          aria-pressed={viewerEnabled}
+          title={viewerEnabled ? "Hide App Viewer tab" : "Add App Viewer tab for live app preview"}
+          onClick={() => (viewerEnabled ? disableViewerTab() : enableViewerTab(true))}>
+          <Monitor className="ui-icon" aria-hidden="true"/><span>{viewerEnabled ? "Viewer on" : "+ Viewer"}</span>
+        </button>
+        <button type="button" className="header-icon-btn"
+          aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+          title={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+          onClick={() => setTheme(t => (t === "dark" ? "light" : "dark"))}>
+          {theme === "dark" ? <Sun className="ui-icon" aria-hidden="true"/> : <Moon className="ui-icon" aria-hidden="true"/>}
+        </button>
+      </div>
+      {mobile && <button type="button" className="header-icon-btn" aria-label="More header actions"
+        aria-expanded={headerMore} onClick={() => setHeaderMore(open => !open)}>
+        <MoreHorizontal className="ui-icon" aria-hidden="true"/><span>More</span></button>}
+      {!mobile && role === "admin" && location.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname) && <PairPhone/>}
       <button type="button" className="header-icon-btn" aria-label="Open command palette"
         title="Command palette (Ctrl/Cmd+K)" onClick={() => setPaletteOpen(true)}>
-        <Command className="ui-icon" aria-hidden="true"/><span>Ctrl K</span>
-      </button>
-      <button type="button" className="header-icon-btn"
-        aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
-        title={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
-        onClick={() => setTheme(t => (t === "dark" ? "light" : "dark"))}>
-        {theme === "dark" ? <Sun className="ui-icon" aria-hidden="true"/> : <Moon className="ui-icon" aria-hidden="true"/>}
+        <Command className="ui-icon" aria-hidden="true"/>{!mobile && <span>Ctrl K</span>}
       </button>
       <button aria-label="Sign out" onClick={async () => {
         try {

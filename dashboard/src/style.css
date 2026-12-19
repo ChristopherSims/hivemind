@@ -508,3 +508,9 @@ aside { padding: 24px 16px; border-right: 1px solid var(--hairline); overflow: a
 @media (max-width: 800px) {
   .nav-more-panel .nav-group-label { flex-basis: 100%; }
 }
+
+.shell > header .header-more-group { display: contents; }
+@media (max-width: 800px) {
+  .shell > header .header-more-group { display: none; }
+  .shell > header .header-more-group[data-open="true"] { display: flex; flex-wrap: wrap; gap: 8px; flex: 1 1 100%; order: 3; }
+}
