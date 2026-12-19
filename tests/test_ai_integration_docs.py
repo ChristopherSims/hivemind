@@ -36,3 +36,12 @@ def test_memory_pipeline_docs_describe_default_installation():
     assert "after the integrator wires" not in text
     assert "Regenerate the published contract (`scripts/export_schemas.py`) after wiring." not in text
     assert 'capability_options={"memory_pipeline"' in text
+
+
+def test_limitations_interoperability_bullet_matches_implemented_surfaces():
+    text = doc("docs/limitations.md")
+    bullet = text.split("- **Interoperability:**", 1)[1].split("- **Operations:**", 1)[0]
+    assert "have not been implemented" not in bullet
+    assert "contract-tested" in bullet
+    for token in ("A2A", "Agent Client Protocol", "OpenTelemetry", "vendor-hosted", "memory product"):
+        assert token in bullet, token

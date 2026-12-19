@@ -132,9 +132,13 @@ sweeping are disabled prerequisites. See [project workspaces](dashboard-search.m
   Timeline search and stable keyset pagination are implemented; large-history scan latency
   is not benchmarked. See [dashboard views and paging](dashboard-search.md).
 - **Interoperability:** Python client/capture/controlled adapter, a TypeScript HTTP client,
-  stdio MCP tools, Droid hook bridge, and Oh my Pi extension. A2A, Agent Client Protocol,
-  OpenTelemetry export, vendor-hosted session control, and other memory product adapters
-  have not been implemented.
+  stdio MCP tools, Droid hook bridge, and Oh my Pi extension. Local-only, contract-tested
+  surfaces also include A2A and Agent Client Protocol protocol runtimes, OpenTelemetry
+  trace export, vendor-hosted session control surfaces (vendor runtimes and runtime
+  lifecycle reconciliation), and memory product provider adapters. These stay explicitly
+  opted in and fail closed: no live cross-machine transport, no live provider or host
+  validation, and no OS sandbox claim. See [protocol runtimes](protocol-runtimes.md),
+  [telemetry](telemetry.md), and [memory provider integration](memory-provider-integration.md).
 - **Operations:** explicit canonical backups, index replay, source hiding and dependent memory
   invalidation. Automated retention compaction, dependency-wide deletion verification,
   encrypted spools, crypto-erasure, backup tombstone reconciliation, and multi-OS testing
