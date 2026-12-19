@@ -1,6 +1,7 @@
 import React, {useEffect, useState} from "react";
 import {api} from "./api";
 import {SimpleLineDiff} from "./RichText";
+import {localInputToUtc, utcToLocalInput, memoryEmptyCopy} from "./memory-review-model";
 
 type Evidence = {kind: string; id: string; revision?: number};
 type Memory = {
@@ -22,7 +23,8 @@ export function MemoryReview({project, refreshVersion = 0}: {project: string; re
   const [evidence, setEvidence] = useState<BoardItem[]>([]);
   const [boards, setBoards] = useState<{id: string; title: string}[]>([]);
   const [evidenceBoard, setEvidenceBoard] = useState("");
-  const [reason, setReason] = useState("");
+  const [reasons, setReasons] = useState<Record<string, string>>({});
+  const reasonFor = (key: string) => reasons[key] ?? "";
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [history, setHistory] = useState<Memory[] | null>(null);
@@ -78,8 +80,8 @@ export function MemoryReview({project, refreshVersion = 0}: {project: string; re
     return () => { disposed = true; window.clearInterval(timer); };
   }, [project, historyId, evidenceBoard, refreshVersion]);
 
-  async function change(path: string, body: unknown, requiresReason = true) {
-    if (requiresReason && !reason.trim()) { setError("Enter a review reason before deciding."); return; }
+  async function change(path: string, body: unknown, requiresReason = false, key = "") {
+    if (requiresReason && !reasonFor(key).trim()) { setError("Enter a review reason before deciding."); return; }
     setBusy(true);
     try {
       await api(path, "POST", body);
@@ -111,10 +113,9 @@ export function MemoryReview({project, refreshVersion = 0}: {project: string; re
       <label>Memory status <select aria-label="Memory status" value={filter} onChange={e => setFilter(e.target.value)}>
         {["all", "proposed", "verified", "disputed", "expired", "not_yet_valid", "rejected", "superseded"].map(value =>
           <option key={value} value={value}>{value.replaceAll("_", " ")}</option>)}</select></label>
-      <label>Review reason <input aria-label="Review reason" value={reason} onChange={e => setReason(e.target.value)}/></label>
       <button disabled={busy} onClick={() => void refresh().catch(e => setError(String(e)))}>Refresh memories</button>
     </div>
-    {visible.length === 0 && <p>No authorized memories match this status.</p>}
+    {visible.length === 0 && <p>{memoryEmptyCopy(filter, queue.memories.length)}</p>}
     <div className="memory-list">{visible.map(memory => <article className="memory-card" key={memory.id}
       data-testid="memory-card" data-memory-id={memory.id}>
       <div className="message-heading"><h2>{memory.title}</h2><span className="visibility">{memory.effective_status.replaceAll("_", " ")}</span></div>
@@ -123,18 +124,31 @@ export function MemoryReview({project, refreshVersion = 0}: {project: string; re
       <p className="muted">Valid from: {memory.validity?.valid_from ?? "now"} · valid until: {memory.validity?.valid_until ?? "unbounded"}
         {" · "}expires: {memory.expires_at ?? "never"}</p>
       {evidenceList(memory.evidence_refs)}
+      {["proposed", "verified"].includes(memory.effective_status) && <>
+        <label className="memory-reason">Review reason for {memory.title}
+          <input aria-label={`Review reason for ${memory.title}`} value={reasonFor(memory.id)}
+            onChange={e => setReasons(current => ({...current, [memory.id]: e.target.value}))}/></label>
+        {!reasonFor(memory.id).trim() && <small id={`memory-reason-hint-${memory.id}`} className="muted">
+          Enter a reason to enable Verify and Reject.</small>}
+      </>}
       <div className="memory-actions">
         {["proposed", "verified"].includes(memory.effective_status) && <>
-          <button disabled={busy || !reason.trim()} onClick={() => void change(`memories/${memory.id}:review`,
-            {expected_revision: memory.revision, decision: "verify", reason})}>Verify memory</button>
-          <button disabled={busy || !reason.trim()} onClick={() => void change(`memories/${memory.id}:review`,
-            {expected_revision: memory.revision, decision: "reject", reason})}>Reject memory</button>
+          <button disabled={busy || !reasonFor(memory.id).trim()}
+            aria-describedby={!reasonFor(memory.id).trim() ? `memory-reason-hint-${memory.id}` : undefined}
+            onClick={() => void change(`memories/${memory.id}:review`,
+              {expected_revision: memory.revision, decision: "verify", reason: reasonFor(memory.id)}, true, memory.id)}>Verify memory</button>
+          <button disabled={busy || !reasonFor(memory.id).trim()}
+            aria-describedby={!reasonFor(memory.id).trim() ? `memory-reason-hint-${memory.id}` : undefined}
+            onClick={() => void change(`memories/${memory.id}:review`,
+              {expected_revision: memory.revision, decision: "reject", reason: reasonFor(memory.id)}, true, memory.id)}>Reject memory</button>
         </>}
         {["proposed", "verified", "expired", "not_yet_valid"].includes(memory.effective_status) &&
           <button disabled={busy} onClick={() => {
             setEditing(memory); setTitle(memory.title); setText(memory.content.text ?? "");
-            setExpires(memory.expires_at ?? ""); setValidFrom(memory.validity?.valid_from ?? "");
-            setValidUntil(memory.validity?.valid_until ?? ""); setSource(""); setHistory(null);
+            setExpires(utcToLocalInput(memory.expires_at));
+            setValidFrom(utcToLocalInput(memory.validity?.valid_from));
+            setValidUntil(utcToLocalInput(memory.validity?.valid_until));
+            setSource(""); setHistory(null);
           }}>Propose new version</button>}
         <button disabled={busy} onClick={async () => {
           try { setHistory(await api<Memory[]>(`memories/${memory.id}/versions`)); setHistoryId(memory.id); }
@@ -166,17 +180,18 @@ export function MemoryReview({project, refreshVersion = 0}: {project: string; re
       void change(`memories/${editing.id}/versions`, {
         expected_revision: editing.revision, title, content: {media_type: "text/plain", text},
         evidence_refs: [{kind: "board_post", id: post.id, revision: post.revision}],
-        validity: {...editing.validity, valid_from: validFrom || null, valid_until: validUntil || null},
-        expires_at: expires || null,
+        validity: {...editing.validity, valid_from: localInputToUtc(validFrom), valid_until: localInputToUtc(validUntil)},
+        expires_at: localInputToUtc(expires),
       }, false);
     }}>
       <h2>Propose a new version</h2><p>Current content stays active until a human approves this proposal.</p>
       <label>Version title <input aria-label="Version title" required value={title} onChange={e => setTitle(e.target.value)}/></label>
       <label>Version content <textarea aria-label="Version content" required value={text} onChange={e => setText(e.target.value)}/></label>
       <label>Version evidence <select aria-label="Version evidence" required value={source} onChange={e => setSource(e.target.value)}>{sourceOptions()}</select></label>
-      <label>Valid from (UTC RFC3339) <input aria-label="Valid from" placeholder="2026-10-09T00:00:00Z" value={validFrom} onChange={e => setValidFrom(e.target.value)}/></label>
-      <label>Valid until (UTC RFC3339) <input aria-label="Valid until" value={validUntil} onChange={e => setValidUntil(e.target.value)}/></label>
-      <label>Expires at (UTC RFC3339) <input aria-label="Expires at" value={expires} onChange={e => setExpires(e.target.value)}/></label>
+      <label>Valid from <input type="datetime-local" aria-label="Valid from" value={validFrom} onChange={e => setValidFrom(e.target.value)}/></label>
+      <label>Valid until <input type="datetime-local" aria-label="Valid until" value={validUntil} onChange={e => setValidUntil(e.target.value)}/></label>
+      <label>Expires at <input type="datetime-local" aria-label="Expires at" value={expires} onChange={e => setExpires(e.target.value)}/></label>
+      {validFrom && <small data-testid="valid-from-utc">Stored as {localInputToUtc(validFrom) ?? "invalid date"}</small>}
       <button className="primary" disabled={busy}>Submit version proposal</button>
       <button type="button" onClick={() => setEditing(null)}>Cancel version proposal</button>
     </form>}
@@ -189,11 +204,22 @@ export function MemoryReview({project, refreshVersion = 0}: {project: string; re
           <h3>{proposal.title} · {proposal.status}{proposal.status === "proposed" && stale ? " · stale" : ""}</h3>
           <div className="body">{proposal.content.text}</div>{evidenceList(proposal.evidence_refs)}
           {proposal.review_reason && <p>Review: {proposal.review_reason}</p>}
+          {proposal.status === "proposed" && <>
+            <label className="memory-reason">Review reason for proposal {proposal.title}
+              <input aria-label={`Review reason for proposal ${proposal.title}`} value={reasonFor(proposal.id)}
+                onChange={e => setReasons(current => ({...current, [proposal.id]: e.target.value}))}/></label>
+            {!reasonFor(proposal.id).trim() && <small id={`memory-reason-hint-${proposal.id}`} className="muted">
+              Enter a reason to enable Approve and Reject.</small>}
+          </>}
           {proposal.status === "proposed" && <div className="memory-actions">
-            <button disabled={busy || stale || !reason.trim()} onClick={() => void change(`memory-proposals/${proposal.id}:review`,
-              {expected_revision: proposal.revision, decision: "approve", reason})}>Approve version</button>
-            <button disabled={busy || !reason.trim()} onClick={() => void change(`memory-proposals/${proposal.id}:review`,
-              {expected_revision: proposal.revision, decision: "reject", reason})}>Reject version</button>
+            <button disabled={busy || stale || !reasonFor(proposal.id).trim()}
+              aria-describedby={!reasonFor(proposal.id).trim() ? `memory-reason-hint-${proposal.id}` : undefined}
+              onClick={() => void change(`memory-proposals/${proposal.id}:review`,
+                {expected_revision: proposal.revision, decision: "approve", reason: reasonFor(proposal.id)}, true, proposal.id)}>Approve version</button>
+            <button disabled={busy || !reasonFor(proposal.id).trim()}
+              aria-describedby={!reasonFor(proposal.id).trim() ? `memory-reason-hint-${proposal.id}` : undefined}
+              onClick={() => void change(`memory-proposals/${proposal.id}:review`,
+                {expected_revision: proposal.revision, decision: "reject", reason: reasonFor(proposal.id)}, true, proposal.id)}>Reject version</button>
           </div>}
         </article>;
       })}
@@ -224,11 +250,20 @@ export function MemoryReview({project, refreshVersion = 0}: {project: string; re
         const b = queue.memories.find(memory => memory.id === dispute.right_memory_id);
         return <article key={dispute.id} data-testid="memory-dispute"><h3>{a?.title} ↔ {b?.title} · {dispute.status}</h3>
           <p className="body">{dispute.reason}</p>{dispute.review_reason && <p>Review: {dispute.review_reason} · {dispute.resolution}</p>}
+          {a && b && ["reported", "confirmed"].includes(dispute.status) && <>
+            <label className="memory-reason">Review reason for this contradiction
+              <input aria-label="Review reason for this contradiction" value={reasonFor(dispute.id)}
+                onChange={e => setReasons(current => ({...current, [dispute.id]: e.target.value}))}/></label>
+            {!reasonFor(dispute.id).trim() && <small id={`memory-reason-hint-${dispute.id}`} className="muted">
+              Enter a reason to enable contradiction decisions.</small>}
+          </>}
           {a && b && ["reported", "confirmed"].includes(dispute.status) && <div className="memory-actions">
             {(dispute.status === "reported" ? ["confirm", "dismiss", "prefer_left", "prefer_right"] : ["dismiss", "prefer_left", "prefer_right"]).map(decision =>
-              <button key={decision} disabled={busy || !reason.trim() || Boolean(dispute.evidence_unavailable && decision !== "dismiss")} onClick={() => void change(`memory-disputes/${dispute.id}:review`,
+              <button key={decision} disabled={busy || !reasonFor(dispute.id).trim() || Boolean(dispute.evidence_unavailable && decision !== "dismiss")}
+                aria-describedby={!reasonFor(dispute.id).trim() ? `memory-reason-hint-${dispute.id}` : undefined}
+                onClick={() => void change(`memory-disputes/${dispute.id}:review`,
                 {expected_revision: dispute.revision, left_expected_revision: a.revision,
-                  right_expected_revision: b.revision, decision, reason})}>
+                  right_expected_revision: b.revision, decision, reason: reasonFor(dispute.id)}, true, dispute.id)}>
                 {({confirm: "Confirm contradiction", dismiss: "Dismiss contradiction",
                   prefer_left: "Keep left memory", prefer_right: "Keep right memory"} as Record<string,string>)[decision]}
               </button>)}

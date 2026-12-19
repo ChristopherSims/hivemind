@@ -73,7 +73,9 @@ and contradiction report/review controls. It refreshes every five seconds and cl
 content on authorization/read failures. Review reasons are required and stale versions
 cannot be approved. The review queue is bounded to 1,000 recent resources per kind.
 The version form selects sources from the first authorized board's recent page;
-the API supports other authorized evidence kinds.
+the API supports other authorized evidence kinds. Its date pickers take local
+date and time input and convert the chosen values to UTC (`Z`-suffixed instants)
+for storage, showing the canonical UTC value beside the picker.
 
 Python and TypeScript clients expose version, proposal, dispute, and review operations.
 Agent MCP tools expose `hivemind_propose_memory_version`,
