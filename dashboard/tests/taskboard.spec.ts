@@ -239,6 +239,23 @@ test.describe("taskboard (isolated harness)", () => {
     expect(remove?.path).toBe("taskboard-tasks/t1");
   });
 
+  test("an unsaved edit survives switching cards and a revision-only refresh", async ({page}) => {
+    const state = {payload: fixture()};
+    await stub(page, state);
+    await page.goto(HARNESS);
+    const card = (title: string) => page.getByTestId("tb-card").filter({hasText: title})
+      .getByRole("button").first();
+    await card("Ship login").click();
+    await page.getByTestId("tb-detail").getByLabel("Title").fill("Ship login v2");
+    await card("Write docs").click();
+    await expect(page.getByTestId("tb-detail").getByLabel("Title")).toHaveValue("Write docs");
+    await card("Ship login").click();
+    await expect(page.getByTestId("tb-detail").getByLabel("Title")).toHaveValue("Ship login v2");
+    state.payload.tasks[0].revision = 4;
+    await page.getByTestId("harness-refresh").click();
+    await expect(page.getByTestId("tb-detail").getByLabel("Title")).toHaveValue("Ship login v2");
+  });
+
   test("detail opens beside the board and the page never overflows horizontally", async ({page}) => {
     await page.setViewportSize({width: 1280, height: 900});
     await stub(page, {payload: fixture()});

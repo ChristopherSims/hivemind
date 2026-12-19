@@ -40,6 +40,15 @@ type TaskPayload = {
   expected_revision?: number;
 };
 
+type TaskDraft = {title: string; description: string; column: string; priority: TaskPriority;
+  labels: string; assigneeId: string; dueDate: string};
+
+function baseDraft(task: TaskboardTask): TaskDraft {
+  return {title: task.title, description: task.description ?? "", column: task.column,
+    priority: task.priority, labels: (task.labels ?? []).join(", "),
+    assigneeId: task.assignee_id ?? "", dueDate: task.due_date ?? ""};
+}
+
 function errorMessage(cause: unknown) {
   return cause instanceof ApiError ? cause.message : String(cause);
 }
@@ -47,54 +56,38 @@ function errorMessage(cause: unknown) {
 const PRIORITY_TONE: Record<TaskPriority, string> = {low: "", medium: "chip--accent",
   high: "chip--warn", urgent: "chip--danger"};
 
-function TaskDetail({task, board, busy, error, readOnly, onSave, onDeleteRequest, onClose, onOpenAgent}: {
+function TaskDetail({task, board, draft, busy, error, readOnly, onSave, onDraftChange, onDeleteRequest, onClose, onOpenAgent}: {
   task: TaskboardTask;
   board: TaskboardPayload;
+  draft: TaskDraft;
   busy: boolean;
   error: string;
   readOnly: boolean;
   onSave: (task: TaskboardTask, body: TaskPayload) => Promise<boolean>;
+  onDraftChange: (patch: Partial<TaskDraft>) => void;
   onDeleteRequest: () => void;
   onClose: () => void;
   onOpenAgent?: (id: string) => void;
 }) {
-  const [title, setTitle] = useState(task.title);
-  const [description, setDescription] = useState(task.description ?? "");
-  const [column, setColumn] = useState(task.column);
-  const [priority, setPriority] = useState<TaskPriority>(task.priority);
-  const [labels, setLabels] = useState((task.labels ?? []).join(", "));
-  const [assigneeId, setAssigneeId] = useState(task.assignee_id ?? "");
-  const [dueDate, setDueDate] = useState(task.due_date ?? "");
   const [localError, setLocalError] = useState("");
   const fieldId = useId();
 
-  useEffect(() => {
-    setTitle(task.title);
-    setDescription(task.description ?? "");
-    setColumn(task.column);
-    setPriority(task.priority);
-    setLabels((task.labels ?? []).join(", "));
-    setAssigneeId(task.assignee_id ?? "");
-    setDueDate(task.due_date ?? "");
-    setLocalError("");
-  }, [task.id, task.revision]);
-
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    if (!title.trim()) {
+    if (!draft.title.trim()) {
       setLocalError("A task needs a title.");
       return;
     }
     setLocalError("");
     await onSave(task, {
       expected_revision: task.revision,
-      title: title.trim(),
-      description,
-      column,
-      priority,
-      labels: parseLabels(labels),
-      assignee_id: assigneeId || null,
-      due_date: dueDate || null,
+      title: draft.title.trim(),
+      description: draft.description,
+      column: draft.column,
+      priority: draft.priority,
+      labels: parseLabels(draft.labels),
+      assignee_id: draft.assigneeId || null,
+      due_date: draft.dueDate || null,
     });
   }
 
@@ -104,49 +97,51 @@ function TaskDetail({task, board, busy, error, readOnly, onSave, onDeleteRequest
       <button type="button" className="tb-icon-btn" aria-label="Close task details" onClick={onClose}>×</button>
     </header>
     {readOnly && <p className="tb-note" data-testid="tb-readonly">Observer view is read-only.</p>}
+    <p className="tb-draft-note" data-testid="tb-draft-note">Edits are kept if you switch cards; Save changes commits them.</p>
     {(localError || error) && <p className="tb-error" role="alert">{localError || error}</p>}
     <form className="tb-form" onSubmit={e => void submit(e)}>
       <label htmlFor={`${fieldId}-title`}>Title</label>
-      <input id={`${fieldId}-title`} type="text" value={title} maxLength={160} required
-        disabled={readOnly} onChange={e => setTitle(e.target.value)}/>
+      <input id={`${fieldId}-title`} type="text" value={draft.title} maxLength={160} required
+        disabled={readOnly} onChange={e => onDraftChange({title: e.target.value})}/>
       <label htmlFor={`${fieldId}-description`}>Description</label>
-      <textarea id={`${fieldId}-description`} rows={4} maxLength={4000} value={description}
+      <textarea id={`${fieldId}-description`} rows={4} maxLength={4000} value={draft.description}
         placeholder="Notes, links or acceptance criteria" disabled={readOnly}
-        onChange={e => setDescription(e.target.value)}/>
+        onChange={e => onDraftChange({description: e.target.value})}/>
       <div className="tb-form-row">
         <div>
           <label htmlFor={`${fieldId}-column`}>Column</label>
-          <select id={`${fieldId}-column`} value={column} disabled={readOnly}
-            onChange={e => setColumn(e.target.value)}>
+          <select id={`${fieldId}-column`} value={draft.column} disabled={readOnly}
+            onChange={e => onDraftChange({column: e.target.value})}>
             {board.columns.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
           </select>
         </div>
         <div>
           <label htmlFor={`${fieldId}-priority`}>Priority</label>
-          <select id={`${fieldId}-priority`} value={priority} disabled={readOnly}
-            onChange={e => setPriority(e.target.value as TaskPriority)}>
+          <select id={`${fieldId}-priority`} value={draft.priority} disabled={readOnly}
+            onChange={e => onDraftChange({priority: e.target.value as TaskPriority})}>
             {PRIORITY_ORDER.map(item => <option key={item} value={item}>{PRIORITY_LABEL[item]}</option>)}
           </select>
         </div>
       </div>
       <label htmlFor={`${fieldId}-assignee`}>Assignee</label>
-      <select id={`${fieldId}-assignee`} value={assigneeId} disabled={readOnly}
-        onChange={e => setAssigneeId(e.target.value)}>
+      <select id={`${fieldId}-assignee`} value={draft.assigneeId} disabled={readOnly}
+        onChange={e => onDraftChange({assigneeId: e.target.value})}>
         <option value="">Unassigned</option>
         {board.agents.map(agent => <option key={agent.id} value={agent.id}>{agent.display_name}</option>)}
       </select>
-      {assigneeId && onOpenAgent && <button type="button" className="tb-link"
-        onClick={() => onOpenAgent(assigneeId)}>Open assigned agent</button>}
+      {draft.assigneeId && onOpenAgent && <button type="button" className="tb-link"
+        onClick={() => onOpenAgent(draft.assigneeId)}>Open assigned agent</button>}
       <div className="tb-form-row">
         <div>
           <label htmlFor={`${fieldId}-labels`}>Labels</label>
-          <input id={`${fieldId}-labels`} type="text" value={labels} maxLength={300}
-            placeholder="frontend, auth" disabled={readOnly} onChange={e => setLabels(e.target.value)}/>
+          <input id={`${fieldId}-labels`} type="text" value={draft.labels} maxLength={300}
+            placeholder="frontend, auth" disabled={readOnly}
+            onChange={e => onDraftChange({labels: e.target.value})}/>
         </div>
         <div>
           <label htmlFor={`${fieldId}-due`}>Due date</label>
-          <input id={`${fieldId}-due`} type="date" value={dueDate} disabled={readOnly}
-            onChange={e => setDueDate(e.target.value)}/>
+          <input id={`${fieldId}-due`} type="date" value={draft.dueDate} disabled={readOnly}
+            onChange={e => onDraftChange({dueDate: e.target.value})}/>
         </div>
       </div>
       {!readOnly && <div className="tb-detail-actions">
@@ -176,6 +171,7 @@ export function TaskBoardView({project, role, refreshVersion = 0, permissionKey 
   const [createPriority, setCreatePriority] = useState<TaskPriority>("medium");
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<TaskboardTask | null>(null);
+  const [drafts, setDrafts] = useState<Record<string, TaskDraft>>({});
   const generation = useRef(0);
   const mounted = useRef(true);
   const lastProject = useRef("");
@@ -221,6 +217,7 @@ export function TaskBoardView({project, role, refreshVersion = 0, permissionKey 
       setSelectedId(null);
       setAddingColumn(null);
       setCreateOpen(false);
+      setDrafts({});
     }
     setError("");
     void load();
@@ -229,6 +226,15 @@ export function TaskBoardView({project, role, refreshVersion = 0, permissionKey 
   const selectedTask = useMemo(
     () => board?.tasks.find(task => task.id === selectedId) ?? null,
     [board, selectedId]);
+
+  function draftFor(task: TaskboardTask): TaskDraft { return drafts[task.id] ?? baseDraft(task); }
+  function updateDraft(task: TaskboardTask, patch: Partial<TaskDraft>) {
+    setDrafts(current => ({...current, [task.id]: {...(current[task.id] ?? baseDraft(task)), ...patch}}));
+  }
+  function clearDraft(taskId: string) {
+    setDrafts(current => { if (!(taskId in current)) return current;
+      const next = {...current}; delete next[taskId]; return next; });
+  }
 
   async function createTask(body: Record<string, unknown>, openDetail = true) {
     if (readOnly) return null;
@@ -256,6 +262,7 @@ export function TaskBoardView({project, role, refreshVersion = 0, permissionKey 
     try {
       await api(`taskboard-tasks/${encodeURIComponent(task.id)}`, "PATCH", body);
       await load();
+      clearDraft(task.id);
       return true;
     } catch (cause) {
       const message = errorMessage(cause);
@@ -274,6 +281,7 @@ export function TaskBoardView({project, role, refreshVersion = 0, permissionKey 
       await api(`taskboard-tasks/${encodeURIComponent(task.id)}`, "DELETE",
         {expected_revision: task.revision});
       setSelectedId(null);
+      clearDraft(task.id);
       await load();
       return true;
     } catch (cause) {
@@ -485,8 +493,9 @@ export function TaskBoardView({project, role, refreshVersion = 0, permissionKey 
         </div>}
         {!board && loading && <p className="tb-note" role="status">Loading task board…</p>}
       </div>
-      {selectedTask && board && <TaskDetail task={selectedTask} board={board} busy={busy}
-        error={error} readOnly={readOnly} onSave={saveTask}
+      {selectedTask && board && <TaskDetail task={selectedTask} board={board}
+        draft={draftFor(selectedTask)} onDraftChange={patch => updateDraft(selectedTask, patch)}
+        busy={busy} error={error} readOnly={readOnly} onSave={saveTask}
         onDeleteRequest={() => setDeleteTarget(selectedTask)}
         onClose={() => setSelectedId(null)} onOpenAgent={onOpenAgent}/>}
     </div>
