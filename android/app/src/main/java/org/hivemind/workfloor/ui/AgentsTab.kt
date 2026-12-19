@@ -32,6 +32,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -78,7 +79,7 @@ fun AgentsTab(
     Column(modifier.fillMaxSize().background(HivemindBackground).padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = statusBarSummary(state.agents, state.onlineAgents),
+                text = agentsTabSummary(state.agents, state.onlineAgents),
                 color = HivemindCyan,
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
@@ -118,7 +119,7 @@ fun AgentsTab(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         gridItems(state.agents, key = { it.id }) { agent ->
-                            AgentCard(agent) { selected = agent }
+                            AgentCard(agent, onClick = { selected = agent }, onMessage = onMessage)
                         }
                     }
                 } else {
@@ -127,7 +128,7 @@ fun AgentsTab(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         items(state.agents, key = { it.id }) { agent ->
-                            AgentCard(agent) { selected = agent }
+                            AgentCard(agent, onClick = { selected = agent }, onMessage = onMessage)
                         }
                     }
                 }
@@ -146,8 +147,14 @@ fun AgentsTab(
 }
 
 @Composable
-private fun AgentCard(agent: StudioAgent, onClick: () -> Unit) {
+private fun AgentCard(agent: StudioAgent, onClick: () -> Unit, onMessage: (StudioAgent) -> Unit) {
     val accent = accentColor(agentColorToken(agent))
+    val footer = buildList {
+        if (agent.currentTask == null) add("No current task")
+        if (agent.taskCount == 0 && agent.toolNames.isEmpty() && agent.editCount == 0)
+            add("No tasks, tools or edits reported")
+        else add("${agent.taskCount} tasks \u00b7 ${agent.toolNames.size} tools \u00b7 ${agent.editCount} edits")
+    }.joinToString(" \u00b7 ")
     Card(
         modifier = Modifier.fillMaxWidth().heightIn(min = 230.dp).clickable(onClick = onClick).testTag("agent_card_" + agent.id),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -190,16 +197,21 @@ private fun AgentCard(agent: StudioAgent, onClick: () -> Unit) {
                     )
                 }
                 agent.zone?.let { zone ->
-                    Text(text = zone, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                    Text(
+                        text = "Zone: $zone",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 11.sp,
+                        modifier = Modifier.testTag("agent_zone_" + agent.id),
+                    )
                 }
             }
             Spacer(Modifier.height(10.dp))
-            Text(
-                text = agent.currentTask?.title ?: "No current task",
-                color = HivemindOnBackground,
-                fontSize = 14.sp,
-            )
             agent.currentTask?.let { task ->
+                Text(
+                    text = task.title.orEmpty(),
+                    color = HivemindOnBackground,
+                    fontSize = 14.sp,
+                )
                 Text(
                     text = task.status,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -228,7 +240,7 @@ private fun AgentCard(agent: StudioAgent, onClick: () -> Unit) {
                     fontSize = 11.sp,
                 )
             }
-            captureNote(agent)?.let { note ->
+            captureNote(agent)?.takeIf { it.state != "unknown" }?.let { note ->
                 Text(
                     text = note.label + (note.detail?.let { " \u00b7 $it" } ?: ""),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -237,10 +249,17 @@ private fun AgentCard(agent: StudioAgent, onClick: () -> Unit) {
             }
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "${agent.taskCount} tasks \u00b7 ${agent.toolNames.size} tools \u00b7 ${agent.editCount} edits",
+                text = footer,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 11.sp,
             )
+            Spacer(Modifier.height(6.dp))
+            OutlinedButton(
+                onClick = { onMessage(agent) },
+                modifier = Modifier.testTag("agent_message_card_" + agent.id),
+            ) {
+                Text("Message")
+            }
         }
     }
 }

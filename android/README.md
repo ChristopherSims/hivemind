@@ -75,8 +75,9 @@ The app is a Kotlin + Jetpack Compose client. After pairing it opens three tabs
 - **Chat** - native Workfloor chat feed (3 second polling) with Floor or
   per-agent targeting and an operator composer.
 - **Agents** - one showcase card per agent from `agent-studio`: presence, role,
-  current task, self-reported progress (`Progress unknown` when absent), activity and
-  capture health; tap a card to message that agent in Chat.
+  labelled zone, current task, self-reported progress (`Progress unknown` when absent),
+  activity and capture health with one muted footer line; the visible **Message** button
+  on each card opens Chat for that agent, and tapping a card opens the detail sheet.
 
 Native API calls use the paired session cookie, a CSRF token from `GET /v1/session`
 and the saved server public-key pin.
@@ -117,7 +118,7 @@ Connected tests need a device or emulator; the development showcase AVD is
 `Hivemind_Tablet_API_37` (2560x1600, 250 dpi, about 12.1 inches, landscape).
 
 Preview 0.1.5 APK SHA-256
-`e1a1b87df25999f4078947f215ba63e6279985397f9270abd0ab5f67cf98928f`.
+`1545f5748a3d1149af2d739896f903b1dc50cec23e0fda96557007fded4a2bb0`.
 
 Preview 0.1.4 APK SHA-256
 `2e891c7397bbca061b633356a6f369ed53236b0f48eaceaf719ee69df25d7d41`.

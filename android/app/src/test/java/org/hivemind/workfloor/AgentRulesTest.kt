@@ -13,6 +13,7 @@ import org.hivemind.workfloor.ui.needsAttention
 import org.hivemind.workfloor.ui.presenceLabel
 import org.hivemind.workfloor.ui.progressLabel
 import org.hivemind.workfloor.ui.statusBarSummary
+import org.hivemind.workfloor.ui.agentsTabSummary
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -106,6 +107,16 @@ class AgentRulesTest {
         assertEquals("2 agents", statusBarSummary(listOf(
             agent(runId = null, runStatus = null), agent(id = "a2", runId = null, runStatus = null),
         ), 0))
+    }
+
+    @Test fun summaryNamesStaleHeartbeatsAlongsidePresence() {
+        val two = listOf(
+            agent(presence = "online", status = "idle", runId = null, runStatus = null),
+            agent(id = "a2", presence = "stale", status = "idle", runId = null, runStatus = null),
+        )
+        assertEquals("2 online, 1 stale heartbeat", agentsTabSummary(two, 2))
+        val working = listOf(agent())
+        assertEquals("1 working", agentsTabSummary(working, 1))
     }
 
     @Test fun colourAndRoleFallbacks() {

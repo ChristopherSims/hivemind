@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -77,6 +78,25 @@ class AgentsTabTest {
         compose.onNodeWithTag("agent_message_button").performClick()
         compose.waitForIdle()
         assertEquals("a1", messaged)
+    }
+
+    @Test fun compactCardHasOneMutedFooterAndVisibleMessageAction() {
+        val messaged = mutableListOf<String>()
+        val nova = testAgent(
+            id = "a1", displayName = "Nova", presence = "online",
+            currentTask = null, taskCount = 0, toolNames = emptyList(), editCount = 0,
+        )
+        val repo = TestRepository(studio = StudioSnapshot(listOf(nova), 1, 0L))
+        val controller = StudioController(repo, { "p1" }, Dispatchers.IO)
+        runBlocking { controller.poll() }
+        compose.setContent {
+            HivemindTheme { AgentsTab(controller, onMessage = { messaged += it.id }) }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("No tasks, tools or edits reported", substring = true).assertExists()
+        compose.onAllNodesWithText("Capture unmeasured", substring = true).assertCountEquals(0)
+        compose.onNodeWithTag("agent_message_card_a1").assertExists().performClick()
+        assertEquals(listOf("a1"), messaged)
     }
 
     @Test fun showsEmptyStateWithoutAgents() {

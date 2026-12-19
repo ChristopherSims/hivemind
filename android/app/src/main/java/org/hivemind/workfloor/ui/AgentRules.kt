@@ -69,6 +69,13 @@ fun statusBarSummary(agents: List<StudioAgent>, online: Int): String {
     return "${agents.size} agent" + (if (agents.size == 1) "" else "s")
 }
 
+/** Header reading for the Agents tab: presence summary plus an itemised stale count. */
+fun agentsTabSummary(agents: List<StudioAgent>, online: Int): String {
+    val base = statusBarSummary(agents, online)
+    val stale = agents.count { it.presence == "stale" }
+    return if (stale > 0) "$base, $stale stale heartbeat" + (if (stale == 1) "" else "s") else base
+}
+
 /** Palette token for a card accent: nexus wins, then a known base_color_token, else null. */
 fun agentColorToken(agent: StudioAgent): String? = when {
     agent.effectiveRole == "nexus" -> "nexus"
