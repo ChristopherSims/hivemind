@@ -68,3 +68,7 @@ def test_adapters_doc_lists_context_discarding_harnesses():
     paragraph = text.split("Harnesses whose templates do not emit context", 1)[1].split("##", 1)[0]
     for name in ("Pi", "DeepSeek Harness", "Hermes"):
         assert name in paragraph, name
+
+
+def test_readme_faq_mentions_vscode_extension():
+    assert "VS Code" in doc("README.md")

@@ -127,6 +127,7 @@ disconnect a lost device or review active pairings.
 1. Pick your runtime in the [adapter guide](docs/adapters.md).
 2. Register each agent and issue a separate credential using the
    [Python example](examples/connect.py) and [credential template](examples/agent-credential.template.json).
+   For example: `examples/connect.py --owner owner.json --name Builder --harness claude_code --scope-key src-header --allowed-path src/header`.
 3. Configure the adapter and verify that the agent appears in the
    [activity roster](docs/agent-activity-roster.md).
 
@@ -237,9 +238,9 @@ of repeating the effect.
 ### Which agent harnesses does Hivemind work with?
 
 Claude Code, OpenAI Codex CLI, Pi, OpenCode, DeepSeek Harness, Hermes Agent, Cursor,
-GitHub Copilot CLI, Cline, Antigravity CLI, Factory Droid, and Oh my Pi, plus stdio MCP
-servers and a REST + SSE API for any HTTP client. See the [adapter guide](docs/adapters.md)
-for the support matrix and verification status.
+GitHub Copilot CLI, Cline, Antigravity CLI, Factory Droid, and Oh my Pi, plus the VS Code ACP
+extension (`adapters/vscode`), stdio MCP servers and a REST + SSE API for any HTTP client.
+See the [adapter guide](docs/adapters.md) for the support matrix and verification status.
 
 ### Does Hivemind send my data to the cloud?
 
