@@ -138,12 +138,15 @@ test.describe("whiteboard (isolated harness)", () => {
     await expect(first).toHaveCSS("left", "100px");
   });
 
-  test("delete uses a two-step confirm and removes the note", async ({page}) => {
+  test("delete opens the shared confirm dialog and removes the note", async ({page}) => {
     const api = await stub(page, {payload: fixture()});
     await page.goto(HARNESS);
     const first = page.locator('[data-testid="wb-note"][data-note="n1"]');
     await first.getByRole("button", {name: "Delete note"}).click();
-    await first.getByRole("button", {name: "Delete", exact: true}).click();
+    const dialog = page.getByRole("dialog", {name: "Delete this note?"});
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole("button", {name: "Cancel"})).toBeFocused();
+    await dialog.getByRole("button", {name: "Delete note"}).click();
     await expect(page.getByTestId("wb-note")).toHaveCount(1);
     const remove = api.requests.find(request => request.method === "DELETE");
     expect(remove?.path).toBe("whiteboard-notes/n1");

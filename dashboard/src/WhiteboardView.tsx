@@ -11,6 +11,7 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {GripVertical, Plus, RefreshCw, StickyNote, Trash2} from "lucide-react";
 import {api, ApiError} from "./api";
+import {ConfirmDialog} from "./ConfirmDialog";
 import {
   CANVAS_HEIGHT, CANVAS_WIDTH, WHITEBOARD_COLORS, WHITEBOARD_COLOR_LABEL,
   asWhiteboardPayload, clampNotePosition, nextNotePosition,
@@ -353,16 +354,9 @@ export function WhiteboardView({project, role, refreshVersion = 0, permissionKey
                 {WHITEBOARD_COLORS.map(color => <option key={color} value={color}>
                   {WHITEBOARD_COLOR_LABEL[color]}</option>)}
               </select>
-              {!readOnly && (confirmDelete === note.id
-                ? <span className="wb-confirm">
-                    <button type="button" className="wb-danger" disabled={busy}
-                      onClick={() => void deleteNote(note)}>Delete</button>
-                    <button type="button" disabled={busy}
-                      onClick={() => setConfirmDelete(null)}>Cancel</button>
-                  </span>
-                : <button type="button" className="wb-icon-btn" aria-label="Delete note"
-                    disabled={busy} onClick={() => setConfirmDelete(note.id)}>
-                    <Trash2 className="ui-icon" aria-hidden="true"/></button>)}
+              {!readOnly && <button type="button" className="wb-icon-btn" aria-label="Delete note"
+                  disabled={busy} onClick={() => setConfirmDelete(note.id)}>
+                  <Trash2 className="ui-icon" aria-hidden="true"/></button>}
             </div>
             <textarea className="wb-note-text" aria-label="Sticky note text" maxLength={2000}
               placeholder="Write a note…" value={draft} readOnly={readOnly}
@@ -376,5 +370,11 @@ export function WhiteboardView({project, role, refreshVersion = 0, permissionKey
         })}
       </div>
     </div>}
+    <ConfirmDialog open={confirmDelete !== null} title="Delete this note?"
+      body="The note text is removed for everyone in this project."
+      confirmLabel="Delete note" danger busy={busy}
+      onConfirm={() => { const note = notes.find(item => item.id === confirmDelete);
+        setConfirmDelete(null); if (note) void deleteNote(note); }}
+      onCancel={() => { if (!busy) setConfirmDelete(null); }}/>
   </section>;
 }

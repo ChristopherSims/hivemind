@@ -11,6 +11,7 @@ import {
   ChevronLeft, ChevronRight, Plus, RefreshCw, SquareKanban, Trash2,
 } from "lucide-react";
 import {api, ApiError} from "./api";
+import {ConfirmDialog} from "./ConfirmDialog";
 import {
   PRIORITY_LABEL, PRIORITY_ORDER, asTaskboardPayload, assigneeName, columnTaskCount,
   dropOnCardIndex, isOverdue, moveCard, parseLabels, tasksByColumn,
@@ -46,14 +47,14 @@ function errorMessage(cause: unknown) {
 const PRIORITY_TONE: Record<TaskPriority, string> = {low: "", medium: "chip--accent",
   high: "chip--warn", urgent: "chip--danger"};
 
-function TaskDetail({task, board, busy, error, readOnly, onSave, onDelete, onClose, onOpenAgent}: {
+function TaskDetail({task, board, busy, error, readOnly, onSave, onDeleteRequest, onClose, onOpenAgent}: {
   task: TaskboardTask;
   board: TaskboardPayload;
   busy: boolean;
   error: string;
   readOnly: boolean;
   onSave: (task: TaskboardTask, body: TaskPayload) => Promise<boolean>;
-  onDelete: (task: TaskboardTask) => Promise<boolean>;
+  onDeleteRequest: () => void;
   onClose: () => void;
   onOpenAgent?: (id: string) => void;
 }) {
@@ -64,7 +65,6 @@ function TaskDetail({task, board, busy, error, readOnly, onSave, onDelete, onClo
   const [labels, setLabels] = useState((task.labels ?? []).join(", "));
   const [assigneeId, setAssigneeId] = useState(task.assignee_id ?? "");
   const [dueDate, setDueDate] = useState(task.due_date ?? "");
-  const [confirmDelete, setConfirmDelete] = useState(false);
   const [localError, setLocalError] = useState("");
   const fieldId = useId();
 
@@ -76,7 +76,6 @@ function TaskDetail({task, board, busy, error, readOnly, onSave, onDelete, onClo
     setLabels((task.labels ?? []).join(", "));
     setAssigneeId(task.assignee_id ?? "");
     setDueDate(task.due_date ?? "");
-    setConfirmDelete(false);
     setLocalError("");
   }, [task.id, task.revision]);
 
@@ -87,7 +86,7 @@ function TaskDetail({task, board, busy, error, readOnly, onSave, onDelete, onClo
       return;
     }
     setLocalError("");
-    const ok = await onSave(task, {
+    await onSave(task, {
       expected_revision: task.revision,
       title: title.trim(),
       description,
@@ -97,7 +96,6 @@ function TaskDetail({task, board, busy, error, readOnly, onSave, onDelete, onClo
       assignee_id: assigneeId || null,
       due_date: dueDate || null,
     });
-    if (ok) setConfirmDelete(false);
   }
 
   return <aside className="tb-detail" data-testid="tb-detail" data-task={task.id}>
@@ -155,14 +153,8 @@ function TaskDetail({task, board, busy, error, readOnly, onSave, onDelete, onClo
         <button type="submit" className="primary" disabled={busy}>
           {busy ? "Saving…" : "Save changes"}
         </button>
-        {confirmDelete
-          ? <span className="tb-confirm">
-              <button type="button" className="tb-danger" disabled={busy}
-                onClick={() => void onDelete(task)}>Confirm delete</button>
-              <button type="button" onClick={() => setConfirmDelete(false)} disabled={busy}>Cancel</button>
-            </span>
-          : <button type="button" className="tb-delete" disabled={busy}
-              onClick={() => setConfirmDelete(true)}><Trash2 className="ui-icon" aria-hidden="true"/>Delete</button>}
+        <button type="button" className="tb-delete" disabled={busy}
+          onClick={onDeleteRequest}><Trash2 className="ui-icon" aria-hidden="true"/>Delete</button>
       </div>}
     </form>
     <p className="tb-note">Revision {task.revision}{task.created_at ? ` · created ${new Date(task.created_at).toLocaleString()}` : ""}</p>
@@ -183,6 +175,7 @@ export function TaskBoardView({project, role, refreshVersion = 0, permissionKey 
   const [createColumn, setCreateColumn] = useState("backlog");
   const [createPriority, setCreatePriority] = useState<TaskPriority>("medium");
   const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<TaskboardTask | null>(null);
   const generation = useRef(0);
   const mounted = useRef(true);
   const lastProject = useRef("");
@@ -493,7 +486,8 @@ export function TaskBoardView({project, role, refreshVersion = 0, permissionKey 
         {!board && loading && <p className="tb-note" role="status">Loading task board…</p>}
       </div>
       {selectedTask && board && <TaskDetail task={selectedTask} board={board} busy={busy}
-        error={error} readOnly={readOnly} onSave={saveTask} onDelete={deleteTask}
+        error={error} readOnly={readOnly} onSave={saveTask}
+        onDeleteRequest={() => setDeleteTarget(selectedTask)}
         onClose={() => setSelectedId(null)} onOpenAgent={onOpenAgent}/>}
     </div>
     {board && board.tasks.length === 0 && <div className="tb-empty" data-testid="tb-empty">
@@ -504,5 +498,12 @@ export function TaskBoardView({project, role, refreshVersion = 0, permissionKey 
       {!readOnly && <button type="button" className="primary" disabled={busy}
         onClick={() => setCreateOpen(true)}><Plus className="ui-icon" aria-hidden="true"/>Add your first task</button>}
     </div>}
+    <ConfirmDialog open={deleteTarget !== null}
+      title={`Delete "${deleteTarget?.title ?? ""}"?`}
+      body="This removes the card from the board for everyone in this project."
+      confirmLabel="Delete task" danger busy={busy}
+      onConfirm={() => { const task = deleteTarget; setDeleteTarget(null);
+        if (task) void deleteTask(task); }}
+      onCancel={() => { if (!busy) setDeleteTarget(null); }}/>
   </section>;
 }

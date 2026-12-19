@@ -229,7 +229,10 @@ test.describe("taskboard (isolated harness)", () => {
     await expect(page.locator('[data-testid="tb-column"][data-column="done"] [data-testid="tb-card"][data-task="t1"]'))
       .toContainText("Ship login v2");
     await detail.getByRole("button", {name: "Delete"}).click();
-    await detail.getByRole("button", {name: "Confirm delete"}).click();
+    const dialog = page.getByRole("dialog", {name: /Delete "Ship login v2"\?/});
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole("button", {name: "Cancel"})).toBeFocused();
+    await dialog.getByRole("button", {name: "Delete task"}).click();
     await expect(page.getByTestId("tb-detail")).toHaveCount(0);
     await expect(page.locator('[data-testid="tb-card"][data-task="t1"]')).toHaveCount(0);
     const remove = api.requests.find(request => request.method === "DELETE");
