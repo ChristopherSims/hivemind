@@ -1,5 +1,5 @@
 import React, {Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState} from "react";
-import {LayoutDashboard, MessagesSquare, Brain, Settings2, Search, Send, LogOut, Hexagon, Layers, Activity, Command, Sun, Moon, Monitor, Radio, Flag, GitBranch, SquareKanban, StickyNote, ClipboardList, Timer, ListTree, GitMerge, ShieldCheck, X, MoreHorizontal} from "lucide-react";
+import {LayoutDashboard, MessagesSquare, Brain, Settings2, Search, Send, LogOut, Hexagon, Layers, Activity, Command, Sun, Moon, Monitor, Radio, Flag, GitBranch, SquareKanban, StickyNote, ClipboardList, Timer, ListTree, GitMerge, ShieldCheck, X, MoreHorizontal, RefreshCw} from "lucide-react";
 import {WorkfloorPixelIcon} from "./WorkfloorPixelIcon";
 import {TooltipProvider} from "./ui";
 import "@fontsource-variable/inter/standard.css";
@@ -170,6 +170,10 @@ function App() {
   const [loadingTimeline, setLoadingTimeline] = useState(false);
   const [markingRead, setMarkingRead] = useState(false);
   const [timelineReload, setTimelineReload] = useState(0);
+  const [goalsUpdatedAt, setGoalsUpdatedAt] = useState<number | null>(null);
+  const [handoffsUpdatedAt, setHandoffsUpdatedAt] = useState<number | null>(null);
+  const goalsUpdated = goalsUpdatedAt && handoffsUpdatedAt
+    ? Math.max(goalsUpdatedAt, handoffsUpdatedAt) : goalsUpdatedAt ?? handoffsUpdatedAt;
   const [role, setRole] = useState("");
   const [accessRevoked, setAccessRevoked] = useState(false);
   const [accessEpoch, setAccessEpoch] = useState(0);
@@ -1080,13 +1084,22 @@ function App() {
           </Suspense></ErrorBoundary>
         : tab === "goals" ? <ErrorBoundary name="Goals"><Suspense fallback={<p className="muted">Loading goals...</p>}>
             <div className="goals-view">
+              <div className="goals-toolbar">
+                <button type="button" className="outline-button"
+                  onClick={() => setTimelineReload(value => value + 1)}>
+                  <RefreshCw className="ui-icon" aria-hidden="true"/>Refresh</button>
+                <span role="status" data-testid="goals-updated">
+                  {goalsUpdated ? `Updated ${new Date(goalsUpdated).toLocaleTimeString()}` : "Not loaded yet"}</span>
+              </div>
               <GoalBoardView project={project} role={role} refreshVersion={timelineReload}
                 permissionKey={`${authenticated}:${role}:${accessEpoch}`} agents={agents}
+                hideRefresh onLoaded={() => setGoalsUpdatedAt(Date.now())}
                 onError={setError} onOpenAgent={openAgent} onOpenTask={openTask}/>
               <HandoffInbox project={project} role={role}
                 viewerAgentId={null} agents={agents}
                 runs={runs.map(run => ({id: run.id, agent_id: run.agent_id, status: run.status}))}
-                refreshVersion={timelineReload}
+                refreshVersion={timelineReload} hideRefresh
+                onLoaded={() => setHandoffsUpdatedAt(Date.now())}
                 permissionKey={`${authenticated}:${role}:${accessEpoch}`}
                 onError={setError} onOpenAgent={openAgent} onOpenTask={openTask}/>
             </div>

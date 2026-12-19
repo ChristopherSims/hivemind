@@ -118,3 +118,7 @@
   border-color: var(--hairline); box-shadow: var(--shadow-card); background-image: var(--grad-panel); }
 .goal-detail { border-radius: var(--radius-tile); box-shadow: var(--shadow-card); }
 .goal-empty { border-radius: var(--radius-tile); }
+
+/* Goals tab toolbar: one shell-owned Refresh and a local receipt time for both views. */
+.goals-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.goals-toolbar [role="status"] { font-size: var(--text-sm); color: var(--muted); }

@@ -36,11 +36,15 @@ export type HandoffInboxProps = {
   onError?: (message: string) => void;
   onOpenAgent?: (id: string) => void;
   onOpenTask?: (taskId: string) => void;
+  /** The shell owns the only Refresh control for the goals tab. */
+  hideRefresh?: boolean;
+  /** Called after each successful handoff read, for the shell's updated timestamp. */
+  onLoaded?: () => void;
 };
 
 export function HandoffInbox({project, role, viewerAgentId = null, agents = [],
-  runs = [], refreshVersion = 0, permissionKey = "", onError, onOpenAgent, onOpenTask}:
-  HandoffInboxProps) {
+  runs = [], refreshVersion = 0, permissionKey = "", onError, onOpenAgent, onOpenTask,
+  hideRefresh = false, onLoaded}: HandoffInboxProps) {
   const [rows, setRows] = useState<HandoffRow[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -53,6 +57,8 @@ export function HandoffInbox({project, role, viewerAgentId = null, agents = [],
   const mounted = useRef(true);
   const onErrorRef = useRef(onError);
   onErrorRef.current = onError;
+  const onLoadedRef = useRef(onLoaded);
+  onLoadedRef.current = onLoaded;
 
   useEffect(() => {
     mounted.current = true;
@@ -69,7 +75,10 @@ export function HandoffInbox({project, role, viewerAgentId = null, agents = [],
       if (!mounted.current || ticket !== generation.current) return;
       setRows(Array.isArray(data) ? data as HandoffRow[] : null);
       if (!Array.isArray(data)) setError("The handoff list response was not understood.");
-      else setError("");
+      else {
+        setError("");
+        onLoadedRef.current?.();
+      }
     } catch (cause) {
       if (!mounted.current || ticket !== generation.current) return;
       // A failed read clears the inbox: stale offers must never look current.
@@ -177,8 +186,8 @@ export function HandoffInbox({project, role, viewerAgentId = null, agents = [],
           on the canonical endpoints; this inbox only lists and decides.
         </p>
       </div>
-      <button type="button" className="outline-button" disabled={loading}
-        onClick={() => void load()}><RefreshCw className="ui-icon" aria-hidden="true"/>Refresh</button>
+      {!hideRefresh && <button type="button" className="outline-button" disabled={loading}
+        onClick={() => void load()}><RefreshCw className="ui-icon" aria-hidden="true"/>Refresh</button>}
     </header>
 
     {error && <p className="handoff-error" role="alert" data-testid="handoff-error">{error}</p>}

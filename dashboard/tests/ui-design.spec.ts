@@ -376,3 +376,24 @@ test("reviewed look changes are recorded in the docs and changelog", () => {
   expect(changelog).toContain("UI-06");
   expect(changelog).toContain("type scale");
 });
+
+test("the goals tab has one refresh control and a live updated timestamp", async ({page}) => {
+  const fixture = JSON.parse(readFileSync(resolve("../.hivemind-test/browser.json"), "utf8"));
+  await page.goto("/");
+  await page.getByLabel("Local human credential").fill(fixture.token);
+  await page.getByRole("button", {name: "Open workspace"}).click();
+  await expect(page.locator("header .connection")).toHaveText("Live");
+  await page.getByRole("button", {name: "Goals", exact: true}).click();
+  const goals = page.locator(".goals-view");
+  await expect(goals.locator(".goal-board")).toBeVisible();
+  await expect(goals.locator(".handoff-inbox")).toBeVisible();
+  const refresh = goals.getByRole("button", {name: "Refresh", exact: true});
+  await expect(refresh).toHaveCount(1);
+  const updated = page.getByTestId("goals-updated");
+  await expect(updated).toHaveAttribute("role", "status");
+  await expect(updated).toContainText("Updated");
+  const before = await updated.innerText();
+  await page.waitForTimeout(1100);
+  await refresh.click();
+  await expect(updated).not.toHaveText(before);
+});

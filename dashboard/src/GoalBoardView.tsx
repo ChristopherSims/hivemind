@@ -34,6 +34,10 @@ export type GoalBoardViewProps = {
   onOpenAgent?: (id: string) => void;
   /** Open the first task of a goal in Tasks & runs. */
   onOpenTask?: (taskId: string) => void;
+  /** The shell owns the only Refresh control for the goals tab. */
+  hideRefresh?: boolean;
+  /** Called after each successful board read, for the shell's updated timestamp. */
+  onLoaded?: () => void;
 };
 
 function asBoard(data: unknown): GoalBoard | null {
@@ -47,7 +51,7 @@ const GOAL_TONE: Record<string, string> = {blocked: "chip--warn", failed: "chip-
   active: "chip--accent", completed: "chip--ok"};
 
 export function GoalBoardView({project, role, refreshVersion = 0, permissionKey = "",
-  onError, agents = [], onOpenAgent, onOpenTask}: GoalBoardViewProps) {
+  onError, agents = [], onOpenAgent, onOpenTask, hideRefresh = false, onLoaded}: GoalBoardViewProps) {
   const [board, setBoard] = useState<GoalBoard | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -55,6 +59,8 @@ export function GoalBoardView({project, role, refreshVersion = 0, permissionKey 
   const [selected, setSelected] = useState<string | null>(null);
   const generation = useRef(0);
   const mounted = useRef(true);
+  const onLoadedRef = useRef(onLoaded);
+  onLoadedRef.current = onLoaded;
 
   useEffect(() => {
     mounted.current = true;
@@ -78,6 +84,7 @@ export function GoalBoardView({project, role, refreshVersion = 0, permissionKey 
       }
       setBoard(next);
       setError("");
+      onLoadedRef.current?.();
     } catch (cause) {
       if (!mounted.current || ticket !== generation.current) return;
       // Never leave a previous scope's goals on screen after a failed read.
@@ -125,8 +132,8 @@ export function GoalBoardView({project, role, refreshVersion = 0, permissionKey 
       <div className="surface-head-actions goal-head-actions">
         <NewGoalForm project={project} onCreated={id => void openCreatedGoal(id)}
           onError={onError} disabled={loading} label="New goal"/>
-        <button type="button" className="outline-button" disabled={loading}
-          onClick={() => void load()}><RefreshCw className="ui-icon" aria-hidden="true"/>Refresh</button>
+        {!hideRefresh && <button type="button" className="outline-button" disabled={loading}
+          onClick={() => void load()}><RefreshCw className="ui-icon" aria-hidden="true"/>Refresh</button>}
       </div>
     </header>
 
