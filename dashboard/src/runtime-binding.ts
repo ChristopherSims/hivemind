@@ -34,6 +34,8 @@ export type AgentActivityContext = {
 
 export type AgentActivityEntry = {
   id: string;
+  /** Seeded example data flag from the canonical agent body (`GET /v1/agents`). */
+  demo?: boolean;
   context?: AgentActivityContext | null;
   [key: string]: unknown;
 };

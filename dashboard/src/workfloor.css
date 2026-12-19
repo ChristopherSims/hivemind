@@ -1024,3 +1024,9 @@
   & .wf-conflict p { white-space: pre-wrap; }
   & button { margin: 3px; }
 }
+
+.workfloor[data-wf-theme="neon"] .wf-neon .wf-demo-banner {
+  margin: 4px 8px 0; padding: 4px 8px;
+  border: 1px solid #7d6a3e; background: #2b2536; color: #ffe7b0;
+  font: 11px var(--wf-font-pixel);
+}

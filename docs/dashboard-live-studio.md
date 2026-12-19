@@ -363,6 +363,12 @@ rows and add `mentions` and/or `attachments` only when non-empty. Real `message`
 expose mention/attachment segments extracted from `content.segments`. The agent route
 `POST /v1/agents/{id}/workfloor-messages` remains text-only.
 
+Demo stations and comms rows render an accessible `DEMO` tag: station plates read the `demo`
+flag from the roster route `GET /v1/agents` (seeded example agents carry `demo: true`) and comms
+rows read `demo: true` from the workfloor message feed. A missing flag never marks a row. When
+every visible station is demo the floor shows one non-blocking banner stating that the workspace
+is seeded example data, not attested activity; a mixed or real roster shows no banner.
+
 ## Standalone Workfloor page
 
 `GET /workfloor/{project_id}` serves a standalone page (`dashboard/workfloor.html`, built by

@@ -87,6 +87,7 @@ export type WorkfloorCard = {
   lastActiveAt: string | null;  // recent_activity.at, null when unreported
   runtimeBinding: RuntimeBindingInfo;
   runtimeBadge: RuntimeBindingBadge;
+  demo: boolean;                // seeded example data flag from the roster entry
 };
 
 export function initialsOf(name: string, fallback: string): string {
@@ -113,7 +114,7 @@ export function roleLabelOf(agent: Pick<StudioAgent, "description" | "effective_
   return agent.effective_role === "nexus" ? "Coordinator" : "Agent";
 }
 
-export function workfloorCard(agent: StudioAgent, runtimeBinding?: RuntimeBindingInfo): WorkfloorCard {
+export function workfloorCard(agent: StudioAgent, runtimeBinding?: RuntimeBindingInfo, demo = false): WorkfloorCard {
   const name = agent.display_name || agent.id;
   const progress = typeof agent.current_task?.progress === "number" ? agent.current_task.progress : null;
   const binding = runtimeBinding ?? bindingInfoFromAgent(agent);
@@ -135,6 +136,7 @@ export function workfloorCard(agent: StudioAgent, runtimeBinding?: RuntimeBindin
     lastActiveAt: agent.recent_activity?.at ?? null,
     runtimeBinding: binding,
     runtimeBadge: bindingBadge(binding),
+    demo,
   };
 }
 
@@ -195,12 +197,13 @@ export const ROOM_ORDER = ["Build", "Coordination", "Review", "Research", "Studi
 export function buildRooms(
   agents: readonly StudioAgent[],
   bindingFor?: (agent: StudioAgent) => RuntimeBindingInfo | undefined,
+  demoFor?: (agent: StudioAgent) => boolean,
 ): WorkfloorRoom[] {
   const byRoom = new Map<string, WorkfloorCard[]>();
   for (const agent of agents) {
     const room = roomName(agent);
     const list = byRoom.get(room) ?? [];
-    list.push(workfloorCard(agent, bindingFor?.(agent)));
+    list.push(workfloorCard(agent, bindingFor?.(agent), demoFor?.(agent) === true));
     byRoom.set(room, list);
   }
   const rank = (name: string) => {

@@ -180,6 +180,7 @@ async function stub(page: Page, body: unknown = snapshot()) {
       const binding = agent.runtime_binding ?? null;
       return {
         id: agent.id,
+        demo: (agent as {demo?: boolean}).demo === true,
         context: {
           run_id: agent.run_id ?? null,
           runtime_binding: binding,
@@ -502,6 +503,38 @@ test.describe("workfloor (isolated harness)", () => {
       await expect(page.locator(".wf-theme, .wf-head, .wf-strip, .wf-card, .wf-rooms"))
         .toHaveCount(0);
     });
+
+  test("demo stations are tagged and a demo-only floor shows one banner", async ({page}) => {
+    await page.setViewportSize({width: 1280, height: 900});
+    await stub(page);
+    await page.unroute(AGENTS_ROUTE);
+    await page.route(AGENTS_ROUTE, (route: Route) => route.fulfill({
+      status: 200, contentType: "application/json",
+      body: JSON.stringify({data: snapshot().agents.map(agent => ({
+        id: agent.id, demo: true, context: {run_id: agent.run_id ?? null, runtime_binding: null, runs: []},
+      }))}),
+    }));
+    await page.goto(HARNESS);
+    await expect(page.locator(".station")).toHaveCount(12);
+    await expect(page.locator('.station[data-id="agent-w1"] [data-testid="wf-demo"]')).toHaveText("DEMO");
+    await expect(page.getByTestId("wf-demo-banner")).toContainText("seeded example data");
+    await expect(page.locator(".station").first()).toHaveAttribute("aria-label", /Demo data/);
+  });
+
+  test("a mixed roster shows no demo banner and no tag on real stations", async ({page}) => {
+    await page.setViewportSize({width: 1280, height: 900});
+    await stub(page);
+    await page.unroute(AGENTS_ROUTE);
+    await page.route(AGENTS_ROUTE, (route: Route) => route.fulfill({
+      status: 200, contentType: "application/json",
+      body: JSON.stringify({data: [{id: "agent-w1", demo: true, context: null},
+        {id: "agent-w2", context: null}]}),
+    }));
+    await page.goto(HARNESS);
+    await expect(page.locator(".station")).toHaveCount(12);
+    await expect(page.locator('.station[data-id="agent-w2"] [data-testid="wf-demo"]')).toHaveCount(0);
+    await expect(page.getByTestId("wf-demo-banner")).toHaveCount(0);
+  });
 
   test("the Workfloor is Neon only: no theme toggle, no Studio markup, stays neon on reload",
     async ({page}) => {

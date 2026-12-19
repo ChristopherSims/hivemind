@@ -224,7 +224,7 @@ function NeonStation({card, dim, sinceAt, taskStartedAt, onOpen, onContextMenu, 
   const elapsedText = elapsed ? ` On task ${elapsed}.` : "";
   const runtimeLabel = card.runtimeBadge.label;
   const label = `${card.name}, ${card.roleLabel}: ${WORKFLOOR_STATE_LABEL[card.state]}, `
-    + `${card.state === "attention" ? attentionReason(card) : status.label}${status.kind === "progress" ? " self-reported" : ""}.${elapsedText}${sinceText} Runtime ${runtimeLabel}. ${card.task ?? card.line}`;
+    + `${card.state === "attention" ? attentionReason(card) : status.label}${status.kind === "progress" ? " self-reported" : ""}.${elapsedText}${sinceText} Runtime ${runtimeLabel}.${card.demo ? " Demo data." : ""} ${card.task ?? card.line}`;
   const sprite = pixelSprite(card.id);
   const desk = deskSprite();
   const AnimFx = anim ? anim.Fx : null;
@@ -269,6 +269,7 @@ function NeonStation({card, dim, sinceAt, taskStartedAt, onOpen, onContextMenu, 
           <span className="plate-head">
             <i className="dot" aria-hidden="true" style={{background: NEON_STATE_COLOR[card.state]}} />
             <b>{card.name}</b>
+            {card.demo && <span className="wf-demo" data-testid="wf-demo">DEMO</span>}
             <span className="role-line">
               <span className="role">{card.roleLabel.toUpperCase()}</span>
               <span className="wf-runtime-badge" data-testid="wf-runtime-badge"
@@ -503,7 +504,14 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
     if (entry) return bindingInfoFromEntry(entry);
     return bindingInfoFromAgent(agent);
   }, [agentActivity]);
-  const rooms = useMemo(() => buildRooms(snapshot?.agents ?? [], bindingFor), [snapshot, bindingFor]);
+  const demoFor = useCallback((agent: {id: string}) =>
+    agentActivity.get(agent.id)?.demo === true, [agentActivity]);
+  const rooms = useMemo(() => buildRooms(snapshot?.agents ?? [], bindingFor, demoFor),
+    [snapshot, bindingFor, demoFor]);
+  const demoOnly = useMemo(() => {
+    const cards = rooms.flatMap(room => room.cards);
+    return cards.length > 0 && cards.every(card => card.demo);
+  }, [rooms]);
   const counts = useMemo(() => stateCounts(rooms), [rooms]);
   const ghostsByRoom = useMemo(() => {
     const map = new Map<string, GhostStation[]>();
@@ -1337,6 +1345,8 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
                     <path d="M5 11L11 5M6 5h5v5"/>
                   </svg></a>
               </div>
+              {demoOnly && <p className="wf-demo-banner" role="status" data-testid="wf-demo-banner">
+                Demo workspace: every station here is seeded example data, not attested activity.</p>}
               <div className="wf-center">
                 <main className="map" data-fit={filter === "all" && !focus && rooms.length === 4 && scale <= 100} aria-label="Studio floor" ref={mapRef}>
                   {filter !== "all" && !counts[filter] && <p role="status">No agents match this filter.</p>}
