@@ -499,3 +499,12 @@ aside { padding: 24px 16px; border-right: 1px solid var(--hairline); overflow: a
 .paired-phones small { display: block; margin-top: 4px; color: var(--muted); }
 .paired-phones button { margin: 0; }
 .paired-phones p { font-size: var(--text-md); margin: 8px 0; }
+
+.nav-group { display: inline-flex; align-items: center; gap: 4px; }
+.nav-group-label { font-size: 11px; color: var(--muted); padding: 0 4px 0 8px; text-transform: uppercase; letter-spacing: 0.06em; }
+.nav-more { display: inline-flex; align-items: center; gap: 6px; min-height: var(--control-height); padding: 9px 12px; border-radius: var(--radius-pill); color: var(--text); }
+.nav-more-panel { display: flex; flex-wrap: wrap; gap: 10px; width: 100%; padding: 8px 16px 4px; border-bottom: 1px solid var(--hairline); background: color-mix(in srgb, var(--surface) 82%, transparent); }
+.nav-more-panel > div { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+@media (max-width: 800px) {
+  .nav-more-panel .nav-group-label { flex-basis: 100%; }
+}

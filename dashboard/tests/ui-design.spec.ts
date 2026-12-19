@@ -2,6 +2,12 @@ import {test, expect} from "@playwright/test";
 import {readFileSync} from "node:fs";
 import {resolve} from "node:path";
 
+async function openTab(page: import("@playwright/test").Page, name: string) {
+  const button = page.getByRole("button", {name, exact: true});
+  if (!(await button.isVisible())) await page.getByRole("button", {name: "More views"}).click();
+  await button.click();
+}
+
 test("Inter loads locally and is inherited by text and controls", async ({page}) => {
   await page.goto("/");
   const fonts = await page.evaluate(async () => {
@@ -128,7 +134,7 @@ for (const width of [390, 1280]) {
     await page.getByRole("button", {name: "Open workspace"}).click();
     await expect(page.locator("header .connection")).toHaveText("Live");
     for (const [name, selector] of [["Memory review", ".memory-workspace"], ["Administration", ".admin-workspace"]]) {
-      await page.getByRole("button", {name, exact: true}).click();
+      await openTab(page, name);
       await expect(page.locator(selector)).toBeVisible();
       await expect(page.getByRole("button", {name, exact: true})).toHaveAttribute("aria-current", "page");
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
@@ -148,7 +154,7 @@ for (const width of [390, 1280]) {
     for (const [name, selector] of [["Context explorer", ".context-explorer"], ["Operations", ".operations-dashboard"],
       ["Goals", ".goal-board"], ["Task board", ".taskboard-view"], ["Whiteboard", ".whiteboard-view"],
       ["Standup", ".standup-view"], ["Timers", ".timers-view"], ["Tasks & runs", ".trw"], ["Live studio", ".studio"]]) {
-      await page.getByRole("button", {name, exact: true}).click();
+      await openTab(page, name);
       await expect(page.locator(selector)).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
       await page.screenshot({path: testInfo.outputPath(`${name.replaceAll(" ", "-")}.png`), fullPage: true});
@@ -255,6 +261,26 @@ test("mobile header leaves the page title in the first 200px and cues the tab st
   expect(metrics.overflow).toBeLessThanOrEqual(0);
   expect(metrics.snap).toContain("x");
   expect(metrics.mask).not.toBe("none");
+});
+
+test("grouped navigation reaches a hidden group view at 390 with aria-current intact", async ({page}) => {
+  await page.setViewportSize({width: 390, height: 844});
+  const fixture = JSON.parse(readFileSync(resolve("../.hivemind-test/browser.json"), "utf8"));
+  await page.goto("/");
+  await page.getByLabel("Local human credential").fill(fixture.token);
+  await page.getByRole("button", {name: "Open workspace"}).click();
+  await expect(page.locator("header .connection")).toHaveText("Live");
+  await expect(page.getByRole("button", {name: "Timers", exact: true})).toHaveCount(0);
+  await page.getByRole("button", {name: "More views"}).click();
+  const more = page.getByRole("group", {name: "More views"});
+  await expect(more.getByRole("group", {name: "Work"})).toBeVisible();
+  await more.getByRole("button", {name: "Timers", exact: true}).click();
+  await expect(page.locator(".timers-view")).toBeVisible();
+  await expect(more).toHaveCount(0);
+  await page.getByRole("button", {name: "More views"}).click();
+  await expect(page.getByRole("group", {name: "More views"})
+    .getByRole("button", {name: "Timers", exact: true})).toHaveAttribute("aria-current", "page");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
 });
 
 test("reviewed look changes are recorded in the docs and changelog", () => {
