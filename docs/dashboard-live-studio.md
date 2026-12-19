@@ -379,6 +379,10 @@ embedded project view for deep links and reloads. The backend route is registere
 `--enable-ui` is active, answers with `Cache-Control: no-store`, and returns a `503` JSON build
 reminder when `dashboard/dist` has no `workfloor.html`.
 
+The subbar's `OPEN STANDALONE` link renders only when the HUD has no `Overview` link, so the
+standalone page never links to itself. The comms dock `CLEAR` action asks for confirmation
+before clearing local history, and its hint wording follows the pointer type.
+
 `dashboard/src/standalone-workfloor.tsx` boots auth the same way as the shell: reuse a session
 cookie with `GET /v1/session`, fall back to `POST /v1/session {}` when the server trusts local
 peers, or sign in with a bootstrap credential injected at page load (the

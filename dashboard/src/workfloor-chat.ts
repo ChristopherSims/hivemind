@@ -281,3 +281,12 @@ export function useWorkfloorChatFeed(options: {
   const refresh = useCallback(() => setTicket(value => value + 1), []);
   return {ready, refresh};
 }
+
+export function commsHint(coarse: boolean): string {
+  return coarse ? "tap an agent to send \u00b7 scroll for history"
+    : "right-click an agent to send \u00b7 scroll for history";
+}
+
+export function emptyCommsText(coarse: boolean): string {
+  return `NO MESSAGES YET \u00b7 ${commsHint(coarse).toUpperCase()}`;
+}

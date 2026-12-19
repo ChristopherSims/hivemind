@@ -2699,6 +2699,8 @@ test.describe("workfloor (isolated harness)", () => {
       await expect(page.locator(".cd-clear")).toBeInViewport();
       // CLEAR clears the local dock only: the feed history is not re-fetched.
       await page.locator(".cd-clear").click();
+      await page.getByRole("dialog", {name: "Clear history on this device?"})
+        .getByRole("button", {name: "Clear history"}).click();
       await expect(page.locator(".comms-dock .cd-line")).toHaveCount(0);
       await expect(page.locator(".cd-empty"))
         .toHaveText("No messages yet");
@@ -2734,6 +2736,7 @@ test.describe("workfloor (isolated harness)", () => {
 
     await page.goto(`${HARNESS}?overview=1`);
     await expect(page.locator(".workfloor")).toBeVisible();
+    await expect(page.locator(".wf-standalone-link")).toHaveCount(0);
     const link = page.getByRole("link", {name: "Overview"});
     await expect(link).toBeVisible();
     await expect(link).toHaveAttribute("href", "/projects/proj-1/board");

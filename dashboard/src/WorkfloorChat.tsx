@@ -21,13 +21,13 @@ import {ComposerAttach} from "./ComposerAttach";
 import {SegmentList} from "./SegmentList";
 import {imageUrl, type ChatFile, type ChatImage} from "./chat-images";
 import type {ChatMediaRecord} from "./ChatMediaAttach";
+import {ConfirmDialog} from "./ConfirmDialog";
 import "./workfloor-chat.css";
 import {
-  chatLineParts, chatStamp, mentionLabels, normalizeChatText,
+  chatLineParts, chatStamp, commsHint, emptyCommsText, mentionLabels, normalizeChatText,
   type WorkfloorAttachment, type WorkfloorChatItem,
 } from "./workfloor-chat";
 
-const EMPTY_TEXT = "NO MESSAGES YET · RIGHT-CLICK AN AGENT TO SEND ONE";
 const HONEY = "var(--wf-honey)";
 const NEAR_BOTTOM_PX = 24;
 const FRESH_MS = 1200;
@@ -122,6 +122,9 @@ export function CommsBar({items, names, colors, flashKey, onClear, reply, filter
   const [hasNew, setHasNew] = useState(false);
   const [freshIds, setFreshIds] = useState<ReadonlySet<string>>(() => new Set<string>());
   const [flash, setFlash] = useState(false);
+  const [coarse] = useState(() => typeof window !== "undefined"
+    && typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches);
+  const [confirmClear, setConfirmClear] = useState(false);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -251,7 +254,7 @@ export function CommsBar({items, names, colors, flashKey, onClear, reply, filter
           <div ref={linesRef} className="cd-lines" tabIndex={0}
             aria-label="Message history, scrollable" aria-live="polite" onScroll={handleScroll}>
             {items.length === 0 ? (
-              <div className="cd-empty">{filtered ? "No matching messages" : reply ? "No messages yet" : EMPTY_TEXT}</div>
+              <div className="cd-empty">{filtered ? "No matching messages" : reply ? "No messages yet" : emptyCommsText(coarse)}</div>
             ) : items.map((item, index) => {
               const parts = chatLineParts(item, names);
               const latest = index === items.length - 1;
@@ -303,12 +306,15 @@ export function CommsBar({items, names, colors, flashKey, onClear, reply, filter
             {jumpIsNew ? "↓ NEW MESSAGE" : "↓ LATEST"}
           </button>
         </div>
-        <button type="button" className="cd-clear" onClick={onClear}>CLEAR</button>
+        <button type="button" className="cd-clear" aria-label="Clear local history"
+          onClick={() => setConfirmClear(true)}>CLEAR</button>
       </footer>
-      <div className="comms-tip" role="note"
-        title="right-click an agent to send · scroll for history">
-        right-click an agent to send · scroll for history
-      </div>
+      <div className="comms-tip" role="note" title={commsHint(coarse)}>{commsHint(coarse)}</div>
+      <ConfirmDialog open={confirmClear} title="Clear history on this device?"
+        body="The floor keeps its messages; this only clears the dock on this device."
+        confirmLabel="Clear history" danger
+        onConfirm={() => { setConfirmClear(false); onClear(); }}
+        onCancel={() => setConfirmClear(false)}/>
     </>
   );
 }

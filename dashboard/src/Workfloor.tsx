@@ -1191,7 +1191,7 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
     if (phase !== "ready") return;
     const keydown = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing || e.altKey || find || menu || composer
-          || document.querySelector("dialog[open], [aria-modal=true], .composer-attach-menu")) return;
+          || document.querySelector("dialog[open], [aria-modal=true]:not(dialog), .composer-attach-menu")) return;
       const target = e.target as HTMLElement;
       if (target.isContentEditable || target.matches("input,textarea,select")) {
         if (e.key === "Escape" && target.closest(".wf-filters")) changeDock("collapsed");
@@ -1338,12 +1338,12 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
                 <span className="tag">NEON NIGHT</span>
                 <span>{rooms.length} {rooms.length === 1 ? "ROOM" : "ROOMS"} · {total} AGENTS{snapshot.truncated.agents && " (LIMITED)"}</span>
                 {focus && <button onClick={() => focusRoom("")}>All rooms <X size={13}/></button>}
-                <a className="wf-standalone-link" href={`/workfloor/${encodeURIComponent(project)}`}
+                {!overviewHref && <a className="wf-standalone-link" href={`/workfloor/${encodeURIComponent(project)}`}
                   target="_blank" rel="noreferrer">OPEN STANDALONE{" "}
                   <svg className="ui-icon" width="12" height="12" viewBox="0 0 16 16" fill="none"
                     stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
                     <path d="M5 11L11 5M6 5h5v5"/>
-                  </svg></a>
+                  </svg></a>}
               </div>
               {demoOnly && <p className="wf-demo-banner" role="status" data-testid="wf-demo-banner">
                 Demo workspace: every station here is seeded example data, not attested activity.</p>}

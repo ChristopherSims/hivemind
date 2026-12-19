@@ -5,6 +5,8 @@ import {
   CHAT_HISTORY_MAX,
   chatLineParts,
   chatStamp,
+  commsHint,
+  emptyCommsText,
   mentionLabels,
   mergeChatHistory,
   messageTextWithMentions,
@@ -104,13 +106,40 @@ test.describe("workfloor chat (isolated harness)", () => {
    * CommsBar: comms history dock, jump pill, CLEAR outside bottom-right, hint tooltip
    * ------------------------------------------------------------------------------- */
 
+  test("comms hint and empty text follow pointer type", () => {
+    expect(commsHint(false)).toBe("right-click an agent to send \u00b7 scroll for history");
+    expect(commsHint(true)).toBe("tap an agent to send \u00b7 scroll for history");
+    expect(emptyCommsText(true)).toBe("NO MESSAGES YET \u00b7 TAP AN AGENT TO SEND \u00b7 SCROLL FOR HISTORY");
+  });
+
+  test("coarse pointer wording replaces the right-click hint and CLEAR confirms first", async ({page}) => {
+    await page.addInitScript(() => {
+      const original = window.matchMedia.bind(window);
+      window.matchMedia = (query: string) => query.includes("pointer: coarse")
+        ? ({...original(query), matches: true} as MediaQueryList)
+        : original(query);
+    });
+    await openView(page, "comms");
+    await expect(page.locator(".comms-tip")).toHaveText("tap an agent to send \u00b7 scroll for history");
+    await setItems(page, [chatItem(1), chatItem(2)]);
+    await page.locator(".cd-clear").click();
+    const dialog = page.getByRole("dialog", {name: "Clear history on this device?"});
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", {name: "Cancel"}).click();
+    await expect(page.locator(".cd-line")).toHaveCount(2);
+    await page.locator(".cd-clear").click();
+    await page.getByRole("dialog").getByRole("button", {name: "Clear history"}).click();
+    await expect(page.locator(".cd-line")).toHaveCount(0);
+    await expect(page.getByTestId("harness-cleared")).toHaveText("1");
+  });
+
   test("CommsBar renders the empty state, hides the jump pill and shows the hint tooltip",
     async ({page}) => {
       await openView(page, "comms");
       await expect(page.getByTestId("wf-comms-bar")).toBeVisible();
       await expect(page.getByTestId("wf-comms-bar")).toHaveAttribute("aria-label", "Agent comms log");
       await expect(page.locator(".cd-empty"))
-        .toHaveText("NO MESSAGES YET · RIGHT-CLICK AN AGENT TO SEND ONE");
+        .toHaveText("NO MESSAGES YET \u00b7 RIGHT-CLICK AN AGENT TO SEND \u00b7 SCROLL FOR HISTORY");
       await expect(page.locator(".cd-line")).toHaveCount(0);
       await expect(page.locator(".cd-jump")).toBeHidden();
       await expect(page.locator(".comms-tip"))
@@ -271,9 +300,11 @@ test.describe("workfloor chat (isolated harness)", () => {
       expect(overlaps).toBe(false);
 
       await page.locator(".cd-clear").click();
+      await page.getByRole("dialog", {name: "Clear history on this device?"})
+        .getByRole("button", {name: "Clear history"}).click();
       await expect(page.locator(".cd-lines .cd-line")).toHaveCount(0);
       await expect(page.locator(".cd-empty"))
-        .toHaveText("NO MESSAGES YET · RIGHT-CLICK AN AGENT TO SEND ONE");
+        .toHaveText("NO MESSAGES YET \u00b7 RIGHT-CLICK AN AGENT TO SEND \u00b7 SCROLL FOR HISTORY");
       await expect(page.getByTestId("harness-cleared")).toHaveText("1");
     });
 
