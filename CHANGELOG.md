@@ -50,6 +50,10 @@ describes the request/response contract, not this release.
 
 ### Changed
 
+- **Versioned container packages.** Container CI reads `VERSION` and tags every published image
+  with the release version (`x.y.z` and `x.y.z-embeddings`) plus `sha-<short>`, branch/PR ref and
+  `latest` on `main`; release tags must match `v$(cat VERSION)` and the image download workflow
+  verifies the same before packaging assets.
 - **UX honesty and single empty state.** Workfloor comms rows and demo stations carry a `DEMO`
   tag read from the `demo` flag, and an all-demo floor shows one demo banner; Standup and Timers
   copy no longer names API routes; goal cards resolve agent names and hide raw ids and revisions;

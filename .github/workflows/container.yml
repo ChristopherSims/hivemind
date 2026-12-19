@@ -42,9 +42,18 @@ jobs:
         id: image
         run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
 
+      - name: Read the release version
+        id: version
+        run: |
+          version="$(tr -d '[:space:]' < VERSION)"
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
       - name: A release tag must match VERSION
         if: startsWith(github.ref, 'refs/tags/v')
-        run: test "v$(cat VERSION)" = "${GITHUB_REF_NAME}"
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: test "v$VERSION" = "${GITHUB_REF_NAME}"
 
       - uses: docker/setup-buildx-action@v3
 
@@ -62,10 +71,14 @@ jobs:
           flavor: |
             suffix=${{ matrix.suffix }}
           tags: |
+            type=raw,value=${{ steps.version.outputs.version }},priority=1000
             type=semver,pattern={{version}}
             type=ref,event=branch
             type=ref,event=pr
+            type=sha,prefix=sha-,format=short
             type=raw,value=latest,enable={{is_default_branch}}
+          labels: |
+            org.opencontainers.image.version=${{ steps.version.outputs.version }}
 
       - id: build
         uses: docker/build-push-action@v6

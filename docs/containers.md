@@ -408,8 +408,10 @@ docker run --rm -p 127.0.0.1:8765:8765 -v hivemind-dev:/data hivemind:dev
 
 ## Tags and downloads
 
-`latest` tracks `main`; `x.y.z` matches `VERSION`; `x.y.z-embeddings` is the model image. Every
-build also gets a `sha-<short>` tag. Each release carries `hivemind-x.y.z[-embeddings]-image.tar.gz`
+`latest` tracks `main`; `x.y.z` is the release version from `VERSION` and is applied to every
+published build (`x.y.z-embeddings` for the model image); a release tag `v*` must equal
+`v$(cat VERSION)`. Every build also gets a `sha-<short>` tag plus the branch or PR ref tag. Each
+release carries `hivemind-x.y.z[-embeddings]-image.tar.gz`
 (split into `part.*` files if it exceeds 1.9GB) plus a `.sha256`, for machines that cannot pull
 from GHCR.
 
