@@ -719,6 +719,18 @@ test.describe("workfloor chat (isolated harness)", () => {
     await expect(send).toBeDisabled();
   });
 
+  test("the workfloor composer input shows a visible focus ring", async ({page}) => {
+    await openView(page, "composer");
+    const input = page.locator(".composer input").first();
+    await input.focus();
+    const ring = await input.evaluate(el => {
+      const style = getComputedStyle(el);
+      return {shadow: style.boxShadow, outlineStyle: style.outlineStyle, outlineWidth: style.outlineWidth};
+    });
+    expect(ring.shadow !== "none" || (ring.outlineStyle !== "none" && parseFloat(ring.outlineWidth) > 0))
+      .toBe(true);
+  });
+
   /* ---------------------------------------------------------------------------------
    * ChatBubble + CourierPacket
    * ------------------------------------------------------------------------------- */

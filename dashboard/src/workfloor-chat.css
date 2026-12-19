@@ -1339,3 +1339,8 @@
     min-width: 44px; min-height: 44px;
   }
 }
+
+.workfloor[data-wf-theme="neon"] .wf-neon .composer input:focus-visible,
+.workfloor[data-wf-theme="neon"] .wf-neon .wf-dock-composer .mention-composer .mention-field:focus-visible {
+  outline: 2px solid #fff3ab; outline-offset: -2px;
+}

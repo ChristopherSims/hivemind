@@ -53,6 +53,8 @@
   background: transparent; color: #1b1d24; font: inherit; font-size: var(--text-sm); line-height: 1.45;
   padding: 2px; outline: none; }
 .wb-note-text::placeholder { color: #4b5161aa; }
+.wb-note-text:focus-visible { outline: 2px solid transparent; box-shadow: 0 0 0 2px var(--accent);
+  border-radius: 4px; }
 .wb-note-meta { align-self: flex-end; font-size: var(--text-xs); color: #2f3440;
   font-variant-numeric: tabular-nums; }
 .wb-canvas-inner { position: relative; }

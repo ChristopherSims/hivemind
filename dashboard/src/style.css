@@ -28,6 +28,8 @@ button:hover:not(:disabled) { background: var(--raised); }
 button:active:not(:disabled) { transform: translateY(1px); }
 button:disabled { opacity: .5; cursor: default; }
 button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px solid transparent; outline-offset: 2px; box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 42%, transparent); }
+[tabindex="0"]:focus-visible, .gv-node:focus-visible { outline: 2px solid var(--focus);
+  outline-offset: 2px; }
 select { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-control); padding: 9px 12px; margin-left: 10px; max-width: 220px; transition: border-color var(--duration-fast) var(--ease-standard); }
 select:hover { border-color: var(--border-strong); }
 input::placeholder, textarea::placeholder { color: var(--muted); }

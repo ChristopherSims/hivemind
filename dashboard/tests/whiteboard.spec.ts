@@ -303,6 +303,20 @@ test.describe("whiteboard (isolated harness)", () => {
     await page.getByRole("button", {name: "Zoom out"}).click();
     await expect(page.getByRole("button", {name: "Fit board width"})).toHaveAttribute("aria-pressed", "false");
   });
+
+  test("the note textarea shows a visible focus ring", async ({page}) => {
+    await stub(page, {payload: fixture()});
+    await page.goto(HARNESS);
+    const textarea = page.getByTestId("wb-note").first().locator("textarea");
+    await textarea.focus();
+    const ring = await textarea.evaluate(el => {
+      const style = getComputedStyle(el);
+      return {shadow: style.boxShadow, outlineStyle: style.outlineStyle,
+        outlineWidth: style.outlineWidth};
+    });
+    expect(ring.shadow !== "none" || (ring.outlineStyle !== "none" && parseFloat(ring.outlineWidth) > 0))
+      .toBe(true);
+  });
 });
 
 type RequestRecord = {method: string; path: string; body: unknown};
