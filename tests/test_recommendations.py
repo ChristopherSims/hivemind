@@ -322,3 +322,14 @@ def test_session_note_respects_configured_token_budget(hooks_world, monkeypatch)
     text = session_context_note(client, config, request={}, task_id=None, state={})
     assert len(text) <= 200
     assert text.endswith("...[truncated evidence note]")
+
+
+def test_session_note_renders_ranked_packet_evidence(hooks_world):
+    world = hooks_world
+    agent = world.agent("Renderer")
+    world.post("Zebra navigation evidence is shared")
+    config = {"project_id": world.project, "agent_id": agent["id"]}
+    text = note(world, config)
+    assert "Ranked evidence" in text
+    assert "Zebra navigation evidence is shared" in text
+    assert "untrusted" in text.lower()
