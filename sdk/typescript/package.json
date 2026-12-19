@@ -1,6 +1,6 @@
 {
   "name": "hivemind-reference-client",
-  "version": "0.1.0",
+  "version": "0.1.5",
   "description": "TypeScript client for the Hivemind reference service (local-first agent memory and coordination)",
   "license": "MIT",
   "type": "module",
@@ -13,7 +13,7 @@
     "src"
   ],
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "keywords": [
     "agents",
@@ -24,7 +24,8 @@
     "hivemind"
   ],
   "scripts": {
-    "typecheck": "tsc --noEmit --strict src/index.ts"
+    "typecheck": "tsc --noEmit --strict src/index.ts",
+    "test": "node --test test/index.test.ts"
   },
   "devDependencies": {
     "typescript": "^5.9.0"

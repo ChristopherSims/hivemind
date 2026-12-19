@@ -94,7 +94,12 @@ export type ProviderImport = {result_id: string; item_index: number; content_sha
   approve_import: true; evidence_refs: {kind: string; id: string; revision?: number}[]};
 
 export class Hivemind {
-  constructor(private baseURL: string, private token: string) {}
+  private baseURL: string;
+  private token: string;
+  constructor(baseURL: string, token: string) {
+    this.baseURL = baseURL;
+    this.token = token;
+  }
   retrieveProviderMemories(projectId: string, request: {adapter: MemoryProvider; query?: string; limit?: number}, key: string) {
     return this.request("POST", `projects/${encodeURIComponent(projectId)}/memory-providers:retrieve`, request, key);
   }
@@ -638,5 +643,57 @@ export class Hivemind {
   reviewMemoryDispute(id: string, review: {expected_revision: number; left_expected_revision: number;
     right_expected_revision: number; decision: "confirm" | "dismiss" | "prefer_left" | "prefer_right"; reason: string}, key?: string) {
     return this.request("POST", `memory-disputes/${encodeURIComponent(id)}:review`, review, key);
+  }
+  listTimers(project: string, options: {limit?: number; fireLimit?: number} = {}) {
+    const params = new URLSearchParams();
+    if (options.limit !== undefined) params.set("limit", String(options.limit));
+    if (options.fireLimit !== undefined) params.set("fire_limit", String(options.fireLimit));
+    const query = params.toString();
+    return this.request("GET", `projects/${encodeURIComponent(project)}/timers${query ? `?${query}` : ""}`);
+  }
+  createTimer(project: string, request: Record<string, unknown>, key?: string) {
+    return this.request("POST", `projects/${encodeURIComponent(project)}/timers`, request, key);
+  }
+  fireTimer(timer: string, request: Record<string, unknown> = {}, key?: string) {
+    return this.request("POST", `timers/${encodeURIComponent(timer)}:fire`, request, key);
+  }
+  listStandups(project: string, options: {limit?: number; agentId?: string; periodStart?: string} = {}) {
+    const params = new URLSearchParams();
+    if (options.limit !== undefined) params.set("limit", String(options.limit));
+    if (options.agentId !== undefined) params.set("agent_id", options.agentId);
+    if (options.periodStart !== undefined) params.set("period_start", options.periodStart);
+    const query = params.toString();
+    return this.request("GET", `projects/${encodeURIComponent(project)}/standups${query ? `?${query}` : ""}`);
+  }
+  postStandup(agent: string, request: Record<string, unknown>, key?: string) {
+    return this.request("POST", `agents/${encodeURIComponent(agent)}/standups`, request, key);
+  }
+  workfloorMessages(project: string, options: {limit?: number; after?: number} = {}) {
+    const params = new URLSearchParams();
+    if (options.limit !== undefined) params.set("limit", String(options.limit));
+    if (options.after !== undefined) params.set("after", String(options.after));
+    const query = params.toString();
+    return this.request("GET", `projects/${encodeURIComponent(project)}/workfloor-messages${query ? `?${query}` : ""}`);
+  }
+  sendWorkfloorMessage(project: string, request: Record<string, unknown>, key?: string) {
+    return this.request("POST", `projects/${encodeURIComponent(project)}/workfloor-messages`, request, key);
+  }
+  mentionReceipts(post: string) {
+    return this.request("GET", `posts/${encodeURIComponent(post)}/mention-receipts`);
+  }
+  telemetryStatus(project: string) {
+    return this.request("GET", `projects/${encodeURIComponent(project)}/telemetry`);
+  }
+  exportTelemetry(project: string, key?: string) {
+    return this.request("POST", `projects/${encodeURIComponent(project)}/telemetry:export`, {}, key);
+  }
+  memoryPipelineStatus(project: string) {
+    return this.request("GET", `memory-pipeline:status?project_id=${encodeURIComponent(project)}`);
+  }
+  memoryPipelineSuggestions(project: string, options: {kind?: string; limit?: number} = {}) {
+    const params = new URLSearchParams({project_id: project});
+    if (options.kind !== undefined) params.set("kind", options.kind);
+    if (options.limit !== undefined) params.set("limit", String(options.limit));
+    return this.request("GET", `memory-pipeline:suggestions?${params}`);
   }
 }
