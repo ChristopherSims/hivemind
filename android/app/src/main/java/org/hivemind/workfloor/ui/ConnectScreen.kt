@@ -54,7 +54,7 @@ fun ConnectScreen(
             color = MaterialTheme.colorScheme.surfaceVariant,
         ) {
             Column(
-                Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
+                Modifier.verticalScroll(rememberScrollState()).padding(24.dp).testTag("connect_column"),
                 horizontalAlignment = Alignment.Start,
             ) {
                 HivemindMark(size = 56.dp)
@@ -89,6 +89,12 @@ fun ConnectScreen(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp).testTag("connect_ip"),
                 )
+                Text(
+                    text = "You will enter the eight-digit pairing code on the next screen.",
+                    color = HivemindOnBackground,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(bottom = 16.dp).testTag("connect_code_hint"),
+                )
                 Button(
                     onClick = { onConnect(ip.trim()) },
                     modifier = Modifier.fillMaxWidth().testTag("connect_button"),
@@ -98,16 +104,17 @@ fun ConnectScreen(
                     ),
                 ) {
                     Text(
-                        text = "CONNECT",
+                        text = "Connect to server",
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
                     )
                 }
                 Text(
-                    text = "Mobile HTTPS",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = "Uses HTTPS on port 8443",
+                    color = HivemindOnBackground,
                     fontSize = 12.sp,
-                    modifier = Modifier.padding(top = 8.dp).align(Alignment.CenterHorizontally),
+                    modifier = Modifier.padding(top = 8.dp).align(Alignment.CenterHorizontally)
+                        .testTag("connect_transport"),
                 )
             }
         }

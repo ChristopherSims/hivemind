@@ -48,10 +48,23 @@ class ConnectScreenTest {
         val cardWidth = compose.onNodeWithTag("connect_card").getUnclippedBoundsInRoot().width
         // One dp of slack for pixel rounding at 250 dpi (440dp = 687.5px).
         assertTrue("connect card width $cardWidth exceeds 440.dp", cardWidth <= 440.dp + 1.dp)
-        compose.onNodeWithText("CONNECT").assertExists()
-        compose.onNodeWithText("Mobile HTTPS").assertExists()
+        compose.onNodeWithText("Connect to server").assertExists()
+        compose.onNodeWithText("Uses HTTPS on port 8443").assertExists()
         assertTrue(
             compose.onAllNodesWithText("CONNECT / HTTPS 8443").fetchSemanticsNodes().isEmpty(),
         )
+    }
+
+    @Test fun capsTheFormWidthAndNamesTheCodeStep() {
+        compose.setContent {
+            HivemindTheme { ConnectScreen("help text", "", null, onScan = {}, onConnect = {}) }
+        }
+        val columnWidth = compose.onNodeWithTag("connect_column").getUnclippedBoundsInRoot().width
+        // One dp of slack for pixel rounding at 250 dpi.
+        assertTrue("connect column width $columnWidth exceeds 480.dp", columnWidth <= 480.dp + 1.dp)
+        compose.onNodeWithText("Connect to server").assertIsDisplayed()
+        compose.onNodeWithText("Uses HTTPS on port 8443", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("eight-digit pairing code on the next screen", substring = true)
+            .assertIsDisplayed()
     }
 }

@@ -41,8 +41,9 @@ The browser gathers local addresses or temporary .local names while the
 dialog stays open. Compose also provides a host hint when available. If the
 browser or network blocks discovery, expand **Help the phone find this computer**
 and enter the host LAN IP on the desktop to update the QR. If camera access is
-unavailable, enter the server IP on the app's address screen, connect, and enter
-the eight-digit pairing code on the phone's dashboard login instead.
+unavailable, enter the server IP on the app's address screen, tap
+**Connect to server**, and enter the eight-digit pairing code requested
+on the next screen.
 
 On the desktop, **Pair phone** lists unexpired phone sessions with a short
 ID and local pairing time, newest first. Select **Disconnect** beside a session
