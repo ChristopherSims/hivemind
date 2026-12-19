@@ -77,3 +77,18 @@ def test_retrieval_search_page_emits_static_span(world, tmp_path):
         assert any(row["name"] == "retrieval.search_page" for row in rows)
     finally:
         telemetry.close()
+
+
+def test_memory_pipeline_process_emits_static_span(world, tmp_path):
+    telemetry = Telemetry(configured(tmp_path))
+    world.app.state.telemetry = telemetry
+    try:
+        response = world.client.post(
+            "/v1/memory-pipeline:process", json={"project_id": world.project},
+            headers={"Authorization": "Bearer " + world.owner,
+                     "Idempotency-Key": uid("key")})
+        assert response.status_code >= 400  # pipeline is disabled by default
+        rows = [json.loads(row[0]) for row in telemetry.db.execute("SELECT body FROM spans")]
+        assert any(row["name"] == "memory_pipeline.process" for row in rows)
+    finally:
+        telemetry.close()

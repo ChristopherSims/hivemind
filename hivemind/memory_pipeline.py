@@ -1174,6 +1174,8 @@ def install(app, service, principal, command, envelope, *, config=None, extracto
     to the local hashing encoder, so no heavy model is imported during tests.
     """
     from .capabilities import replace_routes
+    from .telemetry import span_for
+
     replace_routes(app, __name__)
     previous = getattr(app.state, "memory_pipeline", None)
     if previous:
@@ -1194,7 +1196,9 @@ def install(app, service, principal, command, envelope, *, config=None, extracto
 
     @app.post("/v1/memory-pipeline:process")
     async def pipeline_process(body: ProcessRequest, p=Depends(principal), idempotency_key: str | None = Header(None)):
-        return command(p, "memory-pipeline-process", idempotency_key, body, lambda: pipeline.process(p, body))
+        with span_for(app, "memory_pipeline.process", project_id=p.get("project")):
+            return command(p, "memory-pipeline-process", idempotency_key, body,
+                           lambda: pipeline.process(p, body))
 
     @app.post("/v1/memory-pipeline:tick")
     async def pipeline_tick(body: TickRequest, p=Depends(principal), idempotency_key: str | None = Header(None)):
