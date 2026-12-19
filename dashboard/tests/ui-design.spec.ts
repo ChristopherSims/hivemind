@@ -349,7 +349,7 @@ test("palette exposes combobox semantics and returns focus; status trigger names
   await expect(page.locator("header .connection")).toHaveText("Live");
   const trigger = page.locator(".agent-status-trigger");
   expect(await trigger.getAttribute("aria-label")).toBeNull();
-  expect((await trigger.innerText()).trim()).toMatch(/working|online|agent/);
+  await expect.poll(async () => (await trigger.innerText()).trim()).toMatch(/working|online|agent/);
   const opener = page.getByRole("button", {name: "Open command palette"});
   await opener.click();
   const dialog = page.getByRole("dialog", {name: "Command palette"});
