@@ -96,7 +96,6 @@ test.describe("whiteboard (isolated harness)", () => {
     expect(patch?.path).toBe("whiteboard-notes/n1");
     expect(patch?.body).toMatchObject({expected_revision: 1, text: "Updated note"});
     await expect(first.locator("textarea")).toHaveValue("Updated note");
-    await expect(first.locator(".wb-note-meta")).toHaveText("r2");
   });
 
   test("color changes and keyboard nudges persist without dragging", async ({page}) => {
@@ -115,11 +114,9 @@ test.describe("whiteboard (isolated harness)", () => {
     await expect.poll(() => api.requests.filter(request => request.method === "PATCH").length).toBe(2);
     const nudge = api.requests.filter(request => request.method === "PATCH")[1];
     expect(nudge.body).toMatchObject({expected_revision: 2, x: 50, y: 40});
-    await expect(first.locator(".wb-note-meta")).toHaveText("r3");
     await first.focus();
     await page.keyboard.press("Shift+ArrowDown");
     await expect(first).toHaveCSS("top", "80px");
-    await expect(first.locator(".wb-note-meta")).toHaveText("r4");
   });
 
   test("dragging the grip patches the final position once", async ({page}) => {
@@ -167,7 +164,6 @@ test.describe("whiteboard (isolated harness)", () => {
     expect(patches[1].body).toMatchObject({expected_revision: 2, x: 50, y: 40});
     await expect(first).toHaveCSS("left", "50px");
     await expect(first.locator("textarea")).toHaveValue("Fast edit");
-    await expect(first.locator(".wb-note-meta")).toHaveText("r3");
   });
 
   test("failed save clears the rejected draft and restores canonical text", async ({page}) => {
@@ -179,7 +175,6 @@ test.describe("whiteboard (isolated harness)", () => {
     await page.getByTestId("wb-total").click();
     await expect(page.getByTestId("wb-error")).toContainText("patch failed");
     await expect(first.locator("textarea")).toHaveValue("Sketch the flow");
-    await expect(first.locator(".wb-note-meta")).toHaveText("r1");
   });
 
   test("observer role is read-only on notes and add controls", async ({page}) => {
@@ -233,6 +228,13 @@ test.describe("whiteboard (isolated harness)", () => {
     await expect(page.getByTestId("wb-empty")).toContainText("The whiteboard is empty");
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
       .toBeLessThanOrEqual(0);
+  });
+
+  test("notes do not print raw revision ids", async ({page}) => {
+    await stub(page, {payload: fixture()});
+    await page.goto(HARNESS);
+    await expect(page.getByTestId("wb-note").first()).toBeVisible();
+    await expect(page.getByTestId("wb-note").first()).not.toContainText("r1");
   });
 
   test("whiteboard note metadata is opaque 11px and clears AA on every note colour", async ({page}) => {

@@ -13,6 +13,7 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {ArrowUpRight, Flag, RefreshCw, TriangleAlert} from "lucide-react";
 import {api, ApiError} from "./api";
+import {AgentIdentity} from "./AgentIdentity";
 import {NewGoalForm} from "./QuickCreate";
 import {
   filterGoals, holdLabel, readinessLabel, sortGoals, stateCounts, taskSummary,
@@ -27,6 +28,8 @@ export type GoalBoardViewProps = {
   refreshVersion?: number;
   permissionKey?: string;
   onError?: (message: string) => void;
+  /** Roster for resolving assigned agent display names. */
+  agents?: {id: string; display_name: string; base_color_token?: string; effective_role?: string}[];
   /** Open the owning agent, when the board knows one. */
   onOpenAgent?: (id: string) => void;
   /** Open the first task of a goal in Tasks & runs. */
@@ -44,7 +47,7 @@ const GOAL_TONE: Record<string, string> = {blocked: "chip--warn", failed: "chip-
   active: "chip--accent", completed: "chip--ok"};
 
 export function GoalBoardView({project, role, refreshVersion = 0, permissionKey = "",
-  onError, onOpenAgent, onOpenTask}: GoalBoardViewProps) {
+  onError, agents = [], onOpenAgent, onOpenTask}: GoalBoardViewProps) {
   const [board, setBoard] = useState<GoalBoard | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -102,7 +105,6 @@ export function GoalBoardView({project, role, refreshVersion = 0, permissionKey 
   const counts = useMemo(() => stateCounts(goals), [goals]);
   const visible = useMemo(() => filterGoals(goals, filter), [goals, filter]);
   const current = visible.find(goal => goal.id === selected) ?? null;
-  const agentName = useCallback((id: string | null) => id ?? "Unknown agent", []);
 
   /** A created goal: reload, clear any filter that would hide it, then select. */
   const openCreatedGoal = useCallback(async (goalId: string) => {
@@ -119,8 +121,8 @@ export function GoalBoardView({project, role, refreshVersion = 0, permissionKey 
           {board && <span className="surface-count count-pill" data-testid="goal-total"
             title="Goals in this window">{goals.length}</span>}</h2>
         <p className="surface-head-note goal-note">
-          Objectives and their derived plan state. Creation happens here; revise, tick,
-          and dispatch stay on the canonical goal endpoints.
+          Objectives and their derived plan state. Create a goal here; revisions, ticks and dispatch
+          happen where the work is run.
         </p>
       </div>
       <div className="surface-head-actions goal-head-actions">
@@ -209,7 +211,8 @@ export function GoalBoardView({project, role, refreshVersion = 0, permissionKey 
                 {task.assigned_agent_id && <small>
                   <button type="button" className="goal-link"
                     onClick={() => onOpenAgent?.(task.assigned_agent_id!)}>
-                    {agentName(task.assigned_agent_id)}</button></small>}
+                    <AgentIdentity agent={agents.find(a => a.id === task.assigned_agent_id)} fallback="Assigned agent"/>
+                  </button></small>}
               </li>)}
             </ul>}
         {current.task_count > current.tasks.length &&

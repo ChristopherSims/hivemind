@@ -117,8 +117,20 @@ test.describe("goal board (isolated harness)", () => {
     await expect(detail.locator(".goal-facts")).toContainText("Active");
     await detail.getByRole("button", {name: "Scope"}).click();
     await expect(page.getByTestId("harness-opened-task")).toHaveText("task-1");
-    await detail.getByRole("button", {name: "agent-1"}).click();
+    await detail.getByRole("button", {name: "Ada"}).click();
     await expect(page.getByTestId("harness-opened-agent")).toHaveText("agent-1");
+  });
+
+  test("goal task rows show agent display names and no endpoint copy", async ({page}) => {
+    await stub(page, {status: 200, body: board()});
+    await page.goto(HARNESS);
+    await page.getByTestId("goal-row").first().getByRole("button").first().click();
+    const detail = page.getByTestId("goal-detail");
+    await expect(detail).toBeVisible();
+    await expect(detail).not.toContainText("/v1/");
+    await expect(detail).not.toContainText("canonical goal endpoints");
+    await expect(detail.locator(".goal-tasks")).not.toContainText("agent-1");
+    await expect(detail.getByRole("button", {name: /Ada/})).toBeVisible();
   });
 
   test("the detail opens beside the list, and the actions stay inside the panel", async ({page}) => {

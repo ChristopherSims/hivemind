@@ -1048,7 +1048,7 @@ function App() {
         : tab === "goals" ? <ErrorBoundary name="Goals"><Suspense fallback={<p className="muted">Loading goals...</p>}>
             <div className="goals-view">
               <GoalBoardView project={project} role={role} refreshVersion={timelineReload}
-                permissionKey={`${authenticated}:${role}:${accessEpoch}`}
+                permissionKey={`${authenticated}:${role}:${accessEpoch}`} agents={agents}
                 onError={setError} onOpenAgent={openAgent} onOpenTask={openTask}/>
               <HandoffInbox project={project} role={role}
                 viewerAgentId={null} agents={agents}

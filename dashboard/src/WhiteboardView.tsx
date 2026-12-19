@@ -377,7 +377,7 @@ export function WhiteboardView({project, role, refreshVersion = 0, permissionKey
                 setDrafts(current => ({...current, [note.id]: value}));
               }}
               onBlur={event => leaveText(note, event.target.value)}/>
-            <span className="wb-note-meta">r{note.revision}</span>
+            <span className="wb-note-meta" aria-hidden="true" />
           </article>;
         })}
       </div>

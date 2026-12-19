@@ -89,7 +89,7 @@ export function MemoryReview({project, refreshVersion = 0}: {project: string; re
   }
   function evidenceList(refs: Evidence[]) {
     return <ul className="memory-evidence" aria-label="Evidence references">{refs.map((ref, index) =>
-      <li key={index}>{ref.kind} · <code>{ref.id}</code> · revision {ref.revision ?? "current"}</li>)}</ul>;
+      <li key={index}>{ref.kind} · <span>{ref.id}</span> · revision {ref.revision ?? "current"}</li>)}</ul>;
   }
   function sourceOptions() {
     return <><option value="">Select an authorized board source</option>{evidence.map(post =>
@@ -119,7 +119,7 @@ export function MemoryReview({project, refreshVersion = 0}: {project: string; re
       data-testid="memory-card" data-memory-id={memory.id}>
       <div className="message-heading"><h2>{memory.title}</h2><span className="visibility">{memory.effective_status.replaceAll("_", " ")}</span></div>
       <div className="body">{memory.content.text}</div>
-      <small>Version <code>{memory.memory_version_id}</code> · revision {memory.revision}</small>
+      <small title={memory.memory_version_id}>Version revision {memory.revision}</small>
       <p className="muted">Valid from: {memory.validity?.valid_from ?? "now"} · valid until: {memory.validity?.valid_until ?? "unbounded"}
         {" · "}expires: {memory.expires_at ?? "never"}</p>
       {evidenceList(memory.evidence_refs)}
@@ -143,9 +143,10 @@ export function MemoryReview({project, refreshVersion = 0}: {project: string; re
       </div>
     </article>)}</div>
     {history && <section aria-label="Memory version history" className="memory-panel">
-      <h2>Version history</h2><code>{historyId}</code><button onClick={() => {setHistory(null); setHistoryId("");}}>Close history</button>
+      <h2>Version history</h2><button onClick={() => {setHistory(null); setHistoryId("");}}>Close history</button>
       {history.map((version, idx) => <article key={version.memory_version_id}>
-        <h3>{version.title} · {version.effective_status}</h3><code>{version.memory_version_id}</code>
+        <h3>{version.title} · {version.effective_status}</h3>
+        <small title={version.memory_version_id}>revision {version.revision}</small>
         <div className="body">{version.content.text}</div>
         {idx > 0 && (
           <details>

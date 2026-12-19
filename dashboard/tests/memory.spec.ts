@@ -101,3 +101,11 @@ test("reporting leaves facts active until human confirmation and resolution", as
   await expect(b).toContainText("superseded");
   await expect(dispute).toContainText("resolved");
 });
+
+test("memory cards keep version ids out of visible copy", async ({page, request}) => {
+  const {memory} = await seed(request, "Browser hidden ids", "Ids are metadata");
+  await login(page);
+  const card = page.locator(`[data-memory-id="${memory.id}"]`);
+  await expect(card).not.toContainText(memory.memory_version_id);
+  await expect(card.locator("code")).toHaveCount(0);
+});

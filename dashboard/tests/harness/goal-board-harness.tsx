@@ -25,7 +25,7 @@ function Harness() {
     <button type="button" data-testid="harness-switch-project"
       onClick={() => { setProject("proj-2"); setPermissionKey("perm-2"); }}>Switch project</button>
     <GoalBoardView project={project} role="human" refreshVersion={refreshVersion}
-      permissionKey={permissionKey} onError={setError}
+      permissionKey={permissionKey} agents={[{id: "agent-1", display_name: "Ada"}]} onError={setError}
       onOpenAgent={setOpenedAgent} onOpenTask={setOpenedTask}/>
   </main>;
 }
