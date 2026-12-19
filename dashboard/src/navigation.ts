@@ -20,16 +20,16 @@ export const NAV_GROUPS: NavGroup[] = [
   ]},
 ];
 
-const ADMIN_ONLY = new Set(["administration"]);
-const HUMAN_PLUS = new Set(["memories"]);
+const HUMAN_PLUS = new Set(["administration"]);
 const OBSERVER_PLUS = new Set(["conversations"]);
+const ADMIN_HUMAN_OBSERVER = new Set(["memories"]);
 
 /** Groups visible to a role; `viewer` and `workfloor` are rendered by the shell outside tabs. */
 export function allowedGroups(role: string): NavGroup[] {
   return NAV_GROUPS.map(group => ({
     ...group,
     items: group.items.filter(item => {
-      if (ADMIN_ONLY.has(item.id)) return role === "admin";
+      if (ADMIN_HUMAN_OBSERVER.has(item.id)) return ["admin", "human", "observer"].includes(role);
       if (HUMAN_PLUS.has(item.id)) return ["admin", "human"].includes(role);
       if (OBSERVER_PLUS.has(item.id)) return ["admin", "observer"].includes(role);
       return true;
