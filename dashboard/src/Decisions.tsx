@@ -28,6 +28,9 @@ function choice(value?:Pair|string) {
   return !value ? "None" : typeof value === "string" ? value : value.agent_id + " / " + value.run_id;
 }
 const label = (s:string) => s.replaceAll("_"," ");
+function formKey(mode:string|undefined, profile:string|undefined, strategies:Record<string,string>|undefined) {
+  return JSON.stringify([mode, profile, Object.entries(strategies ?? {}).sort(([a],[b])=>a.localeCompare(b))]);
+}
 function modeRank(mode?:string|null) {
   const index = MODES.indexOf(mode ?? "");
   return index < 0 ? 0 : index;
@@ -95,7 +98,7 @@ function Inspector({project, source, close, replay, focus}: {
       api<Settings>(base+"decision-settings"),api<Result[]>(base+"decisions"),api<Metrics>(base+"decisions:metrics")]);
     setMetrics(stats);
     setStatus(catalog); setSettings(prefs); setRows(history);
-    setSavedForm(JSON.stringify([prefs.mode, prefs.profile, prefs.strategies]));
+    setSavedForm(formKey(prefs.mode, prefs.profile, prefs.strategies));
     setExhausted(!Array.isArray(history) || history.length < PAGE_SIZE);
   }
   async function save() {
@@ -107,10 +110,10 @@ function Inspector({project, source, close, replay, focus}: {
       // Keep the demo agents when the server omits them so the Demo fairy flight stays available.
       const merged: Settings = {...saved, demo_agents: saved.demo_agents ?? settings!.demo_agents};
       setSettings(merged);
-      setSavedForm(JSON.stringify([merged.mode, merged.profile, merged.strategies]));
+      setSavedForm(formKey(merged.mode, merged.profile, merged.strategies));
       const effectiveMode = merged.effective?.mode ?? saved.mode;
       if (merged.mode !== requested) {
-        setNote("Saved · mode reset to " + merged.mode + " because models or strategies changed");
+        setNote("Saved · mode reset to " + merged.mode + " because models, strategies or trusted policy changed");
       } else {
         setNote("Saved · effective mode " + effectiveMode + (modeRank(effectiveMode) < modeRank(requested)
           ? " · clamped by policy from requested mode " + requested : ""));
@@ -120,7 +123,7 @@ function Inspector({project, source, close, replay, focus}: {
         try {
           const latest = await api<Settings>(base+"decision-settings");
           setSettings({...latest, demo_agents: latest.demo_agents ?? settings!.demo_agents});
-          setSavedForm(JSON.stringify([latest.mode, latest.profile, latest.strategies]));
+          setSavedForm(formKey(latest.mode, latest.profile, latest.strategies));
         } catch { /* keep the note below so the operator can retry after the refresh */ }
         setNote("Settings changed elsewhere; review and save again.");
       } else {
@@ -151,7 +154,7 @@ function Inspector({project, source, close, replay, focus}: {
   })();
   const automaticAllowed = Object.hasOwn(settings?.strategies ?? {}, "agent_routing")
     && status?.strategies.agent_routing?.max_mode === "automatic";
-  const dirty = savedForm !== "" && savedForm !== JSON.stringify([settings?.mode, settings?.profile, settings?.strategies]);
+  const dirty = savedForm !== "" && savedForm !== formKey(settings?.mode, settings?.profile, settings?.strategies);
   const effectiveMode = settings?.effective?.mode;
   const clampedByPolicy = !dirty && !!effectiveMode && modeRank(effectiveMode) < modeRank(settings?.mode);
   const modes = Array.from(new Set([...MODES.filter(m=>m!=="off"), ...rows.map(r=>r.mode)]));

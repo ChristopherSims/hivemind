@@ -110,9 +110,8 @@ def predict(profile, state, question, options, timeout):
                 data = np.array([getattr(row, attr) for row in encoded], dtype=np.int64)
                 inputs[prefix + "_" + field] = data if prefix == "ctx" else data[None, :]
         probs = session.run(["probs"], inputs)[0][0].astype(np.float64)
-        # TAMEV temperature calibration: the raw probability distribution is sharpened per
-        # option count with empirically fitted exponents (more options need stronger
-        # sharpening); an unlisted count keeps the raw probabilities.
+        # Fixed per-option-count scaling exponents applied before renormalising. An unlisted
+        # option count keeps the raw probabilities; see docs/decisions.md.
         power = {2: .9241, 3: 1.1722, 4: .9025, 5: 1.3209, 14: 1.1383, 77: 2.7375}
         probs = np.maximum(probs, 1e-12) ** power.get(len(options), 1)
         best = int(probs.argmax())
