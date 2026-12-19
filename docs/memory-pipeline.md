@@ -308,9 +308,9 @@ schema export.
   trusted host code; caller-injected snapshots require explicit operator opt-in.
 * `freshness` marks every visible memory in a project when no `memory_ids` are given, so
   large projects should pass explicit ids.
-* The published `spec/openapi.json` and `spec/schemas` only include these routes and
-  models after the integrator wires `install(...)` into `create_app` and re-runs
-  `scripts/export_schemas.py`.
+* The published `spec/openapi.json` and `spec/schemas` already include these routes and
+  models because `create_app` default-installs `memory_pipeline`. Regenerate only when
+  this module's contract changes.
 
 ## Integration requirements
 
@@ -321,4 +321,4 @@ schema export.
 3. Optionally set `workspace` (read-only git snapshots) and a `snapshot_provider`.
 4. The host wires repository currentness into canonical active-memory reads. The module
    also keeps the explicit freshness and retrieval-filter surfaces available.
-5. Regenerate the published contract (`scripts/export_schemas.py`) after wiring.
+5. Regenerate the published contract (`scripts/export_schemas.py`) only when this module's routes or models change.

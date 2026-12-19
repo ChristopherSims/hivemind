@@ -4,8 +4,8 @@ Opt-in reconciler for abandoned sessions and unobserved workspace file changes, 
 cooperative safe-pause/cancel boundaries that cannot report an unverified stop.
 `hivemind/runtime_lifecycle.py` is additive: it composes the existing capture spool
 (`hivemind.sdk.Capture`) and safe-boundary adapter (`hivemind.sdk.ControlledAdapter`)
-and does not change `hivemind/hooks.py`, the SDK, the service, or the API. The parent
-wires `install(...)` explicitly; nothing is registered implicitly.
+and does not change `hivemind/hooks.py`, the SDK, the service, or the API.
+`runtime_lifecycle` is default-installed by `create_app` through `capabilities.FEATURE_MODULES`; the routes `POST /v1/runtime:reconcile` and `GET /v1/runtime:state` are available unless an operator overrides options through `capability_options={"runtime_lifecycle": {...}}`.
 
 It never signals, kills, or attaches to a user process, never inspects a vendor
 runtime, and never reads a transcript or captured reasoning. Runtime facts arrive only

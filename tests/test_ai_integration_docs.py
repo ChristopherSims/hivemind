@@ -22,3 +22,17 @@ def test_mcp_guide_counts_and_worker_catalog_match_code():
     provisioning = doc("docs/worker-provisioning.md")
     assert "nine-tool" not in provisioning
     assert "eight tools" not in provisioning.lower()
+
+
+def test_runtime_lifecycle_docs_describe_default_installation():
+    text = doc("docs/runtime-lifecycle.md")
+    assert "nothing is registered implicitly" not in text
+    assert "capability_options" in text
+    assert "/v1/runtime:reconcile" in text and "/v1/runtime:state" in text
+
+
+def test_memory_pipeline_docs_describe_default_installation():
+    text = doc("docs/memory-pipeline.md")
+    assert "after the integrator wires" not in text
+    assert "Regenerate the published contract (`scripts/export_schemas.py`) after wiring." not in text
+    assert 'capability_options={"memory_pipeline"' in text
