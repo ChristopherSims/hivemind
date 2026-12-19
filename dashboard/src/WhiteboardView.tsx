@@ -46,7 +46,7 @@ function errorMessage(cause: unknown) {
   return cause instanceof ApiError ? cause.message : String(cause);
 }
 
-export function WhiteboardView({project, role, refreshVersion = 0, permissionKey = "", onError}: WhiteboardViewProps) {
+export function WhiteboardView({project, role, refreshVersion = 0, permissionKey = ""}: WhiteboardViewProps) {
   const [board, setBoard] = useState<WhiteboardPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [pending, setPending] = useState(0);
@@ -57,13 +57,11 @@ export function WhiteboardView({project, role, refreshVersion = 0, permissionKey
   const generation = useRef(0);
   const mounted = useRef(true);
   const lastProject = useRef("");
-  const onErrorRef = useRef(onError);
   const dragRef = useRef<DragState | null>(null);
   const notesRef = useRef<WhiteboardNote[]>([]);
   const canonicalRef = useRef<Map<string, WhiteboardNote>>(new Map());
   const chainRef = useRef<Promise<void>>(Promise.resolve());
   const readOnly = role === "observer";
-  onErrorRef.current = onError;
 
   const notes = useMemo(() => board?.notes ?? [], [board]);
   notesRef.current = notes;
@@ -99,7 +97,6 @@ export function WhiteboardView({project, role, refreshVersion = 0, permissionKey
       setDrafts({});
       const message = errorMessage(cause);
       setError(message);
-      onErrorRef.current?.(message);
     } finally {
       if (mounted.current && ticket === generation.current) setLoading(false);
     }
@@ -168,7 +165,6 @@ export function WhiteboardView({project, role, refreshVersion = 0, permissionKey
         return saved;
       } catch (cause) {
         const message = errorMessage(cause);
-        onErrorRef.current?.(message);
         // Drop the rejected draft, then resync canonical state before any
         // queued mutation for this note runs.
         setDrafts(current => {
@@ -199,7 +195,6 @@ export function WhiteboardView({project, role, refreshVersion = 0, permissionKey
       } catch (cause) {
         const message = errorMessage(cause);
         setError(message);
-        onErrorRef.current?.(message);
       }
     });
   }
@@ -224,7 +219,6 @@ export function WhiteboardView({project, role, refreshVersion = 0, permissionKey
       } catch (cause) {
         const message = errorMessage(cause);
         setError(message);
-        onErrorRef.current?.(message);
         await load();
       }
     });

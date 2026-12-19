@@ -361,6 +361,18 @@ test.describe("taskboard (isolated harness)", () => {
     await expect(page.locator(".tb-create")).toBeVisible();
     await expect(page.getByLabel("New task title")).toBeVisible();
   });
+
+  test("a failed board read renders one inline alert and clears it on a good refresh", async ({page}) => {
+    const state = {payload: fixture(), fail: true};
+    await stub(page, state);
+    await page.goto(HARNESS);
+    await expect(page.getByTestId("tb-error")).toBeVisible();
+    await expect(page.locator('[role="alert"]')).toHaveCount(1);
+    state.fail = false;
+    await page.getByTestId("harness-refresh").click();
+    await expect(page.getByTestId("tb-error")).toHaveCount(0);
+    await expect(page.locator('[role="alert"]')).toHaveCount(0);
+  });
 });
 
 type RequestRecord = {method: string; path: string; body: unknown};

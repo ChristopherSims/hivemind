@@ -64,7 +64,7 @@ type FireResponse = {
   tasks?: unknown[] | null;
 };
 
-export function TimersView({project, role, refreshVersion = 0, permissionKey = "", onError}: TimersViewProps) {
+export function TimersView({project, role, refreshVersion = 0, permissionKey = ""}: TimersViewProps) {
   const [payload, setPayload] = useState<TimersPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -79,9 +79,7 @@ export function TimersView({project, role, refreshVersion = 0, permissionKey = "
   const lastProject = useRef("");
   const abortRef = useRef<AbortController | null>(null);
   const formRef = useRef<HTMLFormElement | null>(null);
-  const onErrorRef = useRef(onError);
   const canManage = OPERATOR_ROLES.has(role);
-  onErrorRef.current = onError;
 
   useEffect(() => {
     mounted.current = true;
@@ -104,7 +102,6 @@ export function TimersView({project, role, refreshVersion = 0, permissionKey = "
         const message = "The timers response was not understood.";
         setPayload(null);
         setError(message);
-        onErrorRef.current?.(message);
         return;
       }
       setPayload(next);
@@ -123,7 +120,6 @@ export function TimersView({project, role, refreshVersion = 0, permissionKey = "
       setPayload(null);
       const message = errorMessage(cause);
       setError(message);
-      onErrorRef.current?.(message);
     } finally {
       if (mounted.current && ticket === generation.current) setLoading(false);
     }
@@ -194,9 +190,7 @@ export function TimersView({project, role, refreshVersion = 0, permissionKey = "
   }
 
   function noteFailure(cause: unknown): string {
-    const message = errorMessage(cause);
-    onErrorRef.current?.(message);
-    return message;
+    return errorMessage(cause);
   }
 
   async function handleSubmit(event: React.FormEvent) {
@@ -225,7 +219,6 @@ export function TimersView({project, role, refreshVersion = 0, permissionKey = "
       await load();
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 412) {
-        onErrorRef.current?.(errorMessage(cause));
         await load();
         setError("The timer changed elsewhere. Reloaded the latest state.");
       } else {
@@ -254,7 +247,6 @@ export function TimersView({project, role, refreshVersion = 0, permissionKey = "
       await load();
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 412) {
-        onErrorRef.current?.(errorMessage(cause));
         await load();
         setError("The timer changed elsewhere. Reloaded the latest state.");
       } else {
@@ -285,7 +277,6 @@ export function TimersView({project, role, refreshVersion = 0, permissionKey = "
       await load();
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 412) {
-        onErrorRef.current?.(errorMessage(cause));
         await load();
         setError("The timer changed elsewhere. Reloaded the latest state.");
       } else {
@@ -320,7 +311,6 @@ export function TimersView({project, role, refreshVersion = 0, permissionKey = "
       await load();
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 412) {
-        onErrorRef.current?.(errorMessage(cause));
         await load();
         setError("The timer changed elsewhere. Reloaded the latest state.");
       } else {

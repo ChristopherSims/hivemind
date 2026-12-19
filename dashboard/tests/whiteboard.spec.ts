@@ -237,6 +237,18 @@ test.describe("whiteboard (isolated harness)", () => {
     await expect(page.getByTestId("wb-note").first()).not.toContainText("r1");
   });
 
+  test("a failed board read renders one inline alert and clears it on a good refresh", async ({page}) => {
+    const state: StubState = {payload: fixture(), fail: true};
+    await stub(page, state);
+    await page.goto(HARNESS);
+    await expect(page.getByTestId("wb-error")).toBeVisible();
+    await expect(page.locator('[role="alert"]')).toHaveCount(1);
+    state.fail = false;
+    await page.getByTestId("whiteboard").getByRole("button", {name: "Refresh"}).click();
+    await expect(page.getByTestId("wb-error")).toHaveCount(0);
+    await expect(page.locator('[role="alert"]')).toHaveCount(0);
+  });
+
   test("whiteboard note metadata is opaque 11px and clears AA on every note colour", async ({page}) => {
     await stub(page, {payload: fixture()});
     await page.goto(HARNESS);

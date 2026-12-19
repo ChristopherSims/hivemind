@@ -33,7 +33,7 @@ function errorMessage(cause: unknown) {
 
 const SCHEDULE_ROLES = new Set(["admin", "human"]);
 
-export function StandupView({project, role, refreshVersion = 0, permissionKey = "", onError}: StandupViewProps) {
+export function StandupView({project, role, refreshVersion = 0, permissionKey = ""}: StandupViewProps) {
   const [payload, setPayload] = useState<StandupPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -47,10 +47,8 @@ export function StandupView({project, role, refreshVersion = 0, permissionKey = 
   const mounted = useRef(true);
   const lastProject = useRef("");
   const lastSettingsKey = useRef("");
-  const onErrorRef = useRef(onError);
   const canManage = SCHEDULE_ROLES.has(role);
   const readOnly = !canManage;
-  onErrorRef.current = onError;
 
   useEffect(() => {
     mounted.current = true;
@@ -78,7 +76,6 @@ export function StandupView({project, role, refreshVersion = 0, permissionKey = 
       setPayload(null);
       const message = errorMessage(cause);
       setError(message);
-      onErrorRef.current?.(message);
     } finally {
       if (mounted.current && ticket === generation.current) setLoading(false);
     }
@@ -142,7 +139,6 @@ export function StandupView({project, role, refreshVersion = 0, permissionKey = 
       await load();
     } catch (cause) {
       const message = errorMessage(cause);
-      onErrorRef.current?.(message);
       if (cause instanceof ApiError && cause.status === 412) {
         await load();
         setError("The schedule changed in another tab. Reloaded the latest settings.");

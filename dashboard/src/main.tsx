@@ -984,6 +984,9 @@ function App() {
             }}><X className="ui-icon" aria-hidden="true"/></button></span>;
         })}
       </nav>
+      {/* View errors are pane-owned: a view renders its own failure inline (role="alert") and
+          must not also call onError for the same message. onError is for failures raised outside
+          any visible pane; the shell notice clears on the next successful snapshot (479). */}
       {accessRevoked ? <div className="empty">
         <h1>Access changed.</h1><p role="alert">{error}</p>
         <button onClick={async () => {

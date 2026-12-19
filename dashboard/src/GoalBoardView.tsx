@@ -55,8 +55,6 @@ export function GoalBoardView({project, role, refreshVersion = 0, permissionKey 
   const [selected, setSelected] = useState<string | null>(null);
   const generation = useRef(0);
   const mounted = useRef(true);
-  const onErrorRef = useRef(onError);
-  onErrorRef.current = onError;
 
   useEffect(() => {
     mounted.current = true;
@@ -87,7 +85,6 @@ export function GoalBoardView({project, role, refreshVersion = 0, permissionKey 
       setSelected(null);
       const message = cause instanceof ApiError ? cause.message : String(cause);
       setError(message);
-      onErrorRef.current?.(message);
     } finally {
       if (mounted.current && ticket === generation.current) setLoading(false);
     }

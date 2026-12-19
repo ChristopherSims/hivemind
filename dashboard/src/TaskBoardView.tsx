@@ -170,7 +170,7 @@ function TaskDetail({task, board, busy, error, readOnly, onSave, onDelete, onClo
 }
 
 export function TaskBoardView({project, role, refreshVersion = 0, permissionKey = "",
-  onError, onOpenAgent}: TaskBoardViewProps) {
+  onOpenAgent}: TaskBoardViewProps) {
   const [board, setBoard] = useState<TaskboardPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -186,9 +186,7 @@ export function TaskBoardView({project, role, refreshVersion = 0, permissionKey 
   const generation = useRef(0);
   const mounted = useRef(true);
   const lastProject = useRef("");
-  const onErrorRef = useRef(onError);
   const readOnly = role === "observer";
-  onErrorRef.current = onError;
 
   useEffect(() => {
     mounted.current = true;
@@ -217,7 +215,6 @@ export function TaskBoardView({project, role, refreshVersion = 0, permissionKey 
       setSelectedId(null);
       const message = errorMessage(cause);
       setError(message);
-      onErrorRef.current?.(message);
     } finally {
       if (mounted.current && ticket === generation.current) setLoading(false);
     }
@@ -253,7 +250,6 @@ export function TaskBoardView({project, role, refreshVersion = 0, permissionKey 
     } catch (cause) {
       const message = errorMessage(cause);
       setError(message);
-      onErrorRef.current?.(message);
       return null;
     } finally {
       setBusy(false);
@@ -271,7 +267,6 @@ export function TaskBoardView({project, role, refreshVersion = 0, permissionKey 
     } catch (cause) {
       const message = errorMessage(cause);
       setError(message);
-      onErrorRef.current?.(message);
       return false;
     } finally {
       setBusy(false);
@@ -291,7 +286,6 @@ export function TaskBoardView({project, role, refreshVersion = 0, permissionKey 
     } catch (cause) {
       const message = errorMessage(cause);
       setError(message);
-      onErrorRef.current?.(message);
       return false;
     } finally {
       setBusy(false);
@@ -312,7 +306,6 @@ export function TaskBoardView({project, role, refreshVersion = 0, permissionKey 
       await load();
     } catch (cause) {
       const message = errorMessage(cause);
-      onErrorRef.current?.(message);
       // Authoritative reload: never restore a closure snapshot that could
       // overwrite a refresh which landed while the move was in flight.
       await load();

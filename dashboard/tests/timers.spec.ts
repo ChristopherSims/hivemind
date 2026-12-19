@@ -562,6 +562,14 @@ test.describe("timers (isolated harness)", () => {
     await expect(page.getByTestId("timer-fires")).toHaveCount(0);
   });
 
+  test("a failed timer read renders exactly one alert and does not raise the shell error", async ({page}) => {
+    await stub(page, {payload: fixture(), fail: true});
+    await page.goto(HARNESS);
+    await expect(page.getByTestId("timers-error")).toBeVisible();
+    await expect(page.locator('[role="alert"]')).toHaveCount(1);
+    await expect(page.getByTestId("harness-error")).toHaveCount(0);
+  });
+
   test("read-only timer copy names operators, not an API route", async ({page}) => {
     await stub(page, {payload: fixture()});
     await page.goto(`${HARNESS}?role=observer`);
