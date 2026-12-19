@@ -283,6 +283,15 @@ test("grouped navigation reaches a hidden group view at 390 with aria-current in
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
 });
 
+test("the main board eyebrow matches the tab label", async ({page}) => {
+  const fixture = JSON.parse(readFileSync(resolve("../.hivemind-test/browser.json"), "utf8"));
+  await page.goto("/");
+  await page.getByLabel("Local human credential").fill(fixture.token);
+  await page.getByRole("button", {name: "Open workspace"}).click();
+  await expect(page.locator(".timeline-heading .eyebrow")).toHaveText("MAIN BOARD");
+  await expect(page.getByRole("heading", {name: "A shared view of the work."})).toBeVisible();
+});
+
 test("reviewed look changes are recorded in the docs and changelog", () => {
   const studio = readFileSync(resolve("../docs/dashboard-live-studio.md"), "utf8");
   expect(studio).toContain("full-width hatch");

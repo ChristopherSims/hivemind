@@ -1128,7 +1128,7 @@ function App() {
         : tab === "viewer" ? <ErrorBoundary name="App Viewer"><Suspense fallback={<p className="muted">Loading app viewer...</p>}>
           <AppViewer key={project} project={project} onDisable={disableViewerTab}/>
         </Suspense></ErrorBoundary> : <>
-      <div className="timeline-heading"><div><p className="eyebrow">{tab === "board" ? "PROJECT BLACKBOARD" : "AUTHORIZED CONVERSATIONS"}</p>
+      <div className="timeline-heading"><div><p className="eyebrow">{tab === "board" ? "MAIN BOARD" : "AUTHORIZED CONVERSATIONS"}</p>
         <h1>{tab === "board" ? "A shared view of the work." : tab === "conversations" ? "Agents, in conversation." : agents.find(a => a.id === tab)?.display_name}</h1>
         {tabAgent && studioAgent(tabAgent.id) && <div className="agent-tab-live" data-testid="agent-tab-live">
           <AgentLiveStrip agent={studioAgent(tabAgent.id)!} onOpenRun={runId => setActiveRun(runId)}
