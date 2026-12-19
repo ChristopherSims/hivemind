@@ -98,6 +98,7 @@ class AgentWorker:
         poll_interval=5.0,
         retry_cap_seconds=60.0,
         retry_jitter=0.25,
+        telemetry=None,
         claim_renew_margin=60.0,
         capture_health=None,
         assemble_context=False,
@@ -138,6 +139,7 @@ class AgentWorker:
         self.poll_interval = float(poll_interval)
         self.retry_cap_seconds = float(retry_cap_seconds)
         self.retry_jitter = float(retry_jitter)
+        self.telemetry = telemetry
         self.claim_renew_margin = float(claim_renew_margin)
         self.capture_health = capture_health or {"state": "unknown"}
         self.assemble_context = bool(assemble_context)
@@ -925,6 +927,14 @@ class AgentWorker:
     # ------------------------------------------------------------------ loop
 
     def tick(self):
+        """Run one bounded poll cycle, optionally traced, and return a structured report."""
+        if self.telemetry is None:
+            return self._tick()
+        with self.telemetry.span("worker.tick", project_id=self.project_id,
+                                 agent_id=self.agent_id, run_id=self.run_id):
+            return self._tick()
+
+    def _tick(self):
         """Run exactly one bounded poll cycle and return a structured report."""
         report = {
             "enabled": self.enabled,

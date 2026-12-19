@@ -110,3 +110,16 @@ def test_tasks_dispatch_emits_static_span(world, tmp_path):
         assert any(row["name"] == "tasks.dispatch" for row in rows)
     finally:
         telemetry.close()
+
+
+def test_worker_tick_emits_static_span(tmp_path):
+    from test_agent_worker import FakeClient, worker
+
+    telemetry = Telemetry(configured(tmp_path))
+    try:
+        handle = worker(FakeClient(), telemetry=telemetry)
+        handle.tick()
+        rows = [json.loads(row[0]) for row in telemetry.db.execute("SELECT body FROM spans")]
+        assert any(row["name"] == "worker.tick" for row in rows)
+    finally:
+        telemetry.close()

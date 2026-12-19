@@ -45,6 +45,9 @@ commands and worker SDK queries/commands/adapter turns produce static-name spans
 Runtime control spans wrap only methods the underlying adapter actually exposes.
 Only allowlisted canonical UUID identifiers are recorded. Prompts, message text,
 source content, paths, provider output, tokens and error messages are not captured.
+Static spans also cover `tasks.dispatch`, `context.assemble`, `retrieval.search_page`,
+`memory_pipeline.process`, `worker.tick` and `agent.usage` (model and reported token
+usage, labelled by source). Attribute names stay allowlisted and content-free.
 Diagnostic failures never replace the real operation result or exception.
 
 The private SQLite queue is bounded and survives restart; overflow increments a
