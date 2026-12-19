@@ -474,7 +474,7 @@ export function TaskBoardView({project, role, refreshVersion = 0, permissionKey 
                   </div>
                 </article>;
               })}
-              {cards.length === 0 && <p className="tb-column-empty">No cards here yet.</p>}
+              {cards.length === 0 && (board?.tasks.length ?? 0) > 0 && <p className="tb-column-empty">No cards here yet.</p>}
               {!readOnly && (addingColumn === column.id
                 ? <form className="tb-quick-add" onSubmit={e => void submitQuickAdd(e, column.id)}>
                     <input aria-label={`Add task to ${column.title}`} type="text" value={newTitle}
@@ -505,8 +505,11 @@ export function TaskBoardView({project, role, refreshVersion = 0, permissionKey 
     </div>
     {board && board.tasks.length === 0 && <div className="tb-empty" data-testid="tb-empty">
       <SquareKanban className="empty-icon" aria-hidden="true"/>
-      <p>This project has no cards yet.</p>
-      <small>Use New task or Add task in a column to create the first one.</small>
+      <p>No cards yet.</p>
+      <small>{readOnly ? "Cards created by the team will appear in these columns."
+        : "Create the first card; every column stays a drop target."}</small>
+      {!readOnly && <button type="button" className="primary" disabled={busy}
+        onClick={() => setCreateOpen(true)}><Plus className="ui-icon" aria-hidden="true"/>Add your first task</button>}
     </div>}
   </section>;
 }

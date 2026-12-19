@@ -343,9 +343,23 @@ test.describe("taskboard (isolated harness)", () => {
   test("an empty board says so without an error", async ({page}) => {
     await stub(page, {payload: fixture({tasks: []})});
     await page.goto(HARNESS);
-    await expect(page.getByTestId("tb-empty")).toContainText("This project has no cards yet");
+    await expect(page.getByTestId("tb-empty")).toContainText("No cards yet.");
     await expect(page.getByTestId("tb-error")).toHaveCount(0);
     await expect(page.getByTestId("tb-column")).toHaveCount(5);
+  });
+
+  test("zero cards renders one empty state with a primary add action and no column stubs", async ({page}) => {
+    await stub(page, {payload: fixture({tasks: []})});
+    await page.goto(HARNESS);
+    await expect(page.getByTestId("tb-column")).toHaveCount(5);
+    await expect(page.locator(".tb-column-empty")).toHaveCount(0);
+    await expect(page.locator('[data-testid="tb-empty"]')).toHaveCount(1);
+    await expect(page.getByTestId("tb-empty")).toContainText("No cards yet");
+    const add = page.getByRole("button", {name: "Add your first task"});
+    await expect(add).toBeVisible();
+    await add.click();
+    await expect(page.locator(".tb-create")).toBeVisible();
+    await expect(page.getByLabel("New task title")).toBeVisible();
   });
 });
 
