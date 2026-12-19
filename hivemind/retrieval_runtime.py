@@ -465,6 +465,8 @@ def install(app, service, principal, command, envelope, counters=None, scan_limi
 
     from fastapi import Depends
 
+    from .telemetry import span_for
+
     reg = registry or default_registry()
     for target, counter in (counters or {}).items():
         # Operator-bound counters, keyed by target; never selected from API input.
@@ -473,8 +475,9 @@ def install(app, service, principal, command, envelope, counters=None, scan_limi
     @app.post("/v1/retrieval:search-page")
     async def retrieval_search_page(body: SearchPageBody, p=Depends(principal)):
         service.project_access(p, body.project_id)
-        result = await asyncio.to_thread(
-            service.indexes.search_page, p, body, body.cursor, scan_limit, rank_depth)
+        with span_for(app, "retrieval.search_page", project_id=p.get("project")):
+            result = await asyncio.to_thread(
+                service.indexes.search_page, p, body, body.cursor, scan_limit, rank_depth)
         result["hivemind_detached_work"] = True
         return envelope(result)
 

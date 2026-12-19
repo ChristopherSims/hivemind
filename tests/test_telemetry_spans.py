@@ -65,3 +65,15 @@ def test_context_assemble_emits_static_span(world, tmp_path):
         assert any(row["name"] == "context.assemble" for row in rows)
     finally:
         telemetry.close()
+
+
+def test_retrieval_search_page_emits_static_span(world, tmp_path):
+    telemetry = Telemetry(configured(tmp_path))
+    world.app.state.telemetry = telemetry
+    try:
+        world.call("POST", "retrieval:search-page", {
+            "project_id": world.project, "query": "header"})
+        rows = [json.loads(row[0]) for row in telemetry.db.execute("SELECT body FROM spans")]
+        assert any(row["name"] == "retrieval.search_page" for row in rows)
+    finally:
+        telemetry.close()
