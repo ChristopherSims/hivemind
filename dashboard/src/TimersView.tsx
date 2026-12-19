@@ -58,6 +58,13 @@ function fireTimeLabel(iso: string): string {
   return date.toLocaleString([], {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"});
 }
 
+function nextFireAbsolute(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "time unknown";
+  return date.toLocaleString([], {weekday: "short", month: "short", day: "numeric",
+    hour: "2-digit", minute: "2-digit"});
+}
+
 type FireResponse = {
   id?: string;
   timer_id?: string;
@@ -327,7 +334,6 @@ export function TimersView({project, role, refreshVersion = 0, permissionKey = "
       aria-label={editing ? "Edit timer" : "New timer"} onSubmit={event => void handleSubmit(event)}>
       <div className="timer-form-head">
         <h3>{editing ? "Edit timer" : "New timer"}</h3>
-        <span className="timers-note">One task is queued for each target agent when the timer fires.</span>
       </div>
       <div className="timer-form-row">
         <label className="timer-field">Preset
@@ -345,7 +351,7 @@ export function TimersView({project, role, refreshVersion = 0, permissionKey = "
       <div className="timer-form-row">
         <label className="timer-field timer-field-grow">Title
           <input type="text" data-testid="timer-title" aria-label="Title" maxLength={MAX_TITLE}
-            value={draft.title} disabled={busy} placeholder="Status check-in"
+            value={draft.title} disabled={busy} placeholder="Name this timer"
             onChange={event => setDraft(current => ({...current, title: event.target.value}))}/>
         </label>
       </div>
@@ -435,7 +441,9 @@ export function TimersView({project, role, refreshVersion = 0, permissionKey = "
       <p className="timer-card-owner">{ownerLabel(timer.owner)}</p>
       <p className="timer-card-schedule">
         {formatInterval(timer.interval_minutes)} · {targetLabel(timer, payload?.agents ?? [])}</p>
-      <p className="timer-card-next" title={timer.next_fire_at ?? ""}>{nextText}</p>
+      <p className="timer-card-next" title={timer.next_fire_at ?? ""}>{nextText}
+        {timer.enabled && timer.next_fire_at && <span className="timer-next-absolute"
+          data-testid="timer-next-absolute">{" \u00b7 "}{nextFireAbsolute(timer.next_fire_at)}</span>}</p>
       <p className="timer-card-last">{lastFireLabel(timer.last_fire)}</p>
       {canManage && <div className="timer-actions">
         <button type="button" aria-label={`${timer.enabled ? "Pause" : "Resume"} ${timer.title}`}
@@ -473,13 +481,10 @@ export function TimersView({project, role, refreshVersion = 0, permissionKey = "
     {payload?.truncated && <span className="timers-truncated" data-testid="timers-truncated">
       Showing the first {payload.limits.timers} timers; this project has more.</span>}
 
-    {canManage
-      ? renderForm()
-      : <p className="timers-readonly" data-testid="timers-readonly">
-        {"Read-only view: only admin and human operator roles can create or edit timers."}
-      </p>}
-
     {loading && !payload && <p className="timers-note" role="status">Loading timers…</p>}
+    {!canManage && <p className="timers-readonly" data-testid="timers-readonly">
+      {"Read-only view: only admin and human operator roles can create or edit timers."}
+    </p>}
 
     {payload && payload.timers.length === 0 && <div className="timers-empty" data-testid="timers-empty">
       <Timer className="empty-icon" aria-hidden="true"/>
@@ -490,6 +495,8 @@ export function TimersView({project, role, refreshVersion = 0, permissionKey = "
     {payload && payload.timers.length > 0 && <div className="timer-list" data-testid="timer-list">
       {payload.timers.map(timer => renderCard(timer))}
     </div>}
+
+    {canManage && renderForm()}
 
     {payload && payload.fires.length > 0 && <section className="timers-fires" data-testid="timer-fires"
       aria-label="Recent fires">

@@ -206,12 +206,15 @@ one-paragraph area report. Agents see the same presets through the list route.
 The `Timers` project view (`/projects/{project_id}/timers`, palette action
 `view-timers`) is a single-column page with a Refresh button and the note that
 timers create one assigned task per target agent each time they fire and that
-tasks stay queued until that agent's worker polls for them.
+tasks stay queued until that agent's worker polls for them. The list or empty
+state sits above the form, and recent fires follow the form, so the current
+timers are visible without scrolling past the form.
 
 - Form (admin/human roles only, `data-testid="timer-form"`): `Preset` select
-  (`Custom instructions` plus the four server presets), title, markdown
-  instructions textarea, schedule row `Every [number] [minutes|hours]` (the
-  unit switches to hours when a preset interval is divisible by 60), an
+  (`Custom instructions` plus the four server presets), title with the neutral
+  placeholder `Name this timer` (no preset title is shown as a placeholder),
+  markdown instructions textarea, schedule row `Every [number] [minutes|hours]`
+  (the unit switches to hours when a preset interval is divisible by 60), an
   `Enabled` checkbox and target buttons `All agents` / `Selected agents` with
   per-agent toggle chips when selected. Client validation mirrors the server
   bounds before submitting. Edit prefills the form and saves with
@@ -224,7 +227,10 @@ tasks stay queued until that agent's worker polls for them.
   `Last: skipped (owner unavailable)`), and actions `Pause` / `Resume`,
   `Run now`, `Edit` and `Delete` (Delete only when the server returns
   `can_delete`; the browser asks for confirmation first). All actions disable
-  while a request is in flight.
+  while a request is in flight. An enabled timer with a `next_fire_at` shows the
+  absolute local next fire beside the relative label (`Next in 20 min · Sat,
+  Dec 20, 05:13 PM`); the raw UTC ISO stays in the `title` attribute of the
+  next-fire line. Paused timers show no absolute time.
 - Recent fires (`data-testid="timer-fires"`): timer title (or `Removed timer`
   when the timer is hidden or deleted), `Schedule` or `Manual`, status text
   (`fired · N tasks`, `skipped · no agents`, `skipped · owner unavailable`) and

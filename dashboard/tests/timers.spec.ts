@@ -273,7 +273,7 @@ test.describe("timers (isolated harness)", () => {
     await expect(first.locator(".timer-badge")).toHaveText("Active");
     await expect(first.locator(".timer-card-owner")).toHaveText("Created by operator");
     await expect(first.locator(".timer-card-schedule")).toHaveText("Every hour · All agents");
-    await expect(first.locator(".timer-card-next")).toHaveText("Next in 20 min");
+    await expect(first.locator(".timer-card-next")).toContainText("Next in 20 min");
     await expect(first.locator(".timer-card-next")).toHaveAttribute("title", NEXT_1);
     await expect(first.locator(".timer-card-last")).toContainText(/Last: fired 2 tasks at /);
 
@@ -444,7 +444,7 @@ test.describe("timers (isolated harness)", () => {
     const secondPatch = api.requests.filter(request => request.method === "PATCH")[1];
     expect(secondPatch?.body).toEqual({expected_revision: 2, enabled: true});
     await expect(card.locator(".timer-badge")).toHaveText("Active");
-    await expect(card.locator(".timer-card-next")).toHaveText("Next in 20 min");
+    await expect(card.locator(".timer-card-next")).toContainText("Next in 20 min");
   });
 
   test("run now fires the timer and reports tasks or a skipped fire", async ({page}) => {
@@ -630,6 +630,38 @@ test.describe("timers (isolated harness)", () => {
       return {fontSize: cs.fontSize, radius: cs.borderTopLeftRadius, padding: cs.padding};
     });
     expect(chip).toEqual({fontSize: "11px", radius: "999px", padding: "2px 8px"});
+  });
+
+  test("timers show the list before the form and use a neutral title placeholder", async ({page}) => {
+    await page.setViewportSize({width: 1280, height: 900});
+    await stub(page, {payload: fixture({timers: [], fires: []})});
+    await page.goto(HARNESS);
+    const empty = page.getByTestId("timers-empty");
+    await expect(empty).toBeInViewport();
+    const emptyBox = await empty.boundingBox();
+    const formBox = await page.getByTestId("timer-form").boundingBox();
+    expect(emptyBox!.y).toBeLessThan(formBox!.y);
+    const placeholder = await page.getByTestId("timer-title").getAttribute("placeholder");
+    expect(PRESETS.map(preset => preset.title)).not.toContain(placeholder ?? "");
+    await expect(page.locator(".timers-note").filter({hasText: /one (assigned )?task/i})).toHaveCount(1);
+  });
+
+  test("timer cards show the absolute local next fire beside the relative label", async ({page}) => {
+    await stub(page, {payload: fixture()});
+    await page.goto(HARNESS);
+    const card = page.locator('[data-testid="timer-card"][data-timer="timer_1"]');
+    await expect(card.locator(".timer-card-next")).toContainText("Next in 20 min");
+    const absolute = card.getByTestId("timer-next-absolute");
+    await expect(absolute).toContainText(new Date(NEXT_1).toLocaleString([], {weekday: "short",
+      month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"}).split(",")[0]);
+    await expect(absolute).not.toContainText("Invalid Date");
+  });
+
+  test("paused timers show no absolute next fire", async ({page}) => {
+    await stub(page, {payload: fixture()});
+    await page.goto(HARNESS);
+    await expect(page.locator('[data-testid="timer-card"][data-timer="timer_2"]')
+      .getByTestId("timer-next-absolute")).toHaveCount(0);
   });
 });
 

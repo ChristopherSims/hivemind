@@ -123,6 +123,7 @@
 .timers-view .timer-card-last { margin: 0; font-size: var(--text-xs); line-height: 1.5; color: var(--muted);
   font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .timers-view .timer-card-next { color: var(--text); }
+.timers-view .timer-next-absolute { color: var(--muted); }
 .timers-view .timer-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .timers-view .timer-actions button { min-height: 32px; padding: 5px 10px; border: 1px solid var(--border);
   border-radius: var(--radius-control); background: color-mix(in srgb, var(--raised) 34%, var(--surface));
