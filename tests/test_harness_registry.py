@@ -163,3 +163,10 @@ def test_adapter_template_directories_and_config_examples(spec):
     assert config["base_url"] and config["project_id"] and config["agent_id"]
     assert config["workspace_root"] and config["state_dir"]
     assert isinstance(config["token"], str) and ("<" in config["token"] or "{{" in config["token"])
+
+
+@pytest.mark.parametrize("harness_id", ["pi", "deepseek_harness", "hermes"])
+def test_adapters_without_context_forwarding_do_not_advertise_context(harness_id):
+    spec = get_harness(harness_id)
+    assert spec.context_events == frozenset()
+    assert spec.output_format == "none"

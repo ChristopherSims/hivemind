@@ -61,3 +61,10 @@ def test_mcp_guide_documents_http_transport_guard():
     assert "Streamable HTTP" in text
     assert "HIVEMIND_MCP_HOST" in text and "HIVEMIND_MCP_ALLOW_REMOTE" in text
     assert "HIVEMIND_MCP_ALLOW_REMOTE=1" in doc("docs/containers.md")
+
+
+def test_adapters_doc_lists_context_discarding_harnesses():
+    text = doc("docs/adapters.md")
+    paragraph = text.split("Harnesses whose templates do not emit context", 1)[1].split("##", 1)[0]
+    for name in ("Pi", "DeepSeek Harness", "Hermes"):
+        assert name in paragraph, name

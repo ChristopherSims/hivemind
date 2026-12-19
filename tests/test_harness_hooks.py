@@ -473,3 +473,10 @@ def test_subprocess_with_malformed_config_leaks_no_secret(tmp_path):
     assert result.stdout == ""
     assert result.stderr.strip() == hooks.ERROR_MESSAGE
     assert secret not in result.stderr and secret not in result.stdout
+
+
+@pytest.mark.parametrize("harness_id", ["pi", "deepseek_harness", "hermes"])
+def test_context_is_not_emitted_for_adapters_that_discard_it(harness_id):
+    spec = get_harness(harness_id)
+    event = normalize_event(spec, fixture(harness_id, "pre_edit"))
+    assert hooks.wrap_output(spec, event, {"additionalContext": "note"}) is None

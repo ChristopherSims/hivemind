@@ -964,9 +964,10 @@ An agent must actually attempt another tool for these hook-based controls to be 
 Acknowledgment alone does not mark a control applied.
 
 All hook adapters on this page consume controls through this same safe boundary before a
-tool call. Harnesses whose templates do not emit context (Pi, OpenCode, Cursor, Antigravity,
-and the Hermes shell-hook route) still enforce boundaries and capture events, but steering
-context is then available only through the worker MCP surface or the Hivemind API/CLI.
+tool call. Harnesses whose templates do not emit context (Pi, OpenCode, DeepSeek Harness, Cursor,
+Antigravity, and the Hermes shell-hook route) still enforce boundaries and capture events,
+but steering context is then available only through the worker MCP surface or the Hivemind
+API/CLI.
 
 ## Security and trust boundaries
 

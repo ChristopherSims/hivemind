@@ -512,7 +512,7 @@ _register(_spec(
 
 _register(_spec(
     id="pi", display_name="Pi (Earendil)", transport="extension", dialect="pi",
-    output_format="raw_context", deny_output_format="exit2", context_events={"pre"},
+    output_format="none", deny_output_format="exit2", context_events=set(),
     event_names=_PI_EVENTS, event_fields=("type", "hook_event_name"),
     field_aliases={"session_id": ("session_id", "sessionId"),
                    "tool_name": ("toolName", "tool_name", "name"),
@@ -552,7 +552,7 @@ _register(_spec(
 
 _register(_spec(
     id="deepseek_harness", display_name="DeepSeek Harness (dsh)", transport="plugin", dialect="claude",
-    output_format="claude_hook_specific", deny_output_format="exit2", context_events={"pre"},
+    output_format="none", deny_output_format="exit2", context_events=set(),
     event_names=_DEEPSEEK_EVENTS, event_fields=("hook_event_name", "type"),
     field_aliases={"session_id": ("session_id",), "tool_name": ("tool_name",),
                    "tool_input": ("tool_input",),
@@ -572,7 +572,7 @@ _register(_spec(
 
 _register(_spec(
     id="hermes", display_name="Hermes Agent", transport="plugin", dialect="hermes",
-    output_format="hermes_context", deny_output_format="exit2", context_events={"pre"},
+    output_format="none", deny_output_format="exit2", context_events=set(),
     event_names=_HERMES_EVENTS, event_fields=("hook_event_name", "event", "type", "hook"),
     field_aliases={"session_id": ("session_id", "conversation_id", "sessionId"),
                    "tool_name": ("tool_name", "toolName"), "tool_input": ("tool_input", "toolInput", "arguments"),
