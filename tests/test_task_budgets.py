@@ -631,7 +631,8 @@ def test_operation_descriptors_and_models_are_canonical():
     assert ("POST", "/v1/projects/{project_id}/budgets:settle") in paths
     assert ("GET", "/v1/projects/{project_id}/budgets/{task_id}/escalations") in paths
     assert set(MODELS) == {"TaskBudget", "UsageReport", "PriceSchedule",
-                               "ReserveBody", "SettleBody", "BudgetCheckpoint"}
+                               "ReserveBody", "SettleBody", "BudgetCheckpoint",
+                               "AdvisorySettle"}
 
 
 # -- HTTP surface: visibility, authority, idempotency, strict schemas --------------

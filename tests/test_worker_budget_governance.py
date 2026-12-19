@@ -200,3 +200,31 @@ def test_governed_worker_requires_private_durable_journal(governed):
     report = worker.tick()
     assert report["error"] == "budget_requires_durable_runtime_journal"
     assert runtime.calls == 0
+
+
+def test_advisory_settle_route_records_untrusted_usage(governed):
+    client, project, agent, run, task, _ = governed
+    client.request("POST", f"projects/{project}/budgets", {
+        "project_id": project, "task_id": task, "model_id": "local-test", "counter": "exact",
+        "token_budget": 1000, "seconds_budget": 30.0, "cost_budget": 0.0, "enforce_cost": False,
+        "currency": "USD", "output_reserve": 16, "enforcement": "advisory"})
+    started = client.start_task(task, run, client.task(task)["revision"])
+    response = client.request("POST", f"projects/{project}/budgets:advisory-settle", {
+        "task_id": task, "run_id": run, "execution_id": started["execution"]["id"],
+        "turn_key": "turn-1", "elapsed_seconds": 2.5,
+        "usage": {"source": "reported", "input_tokens": 7, "output_tokens": 3}})
+    assert response["advisory"] is True and response["trusted"] is False
+    status = client.request("GET", f"projects/{project}/budgets/{task}")
+    assert status["spent_tokens"] == 10 and status["spent_seconds"] == 2.5
+    assert status["unknown_holds"] == 0
+
+
+def test_advisory_settle_route_refuses_hard_budget(governed):
+    client, project, agent, run, task, _ = governed
+    started = client.start_task(task, run, client.task(task)["revision"])
+    with pytest.raises(httpx.HTTPStatusError) as failure:
+        client.request("POST", f"projects/{project}/budgets:advisory-settle", {
+            "task_id": task, "run_id": run, "execution_id": started["execution"]["id"],
+            "turn_key": "turn-1", "elapsed_seconds": 1.0,
+            "usage": {"source": "reported", "input_tokens": 1, "output_tokens": 1}})
+    assert failure.value.response.status_code == 409

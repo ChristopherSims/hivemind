@@ -71,6 +71,9 @@ FAMILY_GUIDANCE = (
     (r"^/v1/projects/[^/]+/delivery-summary$", "Delivery summary",
      "Read-only project delivery and unread counts derived from canonical message delivery state and "
      "conversation read markers; reading changes no delivery state."),
+    (r"^/v1/projects/[^/]+/budgets", "Task budgets",
+     "Per-task budgets freeze hard reservations; advisory mode records reported usage as untrusted "
+     "evidence and never claims a hard token or cost cap. A disabled policy publishes no routes."),
     (r"^/v1/projects/[^/]+/access-resources$|^/v1/projects/[^/]+/teams$|^/v1/teams|^/v1/resources/[^/]+/access$",
      "Team membership and resource access",
      "Operator-only team membership and intersecting resource access policies. Policies are enforced by "

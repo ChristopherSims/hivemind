@@ -812,8 +812,17 @@ class BudgetCheckpoint(m.Model):
     elapsed_turn_seconds: float = Field(ge=0, le=86400, allow_inf_nan=False)
 
 
+class AdvisorySettle(m.Model):
+    task_id: m.ID
+    run_id: m.ID
+    execution_id: str = Field(min_length=1, max_length=256)
+    turn_key: str = Field(min_length=1, max_length=256)
+    elapsed_seconds: float = Field(ge=0, le=86400, allow_inf_nan=False)
+    usage: UsageReport
+
+
 MODELS = ("TaskBudget", "UsageReport", "PriceSchedule", "ReserveBody", "SettleBody",
-          "BudgetCheckpoint")
+          "BudgetCheckpoint", "AdvisorySettle")
 
 OPERATION_DESCRIPTORS = [
     {"operation": "budgets.set", "path": "/v1/projects/{project_id}/budgets",
@@ -825,6 +834,9 @@ OPERATION_DESCRIPTORS = [
     {"operation": "budgets.settle", "path": "/v1/projects/{project_id}/budgets:settle",
      "method": "POST", "authority": "agent_current_execution", "idempotent": True},
     {"operation": "budgets.checkpoint", "path": "/v1/projects/{project_id}/budgets:checkpoint",
+     "method": "POST", "authority": "agent_current_execution", "idempotent": True},
+    {"operation": "budgets.advisory_settle",
+     "path": "/v1/projects/{project_id}/budgets:advisory-settle",
      "method": "POST", "authority": "agent_current_execution", "idempotent": True},
     {"operation": "budgets.escalations",
      "path": "/v1/projects/{project_id}/budgets/{task_id}/escalations",
@@ -1013,6 +1025,29 @@ def install(app, service, principal, command, envelope, *, policy=None, counters
         return result
     budget_checkpoint.hivemind_detached_work = True
     endpoints.append("/v1/projects/{project_id}/budgets:checkpoint")
+
+    @app.post("/v1/projects/{project_id}/budgets:advisory-settle")
+    async def advisory_settle(project_id: str, body: AdvisorySettle, p=Depends(principal),
+                              idempotency_key: str | None = Header(None)):
+        """Record advisory-mode reported usage as untrusted evidence; never a hard cap claim."""
+        current_execution(p, project_id, body.task_id, body.run_id, body.execution_id)
+
+        def record():
+            current_execution(p, project_id, body.task_id, body.run_id, body.execution_id)
+            budget = TaskBudget(**ledger.get_budget(body.task_id))
+            if budget.enforcement != "advisory":
+                raise Problem("budget_not_advisory", 409)
+            item, created = ledger.advisory_record(
+                body.task_id, body.run_id, body.execution_id, body.turn_key,
+                elapsed_seconds=body.elapsed_seconds, usage=body.usage)
+            return {**item, "created": created}
+
+        with service.store.lock:
+            result = command(p, "task-budgets:advisory:" + body.task_id, idempotency_key,
+                             body, record)
+        return envelope({**result["data"], "advisory": True, "trusted": False})
+
+    endpoints.append("/v1/projects/{project_id}/budgets:advisory-settle")
 
     async def escalate_detached(task_id):
         run_detached = getattr(app.state, "run_detached", None)
