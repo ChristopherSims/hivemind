@@ -303,3 +303,22 @@ def test_session_note_degraded_fallback_is_ascii():
     text = session_context_note(FailingClient(), config, request={}, task_id="task_1", state={})
     assert all(ord(char) < 128 for char in text)
     assert "context packet unavailable" in text
+
+
+def test_session_note_respects_configured_token_budget(hooks_world, monkeypatch):
+    from hivemind import context_assembly
+
+    world = hooks_world
+    monkeypatch.setattr(context_assembly, "calibrated_counter", lambda: len)
+    world.agent("Budget worker")
+
+    class EmptyPacketClient(LocalClient):
+        def assemble_context(self, request):
+            return {"items": []}
+
+    config = {"project_id": world.project, "agent_id": None,
+              "session_context": {"token_budget": 200}}
+    client = EmptyPacketClient("http://testserver", world.owner)
+    text = session_context_note(client, config, request={}, task_id=None, state={})
+    assert len(text) <= 200
+    assert text.endswith("...[truncated evidence note]")

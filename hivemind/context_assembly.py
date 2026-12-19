@@ -932,20 +932,23 @@ def session_context_note(client, config, *, request, task_id, state, max_text_ch
     import time as time_module
 
     from .models import ContextQuery, Selector
+    options = config.get("session_context") or {}
+    if options.get("enabled") is False:
+        return None
+    token_budget = int(options.get("token_budget", 3200))
     try:
-        options = config.get("session_context") or {}
-        if options.get("enabled") is False:
-            return None
         # R3: the packet's selector covers all project agents so teammate cards carry
         # peer runs; _select_agents always keeps the requester's own agent in the set.
         roster = client.request("GET", f"agents?project_id={config['project_id']}")
-        agent_ids = [entry["id"] for entry in roster if entry.get("id")][:50] or [
-            config["agent_id"]]
+        agent_ids = [entry["id"] for entry in roster if entry.get("id")][:50]
+        if not agent_ids and config.get("agent_id"):
+            agent_ids = [config["agent_id"]]
         body = ContextQuery(
             project_id=config["project_id"],
-            agent_selector=Selector(agent_ids=agent_ids, active_only=False, max_agents=50),
+            agent_selector=Selector(agent_ids=agent_ids or None, active_only=False,
+                                    max_agents=50),
             query=str(options.get("query") or ""),
-            token_budget=int(options.get("token_budget", 3200)),
+            token_budget=token_budget,
             include=options.get("include") or
             ["ledger", "work_claims", "tasks", "board", "memory", "artifacts", "graph"],
         )
@@ -1026,9 +1029,27 @@ def session_context_note(client, config, *, request, task_id, state, max_text_ch
                     lines.append("Unfinished upstream tasks: " + ", ".join(deps[:6]))
         except Exception as error:  # noqa: BLE001 — advisory only, never a turn blocker
             state["gate_status_error"] = type(error).__name__
+    marker = "...[truncated evidence note]"
+    counter = calibrated_counter()
+    dropped = False
+    while len(lines) > 1 and counter("\n".join(lines)) > token_budget:
+        lines.pop()
+        dropped = True
     note = "\n".join(lines)
+    if dropped and not note.endswith(marker):
+        candidate = note + "\n" + marker
+        if counter(candidate) <= token_budget:
+            note = candidate
+    if counter(note) > token_budget:
+        low, high = 0, len(note)
+        while low < high:
+            middle = (low + high + 1) // 2
+            if counter(note[:middle] + marker) <= token_budget:
+                low = middle
+            else:
+                high = middle - 1
+        note = note[:low] + marker
     if len(note) > max_text_chars:
-        marker = "...[truncated evidence note]"
         note = note[:max(0, max_text_chars - len(marker))] + marker
     return note
 
