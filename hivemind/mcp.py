@@ -5,6 +5,7 @@ import json
 import os
 import threading
 from pathlib import Path
+from typing import Literal
 
 from mcp.server.mcpserver import MCPServer
 from mcp_types import ToolAnnotations
@@ -133,7 +134,9 @@ def hivemind_git_workspace(project_id: str, agent_id: str) -> dict:
 
 
 @server.tool(annotations=DESTRUCTIVE_WRITE)
-def hivemind_git_workspace_action(workspace_id: str, action: str, request: dict) -> dict:
+def hivemind_git_workspace_action(workspace_id: str,
+                                  action: Literal["commit", "push", "reconcile", "fetch"],
+                                  request: dict) -> dict:
     """Commit/push scoped local task work or reconcile an observed commit. Uses installed Git."""
     if action not in ("commit", "push", "reconcile", "fetch"):
         raise ValueError("Unsupported Git workspace action")
@@ -147,7 +150,9 @@ def hivemind_submit_merge_request(request: dict) -> dict:
 
 
 @server.tool(annotations=DESTRUCTIVE_WRITE)
-def hivemind_merge_request_action(merge_request_id: str, action: str, request: dict) -> dict:
+def hivemind_merge_request_action(merge_request_id: str,
+                                  action: Literal["review", "check", "merge", "reconcile"],
+                                  request: dict) -> dict:
     """Review/check exact commits. Protected publication requires the current fenced Nexus."""
     if action not in ("review", "check", "merge", "reconcile"):
         raise ValueError("Unsupported merge request action")
@@ -179,7 +184,9 @@ def hivemind_submit_verification(request: dict) -> dict:
 
 
 @server.tool(annotations=LOCAL_WRITE)
-def hivemind_review_verification(verification_id: str, action: str, request: dict) -> dict:
+def hivemind_review_verification(verification_id: str,
+                                 action: Literal["update", "assign-reviewer", "check", "decide"],
+                                 request: dict) -> dict:
     """Assign, check, or decide a result using existing authority and operator-allowlisted checks."""
     if action not in ("update", "assign-reviewer", "check", "decide"):
         raise ValueError("Unsupported verification action")
@@ -193,7 +200,9 @@ def hivemind_conversation_request(request: dict) -> dict:
 
 
 @server.tool(annotations=LOCAL_WRITE)
-def hivemind_conversation_action(request_id: str, action: str, request: dict) -> dict:
+def hivemind_conversation_action(request_id: str,
+                                 action: Literal["respond", "reconcile", "cancel", "escalate"],
+                                 request: dict) -> dict:
     """Respond, reconcile, cancel, or escalate a request; this does not acknowledge delivery."""
     if action not in ("respond", "reconcile", "cancel", "escalate"):
         raise ValueError("Unsupported conversation action")
@@ -201,7 +210,8 @@ def hivemind_conversation_action(request_id: str, action: str, request: dict) ->
 
 
 @server.tool(annotations=LOCAL_WRITE)
-def hivemind_memory_pipeline(action: str, request: dict) -> dict:
+def hivemind_memory_pipeline(action: Literal["enqueue", "process", "tick", "freshness", "retrieve"],
+                             request: dict) -> dict:
     """Use an explicitly configured proposal pipeline. Disabled by default; never auto-verifies memory."""
     if action not in ("enqueue", "process", "tick", "freshness", "retrieve"):
         raise ValueError("Unsupported memory pipeline action")
