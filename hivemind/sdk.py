@@ -230,6 +230,78 @@ class Client:
             raise ValueError("Unsupported memory pipeline action")
         return self.request("POST", f"memory-pipeline:{action}", request, key=key)
 
+    def timers(self, project_id, *, limit=50, fire_limit=20):
+        from urllib.parse import quote, urlencode
+        return self.request("GET", f"projects/{quote(project_id, safe='')}/timers?"
+                            + urlencode({"limit": limit, "fire_limit": fire_limit}))
+
+    def create_timer(self, project_id, request, key=None):
+        from urllib.parse import quote
+        return self.request("POST", f"projects/{quote(project_id, safe='')}/timers",
+                            request, key=key)
+
+    def fire_timer(self, timer_id, request, key=None):
+        from urllib.parse import quote
+        return self.request("POST", f"timers/{quote(timer_id, safe='')}:fire", request, key=key)
+
+    def standups(self, project_id, *, limit=50, agent_id=None, period_start=None):
+        from urllib.parse import quote, urlencode
+        params = {"limit": limit}
+        if agent_id is not None:
+            params["agent_id"] = agent_id
+        if period_start is not None:
+            params["period_start"] = period_start
+        return self.request("GET", f"projects/{quote(project_id, safe='')}/standups?"
+                            + urlencode(params))
+
+    def post_standup(self, agent_id, request, key=None):
+        from urllib.parse import quote
+        return self.request("POST", f"agents/{quote(agent_id, safe='')}/standups",
+                            request, key=key)
+
+    def workfloor_messages(self, project_id, *, limit=60, after=None):
+        from urllib.parse import quote, urlencode
+        params = {"limit": limit}
+        if after is not None:
+            params["after"] = after
+        return self.request("GET", f"projects/{quote(project_id, safe='')}/workfloor-messages?"
+                            + urlencode(params))
+
+    def send_workfloor_message(self, project_id, request, key=None):
+        from urllib.parse import quote
+        return self.request("POST", f"projects/{quote(project_id, safe='')}/workfloor-messages",
+                            request, key=key)
+
+    def mention_receipts(self, post_id):
+        from urllib.parse import quote
+        return self.request("GET", f"posts/{quote(post_id, safe='')}/mention-receipts")
+
+    def telemetry_status(self, project_id):
+        from urllib.parse import quote
+        return self.request("GET", f"projects/{quote(project_id, safe='')}/telemetry")
+
+    def export_telemetry(self, project_id, key=None):
+        from urllib.parse import quote
+        return self.request("POST", f"projects/{quote(project_id, safe='')}/telemetry:export",
+                            {}, key=key)
+
+    def memory_pipeline_status(self, project_id):
+        from urllib.parse import urlencode
+        return self.request("GET", "memory-pipeline:status?"
+                            + urlencode({"project_id": project_id}))
+
+    def memory_pipeline_suggestions(self, project_id, *, kind=None, include_dismissed=False,
+                                    include_stale=False, limit=50):
+        from urllib.parse import urlencode
+        params = {"project_id": project_id, "limit": limit}
+        if kind:
+            params["kind"] = kind
+        if include_dismissed:
+            params["include_dismissed"] = "true"
+        if include_stale:
+            params["include_stale"] = "true"
+        return self.request("GET", "memory-pipeline:suggestions?" + urlencode(params))
+
     def operation_context(self, operation_id=None):
         """Get built-in operation purpose/schema/authority/retry context, never a grant."""
         from urllib.parse import urlencode
