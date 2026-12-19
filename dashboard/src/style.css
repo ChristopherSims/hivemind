@@ -514,3 +514,22 @@ aside { padding: 24px 16px; border-right: 1px solid var(--hairline); overflow: a
   .shell > header .header-more-group { display: none; }
   .shell > header .header-more-group[data-open="true"] { display: flex; flex-wrap: wrap; gap: 8px; flex: 1 1 100%; order: 3; }
 }
+
+/* Desktop header fit: between 1251 and 1440 the header keeps its labels compact and the
+   workspace select bounded so it cannot slide under the Live pill and role badge. */
+@media (min-width: 801px) and (max-width: 1440px) {
+  .shell > header { gap: 8px; padding-inline: 12px; }
+  .shell > header > .header-icon-btn span { display: none; }
+  .shell > header .project-label select { max-width: min(154px, 15vw); }
+  .shell > header .role-badge { white-space: nowrap; }
+}
+
+/* Narrow tab strip: five Work tabs and a sticky More control fit the single row while the
+   strip keeps its scroll-snap and right-edge fade; More stays in view at any scroll offset. */
+@media (max-width: 800px) {
+  .tabs { gap: 2px; padding-inline: 8px; }
+  .tabs > button, .tabs .nav-more { gap: 4px; padding: 6px 7px; min-height: 40px; font-size: var(--text-xs); }
+  .tabs > button .ui-icon, .tabs .nav-more .ui-icon { display: none; }
+  .tabs .nav-more { position: sticky; right: 0; margin-left: auto; z-index: 3; flex-shrink: 0;
+    background: var(--surface); box-shadow: -10px 0 12px -6px var(--surface); }
+}

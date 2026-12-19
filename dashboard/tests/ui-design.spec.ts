@@ -271,6 +271,11 @@ test("grouped navigation reaches a hidden group view at 390 with aria-current in
   await page.getByRole("button", {name: "Open workspace"}).click();
   await expect(page.locator("header .connection")).toHaveText("Live");
   await expect(page.getByRole("button", {name: "Timers", exact: true})).toHaveCount(0);
+  await page.evaluate(() => { const strip = document.querySelector(".tabs") as HTMLElement; strip.scrollLeft = 0; });
+  const moreBox = await page.getByRole("button", {name: "More views"}).boundingBox();
+  expect(moreBox).not.toBeNull();
+  expect(moreBox!.x).toBeGreaterThanOrEqual(0);
+  expect(moreBox!.x + moreBox!.width).toBeLessThanOrEqual(390);
   await page.getByRole("button", {name: "More views"}).click();
   const more = page.getByRole("group", {name: "More views"});
   await expect(more.getByRole("group", {name: "Work"})).toBeVisible();
@@ -292,6 +297,31 @@ test("the main board eyebrow matches the tab label", async ({page}) => {
   await expect(page.getByRole("heading", {name: "A shared view of the work."})).toBeVisible();
 });
 
+test("desktop header controls stay inside their columns at 1280", async ({page}) => {
+  await page.setViewportSize({width: 1280, height: 900});
+  const fixture = JSON.parse(readFileSync(resolve("../.hivemind-test/browser.json"), "utf8"));
+  await page.goto("/");
+  await page.getByLabel("Local human credential").fill(fixture.token);
+  await page.getByRole("button", {name: "Open workspace"}).click();
+  await expect(page.locator("header .connection")).toHaveText("Live");
+  const rects = await page.evaluate(() => {
+    const pick = (selector: string) => {
+      const el = document.querySelector(selector);
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return {x: r.x, right: r.right, width: r.width};
+    };
+    return {select: pick(".project-label select"), connection: pick("header .connection"),
+      badge: pick("header .role-badge"), header: pick(".shell > header")};
+  });
+  expect(rects.select).not.toBeNull();
+  expect(rects.connection).not.toBeNull();
+  expect(rects.select!.right).toBeLessThanOrEqual(rects.connection!.x + 0.5);
+  if (rects.badge) expect(rects.connection!.right).toBeLessThanOrEqual(rects.badge.x + 0.5);
+  expect(rects.select!.x).toBeGreaterThanOrEqual(rects.header!.x);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
+});
+
 test("mobile shell hides desktop-only controls behind header More", async ({page}) => {
   await page.setViewportSize({width: 390, height: 844});
   const fixture = JSON.parse(readFileSync(resolve("../.hivemind-test/browser.json"), "utf8"));
@@ -300,6 +330,7 @@ test("mobile shell hides desktop-only controls behind header More", async ({page
   await page.getByRole("button", {name: "Open workspace"}).click();
   await expect(page.locator("header .connection")).toHaveText("Live");
   await expect(page.getByRole("button", {name: "Pair phone"})).toHaveCount(0);
+  await expect(page.locator("header")).not.toContainText("Ctrl K");
   await expect(page.locator("header")).not.toContainText("\u2318K");
   await expect(page.getByRole("button", {name: /^Switch to (light|dark) theme$/})).toHaveCount(0);
   await page.getByRole("button", {name: "More header actions"}).click();
