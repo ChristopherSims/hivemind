@@ -1,4 +1,4 @@
-import React, {useEffect, useRef} from "react";
+import React, {useEffect, useId, useRef} from "react";
 import "./confirm-dialog.css";
 
 export type ConfirmDialogProps = {
@@ -20,6 +20,7 @@ export function ConfirmDialog({open, title, body, confirmLabel, cancelLabel = "C
   const dialog = useRef<HTMLDialogElement>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
   const opener = useRef<HTMLElement | null>(null);
+  const titleId = useId();
 
   useEffect(() => {
     const node = dialog.current;
@@ -36,9 +37,9 @@ export function ConfirmDialog({open, title, body, confirmLabel, cancelLabel = "C
   }, [open, returnFocusTo]);
 
   return <dialog ref={dialog} className="confirm-dialog" aria-modal="true"
-    aria-labelledby="confirm-dialog-title"
+    aria-labelledby={titleId}
     onCancel={event => { event.preventDefault(); if (!busy) onCancel(); }}>
-    <h2 id="confirm-dialog-title">{title}</h2>
+    <h2 id={titleId}>{title}</h2>
     {body && <p className="confirm-dialog-body">{body}</p>}
     <div className="confirm-dialog-actions">
       <button type="button" ref={cancelButton} disabled={busy} onClick={onCancel}>{cancelLabel}</button>
