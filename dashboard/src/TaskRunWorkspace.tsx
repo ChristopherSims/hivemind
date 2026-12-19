@@ -1,3 +1,4 @@
+import {Decisions} from "./Decisions";
 // Task/run workspace: assignments, dependencies, progress, blockers, and
 // execution history for one project, with explicit operator actions routed
 // through the canonical scheduling / blocked-task endpoints only.
@@ -706,7 +707,8 @@ export function TaskRunWorkspace(props: TaskRunWorkspaceProps) {
           <RequestHelpForm project={project} task={selected} disabled={actionBusy}
             onFiled={() => { void load(); }} onError={reportMessage}/>}
 
-        <ContractsPanel project={project} taskId={selected.id} canOperate={canOperate}
+        {role==="admin" && <Decisions project={project} source={{kind:"task",id:selected.id,revision:selected.revision}}/>}
+          <ContractsPanel project={project} taskId={selected.id} canOperate={canOperate}
           execution={selected.execution
             ? {id: selected.execution.id, run_id: selected.execution.run_id}
             : null}

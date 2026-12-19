@@ -93,7 +93,40 @@ export type MemoryProvider = "mem0" | "langmem" | "letta";
 export type ProviderImport = {result_id: string; item_index: number; content_sha256: string; title: string;
   approve_import: true; evidence_refs: {kind: string; id: string; revision?: number}[]};
 
+export type DecisionSource = {id: string; kind: string; revision: number};
+export type DecisionSettings = {
+  profile: string; mode: "off" | "shadow" | "advisory" | "automatic";
+  strategies: Record<string, string>; revision: number; background?: boolean;
+};
+export type DecisionResult = {
+  id: string; source: DecisionSource; strategy: string; mode: string; profile: string;
+  status: string; confidence?: number | null; ingestion_seq: number;
+  recommendation: string | {agent_id: string; run_id: string} | null;
+};
+
 export class Hivemind {
+  decisionStatus() { return this.request<Record<string, unknown>>("GET", "decision-engine/status"); }
+  decisionSettings(project: string) {
+    return this.request<DecisionSettings>("GET", `projects/${encodeURIComponent(project)}/decision-settings`);
+  }
+  configureDecisions(project: string, settings: DecisionSettings, key: string) {
+    const {revision, profile, mode, strategies, background} = settings;
+    return this.request<DecisionSettings>("PUT", `projects/${encodeURIComponent(project)}/decision-settings`,
+      {expected_revision: revision, profile, mode, strategies, background}, key);
+  }
+  evaluateDecision(project: string, body: {strategy: string; source: DecisionSource; other?: DecisionSource}, key: string) {
+    return this.request<DecisionResult>("POST", `projects/${encodeURIComponent(project)}/decisions:evaluate`, body, key);
+  }
+  decisionHistory(project: string, before?: number) {
+    const query = before === undefined ? "" : `?before=${before}`;
+    return this.request<DecisionResult[]>("GET", `projects/${encodeURIComponent(project)}/decisions${query}`);
+  }
+  decision(project: string, id: string) {
+    return this.request<DecisionResult>("GET", `projects/${encodeURIComponent(project)}/decisions/${encodeURIComponent(id)}`);
+  }
+  decisionMetrics(project: string) {
+    return this.request<Record<string, unknown>>("GET", `projects/${encodeURIComponent(project)}/decisions:metrics`);
+  }
   private baseURL: string;
   private token: string;
   constructor(baseURL: string, token: string) {

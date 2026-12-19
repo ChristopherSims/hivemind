@@ -47,11 +47,15 @@ case "${1:-serve}" in
             EMBED_FLAG="--embeddings"
         fi
         health_spec "http:${HIVEMIND_PORT:-8765}"
+        set --
+        if [ -n "${HIVEMIND_AGENT_INTEGRATIONS:-}" ]; then
+            set -- --agent-integrations "$HIVEMIND_AGENT_INTEGRATIONS"
+        fi
         # shellcheck disable=SC2086
         exec python -m hivemind --data-dir "$DATA_DIR" serve \
             --host "${HIVEMIND_HOST:-0.0.0.0}" \
             --port "${HIVEMIND_PORT:-8765}" \
-            --enable-ui $EMBED_FLAG
+            --enable-ui $EMBED_FLAG "$@"
         ;;
     embed)
         health_spec "http:${HIVEMIND_EMBED_PORT:-8767}"

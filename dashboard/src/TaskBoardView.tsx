@@ -1,3 +1,4 @@
+import {Decisions} from "./Decisions";
 /**
  * Built-in kanban taskboard.
  *
@@ -378,6 +379,8 @@ export function TaskBoardView({project, role, refreshVersion = 0, permissionKey 
           Moves are revision-fenced and saved to the project.</p>
       </div>
       <div className="surface-head-actions tb-head-actions">
+        {role==="admin" && <Decisions project={project} source={selectedTask?
+          {kind:"taskboard_task",id:selectedTask.id,revision:selectedTask.revision}:undefined}/>}
         <button type="button" className="outline-button" disabled={loading || busy || readOnly}
           title={readOnly ? "Observer view is read-only" : undefined}
           onClick={() => setCreateOpen(open => !open)}>

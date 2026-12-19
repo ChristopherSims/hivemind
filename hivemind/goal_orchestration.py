@@ -68,7 +68,7 @@ from pydantic import Field, StrictBool, field_validator, model_validator
 from . import models as m
 from .models import ID
 from .scheduling import PlannedTask, Scheduling, TaskDispatch, TaskPlanCreate
-from .storage import Problem, digest, now
+from .storage import Problem, digest, now, uid
 
 MAX_GOAL_TASKS = 64
 REVISION_LIMIT = 20
@@ -710,6 +710,9 @@ class GoalOrchestration:
                     router = getattr(self.service, "capability_routing", None)
                     if router is not None and router.policy.enabled:
                         ranked = router.choose(principal, task, [run["agent_id"] for run in runs])
+                        decisions = getattr(self.service, "decisions", None)
+                        if decisions and not ranked.get("candidates_truncated"):
+                            ranked["eligible"] = decisions.order(principal, task, ranked["eligible"])
                         by_id = {run["id"]: run for run in runs}
                         candidate_runs = [by_id[entry["run_id"]] for entry in ranked["eligible"]
                                           if entry["run_id"] in by_id]
@@ -780,6 +783,17 @@ class GoalRunner:
             return
         self.last = moment
         for project in self.config.project_ids:
+            decisions = getattr(self.service, "decisions", None)
+            if decisions and decisions.policy.enabled and self.config.dispatch:
+                with self.service.store.lock:
+                    owner = self.service.store.db.execute(
+                        "SELECT * FROM principals WHERE id=? AND role='admin'",
+                        (self.config.operator_principal_id,)).fetchone()
+                    goals = self.service.store.list("goal", project, dict(owner), GOAL_LIST_LIMIT) if owner else []
+                active = next((g for g in goals if not g.get("hold") and g.get("current_plan_id")), None)
+                if active:
+                    decisions.prepare_goal(dict(owner), active["id"], GoalTick(limit=self.config.tick_limit),
+                                           uid("scheduled"))
             with self.service.store.transaction():
                 row = self.service.store.db.execute(
                     "SELECT * FROM principals WHERE id=?",
@@ -1023,9 +1037,15 @@ def install(app, service, principal, command, envelope, *, plan_provider=None,
     @app.post("/v1/goals/{goal_id}:tick")
     async def goal_tick(goal_id: str, body: GoalTick, p=Depends(principal),
                         idempotency_key: str | None = Header(None)):
-        result = command(p, "goals-tick:" + goal_id, idempotency_key, body,
-                         lambda: orchestration.tick(p, goal_id, body))
-        return response(p, result)
+        decisions = getattr(service, "decisions", None)
+        if decisions and decisions.policy.enabled:
+            await app.state.run_detached(decisions.prepare_goal, p, goal_id, body, idempotency_key)
+        with service.store.lock:
+            result = command(p, "goals-tick:" + goal_id, idempotency_key, body,
+                             lambda: orchestration.tick(p, goal_id, body))
+            return response(p, result)
+
+    goal_tick.hivemind_detached_work = True
 
     @app.post("/v1/goals/{goal_id}:propose")
     async def goal_propose(goal_id: str, body: GoalPropose, request: Request, p=Depends(principal),

@@ -42,6 +42,33 @@ def reset_client():
 atexit.register(reset_client)
 
 
+@server.tool(annotations=IDEMPOTENT_WRITE)
+def hivemind_decide(project_id: str, request: dict, idempotency_key: str) -> dict:
+    """Evaluate an enabled workspace strategy on a versioned source. Requires admin."""
+    return call("POST", f"projects/{project_id}/decisions:evaluate", request, key=idempotency_key)
+
+
+@server.tool(annotations=IDEMPOTENT_WRITE)
+def hivemind_recommend_agent(project_id: str, task_id: str, revision: int, idempotency_key: str) -> dict:
+    """Recommend an eligible agent and run without dispatching. Requires admin."""
+    source = {"kind": "task", "id": task_id, "revision": revision}
+    return hivemind_decide(project_id, {"strategy": "agent_routing", "source": source}, idempotency_key)
+
+
+@server.tool(annotations=IDEMPOTENT_WRITE)
+def hivemind_classify_task(project_id: str, task_id: str, revision: int, idempotency_key: str) -> dict:
+    """Suggest task complexity without changing runtime or budget. Requires admin."""
+    source = {"kind": "task", "id": task_id, "revision": revision}
+    return hivemind_decide(project_id, {"strategy": "complexity", "source": source}, idempotency_key)
+
+
+@server.tool(annotations=READ_ONLY)
+def hivemind_decision_history(project_id: str, before: int | None = None) -> list:
+    """Read recent workspace evaluations. Requires admin."""
+    query = "" if before is None else f"?before={before}"
+    return call("GET", f"projects/{project_id}/decisions{query}")
+
+
 @server.tool(annotations=READ_ONLY)
 def hivemind_describe_tools(operation_id: str | None = None) -> dict:
     """Describe an operation's purpose, input schema, permissions, side effects, limits

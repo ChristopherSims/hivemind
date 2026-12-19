@@ -1,0 +1,77 @@
+{
+  "capability_routing": {
+    "enabled": true
+  },
+  "decision_engine": {
+    "enabled": true,
+    "allow_model_calls": true,
+    "default_profile": "laya-local",
+    "profiles": {
+      "laya-local": {
+        "model": "convaiinnovations/laya",
+        "revision": "replace-with-deployed-revision",
+        "port": 8000
+      },
+      "tamev-cpu": {
+        "model": "Tamkimd/tamev-micro-minilm",
+        "revision": "c1b95679390911748aad57f634bed70e5f87a084",
+        "directory": ".hivemind-test-model/tamev-micro-minilm"
+      }
+    },
+    "timeout_ms": 3000,
+    "strategies": {
+      "agent_routing": {
+        "enabled": true,
+        "max_mode": "shadow"
+      },
+      "complexity": {
+        "enabled": true,
+        "max_mode": "advisory"
+      },
+      "priority": {
+        "enabled": true,
+        "max_mode": "advisory"
+      },
+      "decomposition": {
+        "enabled": true,
+        "max_mode": "advisory"
+      },
+      "blocker": {
+        "enabled": true,
+        "max_mode": "advisory"
+      },
+      "handoff": {
+        "enabled": true,
+        "max_mode": "advisory"
+      },
+      "memory_classification": {
+        "enabled": true,
+        "max_mode": "advisory"
+      },
+      "retention": {
+        "enabled": true,
+        "max_mode": "advisory"
+      },
+      "conflict": {
+        "enabled": true,
+        "max_mode": "advisory"
+      },
+      "review": {
+        "enabled": true,
+        "max_mode": "advisory"
+      },
+      "chat": {
+        "enabled": true,
+        "max_mode": "advisory"
+      },
+      "duplicate": {
+        "enabled": true,
+        "max_mode": "advisory"
+      },
+      "context": {
+        "enabled": true,
+        "max_mode": "advisory"
+      }
+    }
+  }
+}

@@ -180,7 +180,19 @@ def create_app(directory=".hivemind-data", encoder=None, workers=True, capabilit
         # stopped the streams it owned, and an already-set event would end every new one.
         live_state.reset_streams()
         task = asyncio.create_task(worker()) if workers else None
+        async def decision_worker():
+            while True:
+                try:
+                    await threaded(app.state.decision_runner.scheduled_tick)
+                except Exception as error:
+                    app.state.decision_runner_error = type(error).__name__
+                await asyncio.sleep(2)
+
+        decisions = asyncio.create_task(decision_worker()) if workers and getattr(app.state, "decision_runner", None) else None
         yield
+        if decisions:
+            decisions.cancel()
+            await asyncio.gather(decisions, return_exceptions=True)
         pipeline = getattr(app.state, "memory_pipeline", None)
         if pipeline:
             pipeline.stop_worker()

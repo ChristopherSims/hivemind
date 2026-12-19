@@ -117,6 +117,12 @@ def main():
     parser = argparse.ArgumentParser(description="Hivemind local reference service")
     parser.add_argument("--data-dir", default=".hivemind-data")
     sub = parser.add_subparsers(dest="command", required=True)
+    decisions = sub.add_parser("decisions")
+    decisions.add_argument("action", choices=["status", "profiles", "history", "metrics", "test", "evaluate"])
+    decisions.add_argument("--project")
+    decisions.add_argument("--profile", default="laya-local")
+    decisions.add_argument("--request", help="JSON evaluation request file")
+    decisions.add_argument("--key")
     init = sub.add_parser("init")
     init.add_argument("--title", default="Local project")
     embed = sub.add_parser("embed-serve", help="Serve the local embedding model over HTTP for the API")
@@ -242,6 +248,29 @@ def main():
     args = parser.parse_args()
     directory = Path(args.data_dir).resolve()
     try:
+        if args.command == "decisions":
+            from .sdk import Client
+            config = json.loads((directory / "owner.json").read_text(encoding="utf-8"))
+            client = Client(config["base_url"], config["token"])
+            project = args.project or config["project_id"]
+            if args.action == "evaluate":
+                if not args.request or not args.key:
+                    parser.error("evaluate requires --request and --key")
+                result = client.evaluate_decision(project, json.loads(Path(args.request).read_text(
+                    encoding="utf-8")), args.key)
+            elif args.action == "test":
+                result = client.request("POST", f"projects/{project}/decision-settings:test",
+                                        {"profile": args.profile})
+            elif args.action == "history":
+                result = client.decision_history(project)
+            elif args.action == "metrics":
+                result = client.decision_metrics(project)
+            else:
+                result = client.decision_status()
+                if args.action == "profiles":
+                    result = result["profiles"]
+            print(json.dumps(result))
+            return
         if args.command == "resolve-effect":
             from .agent_session import SessionLock
             from .recovery import Journal

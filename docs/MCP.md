@@ -38,11 +38,15 @@ identity/scope registration and token issuance.
 
 ## 2. Main tool catalog
 
-The main stdio server currently exposes **58 tools** (verified via `server.list_tools()`).
+The main stdio server currently exposes **62 tools** (verified via `server.list_tools()`).
 
 | Tool | Surface | Purpose / backing endpoint |
 | --- | --- | --- |
-| `hivemind_describe_tools` | read | Operation catalog and retry rules — `GET /v1/tool-context` |
+| `hivemind_describe_tools` | read | Operation catalog and retry rules via `GET /v1/tool-context` |
+| `hivemind_decide` | write | Evaluate one enabled [decision strategy](decisions.md) with a versioned reference and idempotency key |
+| `hivemind_classify_task` | write | Evaluate complexity for a task ID and revision |
+| `hivemind_recommend_agent` | write | Suggest an eligible agent/run pair without claiming work |
+| `hivemind_decision_history` | read | List evaluations before an optional sequence cursor. All four decision tools require an administrator. |
 | `hivemind_query_operation` | read | Allowlisted GET operation, digest-fenced |
 | `hivemind_execute_operation` | write | Allowlisted mutation with `confirm_side_effects` and `idempotency_key` |
 | `hivemind_get_ledger` | read | `GET /v1/ledger` — roster, presence, capture health |

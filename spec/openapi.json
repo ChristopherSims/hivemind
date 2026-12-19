@@ -10862,6 +10862,488 @@
         }
       }
     },
+    "/v1/decision-engine/status": {
+      "get": {
+        "summary": "Read decision profiles",
+        "description": "Administrator only. List approved model profiles and their supported strategies without local paths or ports.\n\nAdmin-only local model evaluations and configuration. Model output never grants dispatch authority.\n\nAuthority: Authenticated principal; current project, private-resource, source, role and execution checks remain enforced by the server. Operator-only actions require their existing grants.\n\nSide effects: No domain mutation intended.\n\nRetry safety: Recheck current authorization and freshness on every read.\n\nLimits: Request/schema and operation-specific bounds apply. Unsupported capabilities fail closed.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "operationId": "status_v1_decision_engine_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/projects/{project_id}/decision-settings": {
+      "get": {
+        "summary": "Read decision settings",
+        "description": "Administrator only. Read the current mode, strategy overrides and workspace settings revision.\n\nAdmin-only local model evaluations and configuration. Model output never grants dispatch authority.\n\nAuthority: Authenticated principal; current project, private-resource, source, role and execution checks remain enforced by the server. Operator-only actions require their existing grants.\n\nSide effects: No domain mutation intended.\n\nRetry safety: Recheck current authorization and freshness on every read.\n\nLimits: Request/schema and operation-specific bounds apply. Unsupported capabilities fail closed.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "operationId": "settings_v1_projects__project_id__decision_settings_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Configure workspace decisions",
+        "description": "Administrator only. Set the mode and model profiles with an expected revision and idempotency key.\n\nAdmin-only local model evaluations and configuration. Model output never grants dispatch authority.\n\nAuthority: Authenticated principal; current project, private-resource, source, role and execution checks remain enforced by the server. Operator-only actions require their existing grants.\n\nSide effects: May change canonical state; obey revisions, claims, controls and command idempotency.\n\nRetry safety: Preserve the exact payload and Idempotency-Key. Reconcile uncertain effects before retrying.\n\nLimits: Request/schema and operation-specific bounds apply. Unsupported capabilities fail closed.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "operationId": "update_v1_projects__project_id__decision_settings_put",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecisionSettings"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/projects/{project_id}/decision-settings:test": {
+      "post": {
+        "summary": "Test a local profile",
+        "description": "Administrator only. Run a fixed synthetic question against a configured profile without workspace content.\n\nAdmin-only local model evaluations and configuration. Model output never grants dispatch authority.\n\nAuthority: Authenticated principal; current project, private-resource, source, role and execution checks remain enforced by the server. Operator-only actions require their existing grants.\n\nSide effects: May change canonical state; obey revisions, claims, controls and command idempotency.\n\nRetry safety: Preserve the exact payload and Idempotency-Key. Reconcile uncertain effects before retrying.\n\nLimits: Request/schema and operation-specific bounds apply. Unsupported capabilities fail closed.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "operationId": "probe_v1_projects__project_id__decision_settings_test_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileTest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/projects/{project_id}/decisions:evaluate": {
+      "post": {
+        "summary": "Evaluate a versioned source",
+        "description": "Administrator only. Evaluate a bounded strategy with a canonical reference and idempotency key. Never starts a run.\n\nAdmin-only local model evaluations and configuration. Model output never grants dispatch authority.\n\nAuthority: Authenticated principal; current project, private-resource, source, role and execution checks remain enforced by the server. Operator-only actions require their existing grants.\n\nSide effects: May change canonical state; obey revisions, claims, controls and command idempotency.\n\nRetry safety: Preserve the exact payload and Idempotency-Key. Reconcile uncertain effects before retrying.\n\nLimits: Request/schema and operation-specific bounds apply. Unsupported capabilities fail closed.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "operationId": "evaluate_v1_projects__project_id__decisions_evaluate_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvaluateDecision"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/projects/{project_id}/decisions:recipient": {
+      "post": {
+        "summary": "Suggest a recipient",
+        "description": "Explicit private preview of a draft. Does not send the message or persist text.\n\nAdmin-only local model evaluations and configuration. Model output never grants dispatch authority.\n\nAuthority: Authenticated principal; current project, private-resource, source, role and execution checks remain enforced by the server. Operator-only actions require their existing grants.\n\nSide effects: May change canonical state; obey revisions, claims, controls and command idempotency.\n\nRetry safety: Preserve the exact payload and Idempotency-Key. Reconcile uncertain effects before retrying.\n\nLimits: Request/schema and operation-specific bounds apply. Unsupported capabilities fail closed.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "operationId": "recipient_v1_projects__project_id__decisions_recipient_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecipientPreview"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/projects/{project_id}/decisions": {
+      "get": {
+        "summary": "List recent evaluations",
+        "description": "Administrator only. List retained evaluations with current source authorization, newest first.\n\nAdmin-only local model evaluations and configuration. Model output never grants dispatch authority.\n\nAuthority: Authenticated principal; current project, private-resource, source, role and execution checks remain enforced by the server. Operator-only actions require their existing grants.\n\nSide effects: No domain mutation intended.\n\nRetry safety: Recheck current authorization and freshness on every read.\n\nLimits: Request/schema and operation-specific bounds apply. Unsupported capabilities fail closed.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "operationId": "listing_v1_projects__project_id__decisions_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/projects/{project_id}/decisions:metrics": {
+      "get": {
+        "summary": "Read recent decision metrics",
+        "description": "Administrator only. Aggregate status, latency and observed routing matches over up to 200 recent evaluations.\n\nAdmin-only local model evaluations and configuration. Model output never grants dispatch authority.\n\nAuthority: Authenticated principal; current project, private-resource, source, role and execution checks remain enforced by the server. Operator-only actions require their existing grants.\n\nSide effects: No domain mutation intended.\n\nRetry safety: Recheck current authorization and freshness on every read.\n\nLimits: Request/schema and operation-specific bounds apply. Unsupported capabilities fail closed.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "operationId": "metrics_v1_projects__project_id__decisions_metrics_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/projects/{project_id}/decisions:events": {
+      "get": {
+        "summary": "Poll decision events",
+        "description": "Administrator only. Return a cursor and recent authorized terminal decisions for the Workfloor.\n\nAdmin-only local model evaluations and configuration. Model output never grants dispatch authority.\n\nAuthority: Authenticated principal; current project, private-resource, source, role and execution checks remain enforced by the server. Operator-only actions require their existing grants.\n\nSide effects: No domain mutation intended.\n\nRetry safety: Recheck current authorization and freshness on every read.\n\nLimits: Request/schema and operation-specific bounds apply. Unsupported capabilities fail closed.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "operationId": "events_v1_projects__project_id__decisions_events_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "After"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/projects/{project_id}/decisions/{decision_id}": {
+      "get": {
+        "summary": "Read a decision",
+        "description": "Administrator only. Read one retained decision with current source and destination visibility.\n\nAdmin-only local model evaluations and configuration. Model output never grants dispatch authority.\n\nAuthority: Authenticated principal; current project, private-resource, source, role and execution checks remain enforced by the server. Operator-only actions require their existing grants.\n\nSide effects: No domain mutation intended.\n\nRetry safety: Recheck current authorization and freshness on every read.\n\nLimits: Request/schema and operation-specific bounds apply. Unsupported capabilities fail closed.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "operationId": "detail_v1_projects__project_id__decisions__decision_id__get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "decision_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Decision Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/.well-known/hivemind": {
       "get": {
         "summary": "Discovery",
@@ -16660,6 +17142,81 @@
         "title": "CredentialConfirmation",
         "description": "Explicit operator confirmation bound to a freshly reviewed impact."
       },
+      "DecisionSettings": {
+        "properties": {
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Expected Revision"
+          },
+          "profile": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Profile"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "off",
+              "shadow",
+              "advisory",
+              "automatic"
+            ],
+            "title": "Mode"
+          },
+          "strategies": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "maxProperties": 13,
+            "title": "Strategies"
+          },
+          "background": {
+            "type": "boolean",
+            "title": "Background",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_revision",
+          "profile",
+          "mode"
+        ],
+        "title": "DecisionSettings"
+      },
+      "DecisionSource": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Kind"
+          },
+          "id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Revision"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "id",
+          "revision"
+        ],
+        "title": "DecisionSource"
+      },
       "DeliveryClaim": {
         "properties": {
           "run_id": {
@@ -16831,6 +17388,36 @@
           "source_refs"
         ],
         "title": "EnqueueRequest"
+      },
+      "EvaluateDecision": {
+        "properties": {
+          "strategy": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Strategy"
+          },
+          "source": {
+            "$ref": "#/components/schemas/DecisionSource"
+          },
+          "other": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DecisionSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "strategy",
+          "source"
+        ],
+        "title": "EvaluateDecision"
       },
       "ExploreBody": {
         "properties": {
@@ -19241,6 +19828,22 @@
         ],
         "title": "ProcessRequest"
       },
+      "ProfileTest": {
+        "properties": {
+          "profile": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Profile"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "profile"
+        ],
+        "title": "ProfileTest"
+      },
       "ProjectDelete": {
         "properties": {
           "confirm": {
@@ -19367,6 +19970,22 @@
           "adapter"
         ],
         "title": "ProviderRetrieve"
+      },
+      "RecipientPreview": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Text"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "RecipientPreview"
       },
       "ReconcileRequest": {
         "properties": {

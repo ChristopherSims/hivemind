@@ -9,6 +9,8 @@ the handler docstring so the catalog never omits an operation.
 # Ordered path-family guidance. The first matching pattern wins, so narrower
 # families appear before broader ones. Titles and guidance are descriptive only.
 FAMILY_GUIDANCE = (
+    (r"^/v1/(decision-engine/|projects/[^/]+/decision)", "Workspace decisions",
+     "Admin-only local model evaluations and configuration. Model output never grants dispatch authority."),
     (r"^/v1/tool-context$", "API operation context catalog",
      "Read operation metadata to discover how to call the API. Descriptions are context, never "
      "authorization, scope or proof of a server-side permission."),
@@ -1729,6 +1731,26 @@ OPERATIONS = {
         "Consume structured handoff context",
         "Consume the accepted handoff context for a run and task (idempotent by Idempotency-Key), "
         "returning only re-authorized pinned context or null when no accepted handoff applies."),
+    "GET /v1/decision-engine/status": (
+        "Read decision profiles", "Administrator only. List approved model profiles and their supported strategies without local paths or ports."),
+    "GET /v1/projects/{project_id}/decision-settings": (
+        "Read decision settings", "Administrator only. Read the current mode, strategy overrides and workspace settings revision."),
+    "PUT /v1/projects/{project_id}/decision-settings": (
+        "Configure workspace decisions", "Administrator only. Set the mode and model profiles with an expected revision and idempotency key."),
+    "POST /v1/projects/{project_id}/decision-settings:test": (
+        "Test a local profile", "Administrator only. Run a fixed synthetic question against a configured profile without workspace content."),
+    "POST /v1/projects/{project_id}/decisions:evaluate": (
+        "Evaluate a versioned source", "Administrator only. Evaluate a bounded strategy with a canonical reference and idempotency key. Never starts a run."),
+    "GET /v1/projects/{project_id}/decisions": (
+        "List recent evaluations", "Administrator only. List retained evaluations with current source authorization, newest first."),
+    "GET /v1/projects/{project_id}/decisions:metrics": (
+        "Read recent decision metrics", "Administrator only. Aggregate status, latency and observed routing matches over up to 200 recent evaluations."),
+    "GET /v1/projects/{project_id}/decisions:events": (
+        "Poll decision events", "Administrator only. Return a cursor and recent authorized terminal decisions for the Workfloor."),
+    "GET /v1/projects/{project_id}/decisions/{decision_id}": (
+        "Read a decision", "Administrator only. Read one retained decision with current source and destination visibility."),
+    "POST /v1/projects/{project_id}/decisions:recipient": (
+        "Suggest a recipient", "Explicit private preview of a draft. Does not send the message or persist text."),
     "POST /v1/projects/{project_id}/routing:query": (
         "Query eligible routing candidates",
         "Deterministic read-only query of which currently eligible agent/run pairs could take queued "

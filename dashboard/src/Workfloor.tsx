@@ -1,3 +1,4 @@
+import {DecisionFairies} from "./DecisionFairies";
 /** Neon Workfloor. Server snapshots own the roster, the operator owns the view. */
 import React, {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import "@fontsource/press-start-2p/400.css";
@@ -435,6 +436,29 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
   /* Persistent dock composer: always-visible floor/agent message input. */
   const [dockText, setDockText] = useDraft(recipient, "");
   const [dockMentions, setDockMentions] = useDraft<MentionSelection[]>(recipient, []);
+  const [suggestion,setSuggestion] = useState<{id:string; draft:string; accepted:boolean}|null>(null);
+  const draftGeneration = useRef(0);
+  useEffect(()=>{
+    draftGeneration.current++;
+    setSuggestion(old=>old?.accepted && dockText && !recipient && !dockMentions.length ? old : null);
+  },[dockText,recipient,dockMentions.length]);
+  const suggestedTarget = suggestion?.accepted && !recipient &&
+    !dockMentions.length ? suggestion.id : "";
+  async function suggestRecipient() {
+    const generation=++draftGeneration.current;
+    setDockError(null);
+    try {
+      const result=await api<{agent_id?:string;status:string}>(
+        "projects/"+encodeURIComponent(project)+"/decisions:recipient","POST",{text:dockText});
+      if(draftGeneration.current!==generation) return;
+      sectionRef.current?.dispatchEvent(new CustomEvent("private-decision",{detail:result}));
+      if(result.agent_id && cardByIdRef.current.has(result.agent_id))
+        setSuggestion({id:result.agent_id,draft:dockText,accepted:false});
+      else setDockError("No recipient recommendation available.");
+    } catch {
+      if(draftGeneration.current===generation) setDockError("Recipient suggestions require advisory chat decisions.");
+    }
+  }
   const [dockBusy, setDockBusy] = useState(false);
   const [dockError, setDockError] = useDraft<string | null>(recipient, null);
   const [dockImages, setDockImages] = useDraft<ChatImage[]>(recipient, []);
@@ -1050,8 +1074,8 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
     const attachments = attachmentSegments(dockImages, dockFiles, dockClips);
     if (!text && attachments.length === 0) return;
     const mentionIds = dockMentions.map(agent => agent.id);
-    const targetId = recipient || mentionIds[0] || null;
-    if (recipient && !cardByIdRef.current.has(recipient)) {
+    const targetId = recipient || mentionIds[0] || suggestedTarget || null;
+    if ((recipient || suggestedTarget) && !cardByIdRef.current.has(recipient || suggestedTarget)) {
       setDockError("Recipient is no longer on the floor.");
       return;
     }
@@ -1094,7 +1118,7 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
       setDockBusy(false);
     }
   }, [appendDock, dockBusy, dockClips, dockFiles, dockImages, dockMentions, dockText,
-    flyOperator, project, recipient]);
+    flyOperator, project, recipient, suggestedTarget]);
 
   const bubbleAgentIds = useMemo(
     () => new Set(bubbles.map(bubble => bubble.agentId)), [bubbles]);
@@ -1134,6 +1158,7 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
   });
   const choose = (id: string) => {
     if (dockBusy) return;
+    setSuggestion(null);
     setRecipient(id);
     if (!wide) setPanel(false);
     focusInput();
@@ -1281,7 +1306,8 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
           </span>
           <span className="wf-project">{projectTitle ?? project}</span>
           {phase === "ready" && <div className="wf-row wf-actions">
-            <button aria-label="Find on floor" title="Search (Ctrl+K)" onClick={() => setFind(true)}><ControlGlyph icon="search"/></button>
+            {role==="admin" && <DecisionFairies project={project}/>}
+          <button aria-label="Find on floor" title="Search (Ctrl+K)" onClick={() => setFind(true)}><ControlGlyph icon="search"/></button>
             <button className="wf-activity" aria-label="Toggle activity" aria-pressed={panelOpen}
               onClick={() => { setSelected(""); setPanel(!panelOpen || !!selected); }}>
               <ActivityGlyph/><span>Activity</span></button>
@@ -1415,7 +1441,8 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
                 <footer className="legend wf-row" aria-label="Communication controls">
                   <b><ControlGlyph icon="comms"/>COMMS{unread > 0 && <span> · {unread} new</span>}</b>
                   <span className="stamp">Updated {ageLabel(snapshot.generated_at)}</span>
-                  <select aria-label="Recipient" value={recipient} disabled={dockBusy} onChange={e => choose(e.target.value)}>
+                  <select aria-label="Recipient" value={recipient || suggestedTarget} disabled={dockBusy} onChange={e => choose(e.target.value)}>
+                    {suggestedTarget && !cardById.has(suggestedTarget) && <option value={suggestedTarget}>Unavailable</option>}
                     <option value="">{dockMentions.length ? "To @" + dockMentions[0].display_name : "To floor"}</option>
                     {recipient && !cardById.has(recipient) && <option value={recipient}>Unavailable</option>}
                     {[...cardById.values()].map(c => <option key={c.id} value={c.id}>To {c.name}</option>)}
@@ -1426,6 +1453,11 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
                     onClick={() => changeDock(dockMode === "full" ? "expanded" : "full")}><ControlGlyph icon="expand"/></button>
                 </footer>
                 {dockMode !== "collapsed" && <div className="wf-row wf-filters">
+                  {role==="admin" && !recipient && !dockMentions.length && dockText.trim() && !suggestedTarget &&
+                    (suggestion && cardById.has(suggestion.id) ?
+                      <button disabled={dockBusy} onClick={()=>setSuggestion({...suggestion,accepted:true})}>
+                        Use {cardById.get(suggestion.id)?.name}</button> :
+                      <button disabled={dockBusy} onClick={()=>void suggestRecipient()}>Suggest recipient</button>)}
                   {dockMode === "expanded" && <input aria-label="History height" type="range" min="80" max="380"
                     value={dockHeight} onChange={e => setDockHeight(Number(e.target.value))}/>}
                   <input type="search" placeholder="Search chat" aria-label="Search messages" value={search}

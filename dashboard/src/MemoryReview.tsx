@@ -1,3 +1,4 @@
+import {Decisions} from "./Decisions";
 import React, {useEffect, useState} from "react";
 import {api} from "./api";
 import {SimpleLineDiff} from "./RichText";
@@ -18,7 +19,7 @@ type Dispute = {id: string; status: string; revision: number; reason: string;
 type Queue = {memories: Memory[]; proposals: Proposal[]; disputes: Dispute[]};
 type BoardItem = {id: string; revision: number; content: {text?: string}};
 
-export function MemoryReview({project, refreshVersion = 0}: {project: string; refreshVersion?: number}) {
+export function MemoryReview({project, admin=false, refreshVersion = 0}: {admin?:boolean; project: string; refreshVersion?: number}) {
   const [queue, setQueue] = useState<Queue>({memories: [], proposals: [], disputes: []});
   const [evidence, setEvidence] = useState<BoardItem[]>([]);
   const [boards, setBoards] = useState<{id: string; title: string}[]>([]);
@@ -150,7 +151,8 @@ export function MemoryReview({project, refreshVersion = 0}: {project: string; re
             setValidUntil(utcToLocalInput(memory.validity?.valid_until));
             setSource(""); setHistory(null);
           }}>Propose new version</button>}
-        <button disabled={busy} onClick={async () => {
+        {admin && <Decisions project={project} source={{kind:"memory",id:memory.id,revision:memory.revision}}/>}
+          <button disabled={busy} onClick={async () => {
           try { setHistory(await api<Memory[]>(`memories/${memory.id}/versions`)); setHistoryId(memory.id); }
           catch (e) { setError(String(e)); }
         }}>View version history</button>

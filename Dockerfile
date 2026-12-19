@@ -24,6 +24,7 @@ FROM ghcr.io/astral-sh/uv:0.12.16 AS uv
 
 FROM python:${PYTHON_VERSION}-slim-bookworm AS deps
 ARG WITH_EMBEDDINGS=0
+ARG WITH_DECISIONS=0
 ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
     UV_LINK_MODE=copy \
     UV_COMPILE_BYTECODE=1 \
@@ -52,6 +53,7 @@ RUN if [ "$WITH_EMBEDDINGS" = "1" ]; then \
 # sys_platform == 'linux'`, so `^(...|nvidia-)==` matches nothing. The guard below is what proves
 # the filter worked -- a count of zero against the same broken pattern proves the opposite.
 RUN set -eu; extras="--extra mcp"; \
+    if [ "$WITH_DECISIONS" = "1" ]; then extras="$extras --extra decisions"; fi; \
     if [ "$WITH_EMBEDDINGS" = "1" ]; then extras="$extras --extra embedding"; fi; \
     # shellcheck disable=SC2086
     uv export --locked --no-dev --no-emit-project --no-hashes $extras -o /tmp/requirements.txt; \

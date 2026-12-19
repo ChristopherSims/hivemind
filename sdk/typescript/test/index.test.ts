@@ -41,3 +41,19 @@ test("timer and telemetry facades cover the newer coordination surfaces", async 
   assert.equal(calls[2].url, "http://127.0.0.1:8765/v1/projects/project-1/telemetry:export");
   assert.equal(calls[2].headers["Idempotency-Key"], "export-key");
 });
+
+test("decisions use versioned references, pagination and caller keys", async () => {
+  const calls: Call[] = [];
+  stubFetch(calls);
+  const client = new Hivemind("http://127.0.0.1:8765", "fixture-token");
+  await client.configureDecisions("project-1", {revision: 4, profile: "tamev", mode: "shadow",
+    strategies: {complexity: ""}}, "prefs");
+  await client.evaluateDecision("project-1", {strategy: "complexity",
+    source: {id: "task-1", kind: "task", revision: 3}}, "pick");
+  await client.decisionHistory("project-1", 14);
+  assert.equal(JSON.parse(calls[0].body!).expected_revision, 4);
+  assert.equal(calls[0].method, "PUT");
+  assert.equal(calls[1].headers["Idempotency-Key"], "pick");
+  assert.equal(calls[1].url, "http://127.0.0.1:8765/v1/projects/project-1/decisions:evaluate");
+  assert.equal(calls[2].url, "http://127.0.0.1:8765/v1/projects/project-1/decisions?before=14");
+});

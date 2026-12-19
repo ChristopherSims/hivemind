@@ -1,9 +1,28 @@
 # HTTP endpoint reference
 
-Authoritative machine contract: [`spec/openapi.json`](../spec/openapi.json) (252 paths,
-291 `/v1` operations) and [`spec/schemas`](../spec/schemas) -- this guide groups the live
+Authoritative machine contract: [`spec/openapi.json`](../spec/openapi.json) (262 paths,
+302 `/v1` operations) and [`spec/schemas`](../spec/schemas) -- this guide groups the live
 surface and explains how agent harnesses use it. Interactive docs are served at `/docs`
 on the running service.
+
+## Workspace decisions
+
+All routes require an administrator. `GET /v1/decision-engine/status` lists approved
+profiles. The following paths are relative to `/v1/projects/{project_id}`.
+
+| Method and path | Behavior |
+| --- | --- |
+| GET /decision-settings | Read workspace mode, profile, strategy choices and revision |
+| PUT /decision-settings | Save with expected_revision and Idempotency-Key |
+| POST /decision-settings:test | Run a fixed synthetic probe on one profile |
+| POST /decisions:evaluate | Evaluate a versioned source, with Idempotency-Key |
+| POST /decisions:recipient | Explicit ephemeral recipient preview, no chat send |
+| GET /decisions | History with optional before sequence and limit up to 200 |
+| GET /decisions/{decision_id} | Authorized detail and available task outcome |
+| GET /decisions:metrics | Status counts, latency and assignment comparisons |
+| GET /decisions:events | Omit after to seed the cursor, then poll with after |
+
+See [local decision models](decisions.md) for request examples and mode restrictions.
 
 All operational routes live under `/v1`. Discovery: `GET /.well-known/hivemind`.
 Serving: `hivemind.service` / `python -m hivemind serve` (SQLite WAL, same-origin

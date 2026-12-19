@@ -1,0 +1,63 @@
+{
+  "$defs": {
+    "DecisionSource": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Kind",
+          "type": "string"
+        },
+        "id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "revision": {
+          "minimum": 1,
+          "title": "Revision",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "revision"
+      ],
+      "title": "DecisionSource",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "strategy": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Strategy",
+      "type": "string"
+    },
+    "source": {
+      "$ref": "#/$defs/DecisionSource"
+    },
+    "other": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DecisionSource"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    }
+  },
+  "required": [
+    "strategy",
+    "source"
+  ],
+  "title": "EvaluateDecision",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

@@ -1,0 +1,17 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "profile": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Profile",
+      "type": "string"
+    }
+  },
+  "required": [
+    "profile"
+  ],
+  "title": "ProfileTest",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

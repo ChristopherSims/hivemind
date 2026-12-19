@@ -1,0 +1,47 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "expected_revision": {
+      "minimum": 0,
+      "title": "Expected Revision",
+      "type": "integer"
+    },
+    "profile": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Profile",
+      "type": "string"
+    },
+    "mode": {
+      "enum": [
+        "off",
+        "shadow",
+        "advisory",
+        "automatic"
+      ],
+      "title": "Mode",
+      "type": "string"
+    },
+    "strategies": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "maxProperties": 13,
+      "title": "Strategies",
+      "type": "object"
+    },
+    "background": {
+      "default": false,
+      "title": "Background",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "expected_revision",
+    "profile",
+    "mode"
+  ],
+  "title": "DecisionSettings",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

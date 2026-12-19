@@ -1,3 +1,4 @@
+import {Decisions} from "./Decisions";
 /*
  * ContextExplorer — authorized semantic/hybrid context exploration panel.
  *
@@ -165,6 +166,7 @@ export function ContextExplorer(props: ContextExplorerProps) {
         {busy ? "Exploring…" : "Explore"}
       </button>
     </form>
+    {props.role==="admin" && <Decisions project={project}/>}
 
     {status && <p className="context-explorer-status" data-testid="context-explorer-status"
       data-semantic={status.semantic_available ? "true" : "false"}

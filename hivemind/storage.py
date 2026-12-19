@@ -284,6 +284,8 @@ class Store:
         return dict(row)
 
     def visible(self, row, principal):
+        if row["kind"] in ("decision_evaluation", "decision_settings"):
+            return principal["role"] == "admin"
         if principal["role"] != "admin" and row["project"] != principal["project"]:
             return False
         if row["kind"] == "nexus_grant":

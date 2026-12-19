@@ -1,3 +1,4 @@
+import {Decisions} from "./Decisions";
 /**
  * Goal board: an authorized, read-only view of operator-owned objectives.
  *
@@ -194,6 +195,7 @@ export function GoalBoardView({project, role, refreshVersion = 0, permissionKey 
 
       {current && <aside className="goal-detail" data-testid="goal-detail" data-goal={current.id}>
         <header>
+          {role==="admin" && current.revision!=null && <Decisions project={project} source={{kind:"goal",id:current.id,revision:current.revision}}/>}
           <h3>{current.title ?? "Untitled goal"}</h3>
           <button type="button" onClick={() => setSelected(null)} aria-label="Close goal detail">×</button>
         </header>

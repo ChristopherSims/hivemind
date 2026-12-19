@@ -1,5 +1,14 @@
 # Container images
 
+For [decision models](decisions.md), keep inference disabled in the base image.
+An embedded TAMEV deployment needs the optional decisions dependencies and a
+read-only weights directory mounted at the configured path. Loopback HTTP refers
+to the container's own network namespace. Do not publish a model port. Restore
+weights separately from workspace backups and test the selected profile before use.
+Build with `docker build --build-arg WITH_DECISIONS=1 -t hivemind:decisions .`
+for the CPU dependencies. Mount the private integration JSON read-only and set
+`HIVEMIND_AGENT_INTEGRATIONS` to its absolute path inside the container.
+
 Two images from one Dockerfile:
 
 | Image | What is inside | Rough size |

@@ -470,6 +470,68 @@ test.describe("workfloor (isolated harness)", () => {
     harness = null;
   });
 
+  for (const width of [1280, 390]) test("decision fairy and inspector " + width, async ({page}, info) => {
+    const errors:string[]=[];
+    page.on("pageerror",e=>errors.push(e.message));
+    page.on("console",m=>{if(m.type()==="error") errors.push(m.text());});
+    await page.setViewportSize({width,height:width===390?844:900});
+    await stub(page);
+    const flight={decision_id:"flight",strategy:"agent_routing",mode:"advisory",status:"recommended",
+      agent_id:studioAgents()[0].id};
+    await page.route("**/v1/projects/*/decisions:events*",route=>{
+      const after=new URL(route.request().url()).searchParams.get("after");
+      return route.fulfill({json:{data:{cursor:after?1:0,events:after==="0"?[flight]:[]}}});
+    });
+    await page.route("**/v1/decision-engine/status",route=>route.fulfill({json:{data:{enabled:true,
+      profiles:{"laya-local":{model:"Laya",revision:"one",strategies:["agent_routing"]},
+        tamev:{model:"TAMEV",revision:"two",strategies:["agent_routing"]}},
+      strategies:{agent_routing:{sources:["task"],max_mode:"automatic"}}}}}));
+    await page.route("**/v1/projects/*/decision-settings",route=>route.fulfill({json:{data:{
+      profile:"laya-local",mode:"shadow",revision:1,strategies:{agent_routing:""}}}}));
+    await page.route("**/v1/projects/*/decisions",route=>route.fulfill({json:{data:[]}}));
+    await page.route("**/v1/projects/*/decisions:metrics",route=>route.fulfill({json:{data:{count:0}}}));
+    await page.goto(HARNESS+"?role=admin");
+    await expect(page.locator(".dc-flight")).toBeVisible();
+    await page.waitForTimeout(250);
+    await page.screenshot({path:info.outputPath("fairy-"+width+".png")});
+    await expect(page.locator(".dc-flight")).toHaveCount(0);
+    await page.getByRole("button",{name:"Decisions",exact:true}).click();
+    await page.getByLabel("Decision model").selectOption("tamev");
+    await expect(page.getByLabel("Decision model")).toHaveValue("tamev");
+    await page.screenshot({path:info.outputPath("panel-"+width+".png")});
+    await page.getByRole("button",{name:"Close",exact:true}).click();
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    expect(errors).toEqual([]);
+  });
+
+  test("decision fairy respects reduced motion and private previews require explicit send", async ({page})=>{
+    const state=chatStub();
+    await page.setViewportSize({width:1280,height:900});
+    await page.emulateMedia({reducedMotion:"reduce"});
+    await stub(page);
+    await stubChat(page,state);
+    const target=studioAgents()[0];
+    await page.route("**/v1/projects/*/decisions:events*",route=>route.fulfill({json:{data:{cursor:0,events:[]}}}));
+    await page.route("**/v1/projects/*/decisions:recipient",route=>route.fulfill({
+      json:{data:{agent_id:target.id,status:"recommended"}}}));
+    await page.goto(HARNESS+"?role=admin");
+    const input=page.getByTestId("wf-dock-composer").getByLabel("Workfloor message");
+    await input.fill("Review this task");
+    const expand=page.getByRole("button",{name:"Expand",exact:true});
+    if(await expand.isVisible()) await expand.click();
+    await page.getByRole("button",{name:"Suggest recipient"}).click();
+    await expect(page.locator(".dc-reader")).toContainText("recommended");
+    await expect(page.locator(".dc-flight")).toHaveCount(0);
+    expect(state.posts).toHaveLength(0);
+    await page.getByRole("button",{name:"Use "+target.display_name}).click();
+    await input.fill("Review this task today");
+    await expect(page.getByLabel("Recipient",{exact:true})).toHaveValue(target.id);
+    expect(state.posts).toHaveLength(0);
+    await input.press("Enter");
+    await expect.poll(()=>state.posts.length).toBe(1);
+    expect(state.posts[0].to).toBe(target.id);
+  });
+
   test("renders state counts and four zoned rooms in the Neon HUD, with no legacy state bars",
     async ({page}) => {
       await page.setViewportSize({width: 1280, height: 900});

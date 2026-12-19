@@ -75,6 +75,28 @@ class ChatFileUnavailable(Exception):
 
 
 class Client:
+    def decision_status(self):
+        return self.request("GET", "decision-engine/status")
+
+    def decision_settings(self, project_id):
+        return self.request("GET", f"projects/{project_id}/decision-settings")
+
+    def configure_decisions(self, project_id, request, key=None):
+        return self.request("PUT", f"projects/{project_id}/decision-settings", request, key)
+
+    def evaluate_decision(self, project_id, request, key=None):
+        return self.request("POST", f"projects/{project_id}/decisions:evaluate", request, key)
+
+    def decision_history(self, project_id, before=None):
+        query = "" if before is None else f"?before={int(before)}"
+        return self.request("GET", f"projects/{project_id}/decisions{query}")
+
+    def decision(self, project_id, decision_id):
+        return self.request("GET", f"projects/{project_id}/decisions/{decision_id}")
+
+    def decision_metrics(self, project_id):
+        return self.request("GET", f"projects/{project_id}/decisions:metrics")
+
     def create_nexus_grant(self, request, key=None):
         return self.request("POST", "nexus-grants", request, key=key)
 

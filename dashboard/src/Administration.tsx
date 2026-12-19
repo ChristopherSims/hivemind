@@ -1,3 +1,4 @@
+import {Decisions} from "./Decisions";
 import React, {useEffect, useRef, useState} from "react";
 import {api, ApiError} from "./api";
 import {CredentialManagement, type CredentialManagementProps} from "./CredentialManagement";
@@ -193,6 +194,7 @@ export function Administration({project, role, agents, refreshVersion = 0, proje
       <div><span>Worker incidents</span><strong>{role !== "admin" ? "Admin only" : workerAvailable === null ? "…" : !workerAvailable ? "Unavailable" : workers.filter(item => item.monitoring?.incident).length}</strong><small>Tool/API observations, not OS isolation</small></div>
     </div>
     <nav className="admin-navigation" aria-label="Administration sections">
+      {role==="admin" && <Decisions project={project}/>}
       {[["teams", "Teams & membership"], ["access", "Resource access"], ["grants", "Nexus grants"],
         ["connect", "Connect an agent"],
         ...(role === "admin" ? [["workers", "Worker incidents"], ["credentials", "Credentials"]] : [])].map(([key, label]) =>

@@ -22,6 +22,7 @@ dashboard/dist
 dashboard/test-results
 dashboard/playwright-report
 dashboard/tests
+dashboard/.hivemind-test-*
 *.md
 !CHANGELOG.md
 

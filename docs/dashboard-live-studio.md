@@ -1,5 +1,9 @@
 # Live agent studio
 
+Administrators can open [Decisions](decisions.md) from the pixel fairy in the
+Workfloor toolbar. A recommendation animates independently of operator packets
+and never marks an agent as working. Replay is local to the browser.
+
 The dashboard's **Live studio** view (`/projects/{id}/studio`) answers one
 question continuously: *who is working right now, and what does the runtime
 report?* It is built entirely from projections the caller may already read, so

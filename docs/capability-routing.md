@@ -1,5 +1,9 @@
 # Capability-based workload routing
 
+The optional [decision engine](decisions.md) consumes this deterministic result.
+Administrative goal ticks can prefer a fresh recommended pair when Automatic is
+explicitly configured. Routing queries remain pure. All dispatch gates still run.
+
 `hivemind.capability_routing` answers one question deterministically: which
 currently eligible (agent, run) pair could take this queued task? It never
 starts work, never impersonates an agent, and never treats a query or a

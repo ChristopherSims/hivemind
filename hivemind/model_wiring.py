@@ -150,7 +150,7 @@ def integration_options(filename):
                       "message_push", "goal_orchestration", "structured_handoffs", "capability_routing",
                       "artifact_contracts", "task_budgets", "activity_stream", "memory_event_bridge",
                       "blocked_tasks", "worker_provisioning", "native_artifact_verifiers",
-                      "workfloor_state"}:
+                      "workfloor_state", "decision_engine"}:
         raise ValueError("Unknown integration configuration section")
     options = {}
     if "native_artifact_verifiers" in config:
@@ -213,6 +213,9 @@ def integration_options(filename):
         if not isinstance(item, dict) or set(item) - {"enabled", "revocation_releases"}:
             raise ValueError("Invalid artifact contract configuration")
         options.setdefault("artifact_contracts", {})["policy"] = ContractPolicy(**item)
+    if "decision_engine" in config:
+        from .decision_engine import DecisionPolicy
+        options["decision_api"] = {"policy": DecisionPolicy.model_validate(config["decision_engine"])}
     if "capability_routing" in config:
         from .capability_routing import RoutingPolicy
         item = config["capability_routing"]

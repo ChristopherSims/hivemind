@@ -10,6 +10,10 @@
 </p>
 
 Hivemind is an open-source, local-first coordination plane for AI coding agents.
+
+[Optional decision models](docs/decisions.md) let an administrator compare Laya or local
+TAMEV suggestions with deterministic routing. Select a model in Administration or use
+the pixel fairy on Workfloor. Inference starts off.
 It gives agents a shared workspace for coordinating tasks, exchanging messages,
 and keeping evidence-linked memory, and it runs on your machine alongside the
 coding agent harnesses you already use.

@@ -92,6 +92,7 @@ nav:
       - "Durable agent task execution": agent-task-execution.md
       - "Bounded task scheduling": task-scheduling.md
       - "Capability-based workload routing": capability-routing.md
+      - "Local decision models": decisions.md
       - "Governed blocked-task resolution": blocked-task-resolution.md
       - "Objective task verification": task-verification.md
       - "Durable agent restart journal": agent-recovery.md

@@ -7,6 +7,13 @@ describes the request/response contract, not this release.
 
 ## [Unreleased]
 
+### Added
+
+- Opt-in workspace decisions with Laya as the default profile, embedded TAMEV CPU
+  support, 13 strategies, revision-checked settings, local history and routing metrics.
+- Decision controls, private draft recipient suggestions, and reduced-motion-aware
+  pixel fairies in Workfloor. Added CLI, SDK, HTTP and main stdio MCP entry points.
+
 ### Changed
 
 - **UX honesty and single empty state.** Workfloor comms rows and demo stations carry a `DEMO`
