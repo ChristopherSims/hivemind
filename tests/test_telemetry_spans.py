@@ -1,0 +1,54 @@
+import json
+
+from hivemind.storage import uid
+from hivemind.telemetry import Telemetry, TelemetryPolicy, TracedRuntime, span_for
+
+
+def configured(tmp_path):
+    return TelemetryPolicy(enabled=True, directory=str(tmp_path))
+
+
+def test_span_for_is_noop_without_telemetry_and_records_with_it(tmp_path):
+    class State:
+        telemetry = None
+
+    class App:
+        state = State()
+
+    with span_for(App(), "worker.tick"):
+        pass
+
+    telemetry = Telemetry(configured(tmp_path))
+    try:
+        App.state.telemetry = telemetry
+        with span_for(App(), "worker.tick", project_id=uid("project")):
+            pass
+        rows = [json.loads(row[0]) for row in telemetry.db.execute("SELECT body FROM spans")]
+        assert [row["name"] for row in rows] == ["worker.tick"]
+    finally:
+        telemetry.close()
+
+
+def test_traced_runtime_records_model_and_reported_usage_as_gen_ai(tmp_path):
+    telemetry = Telemetry(configured(tmp_path))
+
+    class Runtime:
+        def execute(self, task, context, checkpoint):
+            return {"status": "completed", "model_id": "local-test",
+                    "usage": {"source": "reported", "input_tokens": 5, "output_tokens": 2}}
+
+    try:
+        TracedRuntime(Runtime(), telemetry).execute(
+            {"id": uid("task")},
+            {"project_id": uid("project"), "agent_id": uid("agent"), "run_id": uid("run"),
+             "execution_id": "execution_" + "0" * 8 + "-0000-7000-8000-" + "0" * 12},
+            None)
+        rows = [json.loads(row[0]) for row in telemetry.db.execute("SELECT body FROM spans")]
+        usage = next(row for row in rows if row["name"] == "agent.usage")
+        attrs = {item["key"]: item["value"] for item in usage["attributes"]}
+        assert attrs["gen_ai.request.model"]["stringValue"] == "local-test"
+        assert attrs["gen_ai.usage.input_tokens"]["intValue"] == "5"
+        assert attrs["gen_ai.usage.output_tokens"]["intValue"] == "2"
+        assert attrs["hivemind.usage_source"]["stringValue"] == "reported"
+    finally:
+        telemetry.close()

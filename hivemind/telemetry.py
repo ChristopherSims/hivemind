@@ -7,7 +7,7 @@ import secrets
 import sqlite3
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -40,7 +40,8 @@ def current_traceparent() -> str | None:
 _IDENTITY = re.compile(r"^(?:project|agent|run|task|exec|execution|control|msg|memory|claim)_"
                        r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 _ATTRIBUTES = {"project_id", "agent_id", "run_id", "task_id", "execution_id", "control_id", "message_id"}
-_GEN_AI_STR_ATTRIBUTES = {"gen_ai.operation.name", "gen_ai.system", "gen_ai.request.model"}
+_GEN_AI_STR_ATTRIBUTES = {"gen_ai.operation.name", "gen_ai.system", "gen_ai.request.model",
+                          "hivemind.usage_source"}
 _GEN_AI_INT_ATTRIBUTES = {"gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens"}
 _NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{0,95}$")
 _GEN_AI_LABEL = re.compile(r"^[A-Za-z0-9_./:-]{1,96}$")
@@ -217,7 +218,41 @@ class TracedRuntime:
         with self.telemetry.span("agent.turn", project_id=context.get("project_id"),
                                  agent_id=context.get("agent_id"), run_id=context.get("run_id"),
                                  task_id=task.get("id"), execution_id=context.get("execution_id")):
-            return self.runtime.execute(task, context, checkpoint)
+            result = self.runtime.execute(task, context, checkpoint)
+        self._record_usage(result, task, context)
+        return result
+
+    def _record_usage(self, result, task, context):
+        if not isinstance(result, dict):
+            return
+        usage = result.get("usage") if isinstance(result.get("usage"), dict) else {}
+        model = result.get("model_id") or usage.get("model")
+        source = usage.get("source") if usage.get("source") in (
+            "provider", "price_schedule", "reported") else None
+        attributes = {}
+        if isinstance(model, str) and model:
+            attributes["gen_ai.request.model"] = model
+        if type(usage.get("input_tokens")) is int and usage["input_tokens"] >= 0:
+            attributes["gen_ai.usage.input_tokens"] = usage["input_tokens"]
+        if type(usage.get("output_tokens")) is int and usage["output_tokens"] >= 0:
+            attributes["gen_ai.usage.output_tokens"] = usage["output_tokens"]
+        if source is not None:
+            attributes["hivemind.usage_source"] = "provider" if source == "provider" else "reported"
+        if not attributes:
+            return
+        with self.telemetry.span("agent.usage", project_id=context.get("project_id"),
+                                 agent_id=context.get("agent_id"), run_id=context.get("run_id"),
+                                 task_id=task.get("id"), execution_id=context.get("execution_id"),
+                                 **attributes):
+            pass
+
+
+def span_for(app, name, **attributes):
+    """Trace a static operation label when the app has telemetry attached, else no-op."""
+    telemetry = getattr(getattr(app, "state", None), "telemetry", None)
+    if telemetry is None:
+        return nullcontext()
+    return telemetry.span(name, **attributes)
 
 
 def install(app, service, principal, command, envelope, policy=None, transport=None):
