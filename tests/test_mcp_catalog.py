@@ -28,3 +28,25 @@ def test_action_tools_use_enumerated_action_parameters():
     for name, values in expected.items():
         schema = catalog[name].input_schema
         assert schema["properties"]["action"]["enum"] == values, name
+
+
+def test_timer_tools_call_canonical_routes(monkeypatch):
+    calls = []
+
+    def fake_call(method, path, body=None, key=None):
+        calls.append((method, path, body, key))
+        return {"ok": True}
+
+    monkeypatch.setattr(mcp, "call", fake_call)
+    monkeypatch.setattr(mcp, "configuration",
+                        lambda: {"agent_id": "agent_1", "project_id": "project_1"})
+    request = {"title": "Sweep", "instructions": "Check the queue", "interval_minutes": 5,
+               "target_mode": "all"}
+    assert mcp.hivemind_list_timers("project_1", limit=10, fire_limit=5) == {"ok": True}
+    assert mcp.hivemind_create_timer(request, "timer-key") == {"ok": True}
+    assert mcp.hivemind_fire_timer("timer_1", {}, "fire-key") == {"ok": True}
+    assert calls == [
+        ("GET", "projects/project_1/timers?limit=10&fire_limit=5", None, None),
+        ("POST", "agents/agent_1/timers", request, "timer-key"),
+        ("POST", "timers/timer_1:fire", {}, "fire-key"),
+    ]
