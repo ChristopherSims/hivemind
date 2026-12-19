@@ -88,7 +88,7 @@ packet contents) to `<state_dir-repo>/context-receipts.jsonl`, `0600` on POSIX.
 
 ## 3. Resource templates
 
-The main stdio server exposes seven read-only resource templates under the
+The main stdio server exposes ten read-only resource templates under the
 `hivemind://` scheme. Every read performs the same authenticated,
 permission-filtered GET as the corresponding HTTP endpoint, so deleted, revoked,
 private, or foreign content fails with the API's not-found semantics — a
@@ -104,6 +104,9 @@ cached or fabricated view:
 | `hivemind://memories/{project_id}/{memory_id}` | `/v1/memories/{id}` — includes effective status |
 | `hivemind://tasks/{project_id}` | `/v1/tasks?project_id=…` |
 | `hivemind://tasks/{project_id}/{task_id}` | `/v1/tasks/{id}` |
+| `hivemind://goals/{project_id}` | `/v1/goals?project_id=...` -- derived goal state |
+| `hivemind://timers/{project_id}` | `/v1/projects/{id}/timers` -- timers with recent fires |
+| `hivemind://standups/{project_id}` | `/v1/projects/{id}/standups` -- schedule and period-grouped briefs |
 
 Content is canonical JSON text. Verified behavior (real loopback service):
 the owner principal reads its run/board/task/memory records; another agent's

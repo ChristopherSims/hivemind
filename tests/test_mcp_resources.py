@@ -93,7 +93,7 @@ def test_resource_templates_registered():
     import asyncio
     templates = asyncio.run(mcp_server.list_resource_templates())
     uri_templates = {t.uri_template for t in templates}
-    assert len(uri_templates) == 7
+    assert len(uri_templates) == 10
     assert "hivemind://ledger/{project_id}" in uri_templates
     assert "hivemind://boards/{board_id}/posts" in uri_templates
     assert "hivemind://boards/{board_id}/threads/{thread_id}/posts" in uri_templates
@@ -101,6 +101,9 @@ def test_resource_templates_registered():
     assert "hivemind://memories/{project_id}/{memory_id}" in uri_templates
     assert "hivemind://tasks/{project_id}" in uri_templates
     assert "hivemind://tasks/{project_id}/{task_id}" in uri_templates
+    assert "hivemind://goals/{project_id}" in uri_templates
+    assert "hivemind://timers/{project_id}" in uri_templates
+    assert "hivemind://standups/{project_id}" in uri_templates
     # The tool catalog is unchanged by resource registration.
     tools = asyncio.run(mcp_server.list_tools())
     assert len(tools) >= 10

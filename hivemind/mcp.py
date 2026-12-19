@@ -326,6 +326,27 @@ def task_resource(project_id: str, task_id: str) -> str:
     return _canonical_json(call("GET", f"tasks/{task_id}"))
 
 
+@server.resource("hivemind://goals/{project_id}", name="goals",
+                 description=_RESOURCE_DESCRIPTION)
+def goals_resource(project_id: str) -> str:
+    """Authorized goals with derived state for a project."""
+    return _canonical_json(call("GET", f"goals?project_id={project_id}"))
+
+
+@server.resource("hivemind://timers/{project_id}", name="timers",
+                 description=_RESOURCE_DESCRIPTION)
+def timers_resource(project_id: str) -> str:
+    """Authorized project timers with recent fires."""
+    return _canonical_json(call("GET", f"projects/{project_id}/timers"))
+
+
+@server.resource("hivemind://standups/{project_id}", name="standups",
+                 description=_RESOURCE_DESCRIPTION)
+def standups_resource(project_id: str) -> str:
+    """Authorized standup schedule and period-grouped briefs."""
+    return _canonical_json(call("GET", f"projects/{project_id}/standups"))
+
+
 @server.tool(annotations=READ_ONLY)
 def hivemind_worker_defaults(project_id: str) -> dict:
     """Read trusted worker profiles and deterministic runtime ceilings, not permission."""
