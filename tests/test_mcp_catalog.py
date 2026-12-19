@@ -83,3 +83,17 @@ def test_goal_tools_call_canonical_routes(monkeypatch):
         ("GET", "goals/goal_1", None, None),
         ("POST", "goals/goal_1:tick", {}, "tick-key"),
     ]
+
+
+def test_budget_and_workfloor_tools_call_canonical_routes(monkeypatch):
+    calls = []
+    monkeypatch.setattr(mcp, "call",
+                        lambda method, path, body=None, key=None:
+                        calls.append((method, path, body, key)) or {"ok": True})
+
+    assert mcp.hivemind_get_budget("project_1", "task_1") == {"ok": True}
+    assert mcp.hivemind_list_workfloor_messages("project_1", limit=20, after=7) == {"ok": True}
+    assert calls == [
+        ("GET", "projects/project_1/budgets/task_1", None, None),
+        ("GET", "projects/project_1/workfloor-messages?limit=20&after=7", None, None),
+    ]
