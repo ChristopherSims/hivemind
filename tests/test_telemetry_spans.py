@@ -52,3 +52,16 @@ def test_traced_runtime_records_model_and_reported_usage_as_gen_ai(tmp_path):
         assert attrs["hivemind.usage_source"]["stringValue"] == "reported"
     finally:
         telemetry.close()
+
+
+def test_context_assemble_emits_static_span(world, tmp_path):
+    telemetry = Telemetry(configured(tmp_path))
+    world.app.state.telemetry = telemetry
+    try:
+        agent = world.agent("Span")
+        world.call("POST", "context:assemble", {
+            "project_id": world.project, "agent_selector": {"agent_ids": [agent["id"]]}})
+        rows = [json.loads(row[0]) for row in telemetry.db.execute("SELECT body FROM spans")]
+        assert any(row["name"] == "context.assemble" for row in rows)
+    finally:
+        telemetry.close()

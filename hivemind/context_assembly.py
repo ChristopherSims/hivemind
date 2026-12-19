@@ -1052,6 +1052,8 @@ def install(app, service, principal, command, envelope, counter=None, scan_limit
 
     from fastapi import Depends
 
+    from .telemetry import span_for
+
     @app.post("/v1/context:assemble")
     async def context_assemble(body: m.ContextQuery, p=Depends(principal)):
         header = envelope(None)
@@ -1062,9 +1064,10 @@ def install(app, service, principal, command, envelope, counter=None, scan_limit
             return {**header, "data": data, "hivemind_detached_work": True}
 
         selected_counter = (counters or {}).get(body.target_tokenizer, counter)
-        packet = await asyncio.to_thread(
-            assemble, service, p, body, selected_counter, scan_limit, wrap,
-            require_exact, registry)
+        with span_for(app, "context.assemble", project_id=p.get("project")):
+            packet = await asyncio.to_thread(
+                assemble, service, p, body, selected_counter, scan_limit, wrap,
+                require_exact, registry)
         return wrap(packet)
 
     return app
