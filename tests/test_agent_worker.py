@@ -588,3 +588,43 @@ def test_worker_recovers_the_same_run_after_a_cooperative_stop(world):
     assert report["status"] == "completed" and restarted.starts[0]["recover"] is True
     detail = world.call("GET", f"tasks/{task['id']}", token=token)
     assert detail["status"] == "completed" and detail["execution"]["progress"] == 100
+
+
+def test_backoff_delay_is_capped_and_jittered():
+    assert agent_worker.backoff_delay(1, 2.0, jitter=0.0) == 2.0
+    assert agent_worker.backoff_delay(3, 2.0, jitter=0.0) == 8.0
+    assert agent_worker.backoff_delay(10, 2.0, jitter=0.0) == 60.0
+    assert agent_worker.backoff_delay(4, 2.0, jitter=0.5, uniform=lambda: 1.0) == 24.0
+
+
+def test_transient_http_errors_back_off_and_reset_on_success(monkeypatch):
+    delays = []
+
+    class WakeSource:
+        def wait(self, seconds):
+            delays.append(seconds)
+            if len(delays) >= 3:
+                handle.stop()
+
+        def clear(self):
+            pass
+
+    class FlakyClient(FakeClient):
+        def __init__(self):
+            super().__init__()
+            self.errors = [http_error(503, "unavailable"), http_error(503, "unavailable")]
+
+        def request(self, method, path, body=None, key=None):
+            if path == f"runs/{RUN}" and self.errors:
+                raise self.errors.pop(0)
+            return super().request(method, path, body, key)
+
+    monkeypatch.setattr(agent_worker, "backoff_delay",
+                        lambda failures, interval, **kw: interval * failures)
+    handle = AgentWorker(FlakyClient(), PROJECT, AGENT, RUN, enabled=True, poll_interval=1.0)
+    result = handle.run(wake_source=WakeSource())
+    assert delays == [1.0, 2.0, 1.0]
+    assert result["reports"][0]["consecutive_failures"] == 1
+    assert result["reports"][1]["consecutive_failures"] == 2
+    assert result["reports"][0]["retryable"] is True
+    assert result["transient_failures"] == 0

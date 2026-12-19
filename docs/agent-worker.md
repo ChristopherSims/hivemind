@@ -192,3 +192,7 @@ worker.run()          # until worker.stop()
 - There is no automatic task dispatcher, lease renewal for messages, retry scheduler, or
   model execution here; the worker persists only server state, not an arbitrary call
   stack, secret state, or hidden reasoning.
+- Consecutive transient HTTP errors in `run()` use capped exponential backoff
+  (`retry_cap_seconds`, default 60 s) with jitter (`retry_jitter`, default 0.25); the
+  streak resets after a successful tick and each retry report carries
+  `consecutive_failures`.

@@ -29,6 +29,7 @@ This is a cooperative client-side loop, not an OS sandbox or an exactly-once sch
 
 from __future__ import annotations
 
+import random
 import threading
 import time
 
@@ -68,6 +69,14 @@ def progress_value(value):
     return max(0, min(100, number))
 
 
+def backoff_delay(failures, interval, *, cap=60.0, jitter=0.25, uniform=random.random):
+    """Exponential backoff with a cap and positive jitter for consecutive transient failures."""
+    if failures < 1:
+        return interval
+    base = min(interval * (2 ** (failures - 1)), cap)
+    return base * (1.0 + jitter * uniform())
+
+
 class AgentWorker:
     """Bounded, opt-in poll/execute loop bound to one agent and run.
 
@@ -87,6 +96,8 @@ class AgentWorker:
         journal=None,
         enabled=False,
         poll_interval=5.0,
+        retry_cap_seconds=60.0,
+        retry_jitter=0.25,
         claim_renew_margin=60.0,
         capture_health=None,
         assemble_context=False,
@@ -111,6 +122,10 @@ class AgentWorker:
             raise ValueError("consume_handoffs must be a boolean")
         if not 0.0 <= poll_interval <= 600:
             raise ValueError("poll_interval must be between 0 and 600 seconds")
+        if not 0.0 <= retry_cap_seconds <= 3600:
+            raise ValueError("retry_cap_seconds must be between 0 and 3600 seconds")
+        if not 0.0 <= retry_jitter <= 1.0:
+            raise ValueError("retry_jitter must be between 0 and 1")
         if claim_renew_margin < 0:
             raise ValueError("claim_renew_margin must not be negative")
         self.client = client
@@ -121,6 +136,8 @@ class AgentWorker:
         self.journal = journal
         self.enabled = bool(enabled)
         self.poll_interval = float(poll_interval)
+        self.retry_cap_seconds = float(retry_cap_seconds)
+        self.retry_jitter = float(retry_jitter)
         self.claim_renew_margin = float(claim_renew_margin)
         self.capture_health = capture_health or {"state": "unknown"}
         self.assemble_context = bool(assemble_context)
@@ -992,35 +1009,43 @@ class AgentWorker:
 
         When ``wake_source`` is supplied (e.g. ``message_push.PushWakeSource`` or
         a ``threading.Event``), the loop wakes immediately on push signals while
-        retaining ``poll_interval`` as a bounded reconcile fallback.
+        retaining ``poll_interval`` as a bounded reconcile fallback. Consecutive
+        transient HTTP failures back off exponentially and reset after a success.
         """
         interval = self.poll_interval if poll_interval is None else float(poll_interval)
-        reports, count = [], 0
+        reports, count, failures = [], 0, 0
         while not self.stopped:
             if iterations is not None and count >= iterations:
                 break
             count += 1
             try:
                 reports.append(self.tick())
+                failures = 0
             except httpx.HTTPError as error:
-                reports.append({"enabled": self.enabled, "error": type(error).__name__, "retryable": True})
+                failures += 1
+                reports.append({"enabled": self.enabled, "error": type(error).__name__,
+                                "retryable": True, "consecutive_failures": failures})
             except (WorkerStopped, OSError, ValueError) as error:
                 reports.append({"enabled": self.enabled, "error": type(error).__name__})
             except RuntimeError as error:
                 self.stop(type(error).__name__)
-                reports.append({"enabled": self.enabled, "error": type(error).__name__, "retryable": False})
+                reports.append({"enabled": self.enabled, "error": type(error).__name__,
+                                "retryable": False})
             reports = reports[-1000:]
-            if iterations is None and interval > 0 and not self.stopped:
+            delay = interval if failures == 0 else backoff_delay(
+                failures, interval, cap=self.retry_cap_seconds, jitter=self.retry_jitter)
+            if iterations is None and delay > 0 and not self.stopped:
                 if wake_source is not None and hasattr(wake_source, "wait"):
-                    wake_source.wait(interval)
+                    wake_source.wait(delay)
                     if hasattr(wake_source, "clear"):
                         wake_source.clear()
                 else:
-                    self.stop_event.wait(interval)
+                    self.stop_event.wait(delay)
         return {
             "ticks": count,
             "stopped": self.stopped,
             "halt_reason": self.halt_reason,
             "reports": reports,
             "reports_truncated": count > len(reports),
+            "transient_failures": failures,
         }
