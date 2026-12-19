@@ -72,6 +72,8 @@ function TaskDetail({task, board, draft, busy, error, readOnly, onSave, onDraftC
   const [localError, setLocalError] = useState("");
   const fieldId = useId();
 
+  useEffect(() => { setLocalError(""); }, [task.id]);
+
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (!draft.title.trim()) {
@@ -97,7 +99,7 @@ function TaskDetail({task, board, draft, busy, error, readOnly, onSave, onDraftC
       <button type="button" className="tb-icon-btn" aria-label="Close task details" onClick={onClose}>×</button>
     </header>
     {readOnly && <p className="tb-note" data-testid="tb-readonly">Observer view is read-only.</p>}
-    <p className="tb-draft-note" data-testid="tb-draft-note">Edits are kept if you switch cards; Save changes commits them.</p>
+    {!readOnly && <p className="tb-draft-note" data-testid="tb-draft-note">Edits are kept if you switch cards; Save changes commits them.</p>}
     {(localError || error) && <p className="tb-error" role="alert">{localError || error}</p>}
     <form className="tb-form" onSubmit={e => void submit(e)}>
       <label htmlFor={`${fieldId}-title`}>Title</label>
