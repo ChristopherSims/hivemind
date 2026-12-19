@@ -228,3 +228,58 @@ def test_advisory_settle_route_refuses_hard_budget(governed):
             "turn_key": "turn-1", "elapsed_seconds": 1.0,
             "usage": {"source": "reported", "input_tokens": 1, "output_tokens": 1}})
     assert failure.value.response.status_code == 409
+
+
+def test_advisory_governance_runs_stock_runtime_and_settles_reported_usage(governed):
+    client, project, agent, run, task, journal = governed
+    client.request("POST", f"projects/{project}/budgets", {
+        "project_id": project, "task_id": task, "model_id": "local-test", "counter": "exact",
+        "token_budget": 1000, "seconds_budget": 30.0, "cost_budget": 0.0, "enforce_cost": False,
+        "currency": "USD", "output_reserve": 16, "enforcement": "advisory"})
+
+    class StockRuntime:
+        calls = 0
+
+        def execute(self, task, context, checkpoint):
+            self.calls += 1
+            return {"status": "completed", "progress": 100, "summary": "Advisory result",
+                    "usage": {"source": "reported", "input_tokens": 4, "output_tokens": 2}}
+
+    runtime = StockRuntime()
+    worker = AgentWorker(client, project, agent, run, runtime, journal=journal, enabled=True,
+                         budget_governance=WorkerBudgetGovernance(client, project))
+    report = worker.tick()
+    assert report["status"] == "completed", report
+    assert runtime.calls == 1
+    status = client.request("GET", f"projects/{project}/budgets/{task}")
+    assert status["spent_tokens"] == 6 and status["unknown_holds"] == 0
+
+
+def test_advisory_governance_halts_when_reported_time_exceeds_seconds(governed):
+    client, project, agent, run, task, journal = governed
+    client.request("POST", f"projects/{project}/budgets", {
+        "project_id": project, "task_id": task, "model_id": "local-test", "counter": "exact",
+        "token_budget": 1000, "seconds_budget": 30.0, "cost_budget": 0.0, "enforce_cost": False,
+        "currency": "USD", "output_reserve": 16, "enforcement": "advisory"})
+
+    class Clock:
+        def __init__(self):
+            self.now = 0.0
+
+        def __call__(self):
+            return self.now
+
+    clock = Clock()
+
+    class SlowRuntime:
+        def execute(self, task, context, checkpoint):
+            clock.now += 31.0
+            return {"status": "completed", "progress": 100, "summary": "Overran",
+                    "usage": {"source": "reported", "input_tokens": 1, "output_tokens": 1}}
+
+    worker = AgentWorker(client, project, agent, run, SlowRuntime(), journal=journal,
+                         enabled=True, budget_governance=WorkerBudgetGovernance(
+                             client, project, clock=clock))
+    report = worker.tick()
+    assert report["status"] == "aborted"
+    assert report["error"] == "time_budget_exhausted"

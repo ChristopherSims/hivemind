@@ -52,12 +52,14 @@ class WorkerBudgetGovernance:
         if (durable is None or not callable(getattr(durable, "begin_operation", None))
                 or not callable(getattr(durable, "has_unknown_effects", None))):
             raise WorkerStopped("budget_requires_durable_runtime_journal")
-        prepare = getattr(runtime, "prepare_budgeted_turn", None)
-        if not callable(prepare):
-            raise WorkerStopped("budget_runtime_unsupported")
         status = self.client.request(
             "GET", f"projects/{self.project_id}/budgets/{task['id']}")
         budget = status["budget"]
+        if budget.get("enforcement") == "advisory":
+            return self._execute_advisory(runtime, task, context, checkpoint, status)
+        prepare = getattr(runtime, "prepare_budgeted_turn", None)
+        if not callable(prepare):
+            raise WorkerStopped("budget_runtime_unsupported")
         turn = prepare(task, context, output_max_tokens=budget["output_reserve"])
         if (not isinstance(turn, PreparedBudgetTurn) or turn.enforces_output_max is not True
                 or not isinstance(turn.serialized_prompt, str) or not turn.serialized_prompt
@@ -104,3 +106,37 @@ class WorkerBudgetGovernance:
             # Crashes retain the remote reservation and the runtime journal intent.
             with self.lock:
                 self.current = None
+
+    def _execute_advisory(self, runtime, task, context, checkpoint, status):
+        from .agent_worker import WorkerStopped
+        budget = status["budget"]
+        remaining = max(0.0, float(budget["seconds_budget"]) - float(status["spent_seconds"]))
+        started = self.clock()
+        turn_key = digest([task["id"], context["execution_id"], context.get("phase_id"), started])
+
+        def governed_checkpoint(*args, **kwargs):
+            if self.clock() - started >= remaining:
+                raise WorkerStopped("time_budget_exhausted")
+            return checkpoint(*args, **kwargs)
+
+        result = runtime.execute(task, context, governed_checkpoint)
+        raw_usage = result.get("usage") if isinstance(result, dict) else None
+        usage = {"source": "reported"}
+        if isinstance(raw_usage, dict):
+            if isinstance(raw_usage.get("input_tokens"), int):
+                usage["input_tokens"] = raw_usage["input_tokens"]
+            if isinstance(raw_usage.get("output_tokens"), int):
+                usage["output_tokens"] = raw_usage["output_tokens"]
+            if isinstance(raw_usage.get("cost"), (int, float)) and raw_usage.get("currency"):
+                usage["cost"] = raw_usage["cost"]
+                usage["currency"] = raw_usage["currency"]
+        elapsed = max(0.0, self.clock() - started)
+        self.client.request(
+            "POST", f"projects/{self.project_id}/budgets:advisory-settle", {
+                "task_id": task["id"], "run_id": context["run_id"],
+                "execution_id": context["execution_id"], "turn_key": turn_key,
+                "elapsed_seconds": elapsed, "usage": usage},
+            key="budget-advisory-" + turn_key)
+        if elapsed >= remaining:
+            raise WorkerStopped("time_budget_exhausted")
+        return result
