@@ -550,6 +550,14 @@
       "default": null,
       "title": "Expires At"
     },
+    "labels": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 8,
+      "title": "Labels",
+      "type": "array"
+    },
     "expected_revision": {
       "minimum": 1,
       "title": "Expected Revision",

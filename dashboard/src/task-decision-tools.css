@@ -1,0 +1,47 @@
+/* Decision tools inside the task/run workspace detail pane (TaskDecisionTools)
+ * and the queue priority preview (PriorityPreview). Scoped under .tdt- and .tp-
+ * so it never collides with workspace or shared decision styles. */
+.tdt, .tp {display:flex;flex-direction:column;gap:10px;min-width:0;margin:10px 0;overflow-wrap:anywhere;}
+.tdt h4, .tp h4 {margin:0;font-size:.95em;}
+.tdt h5, .tp h5 {margin:0;font-size:.88em;color:var(--muted-foreground,#b7c8df);}
+.tdt-section {border:1px solid var(--border,#364661);border-radius:12px;padding:10px 12px;
+  min-width:0;display:flex;flex-direction:column;gap:6px;}
+.tdt-line {margin:2px 0;font-size:.9em;overflow-wrap:anywhere;min-width:0;}
+.tdt-note {margin:4px 0 0;color:var(--muted-foreground,#b7c8df);font-size:.84em;overflow-wrap:anywhere;}
+.tdt-error {margin:4px 0 0;color:#fb7185;font-size:.88em;overflow-wrap:anywhere;}
+.tdt-actions {display:flex;flex-wrap:wrap;gap:8px;margin-top:6px;}
+.tdt button {border-radius:999px;border:1px solid var(--border,#364661);background:rgba(142,166,255,.12);
+  color:inherit;padding:6px 12px;font:inherit;cursor:pointer;max-width:100%;overflow-wrap:anywhere;}
+.tdt button:hover:not(:disabled) {border-color:var(--accent,#8ea6ff);}
+.tdt button:disabled {opacity:.55;cursor:default;}
+.tdt-result {border:1px solid var(--border,#364661);border-radius:10px;padding:8px 10px;
+  background:rgba(16,24,39,.45);min-width:0;}
+.tdt-list {list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:8px;}
+.tdt-item {border:1px solid var(--border,#364661);border-radius:10px;padding:8px 10px;min-width:0;}
+.tdt-item p {margin:2px 0;}
+.tdt-policy {min-width:0;display:flex;flex-direction:column;gap:6px;}
+.tdt-chip {display:inline-block;border-radius:999px;padding:1px 8px;font-size:.78em;
+  border:1px solid var(--border,#364661);}
+.tdt code, .tp code {overflow-wrap:anywhere;}
+
+.tp {border:1px solid var(--border,#364661);border-radius:12px;padding:10px 14px;
+  background:rgba(16,24,39,.35);}
+.tp-head {display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;}
+.tp button {border-radius:999px;border:1px solid var(--border,#364661);background:rgba(142,166,255,.12);
+  color:inherit;padding:6px 12px;font:inherit;cursor:pointer;max-width:100%;}
+.tp button:hover:not(:disabled) {border-color:var(--accent,#8ea6ff);}
+.tp button:disabled {opacity:.55;cursor:default;}
+.tp-result {display:flex;flex-direction:column;gap:10px;min-width:0;}
+.tp-error {margin:4px 0 0;color:#fb7185;font-size:.88em;overflow-wrap:anywhere;}
+.tp-advisory {margin:2px 0;font-size:.88em;overflow-wrap:anywhere;}
+.tp-note {margin:2px 0;color:var(--muted-foreground,#b7c8df);font-size:.84em;overflow-wrap:anywhere;}
+.tp-block {min-width:0;display:flex;flex-direction:column;gap:6px;}
+.tp-baseline {margin:4px 0 0;padding-left:20px;font-size:.9em;overflow-wrap:anywhere;}
+.tp-group {border:1px solid var(--border,#364661);border-radius:10px;padding:8px 10px;min-width:0;}
+.tp-group h5 {margin:0 0 6px;text-transform:capitalize;color:inherit;font-size:.9em;}
+.tp-tasks {list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;}
+.tp-task {border-top:1px solid rgba(54,70,97,.55);padding-top:6px;min-width:0;
+  display:flex;flex-direction:column;gap:2px;}
+.tp-task:first-child {border-top:0;padding-top:0;}
+.tp-task-line {margin:0;font-size:.88em;overflow-wrap:anywhere;}
+.tp-task-title {font-weight:600;}

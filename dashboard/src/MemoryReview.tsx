@@ -3,14 +3,18 @@ import React, {useEffect, useState} from "react";
 import {api} from "./api";
 import {SimpleLineDiff} from "./RichText";
 import {localInputToUtc, utcToLocalInput, memoryEmptyCopy} from "./memory-review-model";
+import {MemoryCardAdvice, parseLabelsInput, type MemoryAdviceMemory} from "./MemoryCardAdvice";
+import {MemoryRetentionPanel} from "./MemoryRetentionPanel";
+import {ConflictSuggestions} from "./ConflictSuggestions";
 
 type Evidence = {kind: string; id: string; revision?: number};
 type Memory = {
-  id: string; title: string; content: {text?: string}; revision: number;
+  id: string; title: string; content: {media_type?: string; text?: string}; revision: number;
   status: string; effective_status: string; memory_version_id: string;
   evidence_refs: Evidence[]; expires_at?: string | null;
   validity?: {valid_from?: string | null; valid_until?: string | null; repository_id?: string | null;
     branch?: string | null; observed_commit?: string | null};
+  labels?: string[];
 };
 type Proposal = Memory & {memory_id: string; base_revision: number; review_reason?: string};
 type Dispute = {id: string; status: string; revision: number; reason: string;
@@ -37,6 +41,7 @@ export function MemoryReview({project, admin=false, refreshVersion = 0}: {admin?
   const [expires, setExpires] = useState("");
   const [validFrom, setValidFrom] = useState("");
   const [validUntil, setValidUntil] = useState("");
+  const [labels, setLabels] = useState("");
   const [source, setSource] = useState("");
   const [left, setLeft] = useState("");
   const [right, setRight] = useState("");
@@ -98,6 +103,19 @@ export function MemoryReview({project, admin=false, refreshVersion = 0}: {admin?
     return <><option value="">Select an authorized board source</option>{evidence.map(post =>
       <option value={post.id} key={post.id}>{(post.content.text ?? post.id).slice(0, 90)}</option>)}</>;
   }
+  function openVersionForm(memory: MemoryAdviceMemory) {
+    setEditing(memory as Memory);
+    setTitle(memory.title); setText(memory.content?.text ?? "");
+    setExpires(utcToLocalInput(memory.expires_at));
+    setValidFrom(utcToLocalInput(memory.validity?.valid_from));
+    setValidUntil(utcToLocalInput(memory.validity?.valid_until));
+    setLabels((memory.labels ?? []).join(", "));
+    setSource(""); setHistory(null);
+  }
+  function labelLine(memory: Memory) {
+    return memory.labels?.length
+      ? "Labels: " + memory.labels.join(", ") : "No labels yet";
+  }
   const visible = queue.memories.filter(memory => filter === "all" || memory.effective_status === filter);
   const eligible = queue.memories.filter(memory => ["proposed", "verified"].includes(memory.effective_status));
 
@@ -125,6 +143,10 @@ export function MemoryReview({project, admin=false, refreshVersion = 0}: {admin?
       <p className="muted">Valid from: {memory.validity?.valid_from ?? "now"} · valid until: {memory.validity?.valid_until ?? "unbounded"}
         {" · "}expires: {memory.expires_at ?? "never"}</p>
       {evidenceList(memory.evidence_refs)}
+      {admin ? <MemoryCardAdvice project={project} memory={memory} admin={admin}
+        onOpenVersion={openVersionForm}
+        onChanged={() => void refresh().catch(e => setError(String(e)))}/> :
+        <p className="mdt-labels" data-testid="memory-card-labels">{labelLine(memory)}</p>}
       {["proposed", "verified"].includes(memory.effective_status) && <>
         <label className="memory-reason">Review reason for {memory.title}
           <input aria-label={`Review reason for ${memory.title}`} value={reasonFor(memory.id)}
@@ -144,13 +166,7 @@ export function MemoryReview({project, admin=false, refreshVersion = 0}: {admin?
               {expected_revision: memory.revision, decision: "reject", reason: reasonFor(memory.id)}, true, memory.id)}>Reject memory</button>
         </>}
         {["proposed", "verified", "expired", "not_yet_valid"].includes(memory.effective_status) &&
-          <button disabled={busy} onClick={() => {
-            setEditing(memory); setTitle(memory.title); setText(memory.content.text ?? "");
-            setExpires(utcToLocalInput(memory.expires_at));
-            setValidFrom(utcToLocalInput(memory.validity?.valid_from));
-            setValidUntil(utcToLocalInput(memory.validity?.valid_until));
-            setSource(""); setHistory(null);
-          }}>Propose new version</button>}
+          <button disabled={busy} onClick={() => openVersionForm(memory)}>Propose new version</button>}
           {admin && <Decisions project={project} source={{kind:"memory",id:memory.id,revision:memory.revision}}/>}
           <button disabled={busy} onClick={async () => {
           try { setHistory(await api<Memory[]>(`memories/${memory.id}/versions`)); setHistoryId(memory.id); }
@@ -163,6 +179,8 @@ export function MemoryReview({project, admin=false, refreshVersion = 0}: {admin?
       {history.map((version, idx) => <article key={version.memory_version_id}>
         <h3>{version.title} · {version.effective_status}</h3>
         <small title={version.memory_version_id}>revision {version.revision}</small>
+        <p className="mdt-labels" data-testid="memory-history-labels">
+          {version.labels?.length ? "Labels: " + version.labels.join(", ") : "Labels: none"}</p>
         <div className="body">{version.content.text}</div>
         {idx > 0 && (
           <details>
@@ -184,6 +202,7 @@ export function MemoryReview({project, admin=false, refreshVersion = 0}: {admin?
         evidence_refs: [{kind: "board_post", id: post.id, revision: post.revision}],
         validity: {...editing.validity, valid_from: localInputToUtc(validFrom), valid_until: localInputToUtc(validUntil)},
         expires_at: localInputToUtc(expires),
+        labels: parseLabelsInput(labels),
       }, false);
     }}>
       <h2>Propose a new version</h2><p>Current content stays active until a human approves this proposal.</p>
@@ -193,6 +212,8 @@ export function MemoryReview({project, admin=false, refreshVersion = 0}: {admin?
       <label>Valid from <input type="datetime-local" aria-label="Valid from" value={validFrom} onChange={e => setValidFrom(e.target.value)}/></label>
       <label>Valid until <input type="datetime-local" aria-label="Valid until" value={validUntil} onChange={e => setValidUntil(e.target.value)}/></label>
       <label>Expires at <input type="datetime-local" aria-label="Expires at" value={expires} onChange={e => setExpires(e.target.value)}/></label>
+      <label>Version labels <input aria-label="Version labels" placeholder="comma-separated operator labels"
+        value={labels} onChange={e => setLabels(e.target.value)}/></label>
       {validFrom && <small data-testid="valid-from-utc">Stored as {localInputToUtc(validFrom) ?? "invalid date"}</small>}
       <button className="primary" disabled={busy}>Submit version proposal</button>
       <button type="button" onClick={() => setEditing(null)}>Cancel version proposal</button>
@@ -204,6 +225,8 @@ export function MemoryReview({project, admin=false, refreshVersion = 0}: {admin?
         const stale = current?.revision !== proposal.base_revision;
         return <article key={proposal.id} data-testid="memory-proposal">
           <h3>{proposal.title} · {proposal.status}{proposal.status === "proposed" && stale ? " · stale" : ""}</h3>
+          <p className="mdt-labels" data-testid="memory-proposal-labels">
+            {proposal.labels?.length ? "Proposed labels: " + proposal.labels.join(", ") : "Proposed labels: none"}</p>
           <div className="body">{proposal.content.text}</div>{evidenceList(proposal.evidence_refs)}
           {proposal.review_reason && <p>Review: {proposal.review_reason}</p>}
           {proposal.status === "proposed" && <>
@@ -273,5 +296,10 @@ export function MemoryReview({project, admin=false, refreshVersion = 0}: {admin?
         </article>;
       })}
     </section>
+    {admin && <MemoryRetentionPanel project={project} memories={queue.memories} onOpenVersion={openVersionForm}/>}
+    {admin && <ConflictSuggestions project={project} memories={queue.memories}
+      onPrepareDispute={(sourceMemory, candidateMemory, reason) => {
+        setLeft(sourceMemory.id); setRight(candidateMemory.id); setDisputeReason(reason);
+      }}/>}
   </section>;
 }

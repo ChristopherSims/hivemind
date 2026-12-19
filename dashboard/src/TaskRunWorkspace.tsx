@@ -48,6 +48,8 @@ import {
 import {classifyCreateFailure, failureCopy, mintKey, nextSubmission,
   type CreateFailure, type FrozenSubmission} from "./quick-create";
 import {ContractsPanel} from "./ContractsPanel";
+import {PriorityPreview} from "./PriorityPreview";
+import {TaskDecisionTools} from "./TaskDecisionTools";
 import "./task-run-workspace.css";
 import "./primitives.css";
 
@@ -99,12 +101,18 @@ interface PendingAction {
  * frozen at first submit, a definitive 4xx releases the key (nothing was created),
  * and an ambiguous outcome keeps both so a retry replays the exact request.
  */
-function RequestHelpForm({project, task, disabled, onFiled, onError}: {
+function RequestHelpForm({project, task, disabled, onFiled, onError, prefill}: {
   project: string;
   task: WorkspaceTask;
   disabled: boolean;
   onFiled: () => void;
   onError?: (message: string) => void;
+  /**
+   * Optional draft prefilled from a model-classified blocker suggestion. The
+   * token changes once per suggestion; an unchanged token never replays, and
+   * the operator still reviews and clicks File request.
+   */
+  prefill?: {action: string; note: string; token: number} | null;
 }) {
   const [open, setOpen] = useState(false);
   const [action, setAction] = useState<string>(REQUEST_ACTIONS[0]);
@@ -113,6 +121,7 @@ function RequestHelpForm({project, task, disabled, onFiled, onError}: {
   const [failure, setFailure] = useState<CreateFailure | null>(null);
   const [filed, setFiled] = useState("");
   const frozen = useRef<FrozenSubmission | null>(null);
+  const appliedPrefill = useRef<number | null>(null);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -122,6 +131,21 @@ function RequestHelpForm({project, task, disabled, onFiled, onError}: {
   useEffect(() => {
     frozen.current = null; setFailure(null); setFiled(""); setNote(""); setOpen(false);
   }, [task.id]);
+  // A new suggestion draft reopens the form with the allowlisted action and
+  // bounded note. Declared after the task reset so a draft set in the same
+  // commit (task matches by construction in the host) is not wiped. Nothing
+  // is sent here; the operator still chooses the note and files the request.
+  useEffect(() => {
+    if (!prefill || appliedPrefill.current === prefill.token) return;
+    appliedPrefill.current = prefill.token;
+    const allowed = (REQUEST_ACTIONS as readonly string[]).includes(prefill.action);
+    frozen.current = null;
+    setAction(allowed ? prefill.action : REQUEST_ACTIONS[0]);
+    setNote(prefill.note.slice(0, REQUEST_NOTE_MAX));
+    setFailure(null);
+    setFiled("");
+    setOpen(true);
+  }, [prefill]);
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -201,6 +225,10 @@ export function TaskRunWorkspace(props: TaskRunWorkspaceProps) {
   const [pending, setPending] = useState<PendingAction | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  // Blocker-suggestion draft bound to the task it was generated for; the token
+  // prevents the same draft from replaying after it was applied.
+  const [requestPrefill, setRequestPrefill] = useState<
+    {action: string; note: string; token: number; taskId: string} | null>(null);
   // Read fencing: bumped by every authorized read path (page load, selection).
   const generation = useRef(0);
   // Write fencing: independent of reads so load() can never strand a busy
@@ -284,6 +312,7 @@ export function TaskRunWorkspace(props: TaskRunWorkspaceProps) {
     setPending(null);
     setActionBusy(false);
     setActionError(null);
+    setRequestPrefill(null);
     void load();
   }, [load, permissionKey, clearProtectedDetail]);
 
@@ -299,6 +328,7 @@ export function TaskRunWorkspace(props: TaskRunWorkspaceProps) {
       setActionBusy(false);
       setPending(null);
       setActionError(null);
+      setRequestPrefill(null);
     }
     setSelectedId(taskId);
     clearProtectedDetail();
@@ -571,6 +601,8 @@ export function TaskRunWorkspace(props: TaskRunWorkspaceProps) {
       </div>
     </div>
 
+    {role === "admin" && <PriorityPreview project={project} disabled={loading || actionBusy}/>}
+
     {error && <p className="trw-error" role="alert" data-testid="trw-read-error">{error}</p>}
     {actionError && !pending &&
       <p className="trw-error" role="alert" data-testid="trw-action-error">{actionError}</p>}
@@ -705,7 +737,21 @@ export function TaskRunWorkspace(props: TaskRunWorkspaceProps) {
 
         {canOperate && canFileRequest(page) &&
           <RequestHelpForm project={project} task={selected} disabled={actionBusy}
+            prefill={requestPrefill && requestPrefill.taskId === selected.id
+              ? {action: requestPrefill.action, note: requestPrefill.note,
+                token: requestPrefill.token}
+              : null}
             onFiled={() => { void load(); }} onError={reportMessage}/>}
+
+        {(role === "admin" || role === "human") &&
+          <TaskDecisionTools key={selected.id + ":" + selected.revision} project={project}
+            role={role} task={selected} agents={agents}
+            canRequestHelp={canOperate && canFileRequest(page)}
+            canHandoff={canOperate && canHandoff(selected, role)}
+            onUseBlockerDraft={(action, note) => setRequestPrefill(
+              {action, note, token: Date.now(), taskId: selected.id})}
+            onOpenHandoff={() => openHandoff(selected)}
+            onRefresh={() => { void load(); }}/>}
 
           {role==="admin" && <Decisions project={project} source={{kind:"task",id:selected.id,revision:selected.revision}}/>}
           <ContractsPanel project={project} taskId={selected.id} canOperate={canOperate}

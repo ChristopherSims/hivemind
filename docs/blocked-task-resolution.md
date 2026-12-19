@@ -4,6 +4,12 @@
 now?* — and lets agents file a durable, structured request for one specific corrective
 action through a governed workflow. It never fixes anything by itself.
 
+Admin task detail can request local `blocker` and `handoff` advisory hints when the
+decision engine is configured. **Use draft in Request help** only prefills the existing
+request form with a valid allowlisted action and bounded note; no request is filed until
+the operator reviews it and clicks File request. **Open handoff...** only opens the
+existing revision-fenced handoff dialog. See [local decision models](decisions.md).
+
 - **Explanations are read-only canonical snapshots**, fenced to the exact
   (principal, project, task, run/agent) tuple in the request path. The same registries
   that gate dispatch (`task_dependency_gates`, `task_dispatch_gates`), the scheduling

@@ -8,10 +8,120 @@ from typing import Literal
 from fastapi import Depends, Header, Query
 from pydantic import Field
 
+from . import models as m
 from .capabilities import replace_routes
 from .decision_engine import MODES, PAIR, STRATEGIES, DecisionPolicy, Engine, Limit, warm_embedded
 from .models import ID, Model
+from .scheduling import Scheduling
 from .storage import Problem, digest, uid
+
+PRIORITY_LABELS = ("routine", "normal", "high", "urgent")
+PRIORITY_GROUPS = ("urgent", "high", "normal", "routine", "unranked")
+BLOCKER_ESCALATIONS = {
+    "dependency": ("dependency_owner", "dependency_review"),
+    "permission": ("authorized_administrator", "permission_review"),
+    "technical": ("specialist", "operator_attention"),
+    "clarification": ("nexus", "operator_attention"),
+}
+HANDOFF_OWNERS = {
+    "continue": "current_owner", "defer": "current_owner",
+    "delegate": "eligible_specialist", "nexus": "nexus", "human": "human_review",
+}
+CONTEXT_TASK_FIELDS = ("title", "description", "objective", "statement", "status", "deadline", "due_date")
+CONTEXT_CANDIDATE_FIELDS = ("title", "description", "summary", "text", "objective", "statement",
+                            "status", "deadline", "due_date")
+
+
+def _bounded_document(item, fields, memory=False):
+    doc = {key: item[key][:1500] for key in fields if isinstance(item.get(key), str)}
+    segments = item.get("content") or item.get("segments")
+    if isinstance(segments, dict) and segments.get("segments"):
+        segments = segments["segments"]
+    if isinstance(segments, list):
+        doc["text"] = " ".join(segment.get("text", "") for segment in segments
+                               if isinstance(segment, dict) and segment.get("type") == "text")[:1500]
+    elif isinstance(segments, dict) and isinstance(segments.get("text"), str):
+        doc["text"] = segments["text"][:1500]
+    if memory:
+        validity = item.get("validity") if isinstance(item.get("validity"), dict) else {}
+        bounded = {
+            "scope_kind": item.get("scope_kind"), "scope_owner_id": item.get("scope_owner_id"),
+            "created_at": item.get("created_at"), "updated_at": item.get("updated_at"),
+            "valid_from": validity.get("valid_from"), "valid_until": validity.get("valid_until")}
+        for key, value in bounded.items():
+            if isinstance(value, str) and value:
+                doc[key] = value[:64]
+    return doc
+
+
+def _content_text(value):
+    if isinstance(value, str):
+        return value
+    if isinstance(value, dict):
+        text = value.get("text")
+        if isinstance(text, str):
+            return text
+        segments = value.get("segments")
+        if isinstance(segments, list):
+            return " ".join(segment.get("text", "") for segment in segments
+                            if isinstance(segment, dict) and segment.get("type") == "text")
+    return ""
+
+
+def _source_query(item):
+    parts = []
+    for key in ("title", "description", "objective", "text"):
+        if isinstance(item.get(key), str):
+            parts.append(item[key])
+    content = item.get("content")
+    if isinstance(content, str):
+        parts.append(content)
+    elif isinstance(content, dict):
+        parts.append(_content_text(content))
+    return " ".join(part for part in parts if part).strip()[:512]
+
+
+def _candidate_metadata(strategy, ref, item):
+    meta = {"kind": ref.kind, "id": ref.id, "revision": ref.revision,
+            "title": str(item.get("title") or "")[:500]}
+    if strategy == "duplicate":
+        return meta
+    for key in ("created_at", "updated_at", "scope_kind", "scope_owner_id"):
+        value = item.get(key)
+        if isinstance(value, str) and value:
+            meta[key] = value[:64]
+    validity = item.get("validity")
+    if isinstance(validity, dict):
+        bounded = {key: value[:64] for key in ("valid_from", "valid_until")
+                   if isinstance((value := validity.get(key)), str) and value}
+        if bounded:
+            meta["validity"] = bounded
+    return meta
+
+
+def _triage_document(verification):
+    reported = verification.get("reported") if isinstance(verification.get("reported"), dict) else {}
+    summary = reported.get("summary") if isinstance(reported.get("summary"), str) else ""
+    if not summary:
+        summary = _content_text(verification.get("content"))
+    evidence = []
+    for item in (verification.get("test_evidence") or [])[:16]:
+        if isinstance(item, dict):
+            outcome = item.get("outcome")
+            evidence.append({"name": str(item.get("name") or "")[:128],
+                             "outcome": outcome if isinstance(outcome, str) else None})
+    kinds = sorted({str(ref.get("kind"))[:64] for ref in (verification.get("evidence_refs") or [])
+                    if isinstance(ref, dict) and isinstance(ref.get("kind"), str)})[:16]
+    status = verification.get("status")
+    task_id = verification.get("task_id")
+    return {
+        "title": str(verification.get("title") or "")[:500],
+        "status": status if isinstance(status, str) else None,
+        "summary": str(summary or "")[:1500],
+        "test_evidence": evidence,
+        "evidence_kinds": kinds,
+        "task_id": task_id if isinstance(task_id, str) else None,
+    }
 
 
 class DecisionSource(Model):
@@ -40,6 +150,15 @@ class ProfileTest(Model):
 
 class RecipientPreview(Model):
     text: str = Field(min_length=1, max_length=2000)
+
+
+class PriorityPreview(Model):
+    limit: int = Field(default=6, ge=2, le=12)
+
+
+class CandidateRequest(Model):
+    source: DecisionSource
+    limit: int = Field(default=4, ge=1, le=6)
 
 
 class Decisions:
@@ -175,10 +294,40 @@ class Decisions:
         if source["kind"] != "task":
             return row
         task = item
-        if row["strategy"] == "complexity" and source["revision"] == task["revision"]:
+        fresh = source["revision"] == task["revision"]
+        if row["strategy"] == "complexity" and fresh:
             hint = self.runtime_hint(p, task, row["recommendation"])
             if hint:
                 row = {**row, "reasoning": hint}
+        if row["strategy"] == "blocker" and fresh and row.get("status") == "recommended":
+            recommendation = row.get("recommendation")
+            mapping = BLOCKER_ESCALATIONS.get(recommendation)
+            if mapping:
+                owner, action = mapping
+                row = {**row, "escalation": {
+                    "label": recommendation, "owner": owner, "request_action": action,
+                    "note": "Advisory draft only: an operator must choose an owner and submit a request."}}
+        if row["strategy"] == "handoff" and fresh and row.get("status") == "recommended":
+            action = row.get("recommendation")
+            owner_kind = HANDOFF_OWNERS.get(action)
+            if owner_kind:
+                execution = task.get("execution") or {}
+                owner_id = execution.get("agent_id")
+                if isinstance(owner_id, str) and owner_id:
+                    try:
+                        self.service.reference(p, project, owner_id, "agent")
+                    except Problem:
+                        owner_id = None
+                else:
+                    owner_id = None
+                progress = execution.get("progress")
+                row = {**row, "handoff": {
+                    "action": action, "owner_kind": owner_kind,
+                    "current_owner_agent_id": owner_id,
+                    "progress_known": isinstance(progress, (int, float)) and not isinstance(progress, bool),
+                    "checkpoint_available": bool(execution.get("checkpoint")),
+                    "note": ("Advisory only. Ownership changes require the canonical task handoff "
+                             "command and current lease/epoch/revision.")}}
         if row["strategy"] == "agent_routing":
             attempts = (task.get("scheduling") or {}).get("attempt_history", [])
             match = next((a for a in attempts if (a.get("dispatched_at") or "") >= row["updated_at"]), None)
@@ -338,6 +487,321 @@ class Decisions:
             return saved
 
         return self.service.mutate(p, "decision-finish:" + project, key, payload, finish)
+
+    def _clear_stale_internal_key(self, p, project, key):
+        """Forget a completed deterministic evaluation whose retained row was pruned.
+
+        Internal preview keys are stable across repeated clicks. If retention pruning
+        removed the evaluation row after the command finished, replaying the same key would
+        otherwise answer expired forever. Only completed (or older than the pending window)
+        reservations with no live evaluation row are cleared; an in-flight reservation is
+        never disturbed.
+        """
+        with self.store.lock:
+            cached = self.store.db.execute(
+                "SELECT response FROM commands WHERE principal=? AND operation=? AND key=?",
+                (p["id"], "decision-reserve:" + project, key)).fetchone()
+            if cached is None:
+                return
+            try:
+                reservation = json.loads(cached["response"])
+            except Exception:
+                return
+            ticket = reservation.get("ticket") if isinstance(reservation, dict) else None
+            if not isinstance(ticket, str):
+                return
+            active = self.store.db.execute(
+                "SELECT 1 FROM resources WHERE id=? AND kind='decision_evaluation' AND deleted=0",
+                (ticket,)).fetchone()
+            if active is not None:
+                return
+            finished = self.store.db.execute(
+                "SELECT 1 FROM commands WHERE principal=? AND operation=? AND key=?",
+                (p["id"], "decision-finish:" + project, key)).fetchone()
+            reserved_at = reservation.get("reserved_at")
+            fresh = (isinstance(reserved_at, (int, float))
+                     and not isinstance(reserved_at, bool)
+                     and time.time() - reserved_at < 15)
+            if finished is None and fresh:
+                return
+            with self.store.transaction():
+                self.store.db.execute(
+                    "DELETE FROM commands WHERE principal=? AND operation IN (?,?) AND key=?",
+                    (p["id"], "decision-reserve:" + project, "decision-finish:" + project,
+                     key))
+
+    def priority_preview(self, p, project, limit=6):
+        with self.store.lock:
+            self.access(p, project)
+            settings = self.settings(p, project)
+            self.resolve(settings, "priority")
+            scheduling = getattr(self.service, "scheduling", None) or Scheduling(self.service)
+            runnable = []
+            for task in self.store.list("task", project, p, 200):
+                if task.get("status") != "queued" or task.get("demo"):
+                    continue
+                schedule = task.get("scheduling") or {}
+                if schedule.get("escalated") or schedule.get("state") in ("dispatched", "superseded"):
+                    continue
+                try:
+                    if not scheduling._dispatchable(task) or not scheduling._dependencies_met(p, task):
+                        continue
+                except Problem:
+                    continue
+                runnable.append(task)
+            if not runnable:
+                raise Problem("insufficient_candidates", 409)
+            if scheduling is not None and hasattr(scheduling, "_order_key"):
+                order_key = scheduling._order_key
+            else:
+                def order_key(task):
+                    return (-int(task.get("priority") or 0), int(task.get("plan_order") or 0),
+                            int(task.get("ingestion_seq") or 0), task["id"])
+            selected = sorted(runnable, key=order_key)[:limit]
+        baseline, evaluations, buckets = [], {}, {}
+        for task in selected:
+            baseline.append(task["id"])
+            source = DecisionSource(kind="task", id=task["id"], revision=task["revision"])
+            request = EvaluateDecision(strategy="priority", source=source)
+            key = digest(["priority-preview", project, settings["revision"],
+                          digest(self.policy.model_dump()), task["id"], task["revision"]])
+            self._clear_stale_internal_key(p, project, key)
+            try:
+                row = self.evaluate(p, project, request, key)
+            except Problem as error:
+                row = {"id": None, "status": "skipped", "recommendation": None,
+                       "confidence": None, "reason": error.code}
+            status = row.get("status")
+            recommendation = row.get("recommendation")
+            model_label = (recommendation
+                           if status == "recommended" and recommendation in PRIORITY_LABELS else None)
+            raw = task.get("priority")
+            fixed = isinstance(raw, int) and not isinstance(raw, bool) and raw > 0
+            operator_priority = raw if fixed else 0
+            operator_label = PRIORITY_LABELS[min(3, max(0, raw))] if fixed else None
+            if model_label is not None and operator_label is not None:
+                group = (model_label
+                         if PRIORITY_LABELS.index(model_label) >= PRIORITY_LABELS.index(operator_label)
+                         else operator_label)
+            elif model_label is not None:
+                group = model_label
+            elif operator_label is not None:
+                group = operator_label
+            else:
+                group = "unranked"
+            buckets.setdefault(group, []).append({
+                "task_id": task["id"], "title": task.get("title") or "",
+                "revision": task["revision"], "operator_priority": operator_priority,
+                "model_recommendation": model_label, "model_status": status,
+                "group": group, "confidence": row.get("confidence"), "decision_id": row.get("id"),
+            })
+            evaluations[task["id"]] = {
+                "decision_id": row.get("id"), "status": status, "recommendation": model_label,
+                "confidence": row.get("confidence"), "reason": row.get("reason")}
+        groups = [{"group": name, "tasks": buckets[name]} for name in PRIORITY_GROUPS if buckets.get(name)]
+        return {
+            "advisory_only": True, "baseline": baseline, "groups": groups,
+            "evaluations": evaluations,
+            "note": "Advisory queue order only. No task was moved, prioritized, dispatched or modified.",
+        }
+
+    def _pair_candidates(self, p, project, source_ref, query, limit):
+        bound = min(limit, 6)
+        source_kind = source_ref.kind
+        refs, seen = [], {source_ref.id}
+        indexes = getattr(self.service, "indexes", None)
+        if indexes is not None and source_kind in ("task", "memory"):
+            try:
+                found = indexes.search(p, m.SearchQuery(
+                    project_id=project, query=query or source_ref.id, mode="lexical",
+                    limit=10, resource_kinds=[source_kind]))
+                for result in found.get("results") or []:
+                    if result.get("kind") != source_kind:
+                        continue
+                    rid, revision = result.get("resource_id"), result.get("revision")
+                    if not isinstance(rid, str) or not isinstance(revision, int) or rid in seen:
+                        continue
+                    seen.add(rid)
+                    refs.append(DecisionSource(kind=source_kind, id=rid, revision=revision))
+                    if len(refs) >= bound:
+                        break
+                if refs:
+                    return refs
+            except Exception:
+                refs, seen = [], {source_ref.id}
+        wanted = {token.strip(".,:;!?()[]{}\"'") for token in query.lower().split()}
+        wanted = {token for token in wanted if len(token) > 1}
+        try:
+            with self.store.lock:
+                items = self.store.list(source_kind, project, p, 20)
+        except Exception:
+            return refs
+        for item in items:
+            identity = item.get("id")
+            if not isinstance(identity, str) or identity in seen:
+                continue
+            if wanted and not any(token in (_source_query(item) or "").lower() for token in wanted):
+                continue
+            seen.add(identity)
+            refs.append(DecisionSource(kind=source_kind, id=identity, revision=item["revision"]))
+            if len(refs) >= bound:
+                break
+        return refs
+
+    def pair_suggestions(self, p, project, strategy, body):
+        with self.store.lock:
+            self.access(p, project)
+            settings = self.settings(p, project)
+            self.resolve(settings, strategy)
+            if body.source.kind not in STRATEGIES[strategy][0].split():
+                raise Problem("invalid_decision_source", 422)
+            source = self.read(p, project, body.source)
+        query = _source_query(source)
+        refs = self._pair_candidates(p, project, body.source, query, body.limit)
+        policy_digest = digest(self.policy.model_dump())
+        candidates = []
+        for ref in refs:
+            with self.store.lock:
+                try:
+                    item = self.read(p, project, ref)
+                except Problem:
+                    continue
+            request = EvaluateDecision(strategy=strategy, source=body.source, other=ref)
+            key = digest([strategy + "-suggest", project, settings["revision"], policy_digest,
+                          body.source.kind, body.source.id, body.source.revision,
+                          ref.id, ref.revision])
+            self._clear_stale_internal_key(p, project, key)
+            try:
+                row = self.evaluate(p, project, request, key)
+            except Problem:
+                continue
+            try:
+                with self.store.lock:
+                    decision = self.authorized(p, project, row["id"])
+            except Problem:
+                continue
+            candidates.append({"candidate": _candidate_metadata(strategy, ref, item), "decision": decision})
+        return {
+            "advisory_only": True, "strategy": strategy, "source": body.source.model_dump(),
+            "candidates": candidates,
+            "note": "Advisory suggestions only. No record was linked, merged, verified, closed or changed.",
+        }
+
+    def triage_review(self, p, project, verification):
+        self.access(p, project)
+        settings = self.settings(p, project)
+        name, profile, mode = self.resolve(settings, "review")
+        choices = {label: label for label in STRATEGIES["review"][2].split()}
+        result = dict(self.engine.decide(profile, json.dumps([_triage_document(verification)]),
+                                         STRATEGIES["review"][1], choices))
+        choice = result.pop("choice", None)
+        result["recommendation"] = (choice
+                                    if result.get("status") == "recommended" and choice in choices else None)
+        return {"profile": name, "mode": mode, **result}
+
+    def context_rerank(self, project, requester_task, candidates, deadline):
+        if not self.policy.enabled or not self.policy.allow_model_calls:
+            return None
+        if not isinstance(deadline, (int, float)) or isinstance(deadline, bool):
+            return None
+        try:
+            row = self.store.db.execute(
+                "SELECT body,owner,seq FROM resources WHERE kind='decision_settings' AND project=? "
+                "AND deleted=0 ORDER BY seq DESC LIMIT 1", (project,)).fetchone()
+        except Exception:
+            return None
+        if row is None:
+            return None
+        settings_seq = row["seq"]
+        try:
+            settings = json.loads(row["body"])
+        except Exception:
+            return None
+        if not isinstance(settings, dict) or settings.get("mode") in (None, "off"):
+            return None
+        if self.store.db.execute(
+                "SELECT 1 FROM principals WHERE id=? AND role='admin'", (row["owner"],)).fetchone() is None:
+            return None
+        if settings.get("policy_digest") != digest(self.policy.model_dump()):
+            return {"applied": False, "skipped": "policy_changed"}
+        strategies = settings.get("strategies") if isinstance(settings.get("strategies"), dict) else {}
+        if "context" not in strategies:
+            return None
+        limit = self.policy.strategies.get("context", Limit())
+        if not limit.enabled:
+            return None
+        name = strategies.get("context") or settings.get("profile")
+        profile = self.policy.profiles.get(name) if isinstance(name, str) else None
+        if profile is None or "context" not in profile.strategies:
+            return {"applied": False, "skipped": "profile_unavailable"}
+        mode = settings.get("mode")
+        if mode not in MODES or limit.max_mode not in MODES:
+            return None
+        effective_mode = MODES[min(MODES.index(mode), MODES.index(limit.max_mode), 2)]
+        if effective_mode == "shadow":
+            return {"applied": False, "mode": "shadow", "skipped": "shadow_only"}
+        if effective_mode not in ("advisory", "automatic"):
+            return None
+        if not isinstance(requester_task, dict) or not any(
+                isinstance(requester_task.get(key), str) and requester_task.get(key)
+                for key in ("title", "description", "objective", "statement")):
+            return {"applied": False, "skipped": "no_requester_task"}
+        if not isinstance(candidates, list) or not candidates:
+            return None
+        task_doc = _bounded_document(requester_task, CONTEXT_TASK_FIELDS)
+        question = STRATEGIES["context"][1]
+        choices = {"relevant": "relevant", "irrelevant": "irrelevant", "uncertain": "uncertain"}
+        baseline = [entry["id"] for entry in candidates]
+        reasons = {entry["id"]: "baseline_deadline" for entry in candidates}
+        evaluated = valid = 0
+        policy_timeout_ms = max(1, int(self.policy.timeout_ms))
+        for entry in candidates[:8]:
+            remaining = deadline - time.monotonic() - 0.05
+            if remaining <= 0:
+                break
+            body = entry.get("body") if isinstance(entry.get("body"), dict) else {}
+            candidate_doc = _bounded_document(body, CONTEXT_CANDIDATE_FIELDS,
+                                              memory=entry.get("kind") == "memory")
+            state = json.dumps([task_doc, candidate_doc], ensure_ascii=False)
+            per_call_ms = max(1, min(policy_timeout_ms, int(remaining * 1000)))
+            result = self.engine.decide(profile, state, question, choices,
+                                        timeout_ms=per_call_ms)
+            evaluated += 1
+            status, choice = result.get("status"), result.get("choice")
+            if status == "recommended" and choice == "relevant":
+                reasons[entry["id"]] = "model_relevant"
+                valid += 1
+            elif status == "recommended" and choice == "uncertain":
+                reasons[entry["id"]] = "model_uncertain"
+                valid += 1
+            elif status == "recommended" and choice == "irrelevant":
+                reasons[entry["id"]] = "model_irrelevant"
+                valid += 1
+            else:
+                reasons[entry["id"]] = "model_fallback"
+        # Settings may have changed while inference was running. Never apply a stale
+        # advisory rerank against a different mode, profile, policy or settings revision.
+        try:
+            latest = self.store.db.execute(
+                "SELECT seq FROM resources WHERE kind='decision_settings' AND project=? "
+                "AND deleted=0 ORDER BY seq DESC LIMIT 1", (project,)).fetchone()
+        except Exception:
+            return {"applied": False, "mode": effective_mode, "profile": name,
+                    "skipped": "settings_unavailable", "reasons": reasons,
+                    "order": baseline, "evaluated": evaluated}
+        if latest is None or latest["seq"] != settings_seq:
+            return {"applied": False, "mode": effective_mode, "profile": name,
+                    "skipped": "settings_changed", "reasons": reasons,
+                    "order": baseline, "evaluated": evaluated}
+        if not valid:
+            return {"applied": False, "mode": effective_mode, "profile": name,
+                    "skipped": "no_recommendations", "reasons": reasons,
+                    "order": baseline, "evaluated": evaluated}
+        relevant = [cid for cid in baseline if reasons[cid] == "model_relevant"]
+        irrelevant = [cid for cid in baseline if reasons[cid] == "model_irrelevant"]
+        middle = [cid for cid in baseline if reasons[cid] not in ("model_relevant", "model_irrelevant")]
+        return {"applied": True, "mode": effective_mode, "profile": name, "skipped": None,
+                "reasons": reasons, "order": relevant + middle + irrelevant, "evaluated": evaluated}
 
     def authorized(self, p, project, identifier):
         row = self.service.reference(p, project, identifier, "decision_evaluation")
@@ -588,6 +1052,13 @@ def install(app, service, principal, command, envelope, policy=None, engine=None
                 raise Problem("no_recipients", 409)
         options = {k: (v["display_name"] + " " + (v.get("description") or ""))[:450] for k, v in roster.items()}
         result = decisions.engine.decide(profile, body.text, "Choose the best recipient", options)
+        intent_choices = {label: label for label in STRATEGIES["chat"][2].split()}
+        try:
+            intent_result = decisions.engine.decide(profile, body.text, STRATEGIES["chat"][1], intent_choices)
+        except Exception:
+            intent_result = {"status": "fallback", "reason": "invalid_or_unavailable"}
+        intent = intent_result.pop("choice", None) if intent_result.get("status") == "recommended" else None
+        intent_status = {"status": intent_result.get("status"), "reason": intent_result.get("reason")}
         with service.store.lock:
             if settings["revision"] != decisions.settings(p, project_id)["revision"]:
                 raise Problem("revision_conflict", 412)
@@ -595,7 +1066,21 @@ def install(app, service, principal, command, envelope, policy=None, engine=None
                 agent = roster[result.pop("choice")]
                 decisions.read(p, project_id, DecisionSource(kind="agent", id=agent["id"], revision=agent["revision"]))
                 result["agent_id"] = agent["id"]
+            result["intent"] = intent
+            result["intent_status"] = intent_status
         return envelope(result)
+
+    @app.post(base + "/decisions:priority")
+    def priority(project_id: str, body: PriorityPreview, p=Depends(principal)):
+        return envelope(decisions.priority_preview(p, project_id, body.limit))
+
+    @app.post(base + "/decisions:duplicates")
+    def duplicates(project_id: str, body: CandidateRequest, p=Depends(principal)):
+        return envelope(decisions.pair_suggestions(p, project_id, "duplicate", body))
+
+    @app.post(base + "/decisions:conflicts")
+    def conflicts(project_id: str, body: CandidateRequest, p=Depends(principal)):
+        return envelope(decisions.pair_suggestions(p, project_id, "conflict", body))
 
     @app.get(base + "/decisions")
     async def listing(project_id: str, before: int | None = None, limit: int = Query(50, ge=1, le=200),
@@ -636,3 +1121,6 @@ def install(app, service, principal, command, envelope, policy=None, engine=None
     evaluate.hivemind_detached_work = True
     probe.hivemind_detached_work = True
     recipient.hivemind_detached_work = True
+    priority.hivemind_detached_work = True
+    duplicates.hivemind_detached_work = True
+    conflicts.hivemind_detached_work = True

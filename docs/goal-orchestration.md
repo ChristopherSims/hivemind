@@ -39,6 +39,14 @@ replays re-validate goal existence and current ACLs before returning cached resu
 `OPERATION_DESCRIPTORS` / `descriptors()` expose plain metadata (name, purpose,
 input, output, authority, side effects, limits, retry safety) for parent discovery.
 
+Admin goal detail surfaces the local decision `decomposition` classification as
+advisory only (no plan or task is created) plus **Propose plan** and **Apply proposed
+plan** controls. Apply re-reads `GET /v1/goals/{goal_id}` for the current revision and
+epoch and calls `:revise` with `expected_revision`, optional `expected_epoch`, `intent_id`
+and a reason; the server still validates the stored intent, plan and hold. A missing
+trusted provider answers 422 and leaves the proposal unapplied. See
+[local decision models](decisions.md).
+
 ## Plan sources and policy
 
 - **supplied** — the operator provides the full step list, validated exactly like a

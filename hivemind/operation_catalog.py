@@ -188,6 +188,9 @@ FAMILY_GUIDANCE = (
      "yield outcome_unknown, never fabricated success."),
     (r"^/v1/review-automation", "Independent review routing",
      "Operator-configured review routing based on observed checks, never producer-reported passes."),
+    (r"^/v1/projects/[^/]+/relations$", "Operator resource relations",
+     "Operator-recorded RELATED_TO or DUPLICATE_OF edges between revision-pinned visible project "
+     "resources. An edge is an annotation only and never changes either resource."),
     (r"^/v1/goals", "Goal orchestration",
      "Operator-owned durable goals compile into bounded canonical task plans; no parallel runtime. "
      "Model planning only uses an explicitly configured provider and is revision-fenced."),
@@ -1582,12 +1585,24 @@ OPERATIONS = {
         "returning authorized evidence; deterministic bounded retrieval with no mutation. Token estimates "
         "exclude vendor overhead.",
         "read_only": True}),
-    "POST /v1/context:assemble": ({
+    "POST /v1/context:assemble": {
         "summary": "Assemble a compact context packet",
-        "description": "Build a ranked compact context packet with exact token budgeting only when an "
-        "operator-verified tokenizer is bound; refuses exact budgeting where none is bound. Read-only "
-        "detached work.",
-        "read_only": True}),
+        "description": (
+            "Build a ranked compact context packet with exact token budgeting only when an "
+            "operator-verified tokenizer is bound; refuses exact budgeting where none is bound. "
+            "Read-only detached work. When workspace decision settings enable the context strategy "
+            "at advisory, assembly may make up to 8 bounded local model calls to reorder optional "
+            "materialized candidates; selection.decision metadata reports fallback or skipped "
+            "reasons, required items keep their slots and no decision_evaluation rows are persisted."),
+        "read_only": True,
+        "side_effects": (
+            "No domain mutation. Optional advisory local model calls (at most 8) may run when the "
+            "context strategy is enabled at advisory; no decision_evaluation rows are persisted."),
+        "retry_safety": (
+            "No Idempotency-Key is accepted. Assembly is repeatable; optional advisory model calls "
+            "run per request unless decisions are disabled or shadow-only, and fall back to "
+            "baseline order."),
+    },
     "POST /v1/projects/{project_id}/context-explore": ({
         "summary": "Explore project context",
         "description": "Read-only dashboard aggregate combining hybrid or semantic search, optional bounded "
@@ -1642,6 +1657,28 @@ OPERATIONS = {
         "Operator-configured bounded tick that creates review assignments and checks from observed "
         "canonical state; operator checks only, never producer-reported passes. Idempotent by "
         "Idempotency-Key."),
+    "POST /v1/review-automation:preview": {
+        "summary": "Preview independent review triage",
+        "description": (
+            "Admin or human operator only. Read-only preview of pending independent reviews with "
+            "eligible reviewers (producer excluded), required configured checks and an optional "
+            "advisory local decision triage suggestion. Never assigns a reviewer, runs a check, "
+            "records a review decision or persists triage output."),
+        "read_only": True,
+        "side_effects": (
+            "No domain mutation and no canonical rows are written. For an admin principal may run "
+            "bounded local model triage per previewed item within one overall preview budget; "
+            "triage returns advisory profile/mode/status/recommendation/confidence/reason fields "
+            "or an unavailable safe reason code."),
+        "retry_safety": (
+            "No Idempotency-Key is accepted. Repeated calls only re-read current review state and "
+            "may rerun advisory triage; nothing from an earlier call is applied or reused."),
+    },
+    "POST /v1/projects/{project_id}/relations": (
+        "Record an operator relation",
+        "Operator admin or human only. Record a revision-pinned RELATED_TO or DUPLICATE_OF edge "
+        "between two visible project resources without editing either resource; idempotent by "
+        "Idempotency-Key and deterministic edge identity."),
 
     # -- coordination policy ------------------------------------------------
     "GET /v1/coordination-policy/descriptors": (
@@ -1754,6 +1791,46 @@ OPERATIONS = {
     },
     "POST /v1/projects/{project_id}/decisions:evaluate": (
         "Evaluate a versioned source", "Administrator only. Evaluate a bounded strategy with a canonical reference and idempotency key. Never starts a run."),
+    "POST /v1/projects/{project_id}/decisions:priority": {
+        "summary": "Preview advisory queue priority",
+        "description": (
+            "Administrator only. Evaluate the priority strategy for a bounded set of runnable "
+            "canonical queued tasks and return a grouped advisory ordering with the baseline order, "
+            "model labels and stable ties. Never moves, prioritizes, dispatches or edits any task. "
+            "Deterministic per-task evaluation keys replay existing rows instead of re-inferring."),
+        "side_effects": (
+            "Records decision_evaluation rows (and normal command/event history) for the selected "
+            "tasks; no task row, scheduling state or claim is written."),
+        "retry_safety": (
+            "No Idempotency-Key is accepted. Repeated calls reuse deterministic per-task evaluation "
+            "keys and replay existing rows; changed task revisions or settings produce new rows."),
+    },
+    "POST /v1/projects/{project_id}/decisions:duplicates": {
+        "summary": "Suggest duplicate candidates",
+        "description": (
+            "Administrator only. Find a bounded set of currently visible same-kind candidate "
+            "resources for one task, taskboard card or memory and evaluate the duplicate strategy "
+            "for each pair. Advisory only: never merges, closes, suppresses or reassigns records."),
+        "side_effects": (
+            "Records one decision_evaluation row per evaluated candidate pair; candidate records "
+            "and relations are unchanged."),
+        "retry_safety": (
+            "No Idempotency-Key is accepted. Repeated calls reuse deterministic pair evaluation "
+            "keys for unchanged revisions and return the existing evaluations."),
+    },
+    "POST /v1/projects/{project_id}/decisions:conflicts": {
+        "summary": "Suggest conflict candidates",
+        "description": (
+            "Administrator only. Find a bounded set of currently visible memory candidates for one "
+            "memory and evaluate the conflict strategy for each pair, including bounded scope and "
+            "validity metadata. Advisory only: never creates disputes, verifies or resolves memory."),
+        "side_effects": (
+            "Records one decision_evaluation row per evaluated candidate pair; memory rows, "
+            "verification state and disputes are unchanged."),
+        "retry_safety": (
+            "No Idempotency-Key is accepted. Repeated calls reuse deterministic pair evaluation "
+            "keys for unchanged revisions and return the existing evaluations."),
+    },
     "GET /v1/projects/{project_id}/decisions": (
         "List recent evaluations", "Administrator only. List retained evaluations with current source authorization, newest first."),
     "GET /v1/projects/{project_id}/decisions:metrics": (
@@ -1766,17 +1843,19 @@ OPERATIONS = {
         "summary": "Suggest a recipient",
         "description": (
             "Administrator only. Explicit private preview of a draft message: choose the best project "
-            "agent recipient from a bounded roster. Does not send the message or persist text. This "
-            "route accepts no Idempotency-Key header: each call runs a fresh detached inference, and a "
-            "late result is discarded if the settings revision changed mid-inference."),
+            "agent recipient from a bounded roster and classify draft intent with the chat strategy. "
+            "Does not send the message or persist text. This route accepts no Idempotency-Key "
+            "header: each call runs up to two fresh detached inferences, and a late result is discarded if the "
+            "settings revision changed mid-inference."),
         "read_only": True,
         "side_effects": (
-            "No domain mutation and the draft text is never persisted. Runs one detached provider "
-            "inference over a bounded recipient roster and returns a suggestion or rejection."),
+            "No domain mutation and the draft text is never persisted. Runs up to two detached "
+            "provider inferences: one recipient selection over a bounded recipient roster and one "
+            "chat intent classification; returns suggestions, abstention or fallback status."),
         "retry_safety": (
-            "No Idempotency-Key is accepted. Repeated calls run a new detached inference; a result "
-            "arriving after a settings change is discarded with 412 revision_conflict, so inspect "
-            "current settings before retrying."),
+            "No Idempotency-Key is accepted. Repeated calls run up to two new detached inferences; "
+            "a result arriving after a settings change is discarded with 412 revision_conflict, "
+            "so inspect current settings before retrying."),
     },
     "POST /v1/projects/{project_id}/routing:query": (
         "Query eligible routing candidates",

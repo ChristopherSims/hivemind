@@ -31,6 +31,22 @@ describes the request/response contract, not this release.
   `answer_confidence`, then Laya `confidence`. The engine no longer requires confidence
   to equal the top probability, keeping argmax and distribution validation. Container
   build arg `WITH_LAYA=1` and `HIVEMIND_TEST_LAYA` live test hook added.
+- Decision workflow integrations (advisory and opt-in): queue priority preview, TaskRun
+  complexity/blocker/handoff hints with prefilled request-help drafts and handoff dialog
+  opener, TaskBoard card advice, duplicate suggestions plus admin/human operator
+  `RELATED_TO`/`DUPLICATE_OF` relation commands, goal decomposition advice and approved
+  plan-provider proposal/apply flow, optional memory `labels` on create and version
+  proposal bodies (up to 8 labels, 32 characters each, normalized with generated
+  schemas), MemoryReview label suggestions, sequential retention
+  grouping, conflict suggestions and prepare-report prefill, admin/human review triage
+  preview, gated inline context-assembly reranking with packet metadata and
+  ContextExplorer explanation, and Workfloor recipient intent hints. New offline tests
+  cover each contract, idempotent relation replay and an end-to-end context rerank path.
+- `scripts/evaluate_decisions.py` plus `examples/decision_eval.json`: synthetic proxy
+  Phase 6 evaluation harness covering all 13 strategies with per-strategy metrics,
+  calibration buckets, an ambiguity subset, abstain counts and bounded JSON reports
+  (dataset size, text and option caps; an all-fallback run reports `failed`). The report
+  is explicitly labelled synthetic proxy data, not operator-reviewed pilot evidence.
 
 ### Changed
 

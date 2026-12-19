@@ -24,6 +24,17 @@ class ReviewTick(m.Model):
     limit: int = Field(default=4, ge=1, le=16)
 
 
+class ReviewPreview(m.Model):
+    project_id: m.ID
+    task_id: m.ID | None = None
+    limit: int = Field(default=8, ge=1, le=16)
+
+
+PREVIEW_ITEM_NOTE = ("Advisory preview only. No reviewer was assigned, no check run, "
+                     "no decision recorded.")
+PREVIEW_NOTE = "Preview only: reviewers, checks and triage suggestions were not applied."
+
+
 class ReviewAutomation:
     def __init__(self, app, service, policy=None):
         self.app, self.service, self.store = app, service, service.store
@@ -53,6 +64,96 @@ class ReviewAutomation:
             if row and row["role"] == "agent" and row["project"] == project and row["agent"] != producer:
                 result.append(dict(row))
         return sorted(result, key=lambda item: item["agent"])
+
+    def _eligible_reviewers(self, principal, project, producer):
+        """Reviewer principals with display names, never exposing token hashes."""
+        eligible = []
+        for row in self._reviewers(project, producer):
+            display_name = row["agent"]
+            try:
+                agent = self.store.get(row["agent"], principal, "agent")
+                display_name = agent.get("display_name") or row["agent"]
+            except Problem:
+                display_name = row["agent"]
+            eligible.append({"principal_id": row["id"], "agent_id": row["agent"],
+                             "display_name": display_name})
+        return eligible
+
+    def _triage(self, principal, project, verification):
+        """Advisory triage suggestion; never persisted and never required to answer."""
+        if principal["role"] != "admin":
+            return None
+        decisions = getattr(self.service, "decisions", None)
+        triage_review = getattr(decisions, "triage_review", None)
+        if not callable(triage_review):
+            return None
+        try:
+            result = triage_review(principal, project, verification)
+        except Problem as error:
+            return {"unavailable": True, "reason": error.code}
+        except Exception:
+            return {"unavailable": True, "reason": "triage_failed"}
+        if not isinstance(result, dict):
+            return {"unavailable": True, "reason": "triage_failed"}
+        return result
+
+    def _triage_budget(self):
+        """Bound total admin triage work per preview to one model timeout plus a small margin."""
+        decisions = getattr(self.service, "decisions", None)
+        policy = getattr(decisions, "policy", None)
+        timeout_ms = getattr(policy, "timeout_ms", None)
+        timeout_s = (timeout_ms / 1000 if isinstance(timeout_ms, (int, float))
+                     and not isinstance(timeout_ms, bool) and timeout_ms > 0 else 0.0)
+        return max(0.1, min(5.0, timeout_s + 0.05))
+
+    def preview(self, principal, request):
+        """Read-only advisory preview of pending reviews, eligible reviewers and triage.
+
+        Works whether or not the policy is enabled and whether or not a trusted verifier is
+        available. It assigns no reviewer, runs no check, records no decision and writes nothing.
+        Admin triage stops once the short overall budget is spent; remaining items report
+        ``triage: {"unavailable": true, "reason": "preview_deadline"}``.
+        """
+        if principal["role"] not in ("admin", "human"):
+            raise Problem("review_operator_required", 403)
+        domain = getattr(self.app.state, "verification", None)
+        if domain is None:
+            raise Problem("verification_unavailable", 503)
+        with self.store.lock:
+            self.service.project_access(principal, request.project_id)
+            pending = domain.list(principal, request.project_id, task_id=request.task_id,
+                                  status="pending")["verifications"][:request.limit]
+            prepared = [(original, self._eligible_reviewers(
+                principal, request.project_id, original.get("agent_id"))) for original in pending]
+        deadline = time.monotonic() + self._triage_budget()
+        items = []
+        for original, eligible in prepared:
+            triage = None
+            if principal["role"] == "admin":
+                triage = ({"unavailable": True, "reason": "preview_deadline"}
+                          if time.monotonic() >= deadline
+                          else self._triage(principal, request.project_id, original))
+            items.append({
+                "verification_id": original["id"], "task_id": original["task_id"],
+                "title": original["title"], "status": original["status"],
+                "producer_agent_id": original.get("agent_id"),
+                "assigned_reviewer_agent_id": original.get("reviewer_agent_id"),
+                "eligible_reviewers": eligible,
+                "required_checks": list(self.policy.checks),
+                "triage": triage,
+                "evidence_available": original.get("evidence_available", True),
+                "test_evidence": [{"name": item.get("name"), "outcome": item.get("outcome")}
+                                  for item in (original.get("test_evidence") or [])[:16]],
+                "note": PREVIEW_ITEM_NOTE,
+            })
+        return {
+            "policy": {"enabled": bool(self.policy.enabled),
+                       "required_checks": list(self.policy.checks),
+                       "reviewer_pool_size": len(self.policy.reviewer_principal_ids),
+                       "independent_review_required": True, "self_review_excluded": True},
+            "items": items,
+            "note": PREVIEW_NOTE,
+        }
 
     def tick(self, principal, request):
         if principal["role"] not in ("admin", "human"):
@@ -103,4 +204,20 @@ def install(app, service, principal, command, envelope, *, policy=None):
     @app.post("/v1/review-automation:tick")
     async def review_tick(body: ReviewTick, p=Depends(principal), idempotency_key: str | None = Header(None)):
         return command(p, "review-automation-tick", idempotency_key, body, lambda: automation.tick(p, body))
+
+    @app.post("/v1/review-automation:preview")
+    def review_preview(body: ReviewPreview, p=Depends(principal)):
+        """Advisory triage preview of pending independent reviews; never mutates state.
+
+        Preconditions: the caller is an admin or human principal with access to
+        ``body.project_id`` and the verification domain is installed. The configured review
+        policy is reported as-is, including when automation is disabled, and triage output is
+        advisory evidence only.
+
+        Denials: agent and other non-operator roles receive ``review_operator_required`` (403);
+        principals without project access are refused by project access (404 for non-admins).
+        No reviewer is assigned, no trusted check is run, and no decision is recorded.
+        """
+        return envelope(automation.preview(p, body))
+    review_preview.hivemind_detached_work = True
     return automation

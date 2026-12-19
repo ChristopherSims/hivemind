@@ -549,6 +549,14 @@
       ],
       "default": null,
       "title": "Expires At"
+    },
+    "labels": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 8,
+      "title": "Labels",
+      "type": "array"
     }
   },
   "required": [

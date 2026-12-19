@@ -1,7 +1,7 @@
 # HTTP endpoint reference
 
-Authoritative machine contract: [`spec/openapi.json`](../spec/openapi.json) (262 paths,
-301 `/v1` operations; 302 total operations including `GET /.well-known/hivemind`) and
+Authoritative machine contract: [`spec/openapi.json`](../spec/openapi.json) (267 paths:
+266 `/v1` paths plus `/.well-known/hivemind`; 306 `/v1` operations; 307 total operations) and
 [`spec/schemas`](../spec/schemas) -- this guide groups the live
 surface and explains how agent harnesses use it. Interactive docs are served at `/docs`
 on the running service.
@@ -17,7 +17,10 @@ profiles. The following paths are relative to `/v1/projects/{project_id}`.
 | PUT /decision-settings | Save with expected_revision and Idempotency-Key and return the `effective` object. Unknown strategy keys are rejected with 422 `invalid_strategy` in every mode; an override profile missing from trusted policy returns 409 |
 | POST /decision-settings:test | Run a fixed synthetic probe on one profile. Accepts no Idempotency-Key, persists no domain state and runs a new detached inference on each call |
 | POST /decisions:evaluate | Evaluate a versioned source, with Idempotency-Key |
-| POST /decisions:recipient | Ephemeral recipient preview. Accepts no Idempotency-Key, persists no domain state, requires advisory chat and runs a new detached inference per call; it does not send or store the draft |
+| POST /decisions:priority | Preview advisory queue order (2 to 12 runnable queued tasks); records evaluation rows, never changes tasks or priority |
+| POST /decisions:duplicates | Suggest visible same-kind duplicate candidates for a task, taskboard card or memory; records pair evaluations, never merges or closes |
+| POST /decisions:conflicts | Suggest visible memory conflict candidates with bounded scope and validity metadata; records pair evaluations, never creates disputes |
+| POST /decisions:recipient | Ephemeral recipient and intent preview. Accepts no Idempotency-Key, persists no domain state, requires advisory chat and runs up to two new detached inferences per call (recipient plus intent classification); returns `intent`/`intent_status`, and does not send or store the draft |
 | GET /decisions | History with optional `before` sequence cursor and `limit` (1 to 200, default 50) |
 | GET /decisions/{decision_id} | Authorized detail and available task outcome |
 | GET /decisions:metrics | Status counts, latency and assignment comparisons over the newest 200 visible records |
@@ -208,6 +211,8 @@ skips missed slots without catch-up, and records skipped fires (`no_agents`,
 | `POST/GET /v1/projects/{id}/routing:query / :dispatch` | Capability/workload routing |
 | `POST /v1/structured-handoffs` (+ `:accept/:reject/:revoke/:consume`) | Recipient-accepted, source-authorized handoff context |
 | `GET/POST /v1/projects/{id}/blocked-tasks:request / blocked-task-requests` (+ `:resolve/:acknowledge`) | Blocked-task explanations and candidate-bound resolution |
+| `POST /v1/projects/{id}/relations` | Admin/human operator records a revision-pinned `RELATED_TO` or `DUPLICATE_OF` edge between visible resources; never edits either resource and is idempotent by Idempotency-Key |
+| `POST /v1/review-automation:tick` / `:preview` | Operator-configured independent review routing tick; admin/human read-only preview of pending reviews, eligible non-producer reviewers, configured checks and optional admin-only triage suggestion |
 
 Completion is self-reported until `POST /v1/verifications` workflow says otherwise.
 

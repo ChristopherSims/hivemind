@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import {api, ApiError} from "./api";
 import {ConfirmDialog} from "./ConfirmDialog";
+import {TaskBoardDecisionAdvice} from "./TaskBoardDecisionAdvice";
 import {
   PRIORITY_LABEL, PRIORITY_ORDER, asTaskboardPayload, assigneeName, columnTaskCount,
   dropOnCardIndex, isOverdue, moveCard, parseLabels, tasksByColumn,
@@ -57,13 +58,16 @@ function errorMessage(cause: unknown) {
 const PRIORITY_TONE: Record<TaskPriority, string> = {low: "", medium: "chip--accent",
   high: "chip--warn", urgent: "chip--danger"};
 
-function TaskDetail({task, board, draft, busy, error, readOnly, onSave, onDraftChange, onDeleteRequest, onClose, onOpenAgent}: {
+function TaskDetail({task, board, draft, busy, error, readOnly, project, admin, onChanged, onSave, onDraftChange, onDeleteRequest, onClose, onOpenAgent}: {
   task: TaskboardTask;
   board: TaskboardPayload;
   draft: TaskDraft;
   busy: boolean;
   error: string;
   readOnly: boolean;
+  project: string;
+  admin: boolean;
+  onChanged: () => void;
   onSave: (task: TaskboardTask, body: TaskPayload) => Promise<boolean>;
   onDraftChange: (patch: Partial<TaskDraft>) => void;
   onDeleteRequest: () => void;
@@ -155,6 +159,7 @@ function TaskDetail({task, board, draft, busy, error, readOnly, onSave, onDraftC
           onClick={onDeleteRequest}><Trash2 className="ui-icon" aria-hidden="true"/>Delete</button>
       </div>}
     </form>
+    <TaskBoardDecisionAdvice project={project} task={task} admin={admin} onChanged={onChanged}/>
     <p className="tb-note">Revision {task.revision}{task.created_at ? ` · created ${new Date(task.created_at).toLocaleString()}` : ""}</p>
   </aside>;
 }
@@ -500,7 +505,8 @@ export function TaskBoardView({project, role, refreshVersion = 0, permissionKey 
       </div>
       {selectedTask && board && <TaskDetail task={selectedTask} board={board}
         draft={draftFor(selectedTask)} onDraftChange={patch => updateDraft(selectedTask, patch)}
-        busy={busy} error={error} readOnly={readOnly} onSave={saveTask}
+        busy={busy} error={error} readOnly={readOnly} project={project}
+        admin={role === "admin"} onChanged={() => { void load(); }} onSave={saveTask}
         onDeleteRequest={() => setDeleteTarget(selectedTask)}
         onClose={() => setSelectedId(null)} onOpenAgent={onOpenAgent}/>}
     </div>

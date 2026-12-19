@@ -1,4 +1,5 @@
 import {Decisions} from "./Decisions";
+import {GoalPlanProposal} from "./GoalPlanProposal";
 /**
  * Goal board: an authorized, read-only view of operator-owned objectives.
  *
@@ -199,6 +200,10 @@ export function GoalBoardView({project, role, refreshVersion = 0, permissionKey 
           <h3>{current.title ?? "Untitled goal"}</h3>
           <button type="button" onClick={() => setSelected(null)} aria-label="Close goal detail">×</button>
         </header>
+        {role === "admin" && <GoalPlanProposal project={project}
+          goal={{id: current.id, title: current.title ?? "", revision: current.revision,
+            epoch: current.epoch, statement: current.statement}}
+          role={role} onChanged={() => void load()}/>}
         <dl className="goal-facts">
           <div><dt>State</dt><dd>{STATE_LABEL[current.state]}</dd></div>
           <div><dt>Plan</dt><dd>{current.plan_id ?? "none yet"}</dd></div>

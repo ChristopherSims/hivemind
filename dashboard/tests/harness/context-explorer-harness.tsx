@@ -18,6 +18,7 @@ const AGENTS: ExplorerAgent[] = [
 
 function Harness() {
   const params = new URLSearchParams(location.search);
+  const role = params.get("role") ?? "admin";
   const [project, setProject] = useState(params.get("project") ?? "proj-1");
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [permissionKey, setPermissionKey] = useState("perm-1");
@@ -32,7 +33,7 @@ function Harness() {
     {error && <p role="alert" data-testid="harness-error">{error}</p>}
     {opened && <p data-testid="harness-opened">{opened}</p>}
 
-    <ContextExplorer project={project} role="admin" agents={AGENTS}
+    <ContextExplorer project={project} role={role} agents={AGENTS}
       refreshVersion={refreshVersion} permissionKey={permissionKey}
       onError={message => setError(message)} onOpenAgent={id => setOpened(id)} />
 

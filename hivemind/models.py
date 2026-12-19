@@ -540,12 +540,17 @@ def utc_timestamp(value):
     return datetime.fromisoformat(value).timestamp()
 
 
+MEMORY_LABELS_MAX = 8
+MEMORY_LABEL_LENGTH_MAX = 32
+
+
 class MemoryFields(Model):
     title: str = Field(min_length=1, max_length=512)
     content: Content
     evidence_refs: list[Ref] = Field(min_length=1, max_length=32)
     validity: MemoryValidity = Field(default_factory=MemoryValidity)
     expires_at: UTCDateTime | None = None
+    labels: list[str] = Field(default_factory=list, max_length=MEMORY_LABELS_MAX)
 
     @field_validator("expires_at")
     @classmethod
@@ -553,6 +558,28 @@ class MemoryFields(Model):
         if value is not None:
             utc_timestamp(value)
         return value
+
+    @field_validator("labels", mode="before")
+    @classmethod
+    def memory_labels(cls, value):
+        if not isinstance(value, list):
+            raise ValueError("Memory labels must be a list of strings")
+        labels: list[str] = []
+        seen: set[str] = set()
+        for item in value:
+            if not isinstance(item, str):
+                raise ValueError("Memory labels must be strings")
+            label = item.strip()
+            if not label:
+                raise ValueError("Memory labels cannot be blank")
+            if len(label) > MEMORY_LABEL_LENGTH_MAX:
+                raise ValueError(f"Memory labels are limited to {MEMORY_LABEL_LENGTH_MAX} characters")
+            if label not in seen:
+                seen.add(label)
+                labels.append(label)
+        if len(labels) > MEMORY_LABELS_MAX:
+            raise ValueError(f"At most {MEMORY_LABELS_MAX} memory labels are allowed")
+        return labels
 
     @model_validator(mode="after")
     def interval(self):

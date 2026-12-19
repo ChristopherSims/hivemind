@@ -436,7 +436,7 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
   /* Persistent dock composer: always-visible floor/agent message input. */
   const [dockText, setDockText] = useDraft(recipient, "");
   const [dockMentions, setDockMentions] = useDraft<MentionSelection[]>(recipient, []);
-  const [suggestion,setSuggestion] = useState<{id:string; draft:string; accepted:boolean}|null>(null);
+  const [suggestion,setSuggestion] = useState<{id:string; draft:string; accepted:boolean; intent?:string|null}|null>(null);
   const draftGeneration = useRef(0);
   useEffect(()=>{
     draftGeneration.current++;
@@ -448,11 +448,12 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
     const generation=++draftGeneration.current;
     setDockError(null);
     try {
-      const result=await api<{agent_id?:string;status:string}>(
+      const result=await api<{agent_id?:string;status:string;reason?:string;intent?:string|null;intent_status?:{status:string;reason?:string}}>(
         "projects/"+encodeURIComponent(project)+"/decisions:recipient","POST",{text:dockText});
       if(draftGeneration.current!==generation) return;
       if(result.agent_id && cardByIdRef.current.has(result.agent_id)) {
-        setSuggestion({id:result.agent_id,draft:dockText,accepted:false});
+        setSuggestion({id:result.agent_id,draft:dockText,accepted:false,
+          intent:typeof result.intent==="string"&&result.intent.trim()?result.intent:null});
         sectionRef.current?.dispatchEvent(new CustomEvent("private-decision",
           {detail:{agent_id:result.agent_id,status:result.status}}));
       } else setDockError("No recipient recommendation available.");
@@ -1465,8 +1466,17 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
                 {dockMode !== "collapsed" && <div className="wf-row wf-filters">
                   {role==="admin" && !recipient && !dockMentions.length && dockText.trim() && !suggestedTarget &&
                     (suggestion && cardById.has(suggestion.id) ?
-                      <button disabled={dockBusy} onClick={()=>setSuggestion({...suggestion,accepted:true})}>
-                        Use {cardById.get(suggestion.id)?.name}</button> :
+                      <>
+                        <button disabled={dockBusy} onClick={()=>setSuggestion({...suggestion,accepted:true})}>
+                          Use {cardById.get(suggestion.id)?.name}</button>
+                        <span className="wf-suggest-intent" data-testid="wf-suggest-intent"
+                          role="status" aria-live="polite"
+                          style={{flex:"1 1 100%",width:"auto",minWidth:0,overflowWrap:"anywhere",fontSize:"0.85em"}}>
+                          {suggestion.intent
+                            ? "Intent suggestion: "+suggestion.intent.replaceAll("_"," ")
+                            : "Intent: unknown"}
+                        </span>
+                      </> :
                       <button disabled={dockBusy} onClick={()=>void suggestRecipient()}>Suggest recipient</button>)}
                   {dockMode === "expanded" && <input aria-label="History height" type="range" min="80" max="380"
                     value={dockHeight} onChange={e => setDockHeight(Number(e.target.value))}/>}

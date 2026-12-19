@@ -141,12 +141,18 @@ sweeping are disabled prerequisites. See [project workspaces](dashboard-search.m
   [telemetry](telemetry.md), and [memory provider integration](memory-provider-integration.md).
 - **Decisions:** optional local decision models are admin-only, with thirteen strategies,
   a `GET`/`PUT /decision-settings` revision contract and an `effective` block reporting
-  the clamped mode and limits. Only `agent_routing` has a workflow integration (scheduled
-  goal preselection and dispatch ordering) and only `chat` has a private recipient
-  preview; the other eleven strategies are advisory classification evaluations with no
-  workflow mutation and no dedicated workflow UI. Phase 6 evidence (pilot measurements,
-  calibration, approved promotion thresholds, recorded model comparison) is pending, so
-  automatic mode remains unvalidated and requires explicit trusted policy approval.
+  the clamped mode and limits. Only `agent_routing` reaches automatic (with explicit
+  trusted policy approval); the other strategies power advisory or preview-only workflow
+  integrations (queue priority preview, task/card hints, duplicate and conflict
+  suggestions, operator relations, goal decomposition advice plus approved plan-provider
+  proposal/apply, MemoryReview label and retention suggestions, review triage preview,
+  inline context-assembly reranking and Workfloor recipient intent). None of those
+  surfaces edits records without an explicit operator command through the existing
+  authorized API. Inline context reranking is advisory and not persisted as evaluation
+  rows. Phase 6 real pilot evidence (operator-reviewed data, calibration, approved
+  promotion thresholds, recorded model comparison) is pending; `scripts/evaluate_decisions.py`
+  runs a synthetic proxy dataset only, so automatic mode remains unvalidated and requires
+  explicit trusted policy approval.
   Scheduled preselection is best-effort and bounded by the policy timeout, concurrent
   provider calls are capped at two per process, and a timed-out provider thread may still
   finish in the background. Decision events are paged at 200 per poll and background work

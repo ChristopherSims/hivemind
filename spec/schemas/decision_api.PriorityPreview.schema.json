@@ -1,0 +1,15 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "limit": {
+      "default": 6,
+      "maximum": 12,
+      "minimum": 2,
+      "title": "Limit",
+      "type": "integer"
+    }
+  },
+  "title": "PriorityPreview",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

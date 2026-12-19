@@ -218,7 +218,7 @@ class Engine:
         self.provider = provider
         self.slots = threading.BoundedSemaphore(2)
 
-    def decide(self, profile, state, question, choices):
+    def decide(self, profile, state, question, choices, timeout_ms=None):
         if not self.policy.enabled or not self.policy.allow_model_calls:
             return {"status": "fallback", "reason": "disabled"}
         # The concurrency slot is held for the whole provider call. A timeout returns the
@@ -227,7 +227,8 @@ class Engine:
         if not self.slots.acquire(False):
             return {"status": "fallback", "reason": "busy"}
         result = []
-        timeout = self.policy.timeout_ms / 1000
+        effective_timeout = self.policy.timeout_ms if timeout_ms is None else timeout_ms
+        timeout = effective_timeout / 1000
 
         def work():
             try:

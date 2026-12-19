@@ -1,4 +1,5 @@
 import {Decisions} from "./Decisions";
+import {ContextDecisionPanel} from "./ContextDecisionPanel";
 /*
  * ContextExplorer — authorized semantic/hybrid context exploration panel.
  *
@@ -167,6 +168,8 @@ export function ContextExplorer(props: ContextExplorerProps) {
       </button>
     </form>
     {props.role==="admin" && <Decisions project={project}/>}
+    {props.role === "admin" && agents.length > 0 && <ContextDecisionPanel project={project}
+      query={draft.trim()} agents={agents} role={props.role}/>}
 
     {status && <p className="context-explorer-status" data-testid="context-explorer-status"
       data-semantic={status.semantic_available ? "true" : "false"}

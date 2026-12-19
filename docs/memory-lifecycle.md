@@ -9,7 +9,12 @@ Every command needs an `Idempotency-Key`; browser writes also require the sessio
 
 - `POST /v1/memories/{id}/versions` creates a proposal, not a replacement.
   Supply `expected_revision`, `title`, `content`, `evidence_refs`, and optional
-  `validity`/`expires_at`. Scope, audience, category, and canonical ID cannot change.
+  `validity`/`expires_at`/`labels`. `labels` accepts up to 8 strings of
+  at most 32 characters each, trimmed and deduplicated preserving order; creation stores
+  supplied labels immediately, changing labels on an existing memory goes through an
+  approved version proposal, and legacy proposals without labels normalize to an empty
+  list. Label suggestions and conflict-suggestion prefill in MemoryReview are advisory
+  only; see [local decision models](decisions.md).
 - `POST /v1/memory-proposals/{id}:review` accepts `expected_revision`,
   `decision` (`approve` or `reject`), and a nonempty `reason`.
   Approval checks the original memory revision and replaces its content atomically.

@@ -550,6 +550,14 @@
       "default": null,
       "title": "Expires At"
     },
+    "labels": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 8,
+      "title": "Labels",
+      "type": "array"
+    },
     "project_id": {
       "maxLength": 128,
       "minLength": 1,

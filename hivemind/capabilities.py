@@ -49,6 +49,7 @@ FEATURE_MODULES = (
     "workspace_admin",
     "usage_guide",
     "decision_api",
+    "relations",
 )
 INSTALLED_FEATURE_MODULES = FEATURE_MODULES
 

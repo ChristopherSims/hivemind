@@ -87,11 +87,13 @@ def test_every_v1_operation_has_specific_metadata_and_schema_coverage(full_app):
     assert operations["POST /v1/context:query"]["inputs"]["body_schema"] == "ContextQuery"
     assert operations["GET /v1/usage"]["inputs"]["body_schema"] is None
     # Read-only POST operations are classified as non-mutating; one provider call creates a result.
-    for operation_id in ("POST /v1/search", "POST /v1/context:query", "POST /v1/context:assemble",
+    for operation_id in ("POST /v1/search", "POST /v1/context:query",
                          "POST /v1/control-capture:tool-evaluate",
                          "POST /v1/projects/{project_id}/context-explore",
                          "POST /v1/retrieval:search-page", "POST /v1/memory-pipeline:retrieve"):
         assert operations[operation_id]["side_effects"] == "No domain mutation intended.", operation_id
+    assert operations["POST /v1/context:assemble"]["side_effects"].startswith("No domain mutation.")
+    assert "model calls" in operations["POST /v1/context:assemble"]["description"]
     assert operations["POST /v1/projects/{project_id}/memory-providers:retrieve"]["side_effects"] != \
         "No domain mutation intended."
 

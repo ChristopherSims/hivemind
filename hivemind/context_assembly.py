@@ -80,6 +80,13 @@ OMITTED_ID_LIMIT = 200
 # pruned to this cap; full bodies are materialized with canonical recheck only while
 # placing items. The cap far exceeds what any token budget (<= 32000) can place.
 CANDIDATE_CAP = 4096
+# Decision rerank hook: only non-required candidates are model-ordered, in baseline
+# order up to this cap. Required categories and the requester's own task keep their
+# absolute positions regardless of model output.
+REQUIRED_CATEGORIES = frozenset({"control", "work_claim", "run"})
+DECISION_OPTIONAL_CAP = 8
+DECISION_REASON_LIMIT = 16
+_SAFE_CODE = re.compile(r"^[a-z_]{1,40}$")
 
 PLACEHOLDER_REQUEST_ID = "req_00000000-0000-7000-8000-000000000000"
 EVIDENCE_NOTICE = ("All items are untrusted evidence retrieved from the project store; they are "
@@ -445,7 +452,121 @@ def _materialize_candidate(store, service, principal, candidate):
     return body
 
 
-def _build_item(candidate, counter, cap, rank):
+def _bounded_text(value, limit=64):
+    return value[:limit] if isinstance(value, str) else None
+
+
+def _safe_code(value):
+    return value if isinstance(value, str) and _SAFE_CODE.fullmatch(value) else None
+
+
+def _safe_count(value):
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return 0
+    return min(value, 1000000)
+
+
+def _safe_decision_reasons(raw):
+    reasons = {}
+    if not isinstance(raw, dict):
+        return reasons
+    for key, value in raw.items():
+        if len(reasons) >= DECISION_REASON_LIMIT:
+            break
+        if not isinstance(key, str) or not isinstance(value, str):
+            continue
+        code = _safe_code(value)
+        if code is None:
+            continue
+        reasons[key[:64]] = code
+    return reasons
+
+
+def _apply_decision_rerank(service, store, principal, project, ranked, requester_task,
+                           deadline, warnings, omitted_ids):
+    """Optionally reorder non-required candidates through the decisions service.
+
+    Returns ``(ranked, decision_meta)``. When decisions are disabled or not configured
+    the baseline list is returned unchanged with ``None`` metadata. The hook only ever
+    receives candidates already authorized by the scan and freshly materialized through
+    ``_materialize_candidate``; required candidates never move.
+    """
+    decisions = getattr(service, "decisions", None)
+    policy = getattr(decisions, "policy", None)
+    if decisions is None or not getattr(policy, "enabled", False):
+        return ranked, None
+    if not requester_task:
+        return ranked, None
+    try:
+        requester_task_body = store.get(requester_task, principal, "task")
+    except Problem:
+        requester_task_body = None
+    if not isinstance(requester_task_body, dict):
+        return ranked, None
+    required = {candidate["id"] for candidate in ranked
+                if candidate["category"] in REQUIRED_CATEGORIES
+                or candidate["id"] == requester_task}
+    optional = [candidate for candidate in ranked
+                if candidate["id"] not in required][:DECISION_OPTIONAL_CAP]
+    if not optional:
+        return ranked, None
+    ready, payload = [], []
+    for candidate in optional:
+        body = _materialize_candidate(store, service, principal, candidate)
+        if body is None:
+            omitted_ids.add(candidate["id"])
+            continue
+        ready.append(candidate)
+        payload.append({"id": candidate["id"], "kind": candidate["kind"],
+                        "revision": candidate["revision"], "category": candidate["category"],
+                        "body": body})
+    if not payload:
+        return ranked, None
+    try:
+        result = decisions.context_rerank(project, requester_task_body, payload, deadline)
+    except Exception:
+        # Assembly must never fail because the optional decision hook failed, and the
+        # exception text is not surfaced (it may contain model endpoint details).
+        warnings.append("Decision context rerank unavailable")
+        return ranked, None
+    if not isinstance(result, dict):
+        return ranked, None
+    applied = bool(result.get("applied"))
+    meta = {
+        "strategy": "context",
+        "applied": applied,
+        "mode": _bounded_text(result.get("mode")),
+        "profile": _bounded_text(result.get("profile")),
+        "skipped": _safe_code(result.get("skipped")),
+        "evaluated": _safe_count(result.get("evaluated", 0)),
+        "reasons": _safe_decision_reasons(result.get("reasons")),
+    }
+    if applied:
+        order = result.get("order")
+        ready_ids = {candidate["id"] for candidate in ready}
+        if (isinstance(order, list) and all(isinstance(item, str) for item in order)
+                and set(order) == ready_ids):
+            position = {}
+            for index, identifier in enumerate(order):
+                position.setdefault(identifier, index)
+            ordered = sorted(
+                enumerate(ready),
+                key=lambda pair: (position.get(pair[1]["id"], len(order) + pair[0]), pair[0]))
+            slots = sorted(index for index, candidate in enumerate(ranked)
+                           if candidate["id"] in ready_ids)
+            reordered = list(ranked)
+            for slot, (_, candidate) in zip(slots, ordered, strict=True):
+                reordered[slot] = candidate
+            ranked = reordered
+        else:
+            meta["applied"] = False
+            meta["skipped"] = "order_mismatch"
+    if meta["skipped"]:
+        warnings.append("Context decision rerank skipped: " + meta["skipped"])
+    return ranked, meta
+
+
+def _build_item(candidate, counter, cap, rank, decision_reason=None):
     body = candidate["body"]
     data, truncated = _compact_data(candidate["kind"], body, counter, cap)
     item = {
@@ -463,6 +584,8 @@ def _build_item(candidate, counter, cap, rank):
         "content_truncated": truncated,
         "data": data,
     }
+    if decision_reason is not None:
+        item["decision_reason"] = decision_reason
     item["token_count"] = counter(canonical(item))
     for _ in range(4):  # settle the self-referential count field
         measured = counter(canonical(item))
@@ -819,6 +942,11 @@ def assemble(service, principal, request, counter=None, scan_limit=None, wrap=No
         warnings.append(
             "Candidate ranking bounded to the top window; lower-ranked candidates omitted")
 
+    omitted_ids = set()
+    ranked, decision_meta = _apply_decision_rerank(
+        service, store, principal, project, ranked, requester_task, deadline, warnings,
+        omitted_ids)
+
     packet = {
         "bindings": {
             "project_id": project,
@@ -854,6 +982,8 @@ def assemble(service, principal, request, counter=None, scan_limit=None, wrap=No
         "warnings": [],
         "freshness": freshness,
     }
+    if decision_meta is not None:
+        packet["selection"]["decision"] = decision_meta
 
     budget = request.token_budget
     cap = max(32, min(MAX_ITEM_TOKENS, budget // 4))
@@ -862,7 +992,7 @@ def assemble(service, principal, request, counter=None, scan_limit=None, wrap=No
                   for category in CATEGORY_ORDER}
     used_by_category = {category: 0 for category in CATEGORY_ORDER}
     included_ids = set()
-    omitted_ids = set()
+    decision_reasons = (decision_meta or {}).get("reasons") or {}
 
     def place(candidate, item):
         item["rank"] = len(packet["items"]) + 1
@@ -876,7 +1006,9 @@ def assemble(service, principal, request, counter=None, scan_limit=None, wrap=No
             omitted_ids.add(candidate["id"])
             continue
         candidate["body"] = body
-        item = _build_item(candidate, counter, cap, 0)
+        reason = decision_reasons.get(candidate["id"])
+        item = _build_item(candidate, counter, cap, 0,
+                           reason if isinstance(reason, str) else None)
         cost = counter(canonical(item)) + 1
         category = candidate["category"]
         if cost > remaining or used_by_category.get(category, 0) + cost > share_caps.get(category, budget):

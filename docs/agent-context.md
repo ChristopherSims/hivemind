@@ -5,6 +5,18 @@
 `POST /v1/context:assemble` now serves the ranked assembler. Its canonical candidates
 also honor the host's configured repository-freshness filter.
 
+When workspace decision settings enable the `context` strategy and the trusted policy
+digest and profile are fresh, assembly asks the bounded local decision hook to reorder
+only materialized optional candidates (at most 8, baseline order); required control,
+work-claim, run and requester-task items keep their slots. The packet gains
+`selection.decision` with safe metadata and optional items may carry `decision_reason`.
+Shadow mode, invalid order, no valid recommendations, a settings change during inference,
+timeout or deadline before any valid result, or any hook error keeps the baseline order
+and may add a safe warning; a partial per-candidate fallback records `model_fallback` or
+`baseline_deadline` while valid recommendations may still reorder optional slots. The
+hook is advisory and does not persist `decision_evaluation` rows; see
+[local decision models](decisions.md).
+
 ## Interfaces
 
 - `assemble(service, principal, request, counter=None, scan_limit=None, wrap=None) -> dict`

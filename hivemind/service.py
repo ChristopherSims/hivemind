@@ -68,6 +68,14 @@ class Service:
                             raise Problem("not_found", 404)
                 if operation.startswith("conversations-read:"):
                     self.validate_read_messages(principal, operation.split(":", 1)[1], payload["message_ids"])
+                if operation.startswith("relation:"):
+                    from .relations import RelationCreate, check_relation
+                    project = operation.split(":", 1)[1]
+                    self.project_access(principal, project)
+                    if principal["role"] not in ("admin", "human"):
+                        raise Problem("forbidden", 403)
+                    check_relation(self.store, principal, project, RelationCreate.model_validate(payload))
+                    return cached
                 if isinstance(cached, dict) and cached.get("id"):
                     # A retry is not an escape hatch around deletion, source invalidation, or current ACLs.
                     row = self.store.raw(cached["id"])
@@ -1122,7 +1130,7 @@ class Service:
                 raise Problem("memory_not_reviewable")
             candidate = {**current, **{key: proposal[key] for key in
                         ("title", "content", "evidence_refs", "validity", "expires_at", "memory_version_id")},
-                         "status": "verified"}
+                         "labels": list(proposal.get("labels") or []), "status": "verified"}
             if self.store.memory_state(candidate) != "verified":
                 raise Problem("memory_not_current")
             if not self.store.valid_memory(candidate, principal, check_activity=False):
