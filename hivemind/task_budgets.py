@@ -574,6 +574,41 @@ class BudgetLedger:
             row = self.db.execute("SELECT * FROM reservations WHERE key=?", (key,)).fetchone()
         return self._row(row)
 
+    def advisory_record(self, task_id, run_id, execution_id, turn_key, *,
+                        elapsed_seconds, usage):
+        """Record one advisory-mode turn. Always untrusted reported evidence: no hard
+        reservation, no output cap claim, no refund semantics; the row is settled so it
+        never blocks dispatch as an open hold."""
+        self._require()
+        usage = UsageReport(**(usage if isinstance(usage, dict) else usage.model_dump()))
+        if (type(elapsed_seconds) not in (int, float) or isinstance(elapsed_seconds, bool)
+                or not math.isfinite(elapsed_seconds) or not 0 <= elapsed_seconds <= 86400):
+            raise Problem("invalid_elapsed", 400)
+        budget = self.get_budget(task_id)
+        tokens = (usage.input_tokens or 0) + (usage.output_tokens or 0)
+        key = reservation_key(task_id, run_id, execution_id, "advisory:" + turn_key)
+        actual = {"source": "reported", "trusted": False, "advisory": True,
+                  "input_tokens": usage.input_tokens, "output_tokens": usage.output_tokens,
+                  "elapsed_seconds": float(elapsed_seconds)}
+        with self.lock, self._write():
+            self._sweep_expired_locked()
+            existing = self.db.execute("SELECT * FROM reservations WHERE key=?",
+                                       (key,)).fetchone()
+            if existing is None:
+                self.db.execute(
+                    "INSERT INTO reservations VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (key, task_id, run_id, execution_id, "advisory:" + turn_key, "settled",
+                     tokens, None, budget["currency"], 0, _now_wall(), time.time(),
+                     self.boot_nonce, float(elapsed_seconds), tokens, None, 0,
+                     json.dumps(actual, sort_keys=True),
+                     digest(["advisory", task_id, turn_key]),
+                     json.dumps(budget, sort_keys=True), None))
+                row = self.db.execute("SELECT * FROM reservations WHERE key=?",
+                                      (key,)).fetchone()
+            else:
+                row = existing
+        return self._row(row), existing is None
+
     def checkpoint(self, key, *, elapsed_turn_seconds, execution_id):
         """Record cumulative caller-reported turn time as a monotonic max (a lower or
         replayed value never reduces persisted time) and gate against the FROZEN budget."""

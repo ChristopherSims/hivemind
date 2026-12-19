@@ -885,3 +885,30 @@ def test_budget_enforcement_mode_is_explicit():
     assert budget(enforcement="advisory").enforcement == "advisory"
     with pytest.raises(ValueError):
         budget(enforcement="best_effort")
+
+
+def test_advisory_record_persists_reported_usage_without_a_hard_hold(tmp_path):
+    ledger_instance = ledger(tmp_path)
+    try:
+        item = budget(token_budget=1000, enforcement="advisory")
+        ledger_instance.set_budget(item)
+        run_id, execution_id = uid("run"), uid("execution")
+        usage = {"source": "reported", "input_tokens": 10, "output_tokens": 5}
+        record, created = ledger_instance.advisory_record(
+            item.task_id, run_id, execution_id, "turn_1",
+            elapsed_seconds=1.5, usage=usage)
+        assert created is True
+        assert record["state"] == "settled"
+        assert record["actual"]["advisory"] is True
+        assert record["actual"]["trusted"] is False
+        status = ledger_instance.status(item.task_id)
+        assert status["spent_tokens"] == 15
+        assert status["spent_seconds"] == 1.5
+        assert status["unknown_holds"] == 0 and status["open_holds"] == 0
+        again, created_again = ledger_instance.advisory_record(
+            item.task_id, run_id, execution_id, "turn_1",
+            elapsed_seconds=1.5, usage=usage)
+        assert created_again is False and again["key"] == record["key"]
+        assert ledger_instance.status(item.task_id)["spent_tokens"] == 15
+    finally:
+        ledger_instance.close()
