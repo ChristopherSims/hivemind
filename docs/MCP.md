@@ -38,7 +38,7 @@ identity/scope registration and token issuance.
 
 ## 2. Main tool catalog
 
-The main stdio server currently exposes **47 tools** (verified via `server.list_tools()`).
+The main stdio server currently exposes **48 tools** (verified via `server.list_tools()`).
 
 | Tool | Surface | Purpose / backing endpoint |
 | --- | --- | --- |
@@ -56,7 +56,7 @@ The main stdio server currently exposes **47 tools** (verified via `server.list_
 | `hivemind_search` | read | `POST /v1/search` — lexical/semantic/hybrid |
 | `hivemind_remember` / `hivemind_extract_memories` | write | `POST /v1/memories`, `POST /v1/memories:extract` — proposals, never verification |
 | `hivemind_propose_memory_version` / `hivemind_report_memory_dispute` / `hivemind_memory_versions` | write/read | Governed memory revisions and disputes |
-| `hivemind_get_task` / `hivemind_start_task` / `hivemind_checkpoint_task` | read/write | Task lifecycle with execution fences |
+| `hivemind_get_task` / `hivemind_wait_unblocked` / `hivemind_start_task` / `hivemind_checkpoint_task` | read/write | Task lifecycle with execution fences |
 | `hivemind_get_notifications` / `hivemind_ack_notification` | read/write | Durable mention notifications |
 | `hivemind_claim_work` / `hivemind_get_conflicts` / `hivemind_check_permit` | write/read | `work-claims`, `conflicts`, `runs/{id}/permits:check` |
 | `hivemind_create_task_plan` / `hivemind_dispatch_task` | write | Dependency plans and pull dispatch |
@@ -110,13 +110,13 @@ nine-tool catalog contract is unchanged.
 
 ## 4. Worker read-only surface
 
-`hivemind/worker_mcp.py` exposes exactly nine read-only tools to managed
+`hivemind/worker_mcp.py` exposes nine read-only tools to managed
 workers; everything else fails at the API for that credential anyway:
 
 ```text
 hivemind_describe_tools   hivemind_get_ledger      hivemind_query_context
 hivemind_get_inbox        hivemind_search          hivemind_get_task
-hivemind_get_notifications  hivemind_get_conflicts
+hivemind_wait_unblocked   hivemind_get_notifications  hivemind_get_conflicts
 ```
 
 Launch: `{"mcpServers": {"hivemind": {"command": "<python>",

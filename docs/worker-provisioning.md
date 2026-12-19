@@ -323,14 +323,14 @@ settings are modified.
 - **Factory:** the SDK receives a session-local `StdioMcpServerConfig` pointing to
   `python -m hivemind.worker_mcp`. Saved-session loads receive the same descriptor.
   Before each prompt, the runtime requires the sole Hivemind server to be connected,
-  its exact nine-tool catalog to be enabled, unambiguous vendor tool IDs, and a
+  its exact pinned read-only catalog to be enabled, unambiguous vendor tool IDs, and a
   verified exact restriction to native scoped tools plus those MCP IDs. Missing or
   drifted evidence holds the turn. Repository/parent `.factory/mcp.json` launchers
   are rejected rather than merged or overwritten.
 - **OMP:** a fixed private Bun SDK host starts the session with `enableMCP: false`,
   `restrictToolNames: true`, no ambient extension discovery and cache warming
   disabled. Its separate MCP manager connects only the fixed Hivemind server.
-  The eight tools are supplied as explicitly allowed SDK custom tools, with
+  The nine tools are supplied as explicitly allowed SDK custom tools, with
   the ordinary Hivemind capture extension loaded for hooks. A private nonce-bound
   startup receipt is required before a prompt. The host disconnects its manager
   on session shutdown.
