@@ -226,11 +226,13 @@ Streamable HTTP, for clients that want a socket:
 ```bash
 docker run -d --name hivemind-mcp -p 127.0.0.1:8766:8766 \
   -e HIVEMIND_BASE_URL=http://host.docker.internal:8765 -e HIVEMIND_TOKEN=<token> \
-  -e HIVEMIND_MCP_HOST=0.0.0.0 ghcr.io/christophersims/hivemind:latest mcp-http
+  -e HIVEMIND_MCP_HOST=0.0.0.0 -e HIVEMIND_MCP_ALLOW_REMOTE=1 \
+  ghcr.io/christophersims/hivemind:latest mcp-http
 ```
 
 This transport authenticates nothing by itself: whoever reaches `/mcp` calls the API as the token
-holder. Keep it on loopback.
+holder. Keep it on loopback. Binding `0.0.0.0` inside a container requires
+`HIVEMIND_MCP_ALLOW_REMOTE=1`; without it `mcp-http` refuses the non-loopback bind.
 
 ## Compose
 
@@ -379,6 +381,7 @@ Use `--role nexus` for anything new. A plain `agent` credential attempting `nexu
 | `HIVEMIND_TOKEN` | unset | Owner token for the MCP modes; required unless `HIVEMIND_CONFIG` is set |
 | `HIVEMIND_CONFIG` | unset | Explicit MCP config file (wins over the env pair) |
 | `HIVEMIND_MCP_HOST` / `_PORT` / `_PATH` | `127.0.0.1` / `8766` / `/mcp` | `mcp-http` listener |
+| `HIVEMIND_MCP_ALLOW_REMOTE` | unset | `1` allows a non-loopback `mcp-http` bind (warns; the transport has no auth of its own) |
 | `HIVEMIND_MOBILE_BIND` | `0.0.0.0` (Compose host) | Host address Compose publishes the mobile HTTPS port on; set `127.0.0.1` for local-only access |
 | `HIVEMIND_PAIR_HOST` | unset | Optional host hint shown in **Pair phone**; Compose sets it from `HIVEMIND_LAN_IP`, `COMPUTERNAME` or `HOSTNAME` when available |
 | `HIVEMIND_PAIR_PROXY` | set to `1` by Compose | Lets pairing read the mobile proxy certificate fingerprint for QR pairing |

@@ -175,3 +175,21 @@ through direct MCP/API commands, not the observation buffer.
 - Control acknowledgements are receipts; `applied` requires observed runtime
   checkpoint evidence from a supported adapter, otherwise fail closed.
 - Expired Nexus epochs and stale digests are rejected before any effect.
+
+## 7. Streamable HTTP transport
+
+For clients that want a socket instead of a spawned stdio process, run
+`python -m hivemind.mcp_http` (`hivemind/mcp_http.py`). It exposes the same
+main tools over Streamable HTTP and reads the same `HIVEMIND_CONFIG`
+credential file; every tool call still goes through the authenticated API.
+
+- `HIVEMIND_MCP_HOST` (default `127.0.0.1`), `HIVEMIND_MCP_PORT` (default `8766`),
+  and `HIVEMIND_MCP_PATH` (default `/mcp`) configure the listener.
+- This transport authenticates nothing by itself: any client that can reach the
+  port calls the API as the credential file's token holder. The default bind is
+  loopback; a non-loopback bind is refused (exit code 2) unless the operator sets
+  `HIVEMIND_MCP_ALLOW_REMOTE=1` explicitly, in which case a warning is printed.
+- In a container, binding `0.0.0.0` inside the container requires
+  `HIVEMIND_MCP_ALLOW_REMOTE=1`; publish the port to loopback
+  (`-p 127.0.0.1:8766:8766`) and keep the transport private. See
+  [containers](containers.md).

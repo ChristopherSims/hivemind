@@ -54,3 +54,10 @@ def test_runtime_messaging_docs_read_as_current_usage():
     assert "Two small patches wire the gateway in" not in text
     assert "messaging_policy" in text and "messaging_delegate" in text
     assert "result_contract" in text
+
+
+def test_mcp_guide_documents_http_transport_guard():
+    text = doc("docs/MCP.md")
+    assert "Streamable HTTP" in text
+    assert "HIVEMIND_MCP_HOST" in text and "HIVEMIND_MCP_ALLOW_REMOTE" in text
+    assert "HIVEMIND_MCP_ALLOW_REMOTE=1" in doc("docs/containers.md")
