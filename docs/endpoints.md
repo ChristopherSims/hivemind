@@ -253,8 +253,13 @@ Protected merge requires the current fenced Nexus.
 
 Budgets/artifacts/telemetry/privacy:
 `POST /v1/artifacts`, `GET /v1/artifacts/{id}`;
-task budget reservations under `spec/schemas/task_budgets.*` (HTTP binding via
-task routes); `GET/POST /v1/projects/{id}/telemetry(:export)` (redacted OpenTelemetry);
+task budgets under `spec/schemas/task_budgets.*`: `POST /v1/projects/{id}/budgets`
+(explicit `enforcement` `hard` or `advisory`), `GET /v1/projects/{id}/budgets/{task_id}`,
+`POST /v1/projects/{id}/budgets:reserve`, `:settle`, `:checkpoint`, and
+`POST /v1/projects/{id}/budgets:advisory-settle` (records reported elapsed time and
+tokens as untrusted settled rows; bounded 0..86400 seconds; 409 `budget_not_advisory`
+for hard budgets; never a hard token or cost cap claim);
+`GET/POST /v1/projects/{id}/telemetry(:export)` (redacted OpenTelemetry);
 `/v1/projects/{id}/privacy-audit/*` and `/v1/privacy-exports/{id}/download`
 (audited, not unrestricted database download).
 
@@ -279,7 +284,7 @@ each call, including vector/graph results.
 
 1. **MCP** -- `python -m hivemind.mcp` (full tools plus `hivemind://`
    resource templates) or `python -m hivemind.worker_mcp`
-   (worker read-only nine) with `HIVEMIND_CONFIG`; see [MCP](MCP.md).
+   (worker read-only fourteen) with `HIVEMIND_CONFIG`; see [MCP](MCP.md).
 2. **HTTP SDKs** -- Python (`hivemind.sdk.Client`); the TypeScript surface is `sdk/typescript/src/index.ts` types+client; SDK emitters
    and durable spooling for capture.
 3. **Host hooks/adapters** -- Factory Droid hooks, Oh my Pi extension, and

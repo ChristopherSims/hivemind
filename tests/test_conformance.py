@@ -125,6 +125,28 @@ def test_extraction_schema_never_accepts_verified_flags_or_unbounded_sources(sch
             schema.validate(invalid)
 
 
+def test_task_budget_enforcement_and_advisory_settle_schemas(schemas):
+    budget = validator(schemas, "task_budgets.TaskBudget")
+    body = {"task_id": "task", "project_id": "project", "model_id": "model",
+            "counter": "exact", "token_budget": 1000, "seconds_budget": 60.0,
+            "cost_budget": 0.0, "currency": "USD", "output_reserve": 16}
+    budget.validate(body)
+    budget.validate({**body, "enforcement": "hard"})
+    budget.validate({**body, "enforcement": "advisory"})
+    with pytest.raises(ValidationError):
+        budget.validate({**body, "enforcement": "best_effort"})
+    settle = validator(schemas, "task_budgets.AdvisorySettle")
+    advisory = {"task_id": "task", "run_id": "run", "execution_id": "execution",
+                "turn_key": "turn-1", "elapsed_seconds": 1.5,
+                "usage": {"source": "reported", "input_tokens": 2, "output_tokens": 1}}
+    settle.validate(advisory)
+    for invalid in ({**advisory, "elapsed_seconds": -1},
+                    {**advisory, "elapsed_seconds": 86401},
+                    {**advisory, "unknown": True}):
+        with pytest.raises(ValidationError):
+            settle.validate(invalid)
+
+
 def test_sqlite_vec_transaction_rollback_and_consistent_backup(world, tmp_path):
     store = world.app.state.store
     vector = vector_blob([1.0] + [0.0] * 767)

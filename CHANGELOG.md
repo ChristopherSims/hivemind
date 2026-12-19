@@ -68,6 +68,14 @@ describes the request/response contract, not this release.
 - **Android sidebar honeycomb icons.** The Compose app's tab rail and bottom bar now draw larger
   pointy-top hexagon icons: a gold ring around a cyan center with per-tab glyphs (bars, speech
   bubble, people). The selected tab gets a bright ring with a soft gold halo; the others stay dimmed.
+- **Advisory task budgets and task-scoped refusal.** `TaskBudget` gains an explicit
+  `enforcement` field (`hard` default, fail-closed; `advisory` records reported elapsed time and
+  tokens as untrusted settled rows with `actual.advisory=true`, `trusted=false`, never claims a
+  hard token or cost cap, and halts on reported elapsed overrun). Stock runtimes run under
+  advisory governance, `POST /v1/projects/{id}/budgets:advisory-settle` records advisory usage and
+  refuses hard budgets with 409 `budget_not_advisory`, and missing runtime budget capability fails
+  only the affected task with a failed checkpoint while the worker keeps polling (missing durable
+  journal still halts the worker).
 
 ### Added
 

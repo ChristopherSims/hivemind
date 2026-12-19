@@ -74,3 +74,10 @@ def test_adapters_doc_lists_context_discarding_harnesses():
 
 def test_readme_faq_mentions_vscode_extension():
     assert "VS Code" in doc("README.md")
+
+
+def test_task_budget_docs_describe_advisory_mode():
+    text = doc("docs/task-budgets.md")
+    assert "enforcement" in text and "advisory" in text
+    assert "untrusted" in text.lower()
+    assert "advisory-settle" in doc("docs/endpoints.md")

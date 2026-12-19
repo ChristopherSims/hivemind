@@ -1,6 +1,6 @@
 {
   "additionalProperties": false,
-  "description": "A strict per-task budget. All fields explicit, non-negative, finite, and\ncoercion-free. ``output_reserve`` is the mandatory declared hard output maximum;\nzero would be an unbounded runtime claim and is rejected.",
+  "description": "A strict per-task budget. All fields explicit, non-negative, finite, and\ncoercion-free. ``output_reserve`` is the mandatory declared hard output maximum;\nzero would be an unbounded runtime claim and is rejected.\n\n``enforcement`` is explicit: ``hard`` (default) keeps the fail-closed reservation\ncontract; ``advisory`` is untrusted-reported accounting with no hard token or\ncost cap.",
   "properties": {
     "task_id": {
       "maxLength": 128,
@@ -71,6 +71,15 @@
       },
       "title": "Escalation Thresholds",
       "type": "array"
+    },
+    "enforcement": {
+      "default": "hard",
+      "enum": [
+        "hard",
+        "advisory"
+      ],
+      "title": "Enforcement",
+      "type": "string"
     }
   },
   "required": [

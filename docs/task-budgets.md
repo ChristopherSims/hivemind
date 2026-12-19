@@ -23,6 +23,8 @@ maximum; zero is an unbounded-runtime claim and rejected), and unique escalation
 thresholds. `set_budget` refuses replacement while unsettled holds exist.
 `enforce_cost=true` by default: a zero cost budget really forbids positive spending.
 Token/time-only tasks must explicitly set `enforce_cost=false`; their cost is not governed.
+`enforcement` selects `hard` (the default, fail-closed reservation contract) or
+`advisory` (explicitly labelled untrusted reported accounting; see below).
 
 ## Accounting: no silent refunds
 
@@ -76,8 +78,19 @@ SQL aggregates (`snapshot`) — no Python iteration over history, no writes on r
   the private runtime journal and an operator-trusted adapter implementing
   `prepare_budgeted_turn(task, context, output_max_tokens=...)`, returning a
   `PreparedBudgetTurn` whose callback actually enforces that output limit. Stock
-  vendor adapters do not currently implement this contract and are refused before
-  invocation. No silent ungoverned fallback occurs.
+  vendor adapters do not currently implement this contract, so hard mode refuses
+  them before invocation. No silent ungoverned fallback occurs.
+- `TaskBudget.enforcement` is `hard` (default) or `advisory`. Hard mode keeps the
+  fail-closed reservation contract above. Advisory mode needs no
+  `prepare_budgeted_turn`, records reported elapsed time and tokens through
+  `POST /v1/projects/{id}/budgets:advisory-settle` as untrusted settled rows
+  (`actual.advisory=true`, `trusted=false`), never claims a hard token or cost cap,
+  and halts on reported elapsed overrun (`time_budget_exhausted`). A budget refusal
+  with `budget_runtime_unsupported` or `budget_capability_missing` records a failed
+  checkpoint for only the affected task while the worker loop keeps running;
+  `budget_requires_durable_runtime_journal` still halts the worker because the
+  private durable journal is a missing trusted component, not a per-runtime
+  capability gap.
 - Worker maintenance and checkpoint boundaries persist elapsed time. Missing or
   untrusted usage keeps the reservation held and stops further worker dispatch.
 
@@ -110,10 +123,14 @@ exact remaining capacity; it does not become an unusable hold merely for filling
 
 Disabled policy publishes **no routes** (state is still installed for introspection).
 When enabled, canonical routes under `/v1/projects/{project_id}` with strict typed
-bodies: `POST /budgets` (admin/human; task re-authorized as visible and in-project
-inside the command receipt), `GET /budgets/{task_id}`, `POST /budgets:reserve`,
-`POST /budgets:settle` (caller represents the run's agent; operators may resolve
-exact archived executions), `POST /budgets:checkpoint`, `GET /budgets/{task_id}/escalations`. Mutations go
+bodies: `POST /budgets` (admin/human; accepts explicit `enforcement` `hard` or
+`advisory`; task re-authorized as visible and in-project inside the command receipt),
+`GET /budgets/{task_id}`, `POST /budgets:reserve`, `POST /budgets:settle` (caller
+represents the run's agent; operators may resolve exact archived executions),
+`POST /budgets:checkpoint`, `POST /budgets:advisory-settle` (current execution records
+advisory reported elapsed time and tokens, bounded to 0..86400 seconds; refuses a
+non-advisory budget with 409 `budget_not_advisory` and replies with `advisory=true`,
+`trusted=false`), `GET /budgets/{task_id}/escalations`. Mutations go
 through the shared `command`/`Service.mutate` receipts; receipt replays never re-bind
 the side ledger. Reservation replies recompute `created` per request: a receipt
 replay reports `created=false`, never renewed permission to invoke.

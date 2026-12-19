@@ -2,11 +2,13 @@
 
 **Status: deferred by the user on 2026-10-12.** Production budget adapters are not
 enabled or complete. `hivemind/vendor_budget_adapters.py` records the capability
-investigation and candidate helper seams; the stock runtimes do not delegate to them.
-The existing `WorkerBudgetGovernance` (see `docs/task-budgets.md`)
+investigation and candidate helper seams; the stock runtimes do not delegate to them and
+the helpers remain unattached. Stock runtimes use the explicitly labelled advisory budget
+mode for reported accounting; hard mode keeps requiring an attested vendor surface and
+`WorkerBudgetGovernance` (see `docs/task-budgets.md`) still
 requires a `PreparedBudgetTurn` with an exact serialized prompt, the budget's exact
 `model_id` and named local `counter`, and a turn that **genuinely enforces** the
-declared output maximum.
+declared output maximum. Advisory mode never claims that hard token or cost cap.
 
 ## Capability status: both vendors fail closed today
 
