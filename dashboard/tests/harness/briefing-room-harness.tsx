@@ -20,6 +20,10 @@ function Harness() {
       onClick={() => setRefreshVersion(v => v + 1)}>Refresh</button>
     <button type="button" data-testid="harness-switch-project"
       onClick={() => { setProject("proj-2"); setPermissionKey("perm-2"); }}>Switch project</button>
+    <button type="button" data-testid="harness-admin-role"
+      onClick={() => { setRole("admin"); setPermissionKey("perm-admin"); }}>Admin role</button>
+    <button type="button" data-testid="harness-human-role"
+      onClick={() => { setRole("human"); setPermissionKey("perm-1"); }}>Human role</button>
     <button type="button" data-testid="harness-observer-role"
       onClick={() => { setRole("observer"); setPermissionKey("perm-observer"); }}>Observer role</button>
     <BriefingRoomView project={project} role={role} refreshVersion={refreshVersion}
