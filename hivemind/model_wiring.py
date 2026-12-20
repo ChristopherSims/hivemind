@@ -151,7 +151,7 @@ def integration_options(filename):
                       "artifact_contracts", "task_budgets", "activity_stream", "memory_event_bridge",
                       "blocked_tasks", "worker_provisioning", "native_artifact_verifiers",
                       "workfloor_state", "decision_engine", "trigger_rules",
-                      "floor_supervisor", "playbooks"}:
+                      "floor_supervisor", "playbooks", "reflection"}:
         raise ValueError("Unknown integration configuration section")
     options = {}
     if "native_artifact_verifiers" in config:
@@ -274,6 +274,46 @@ def integration_options(filename):
         except (TypeError, ValueError):
             raise ValueError("Invalid playbooks configuration") from None
         options["playbooks"] = {"policy": policy}
+    if "reflection" in config:
+        # The playbook_propose hook is a Python installation option only; JSON
+        # configuration never wires callables.
+        from .reflection import ReflectionPolicy
+        item = config["reflection"]
+        if not isinstance(item, dict) or set(item) - {"policy"}:
+            raise ValueError("Invalid reflection configuration")
+        values = item.get("policy", {})
+        if not isinstance(values, dict):
+            raise ValueError("Invalid reflection configuration")
+        allowed = {"enabled", "operator_principal_id", "project_ids", "interval_seconds",
+                   "max_proposals_per_tick", "playbooks"}
+        if set(values) - allowed:
+            raise ValueError("Invalid reflection configuration")
+        for flag in ("enabled", "playbooks"):
+            if flag in values and type(values[flag]) is not bool:
+                raise ValueError("Invalid reflection configuration")
+        if "operator_principal_id" in values:
+            operator = values["operator_principal_id"]
+            if operator is not None and (not isinstance(operator, str) or not operator
+                                         or len(operator) > 128):
+                raise ValueError("Invalid reflection configuration")
+        if "project_ids" in values:
+            ids = values["project_ids"]
+            if not isinstance(ids, list) or len(ids) > 20 or \
+                    any(not isinstance(entry, str) or not entry for entry in ids):
+                raise ValueError("Invalid reflection configuration")
+            values = {**values, "project_ids": tuple(ids)}
+        if "max_proposals_per_tick" in values and \
+                type(values["max_proposals_per_tick"]) is not int:
+            raise ValueError("Invalid reflection configuration")
+        if "interval_seconds" in values and (
+                isinstance(values["interval_seconds"], bool)
+                or not isinstance(values["interval_seconds"], (int, float))):
+            raise ValueError("Invalid reflection configuration")
+        try:
+            policy = ReflectionPolicy(**values)
+        except (TypeError, ValueError):
+            raise ValueError("Invalid reflection configuration") from None
+        options["reflection"] = {"policy": policy}
     if "memory_event_bridge" in config:
         from .memory_event_bridge import BridgePolicy
         item = config["memory_event_bridge"]

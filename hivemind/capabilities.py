@@ -53,6 +53,7 @@ FEATURE_MODULES = (
     "trigger_rules",
     "floor_supervisor",
     "playbooks",
+    "reflection",
 )
 INSTALLED_FEATURE_MODULES = FEATURE_MODULES
 

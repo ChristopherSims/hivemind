@@ -162,7 +162,7 @@ def create_app(directory=".hivemind-data", encoder=None, workers=True, capabilit
             for name in ("review_automation", "nexus_git_automation", "memory_lifecycle",
                          "coordination_runner", "goal_runner", "workfloor_state",
                          "timers", "trigger_rules", "floor_supervisor",
-                         "example_workspace"):
+                         "reflection", "example_workspace"):
                 automation = getattr(app.state, name, None)
                 if automation:
                     try:
