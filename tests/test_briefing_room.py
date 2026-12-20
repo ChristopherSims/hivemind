@@ -291,3 +291,54 @@ def test_an_upload_claimed_by_a_standup_cannot_be_reused_on_a_page(world):
         "title": "Reuse", "blocks": [{"type": "image", "image_id": image["id"]}]},
         token, status=422)
     assert error["error"]["code"] == "image_unavailable"
+
+
+def test_observer_human_and_other_agent_cannot_write(world):
+    ada = world.agent("Ada")
+    ada_token = world.credential(ada)
+    bram = world.agent("Bram")
+    bram_token = world.credential(bram)
+    observer = world.credential(role="observer")
+    human = world.credential(role="human")
+    path = f"agents/{ada['id']}/briefing"
+    for token in (observer, human, bram_token):
+        error = world.call("PUT", path, _page_body(), token, status=403)
+        assert error["error"]["code"] == "forbidden"
+    # All three roles may still read the room and the (unpublished) page.
+    assert world.call("GET", f"projects/{world.project}/briefing-room", token=observer)["agents"]
+    assert world.call("GET", path, token=observer)["published"] is False
+    # The agent itself and the admin (via represent) may write.
+    world.call("PUT", path, _page_body(), ada_token)
+    updated = world.call("PUT", path, _page_body(title="Admin edit", expected_revision=1))
+    assert updated["revision"] == 2
+    assert updated["author"]["kind"] == "operator"
+
+
+def test_admin_edit_keeps_the_agents_attachments(world):
+    agent = world.agent("Ada")
+    token = world.credential(agent)
+    image = _upload_image(world, token)
+    created = world.call("PUT", f"agents/{agent['id']}/briefing", {
+        "title": "Ada page", "blocks": [{"type": "image", "image_id": image["id"]}]}, token)
+    updated = world.call("PUT", f"agents/{agent['id']}/briefing", {
+        "title": "Reviewed page", "expected_revision": created["revision"],
+        "blocks": [{"type": "image", "image_id": image["id"], "caption": "Reviewed"}]})
+    assert updated["author"]["kind"] == "operator"
+    assert set(updated["attachments"]) == {image["id"]}
+
+
+def test_put_is_idempotent_by_key_and_conflicts_on_different_payload(world):
+    agent = world.agent("Ada")
+    token = world.credential(agent)
+    path = f"agents/{agent['id']}/briefing"
+    key = uid("key")
+    first = world.call("PUT", path, _page_body(), token, key=key)
+    replay = world.call("PUT", path, _page_body(), token, key=key)
+    assert replay == first
+    error = world.call("PUT", path, _page_body(title="Different payload"), token, key=key,
+                       status=409)
+    assert error["error"]["code"] == "idempotency_conflict"
+    # A retry with the same key after the page moved on still replays the original receipt.
+    world.call("PUT", path, _page_body(title="Next", expected_revision=1), token)
+    still = world.call("PUT", path, _page_body(), token, key=key)
+    assert still == first
