@@ -1,0 +1,14 @@
+{
+  "additionalProperties": false,
+  "description": "Optional fire preconditions for a timer.",
+  "properties": {
+    "skip_if_agent_busy": {
+      "default": false,
+      "title": "Skip If Agent Busy",
+      "type": "boolean"
+    }
+  },
+  "title": "TimerConditions",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

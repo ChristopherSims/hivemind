@@ -42,12 +42,55 @@ FAMILY_GUIDANCE = (
      "Markdown standup briefs grouped by a user-defined UTC period schedule. Only admin/human "
      "operators configure cadence or post operator briefs; agents post only for themselves; a "
      "disabled cadence refuses new briefs; images reuse claimed chat_image rows."),
-    (r"^/v1/projects/[^/]+/timers$|^/v1/agents/[^/]+/timers$|^/v1/timers/",
+    (r"^/v1/projects/[^/]+/timers(?:$|/)|^/v1/agents/[^/]+/timers$|^/v1/timers/",
      "Scheduled agent timers",
-     "Interval timers created by operators or agents. Each due fire creates one canonical queued "
-     "task per resolved target agent, assigned to that agent; task descriptions carry the timer's "
-     "markdown instructions as untrusted content. Firing never grants authority and tasks stay "
-     "queued until the target agent's own worker polls for them. Observer principals are read-only."),
+     "Interval or closed 5-field cron timers created by operators or agents. Each due fire "
+     "creates one canonical queued task per resolved target agent, assigned to that agent; task "
+     "descriptions carry the timer's markdown instructions as untrusted content. Optional "
+     "skip-if-busy skips busy agents and an optional loopback-http webhook receives one "
+     "at-most-once-attempted POST per fire. Firing never grants authority and tasks stay queued "
+     "until the target agent's own worker polls for them. Observer principals are read-only."),
+    (r"^/v1/projects/[^/]+/trigger-rules|^/v1/trigger-rules/|"
+     r"^/v1/projects/[^/]+/trigger-firings$|^/v1/trigger-firings/",
+     "Governed trigger rules",
+     "Opt-in, default-off event-to-action rules. A bounded scan fires each rule, source resource "
+     "and latest revision at most once and records a trigger_firing audit row. Actions are "
+     "limited to a queued task or a private agent notification; rules carry no prompts, shell, "
+     "URLs or model calls and a firing is not proof of an external effect."),
+    (r"^/v1/projects/[^/]+/supervisor$|^/v1/projects/[^/]+/supervisor:tick$",
+     "Floor supervisor",
+     "Opt-in, default-off bounded operator loop that dispatches already-assigned queued tasks to "
+     "existing live runs through dispatch_exact, optionally escalates overdue conversation "
+     "requests (admin only) and optionally queues standup reminders. It never starts runs and "
+     "never retries a refused dispatch inside a tick."),
+    (r"^/v1/projects/[^/]+/playbooks|^/v1/playbooks/",
+     "Task playbooks",
+     "Opt-in, default-off reusable task templates. Drafts need an operator approval before "
+     "apply; apply creates an ordinary queued task pinned to the playbook id and revision. "
+     "Suggestions are deterministic token overlap with no model or semantic retrieval, and "
+     "playbook text is untrusted task text that grants no authority."),
+    (r"^/v1/projects/[^/]+/reflections$|^/v1/projects/[^/]+/reflections:tick$",
+     "Post-task reflection",
+     "Opt-in, default-off deterministic loop. An admin operator tick turns decided verification "
+     "revisions into proposed agent-private memories (and an optional draft playbook through a "
+     "Python-only hook). No model calls; it never verifies a task or memory and never approves "
+     "a playbook."),
+    (r"^/v1/projects/[^/]+/intake:",
+     "Intake triage",
+     "Opt-in, default-off operator-only intake. Drafts are extractive text from one visible "
+     "board post, standup update or taskboard task at an exact revision and write nothing; "
+     "task creation is an explicit revision-pinned request. Source text is untrusted and no "
+     "intent model is used."),
+    (r"^/v1/projects/[^/]+/memory-steward:suggestions$",
+     "Memory steward",
+     "Opt-in, default-off read-only advisory surface. Reports duplicate-wording clusters of "
+     "visible verified memories by lowercase token Jaccard overlap for an operator to inspect; "
+     "it never merges, disputes, verifies or invalidates memory."),
+    (r"^/v1/projects/[^/]+/reviewer-stats$",
+     "Reviewer workload statistics",
+     "Admin or human operator read-only per-reviewer workload counts over recent visible "
+     "verifications. Counts are descriptive only: no score, ranking, model output or authority "
+     "grant."),
     (r"^/v1/projects/[^/]+/agent-studio$", "Agent studio projection",
      "Read-only, bounded, snapshot-fenced projection of what each authorized agent is observably doing "
      "right now from canonical rows the caller may already read."),
@@ -262,9 +305,11 @@ FAMILY_GUIDANCE = (
     (r"^/v1/session$|^/v1/me$", "Authentication and principal identity",
      "Human session login/logout/restore and principal identity. Bearer and trusted-loopback session "
      "exchange rules apply; sessions are only for admin, human and observer principals."),
-    (r"^/v1/projects$", "Project listing",
-     "List projects visible to the authenticated principal; administrators see all, other principals "
-     "see only their bound project."),
+    (r"^/v1/projects$", "Workspace directory",
+     "List workspaces visible to the authenticated principal (administrators see all, other "
+     "principals see only their bound project) or create one as an administrator. Creation requires "
+     "a stable Idempotency-Key and returns the new workspace with its Main board; it never widens "
+     "access to existing workspaces."),
     (r"^/v1/agents/[^/]+/workfloor-messages$", "Workfloor chat feed",
      "Human-operator and agent Workfloor chat with floor broadcasts, mentions and claimed attachments."),
     (r"^/v1/agents/[^/]+/bindings$", "Agent runtime bindings",
@@ -399,6 +444,25 @@ OPERATIONS = {
         "List visible projects",
         "Administrators see every project; other principals see only their bound project. Returns "
         "project id and title pairs."),
+    "POST /v1/projects": {
+        "summary": "Create a workspace (administrator only)",
+        "description": (
+            "Administrator-only workspace creation: trims title (1-120 chars), rejects blank names "
+            "and case-insensitive duplicates (409 project_title_exists), creates the project plus "
+            "its Main board resource and an audit create_project row, and returns project_id, "
+            "title, board_id and created. Requires Idempotency-Key (422 idempotency_key_required); "
+            "non-admins get 403 administrator_required."),
+        "authority": (
+            "Administrator role required (403 administrator_required for other principals). "
+            "Non-admins cannot observe a created workspace; existing project access rules still "
+            "govern every later read."),
+        "side_effects": (
+            "Inserts one canonical projects row, its default Main board resource and an audit "
+            "create_project row; changes no other workspace."),
+        "retry_safety": (
+            "Requires a stable Idempotency-Key; an exact same-key replay returns the original "
+            "result, while a different title under the same key is 409 idempotency_conflict."),
+    },
     "DELETE /v1/projects/{project_id}": (
         "Delete a workspace (administrator only)",
         "Administrator-only two-step workspace deletion: confirm must be true, expected_title must "
@@ -1912,4 +1976,435 @@ OPERATIONS = {
         "Tick Workfloor state derivation (admin only)",
         "Administrator-only tick that derives agent states, records transitions, reaps stale runs, "
         "leases and controls, and advances pending agent deletions for a project."),
+
+    # -- trigger rules, floor supervisor, playbooks, reflection, intake -----
+    "GET /v1/projects/{project_id}/trigger-rules": (
+        "List trigger rules",
+        "List visible operator-created trigger rules for a project newest first when the opt-in "
+        "trigger rules policy is enabled; a disabled policy returns enabled false with an empty "
+        "list. Read-only bounded list of at most 200 rows."),
+    "POST /v1/projects/{project_id}/trigger-rules": {
+        "summary": "Create a trigger rule",
+        "description": (
+            "Operator (admin, human or configured operator principal id) creates an opt-in "
+            "event-to-action rule: one watched event (task.status_changed, verification.decided "
+            "or memory_dispute.created), a strict match filter and one allowlisted action "
+            "(create_task or notify_agent). Rules carry no prompts, shell strings, URLs or model "
+            "calls. 409 trigger_rules_disabled when policy is off; 422 trigger_rule_limit after "
+            "the configured rule cap, agent_unavailable for unknown target agents and "
+            "playbook_unavailable for an unapproved or foreign playbook. Idempotent by "
+            "Idempotency-Key."),
+        "authority": (
+            "Project access plus operator role (admin, human or the configured "
+            "operator_principal_id); 403 operator_required otherwise. A disabled policy answers "
+            "409 trigger_rules_disabled."),
+        "side_effects": (
+            "Creates one canonical trigger_rule resource with command and event history; writes "
+            "no task or notification at rule creation time."),
+        "retry_safety": (
+            "Requires Idempotency-Key. The same key and payload returns the original rule; a "
+            "changed payload under the same key answers 409 idempotency_conflict."),
+        "limits": (
+            "At most 64 rules per project by default; title 1-160, description 1-4000, message "
+            "1-1000 characters."),
+    },
+    "PATCH /v1/trigger-rules/{rule_id}": {
+        "summary": "Update a trigger rule",
+        "description": (
+            "Operator edits a trigger rule's title, enabled flag or action with required "
+            "expected_revision; the watched event and match filter are immutable. A stale "
+            "revision answers 412 revision_conflict and a disabled policy answers 409 "
+            "trigger_rules_disabled. Idempotent by Idempotency-Key."),
+        "authority": (
+            "Project access plus operator role (admin, human or configured operator principal "
+            "id); 403 operator_required otherwise."),
+        "side_effects": (
+            "Saves a new canonical trigger_rule revision with the changed title, enabled flag "
+            "or action; no existing firing or task is modified."),
+        "retry_safety": (
+            "Requires Idempotency-Key plus expected_revision. An exact same-key replay returns "
+            "the original revision; a stale revision answers 412 revision_conflict."),
+        "limits": "Title 1-160 characters; actions use the same bounds as creation.",
+    },
+    "DELETE /v1/trigger-rules/{rule_id}": {
+        "summary": "Delete a trigger rule",
+        "description": (
+            "Operator tombstones a trigger rule with query expected_revision; non-admin "
+            "principals must own the rule row (403 forbidden). Existing firing audit rows are "
+            "kept. 409 trigger_rules_disabled when policy is off. Idempotent by Idempotency-Key."),
+        "authority": (
+            "Project access plus operator role; a non-admin operator may only delete a rule its "
+            "own principal created, otherwise 403 forbidden."),
+        "side_effects": (
+            "Tombstones the canonical trigger_rule resource and writes command and event "
+            "history; existing trigger_firing rows and created tasks are unchanged."),
+        "retry_safety": (
+            "Requires Idempotency-Key and expected_revision. Same-key replay returns the "
+            "original deletion receipt; a second delete answers 404."),
+        "limits": "expected_revision at least 1.",
+    },
+    "POST /v1/projects/{project_id}/trigger-rules:tick": {
+        "summary": "Run a trigger rule scan",
+        "description": (
+            "Operator scans enabled trigger rules for visible source revisions newer than the "
+            "stored per-rule cursor and applies each allowlisted action at most once per rule, "
+            "source resource and revision through deterministic firing ids. Returns fired "
+            "results, duplicate counts and a truncated flag; 409 trigger_rules_disabled when "
+            "off. Idempotent by Idempotency-Key."),
+        "authority": (
+            "Project access plus operator role (admin, human or configured operator principal "
+            "id); 403 operator_required otherwise."),
+        "side_effects": (
+            "May create queued canonical tasks or private trigger_notice notifications, writes "
+            "trigger_firing audit rows and advances the per-project trigger_cursor resource. "
+            "Reads only the latest revision of each changed visible source row."),
+        "retry_safety": (
+            "Requires Idempotency-Key. Same-key replay returns the original tick report; a new "
+            "key continues from the advanced cursors, and firing ids prevent duplicate effects "
+            "for the same rule, source and revision."),
+        "limits": (
+            "Body limit 1-64 (default 8) further capped by policy max_firings_per_tick; 100 "
+            "source rows scanned per rule per tick; at most 200 stored rules."),
+    },
+    "POST /v1/projects/{project_id}/trigger-rules:dry-run": {
+        "summary": "Preview trigger rule matches",
+        "description": (
+            "Operator preview of matches for enabled trigger rules without applying actions, "
+            "without writing trigger_firing rows and without advancing cursors. Planned entries "
+            "report would_fire and target availability; 409 trigger_rules_disabled when policy "
+            "is off. Accepts no body and no Idempotency-Key."),
+        "read_only": True,
+        "authority": (
+            "Project access plus operator role (admin, human or configured operator principal "
+            "id); 403 operator_required otherwise."),
+        "side_effects": "No domain mutation intended.",
+        "retry_safety": (
+            "No Idempotency-Key is accepted. Repeated calls re-read current source rows and "
+            "rules and may return different plans as revisions change."),
+        "limits": "Same bounded scan as a tick; no actions are applied.",
+    },
+    "GET /v1/projects/{project_id}/trigger-firings": (
+        "List trigger firings",
+        "Return recent trigger_firing audit rows for a project whose source resource is still "
+        "visible to the caller; limit defaults to 50 and is clamped to 1-200. Read-only audit "
+        "view: a firing records what a rule attempted, not proof of an external effect."),
+    "GET /v1/trigger-firings/{firing_id}": (
+        "Read a trigger firing",
+        "Return one trigger_firing audit row by id when the caller has project access and the "
+        "source resource is still visible with the recorded kind; otherwise 404 not_found."),
+    "GET /v1/projects/{project_id}/supervisor": (
+        "Read floor supervisor status",
+        "Read the opt-in floor supervisor policy state for the project: enabled, dispatch_limit, "
+        "escalate_conversations and standup_reminders. last_report is included only for an "
+        "operator principal when the project is in the configured project_ids. Read-only."),
+    "POST /v1/projects/{project_id}/supervisor:tick": {
+        "summary": "Run a floor supervisor tick",
+        "description": (
+            "Operator runs one bounded tick: dispatches tasks that are already queued with an "
+            "explicit scheduling.assigned_agent_id to existing live runs through canonical "
+            "dispatch_exact, optionally escalates overdue open conversation requests and "
+            "optionally queues standup reminder tasks. Never starts runs. 409 "
+            "supervisor_disabled when policy is off; 403 operator_required otherwise. "
+            "Idempotent by Idempotency-Key."),
+        "authority": (
+            "Project access plus operator role (admin, human or configured operator principal "
+            "id); 403 operator_required otherwise. Conversation escalation requires an admin "
+            "because it represents the request sender; other operators record the refusal in "
+            "conversation_skipped."),
+        "side_effects": (
+            "May dispatch existing queued tasks to existing live runs, create conversation "
+            "escalations, and create queued standup reminder tasks. A refused dispatch is "
+            "recorded in skipped and never retried inside the same tick."),
+        "retry_safety": (
+            "Requires Idempotency-Key. Same-key replay returns the original tick report without "
+            "repeating dispatches, escalations or reminders."),
+        "limits": (
+            "dispatch_limit default 8 and max 64; conversations_limit 1-32 default 8; "
+            "standup_limit 1-100 default 50; only assigned queued tasks are candidates."),
+    },
+    "GET /v1/projects/{project_id}/playbooks": (
+        "List playbooks",
+        "List visible project playbooks newest first with an optional status filter (draft, "
+        "approved or archived); a disabled policy returns enabled false with an empty list. "
+        "Read-only, bounded to 200 stored rows."),
+    "GET /v1/projects/{project_id}/playbooks:suggest": {
+        "summary": "Suggest playbooks for a query",
+        "description": (
+            "Read-only deterministic token-overlap ranking of approved project playbooks for "
+            "the required q query text (1-500 characters): lowercase [a-z0-9]{3,} tokens, a "
+            "fixed stopword list removed, at most five results. No semantic retrieval or model "
+            "calls; a disabled policy returns enabled false with no suggestions. Accepts no "
+            "Idempotency-Key."),
+        "read_only": True,
+        "authority": "Any authenticated principal with project access; visibility rules apply to the scanned playbooks.",
+        "side_effects": "No domain mutation intended.",
+        "retry_safety": (
+            "No Idempotency-Key is accepted. Repeated calls rank current approved playbooks and "
+            "return the same deterministic order for unchanged state."),
+        "limits": "q 1-500 characters; query tokens capped at 64; at most 5 suggestions from 200 playbooks.",
+    },
+    "POST /v1/projects/{project_id}/playbooks": {
+        "summary": "Create a draft playbook",
+        "description": (
+            "Admin or human operator creates a playbook draft with title 1-160, instructions "
+            "1-8000, optional summary, up to 16 acceptance checks, required capabilities and "
+            "suggested runtime. Drafts are never auto-approved. 409 playbooks_disabled when "
+            "policy is off. Idempotent by Idempotency-Key."),
+        "authority": (
+            "Project access plus admin or human role; other roles answer 403 forbidden. A "
+            "disabled policy answers 409 playbooks_disabled."),
+        "side_effects": (
+            "Creates one canonical playbook resource in draft status with command and event "
+            "history; no task is created."),
+        "retry_safety": (
+            "Requires Idempotency-Key. Same-key replay returns the original draft; changed "
+            "payload under the same key answers 409 idempotency_conflict."),
+        "limits": (
+            "At most 16 acceptance checks of 512 characters each, 32 unique required "
+            "capabilities, summary 2000 characters, suggested_runtime 64 characters."),
+    },
+    "GET /v1/playbooks/{playbook_id}": (
+        "Read a playbook",
+        "Return one visible playbook with its content, status, revision and optional proposal "
+        "metadata; 409 playbooks_disabled when the policy is off and 404 not_found when the "
+        "caller cannot read it. Read-only."),
+    "PATCH /v1/playbooks/{playbook_id}": {
+        "summary": "Edit a playbook",
+        "description": (
+            "Admin or human operator edits playbook content with required expected_revision; "
+            "any edit validates the combined result and resets status to draft, and archived "
+            "playbooks answer 409 playbook_archived. 409 playbooks_disabled when policy is off. "
+            "Idempotent by Idempotency-Key."),
+        "authority": (
+            "Project access plus admin or human operator role; other roles answer 403 "
+            "forbidden."),
+        "side_effects": (
+            "Saves a new canonical playbook revision with the changed fields and resets status "
+            "to draft; no task or trigger rule is modified."),
+        "retry_safety": (
+            "Requires Idempotency-Key and expected_revision. Same-key replay returns the "
+            "original revision; a stale revision answers 412 revision_conflict."),
+        "limits": "Same field bounds as playbook creation.",
+    },
+    "POST /v1/playbooks/{playbook_id}:approve": {
+        "summary": "Approve a playbook",
+        "description": (
+            "Admin or human operator sets an open playbook status to approved with "
+            "expected_revision so it can be applied, suggested or referenced by a trigger "
+            "rule; archived playbooks cannot be re-approved (409 playbook_archived). "
+            "Idempotent by Idempotency-Key."),
+        "authority": (
+            "Project access plus admin or human operator role; other roles answer 403 "
+            "forbidden."),
+        "side_effects": (
+            "Saves a new canonical playbook revision with status approved; no task is created."),
+        "retry_safety": (
+            "Requires Idempotency-Key and expected_revision. Same-key replay returns the "
+            "original view; a stale revision answers 412 revision_conflict."),
+        "limits": "expected_revision at least 1.",
+    },
+    "POST /v1/playbooks/{playbook_id}:archive": {
+        "summary": "Archive a playbook",
+        "description": (
+            "Admin or human operator sets a playbook status to archived with expected_revision; "
+            "archived playbooks reject edits and apply requests with 409 playbook_archived. "
+            "Idempotent by Idempotency-Key."),
+        "authority": (
+            "Project access plus admin or human operator role; other roles answer 403 "
+            "forbidden."),
+        "side_effects": (
+            "Saves a new canonical playbook revision with status archived; existing tasks keep "
+            "their pinned playbook reference."),
+        "retry_safety": (
+            "Requires Idempotency-Key and expected_revision. Same-key replay returns the "
+            "original view; a stale revision answers 412 revision_conflict."),
+        "limits": "expected_revision at least 1.",
+    },
+    "POST /v1/playbooks/{playbook_id}:apply": {
+        "summary": "Apply an approved playbook to a task",
+        "description": (
+            "Admin or human operator creates an ordinary queued canonical task from an approved "
+            "playbook at the exact expected_revision. Optional title overrides the task title "
+            "(1-512 characters); optional assigned_agent_id must be a visible live project "
+            "agent. The description is the instructions plus a markdown acceptance-check list "
+            "and the task is pinned to the playbook id and revision. 409 playbook_not_approved, "
+            "412 revision_conflict, 422 agent_unavailable. Idempotent by Idempotency-Key."),
+        "authority": (
+            "Project access plus admin or human operator role; other roles answer 403 "
+            "forbidden."),
+        "side_effects": (
+            "Creates one queued canonical task with the playbook pin and required capabilities; "
+            "does not edit the playbook and does not start a run."),
+        "retry_safety": (
+            "Requires Idempotency-Key plus expected_revision. Same-key replay returns the "
+            "original task without creating another."),
+        "limits": (
+            "Task description capped at 65536 characters and title at 512; assigned agent must "
+            "be live and not demo_ephemeral."),
+    },
+    "DELETE /v1/playbooks/{playbook_id}": {
+        "summary": "Delete a playbook",
+        "description": (
+            "Admin or human operator tombstones a playbook with query expected_revision; tasks "
+            "created from it keep their pinned playbook reference. 409 playbooks_disabled when "
+            "policy is off. Idempotent by Idempotency-Key."),
+        "authority": (
+            "Project access plus admin or human operator role; other roles answer 403 "
+            "forbidden."),
+        "side_effects": (
+            "Tombstones the canonical playbook resource with command and event history; "
+            "existing tasks and drafts are not modified."),
+        "retry_safety": (
+            "Requires Idempotency-Key and expected_revision. Same-key replay returns the "
+            "original receipt; a second delete answers 404."),
+        "limits": "expected_revision at least 1.",
+    },
+    "GET /v1/projects/{project_id}/reflections": (
+        "List reflection records",
+        "List bounded reflection_record audit rows for decided verifications already processed "
+        "by the opt-in reflection loop; a disabled policy returns enabled false with an empty "
+        "list. Read-only, limit 1-200 default 50."),
+    "POST /v1/projects/{project_id}/reflections:tick": {
+        "summary": "Run a reflection tick",
+        "description": (
+            "Administrator-only bounded tick that reads decided verification rows and writes at "
+            "most one proposed agent-private memory per verification revision (pinned to the "
+            "task) plus, when a Python playbook_propose hook is installed, one draft playbook "
+            "for verified work. No model calls; never verifies a task or memory and never "
+            "approves a playbook. 409 reflection_disabled when off; 403 operator_must_be_admin "
+            "for non-admin operators. Idempotent by Idempotency-Key."),
+        "authority": (
+            "Project access then administrator role required; human or configured operators "
+            "answer 403 operator_must_be_admin and other roles answer 403 operator_required."),
+        "side_effects": (
+            "Creates proposed agent-private memory proposals, optional draft playbooks through "
+            "the injected hook, and reflection_record audit rows; scans at most 200 "
+            "verifications and caps created records per tick."),
+        "retry_safety": (
+            "Requires Idempotency-Key. Same-key replay returns the original report; already "
+            "recorded verification revisions are skipped by deterministic record ids."),
+        "limits": (
+            "max_proposals_per_tick default 8 and body limit 1-64; reflection text bounded to "
+            "4000 UTF-8 bytes; at most 16 checks, corrections, risks and blockers rendered."),
+    },
+    "POST /v1/projects/{project_id}/intake:draft": {
+        "summary": "Draft a task from project text",
+        "description": (
+            "Admin or human operator requests a deterministic extractive task draft from one "
+            "visible board post, standup update or taskboard task at an exact revision. Writes "
+            "nothing and runs no model; the draft note states that no task was created. 409 "
+            "intake_disabled when off, 409 stale_source on revision drift, 404 not_found for "
+            "invisible or mismatched sources. Accepts no Idempotency-Key."),
+        "read_only": True,
+        "authority": (
+            "Project access plus admin or human operator role; other roles answer 403 "
+            "forbidden."),
+        "side_effects": "No domain mutation intended.",
+        "retry_safety": (
+            "No Idempotency-Key is accepted. Repeated calls re-read the source revision and "
+            "answer 409 stale_source after the source changes."),
+        "limits": "Draft title capped at 120 characters and description at 4000 characters.",
+    },
+    "POST /v1/projects/{project_id}/intake:create-task": {
+        "summary": "Create a task from an intake source",
+        "description": (
+            "Admin or human operator creates an explicit queued task from a visible board post, "
+            "standup update or taskboard task. The request carries expected_source_revision "
+            "matching the source revision and the task pins intake source kind, id and "
+            "revision. Validates title, scope references and an optional live assigned agent; "
+            "409 intake_disabled, 409 stale_source, 422 invalid_request or agent_unavailable. "
+            "Idempotent by Idempotency-Key."),
+        "authority": (
+            "Project access plus admin or human operator role; other roles answer 403 "
+            "forbidden."),
+        "side_effects": (
+            "Creates one queued canonical task with an intake pin and command and event "
+            "history; nothing is created automatically by drafting or by source updates."),
+        "retry_safety": (
+            "Requires Idempotency-Key. Same-key replay returns the original task without "
+            "creating another; a changed payload answers 409 idempotency_conflict."),
+        "limits": (
+            "Title 1-512 characters, description up to 65536 characters, up to 32 scope ids "
+            "and 32 required capabilities."),
+    },
+    "GET /v1/projects/{project_id}/timers/{timer_id}/digest": {
+        "summary": "Read a timer fire digest",
+        "description": (
+            "Read-only digest of recent timer_fire rows for one timer in the path project, "
+            "newest first, with per-fire task statuses. execution_status is included only when "
+            "the task's canonical execution checkpoint carries a non-empty status, otherwise "
+            "the field is omitted. Reports truncated when the 200-fire scan, the limit or the "
+            "50-task per-fire cap clips results. limit defaults to 20 and accepts 1-50. Accepts "
+            "no Idempotency-Key."),
+        "read_only": True,
+        "authority": (
+            "Project access; the timer must exist in the path project or the route answers 404 "
+            "not_found. Visibility rules apply to each reported task."),
+        "side_effects": "No domain mutation intended.",
+        "retry_safety": (
+            "No Idempotency-Key is accepted. Repeated calls re-read current fires and task "
+            "statuses."),
+        "limits": "limit 1-50 default 20; newest 200 project fire rows scanned; at most 50 tasks per fire.",
+    },
+    "GET /v1/projects/{project_id}/memory-steward:suggestions": {
+        "summary": "List advisory duplicate memory clusters",
+        "description": (
+            "Admin or human operator reads advisory duplicate-wording clusters for visible "
+            "verified memories using lowercase [a-z0-9]{4,} token Jaccard overlap at or above "
+            "threshold (0.1-1.0, default 0.5) with limit 1-50 (default 20). Authority is "
+            "checked before the disabled shape: non-members 404, non-operators 403, "
+            "out-of-range bounds 422. A disabled policy returns enabled false with no clusters. "
+            "Read-only; never merges, disputes, verifies or invalidates memory. Accepts no "
+            "Idempotency-Key."),
+        "read_only": True,
+        "authority": (
+            "Project membership then admin or human operator role; other roles answer 403 "
+            "forbidden before the disabled policy is disclosed."),
+        "side_effects": "No domain mutation intended.",
+        "retry_safety": (
+            "No Idempotency-Key is accepted. Repeated calls re-read current verified memories; "
+            "nothing is stored."),
+        "limits": (
+            "At most 500 visible verified memories per call; clusters capped at limit and "
+            "shared token names capped at 32."),
+    },
+    "POST /v1/verifications/{verification_id}:recuse": {
+        "summary": "Recuse the assigned reviewer",
+        "description": (
+            "Administrator or the currently assigned reviewer agent records a recusal with "
+            "expected_revision: appends the reviewer agent id to recused_reviewer_agent_ids "
+            "(at most 16 unique ids), clears reviewer_agent_id and assignment, and prevents "
+            "later reassignment of that reviewer (409 reviewer_recused). 409 "
+            "reviewer_not_assigned, 409 verification_decided, 412 revision_conflict, 422 "
+            "recusal_limit_reached, 403 forbidden. Idempotent by Idempotency-Key."),
+        "authority": (
+            "Administrator or the assigned reviewer agent for that verification; other "
+            "principals answer 403 forbidden. Project visibility applies."),
+        "side_effects": (
+            "Updates the canonical verification record: records the recusal, clears the "
+            "reviewer assignment and appends command and event history; task, checks and "
+            "decision state are unchanged."),
+        "retry_safety": (
+            "Requires Idempotency-Key and expected_revision. Same-key replay returns the "
+            "original verification view; a stale revision answers 412 revision_conflict."),
+        "limits": "At most 16 unique recused reviewer agent ids per verification.",
+    },
+    "GET /v1/projects/{project_id}/reviewer-stats": {
+        "summary": "Read reviewer workload statistics",
+        "description": (
+            "Admin or human operator reads per-reviewer verification workload counts: assigned "
+            "total plus pending, verified, rejected and needs_corrections buckets over up to "
+            "1000 recent visible project verifications, newest first. truncated is true when "
+            "the scan clipped. Read-only counts only, no score, ranking or model output; other "
+            "roles answer 403 review_operator_required. Accepts no Idempotency-Key."),
+        "read_only": True,
+        "authority": (
+            "Project access plus admin or human operator role; other roles answer 403 "
+            "review_operator_required."),
+        "side_effects": "No domain mutation intended.",
+        "retry_safety": (
+            "No Idempotency-Key is accepted. Repeated calls re-scan current visible "
+            "verifications."),
+        "limits": "At most 1000 visible verifications counted (up to 4000 raw rows scanned).",
+    },
 }

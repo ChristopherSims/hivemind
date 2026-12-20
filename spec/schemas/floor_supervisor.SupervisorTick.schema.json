@@ -1,0 +1,36 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "dispatch_limit": {
+      "anyOf": [
+        {
+          "maximum": 64,
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Dispatch Limit"
+    },
+    "conversations_limit": {
+      "default": 8,
+      "maximum": 32,
+      "minimum": 1,
+      "title": "Conversations Limit",
+      "type": "integer"
+    },
+    "standup_limit": {
+      "default": 50,
+      "maximum": 100,
+      "minimum": 1,
+      "title": "Standup Limit",
+      "type": "integer"
+    }
+  },
+  "title": "SupervisorTick",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

@@ -1,4 +1,19 @@
 {
+  "$defs": {
+    "TimerConditions": {
+      "additionalProperties": false,
+      "description": "Optional fire preconditions for a timer.",
+      "properties": {
+        "skip_if_agent_busy": {
+          "default": false,
+          "title": "Skip If Agent Busy",
+          "type": "boolean"
+        }
+      },
+      "title": "TimerConditions",
+      "type": "object"
+    }
+  },
   "additionalProperties": false,
   "description": "Timer creation body; explicit agent_ids are required only for target_mode agents.",
   "properties": {
@@ -58,6 +73,56 @@
       "default": true,
       "title": "Enabled",
       "type": "boolean"
+    },
+    "cron": {
+      "anyOf": [
+        {
+          "maxLength": 128,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Cron"
+    },
+    "timezone": {
+      "anyOf": [
+        {
+          "maxLength": 64,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Timezone"
+    },
+    "conditions": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TimerConditions"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "webhook_url": {
+      "anyOf": [
+        {
+          "maxLength": 2048,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Webhook Url"
     }
   },
   "required": [

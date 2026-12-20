@@ -2098,6 +2098,70 @@
         }
       }
     },
+    "/v1/verifications/{verification_id}:recuse": {
+      "post": {
+        "summary": "Recuse the assigned reviewer",
+        "description": "Administrator or the currently assigned reviewer agent records a recusal with expected_revision: appends the reviewer agent id to recused_reviewer_agent_ids (at most 16 unique ids), clears reviewer_agent_id and assignment, and prevents later reassignment of that reviewer (409 reviewer_recused). 409 reviewer_not_assigned, 409 verification_decided, 412 revision_conflict, 422 recusal_limit_reached, 403 forbidden. Idempotent by Idempotency-Key.\n\nSeparate producer self-report from trusted checks and independent reviewer decisions. Self-reported evidence can obstruct but never satisfy verified.\n\nAuthority: Administrator or the assigned reviewer agent for that verification; other principals answer 403 forbidden. Project visibility applies.\n\nSide effects: Updates the canonical verification record: records the recusal, clears the reviewer assignment and appends command and event history; task, checks and decision state are unchanged.\n\nRetry safety: Requires Idempotency-Key and expected_revision. Same-key replay returns the original verification view; a stale revision answers 412 revision_conflict.\n\nLimits: At most 16 unique recused reviewer agent ids per verification.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "operationId": "verification_recuse_v1_verifications__verification_id__recuse_post",
+        "parameters": [
+          {
+            "name": "verification_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Verification Id"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecuseRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/verifications/{verification_id}:check": {
       "post": {
         "summary": "Record a trusted check",
@@ -3067,6 +3131,44 @@
           },
           "required": true
         },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/projects/{project_id}/reviewer-stats": {
+      "get": {
+        "summary": "Read reviewer workload statistics",
+        "description": "Admin or human operator reads per-reviewer verification workload counts: assigned total plus pending, verified, rejected and needs_corrections buckets over up to 1000 recent visible project verifications, newest first. truncated is true when the scan clipped. Read-only counts only, no score, ranking or model output; other roles answer 403 review_operator_required. Accepts no Idempotency-Key.\n\nAdmin or human operator read-only per-reviewer workload counts over recent visible verifications. Counts are descriptive only: no score, ranking, model output or authority grant.\n\nAuthority: Project access plus admin or human operator role; other roles answer 403 review_operator_required.\n\nSide effects: No domain mutation intended.\n\nRetry safety: No Idempotency-Key is accepted. Repeated calls re-scan current visible verifications.\n\nLimits: At most 1000 visible verifications counted (up to 4000 raw rows scanned).\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "operationId": "reviewer_stats_v1_projects__project_id__reviewer_stats_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -10458,7 +10560,7 @@
     "/v1/projects/{project_id}/timers": {
       "get": {
         "summary": "Read timers, fires and presets",
-        "description": "Return project timers newest first (bounded limit default 50, max 200), recent timer_fire rows newest first by fired_at (bounded fire_limit default 20, max 100), live project agents, server presets and limits, plus optional snapshot_cursor. Read-only; readable by any principal with project access including observers and agents; timer instructions are untrusted content.\n\nInterval timers created by operators or agents. Each due fire creates one canonical queued task per resolved target agent, assigned to that agent; task descriptions carry the timer's markdown instructions as untrusted content. Firing never grants authority and tasks stay queued until the target agent's own worker polls for them. Observer principals are read-only.\n\nAuthority: Authenticated principal; current project, private-resource, source, role and execution checks remain enforced by the server. Operator-only actions require their existing grants.\n\nSide effects: No canonical state change; reads visible timer, timer_fire and agent rows.\n\nRetry safety: Safe to poll or refresh; no Idempotency-Key is accepted.\n\nLimits: At most 200 timers and 100 fires per response over bounded 1000-row scans; truncation is reported in truncated and fires_truncated.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "description": "Return project timers newest first (bounded limit default 50, max 200), recent timer_fire rows newest first by fired_at (bounded fire_limit default 20, max 100), live project agents, server presets and limits, plus optional snapshot_cursor. Read-only; readable by any principal with project access including observers and agents; timer instructions are untrusted content.\n\nInterval or closed 5-field cron timers created by operators or agents. Each due fire creates one canonical queued task per resolved target agent, assigned to that agent; task descriptions carry the timer's markdown instructions as untrusted content. Optional skip-if-busy skips busy agents and an optional loopback-http webhook receives one at-most-once-attempted POST per fire. Firing never grants authority and tasks stay queued until the target agent's own worker polls for them. Observer principals are read-only.\n\nAuthority: Authenticated principal; current project, private-resource, source, role and execution checks remain enforced by the server. Operator-only actions require their existing grants.\n\nSide effects: No canonical state change; reads visible timer, timer_fire and agent rows.\n\nRetry safety: Safe to poll or refresh; no Idempotency-Key is accepted.\n\nLimits: At most 200 timers and 100 fires per response over bounded 1000-row scans; truncation is reported in truncated and fires_truncated.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
         "operationId": "timers_list_v1_projects__project_id__timers_get",
         "parameters": [
           {
@@ -10535,7 +10637,7 @@
       },
       "post": {
         "summary": "Create an operator timer",
-        "description": "Admin or human operator creates an interval timer (1..43200 minutes) targeting all project agents or an explicit list of live agents, with 1..8000 characters of markdown instructions for a title of 1..200 characters. Observer and agent principals are refused 403; agents create timers through the agent route. Idempotent by Idempotency-Key.\n\nInterval timers created by operators or agents. Each due fire creates one canonical queued task per resolved target agent, assigned to that agent; task descriptions carry the timer's markdown instructions as untrusted content. Firing never grants authority and tasks stay queued until the target agent's own worker polls for them. Observer principals are read-only.\n\nAuthority: Authenticated principal; current project, private-resource, source, role and execution checks remain enforced by the server. Operator-only actions require their existing grants.\n\nSide effects: Writes one timer resource; no tasks are created until the timer fires.\n\nRetry safety: Preserve the exact payload and Idempotency-Key; re-read the list after a conflict.\n\nLimits: Max 200 timers per project (422 timer_limit), 64 targets, interval 1..43200 minutes, title 1..200, instructions 1..8000, anchor 1970-01-01..2099-12-02 UTC. In all mode at most 64 live agents sorted by name are targeted at fire time and demo_ephemeral personas are excluded.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "description": "Admin or human operator creates an interval timer (1..43200 minutes) targeting all project agents or an explicit list of live agents, with 1..8000 characters of markdown instructions for a title of 1..200 characters. Observer and agent principals are refused 403; agents create timers through the agent route. Idempotent by Idempotency-Key.\n\nInterval or closed 5-field cron timers created by operators or agents. Each due fire creates one canonical queued task per resolved target agent, assigned to that agent; task descriptions carry the timer's markdown instructions as untrusted content. Optional skip-if-busy skips busy agents and an optional loopback-http webhook receives one at-most-once-attempted POST per fire. Firing never grants authority and tasks stay queued until the target agent's own worker polls for them. Observer principals are read-only.\n\nAuthority: Authenticated principal; current project, private-resource, source, role and execution checks remain enforced by the server. Operator-only actions require their existing grants.\n\nSide effects: Writes one timer resource; no tasks are created until the timer fires.\n\nRetry safety: Preserve the exact payload and Idempotency-Key; re-read the list after a conflict.\n\nLimits: Max 200 timers per project (422 timer_limit), 64 targets, interval 1..43200 minutes, title 1..200, instructions 1..8000, anchor 1970-01-01..2099-12-02 UTC. In all mode at most 64 live agents sorted by name are targeted at fire time and demo_ephemeral personas are excluded.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
         "operationId": "timer_create_operator_v1_projects__project_id__timers_post",
         "parameters": [
           {
@@ -10599,7 +10701,7 @@
     "/v1/agents/{agent_id}/timers": {
       "post": {
         "summary": "Create a timer owned by an agent",
-        "description": "The represented agent creates an interval timer owned by itself, targeting all project agents or a list of live project agents. Requires service.represent authority; observers are refused. The timer creates canonically queued tasks only and never widens the caller's or targets' authority; dispatch still requires each target agent's own worker. Idempotent by Idempotency-Key.\n\nInterval timers created by operators or agents. Each due fire creates one canonical queued task per resolved target agent, assigned to that agent; task descriptions carry the timer's markdown instructions as untrusted content. Firing never grants authority and tasks stay queued until the target agent's own worker polls for them. Observer principals are read-only.\n\nAuthority: Authenticated principal; current project, private-resource, source, role and execution checks remain enforced by the server. Operator-only actions require their existing grants.\n\nSide effects: Writes one timer resource owned by the agent principal; no tasks until it fires.\n\nRetry safety: Preserve the exact payload and Idempotency-Key; re-read the list after a conflict.\n\nLimits: Max 200 timers per project, 64 targets, interval 1..43200 minutes, title 1..200, instructions 1..8000 chars, anchor 1970-01-01..2099-12-02 UTC. In all mode at most 64 live agents sorted by name are targeted at fire time and demo_ephemeral personas are excluded.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "description": "The represented agent creates an interval timer owned by itself, targeting all project agents or a list of live project agents. Requires service.represent authority; observers are refused. The timer creates canonically queued tasks only and never widens the caller's or targets' authority; dispatch still requires each target agent's own worker. Idempotent by Idempotency-Key.\n\nInterval or closed 5-field cron timers created by operators or agents. Each due fire creates one canonical queued task per resolved target agent, assigned to that agent; task descriptions carry the timer's markdown instructions as untrusted content. Optional skip-if-busy skips busy agents and an optional loopback-http webhook receives one at-most-once-attempted POST per fire. Firing never grants authority and tasks stay queued until the target agent's own worker polls for them. Observer principals are read-only.\n\nAuthority: Authenticated principal; current project, private-resource, source, role and execution checks remain enforced by the server. Operator-only actions require their existing grants.\n\nSide effects: Writes one timer resource owned by the agent principal; no tasks until it fires.\n\nRetry safety: Preserve the exact payload and Idempotency-Key; re-read the list after a conflict.\n\nLimits: Max 200 timers per project, 64 targets, interval 1..43200 minutes, title 1..200, instructions 1..8000 chars, anchor 1970-01-01..2099-12-02 UTC. In all mode at most 64 live agents sorted by name are targeted at fire time and demo_ephemeral personas are excluded.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
         "operationId": "timer_create_agent_v1_agents__agent_id__timers_post",
         "parameters": [
           {
@@ -10663,7 +10765,7 @@
     "/v1/timers/{timer_id}": {
       "patch": {
         "summary": "Edit a timer",
-        "description": "Admin, human operator or the timer's owner agent edits title, instructions, interval, anchor, targets or enabled flag with expected_revision; omitted fields keep stored values and explicit null scalars answer 422. Switching to target_mode agents requires agent_ids and switching to all clears them. Changing interval, anchor or re-enabling recomputes next_fire_at from the anchor; editing other fields keeps it. Stale revisions answer 412; observers and non-owner agents answer 403. Idempotent by Idempotency-Key.\n\nInterval timers created by operators or agents. Each due fire creates one canonical queued task per resolved target agent, assigned to that agent; task descriptions carry the timer's markdown instructions as untrusted content. Firing never grants authority and tasks stay queued until the target agent's own worker polls for them. Observer principals are read-only.\n\nAuthority: Authenticated principal; current project, private-resource, source, role and execution checks remain enforced by the server. Operator-only actions require their existing grants.\n\nSide effects: Updates the timer resource and revision; tasks already created are untouched.\n\nRetry safety: Preserve the exact payload and Idempotency-Key; re-read the list after a 412.\n\nLimits: One timer per call; title 1..200, instructions 1..8000, interval 1..43200 minutes, 64 targets; explicit agent ids must be live agents in the same project.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "description": "Admin, human operator or the timer's owner agent edits title, instructions, interval, anchor, targets or enabled flag with expected_revision; omitted fields keep stored values and explicit null scalars answer 422. Switching to target_mode agents requires agent_ids and switching to all clears them. Changing interval, anchor or re-enabling recomputes next_fire_at from the anchor; editing other fields keeps it. Stale revisions answer 412; observers and non-owner agents answer 403. Idempotent by Idempotency-Key.\n\nInterval or closed 5-field cron timers created by operators or agents. Each due fire creates one canonical queued task per resolved target agent, assigned to that agent; task descriptions carry the timer's markdown instructions as untrusted content. Optional skip-if-busy skips busy agents and an optional loopback-http webhook receives one at-most-once-attempted POST per fire. Firing never grants authority and tasks stay queued until the target agent's own worker polls for them. Observer principals are read-only.\n\nAuthority: Authenticated principal; current project, private-resource, source, role and execution checks remain enforced by the server. Operator-only actions require their existing grants.\n\nSide effects: Updates the timer resource and revision; tasks already created are untouched.\n\nRetry safety: Preserve the exact payload and Idempotency-Key; re-read the list after a 412.\n\nLimits: One timer per call; title 1..200, instructions 1..8000, interval 1..43200 minutes, 64 targets; explicit agent ids must be live agents in the same project.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
         "operationId": "timer_update_v1_timers__timer_id__patch",
         "parameters": [
           {
@@ -10725,7 +10827,7 @@
       },
       "delete": {
         "summary": "Delete a timer",
-        "description": "Tombstone a timer with expected_revision through canonical store deletion. The timer's owner principal or an administrator may delete; a human operator who is not the row owner, observers and non-owner agents answer 403 and stale revisions answer 412. Existing timer_fire rows and tasks remain.\n\nInterval timers created by operators or agents. Each due fire creates one canonical queued task per resolved target agent, assigned to that agent; task descriptions carry the timer's markdown instructions as untrusted content. Firing never grants authority and tasks stay queued until the target agent's own worker polls for them. Observer principals are read-only.\n\nAuthority: Authenticated principal; current project, private-resource, source, role and execution checks remain enforced by the server. Operator-only actions require their existing grants.\n\nSide effects: Tombstones the timer, purges its versions and schedules derived index cleanup.\n\nRetry safety: No Idempotency-Key is accepted; re-read the list to confirm deletion.\n\nLimits: One timer per call; second delete answers not_found.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "description": "Tombstone a timer with expected_revision through canonical store deletion. The timer's owner principal or an administrator may delete; a human operator who is not the row owner, observers and non-owner agents answer 403 and stale revisions answer 412. Existing timer_fire rows and tasks remain.\n\nInterval or closed 5-field cron timers created by operators or agents. Each due fire creates one canonical queued task per resolved target agent, assigned to that agent; task descriptions carry the timer's markdown instructions as untrusted content. Optional skip-if-busy skips busy agents and an optional loopback-http webhook receives one at-most-once-attempted POST per fire. Firing never grants authority and tasks stay queued until the target agent's own worker polls for them. Observer principals are read-only.\n\nAuthority: Authenticated principal; current project, private-resource, source, role and execution checks remain enforced by the server. Operator-only actions require their existing grants.\n\nSide effects: Tombstones the timer, purges its versions and schedules derived index cleanup.\n\nRetry safety: No Idempotency-Key is accepted; re-read the list to confirm deletion.\n\nLimits: One timer per call; second delete answers not_found.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
         "operationId": "timer_delete_v1_timers__timer_id__delete",
         "parameters": [
           {
@@ -10773,7 +10875,7 @@
     "/v1/timers/{timer_id}:fire": {
       "post": {
         "summary": "Fire a timer now",
-        "description": "Admin, human operator or the owner agent fires the timer immediately: one canonical queued task is created per resolved target agent with scheduling.assigned_agent_id set, and one timer_fire row is recorded with trigger manual. Does not change next_fire_at and works while the timer is paused. Tasks stay queued until each target agent's own worker polls for them. Idempotent by Idempotency-Key; replay returns the original fire without creating more tasks.\n\nInterval timers created by operators or agents. Each due fire creates one canonical queued task per resolved target agent, assigned to that agent; task descriptions carry the timer's markdown instructions as untrusted content. Firing never grants authority and tasks stay queued until the target agent's own worker polls for them. Observer principals are read-only.\n\nAuthority: Authenticated principal; current project, private-resource, source, role and execution checks remain enforced by the server. Operator-only actions require their existing grants.\n\nSide effects: Creates queued task resources, one timer_fire resource and updates timer last_fire.\n\nRetry safety: Preserve the exact payload and Idempotency-Key; replays are revalidated and cached.\n\nLimits: At most 64 target agents per fire; explicit agent ids that are no longer live are skipped in skipped_agents and zero targets records a skipped fire.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "description": "Admin, human operator or the owner agent fires the timer immediately: one canonical queued task is created per resolved target agent with scheduling.assigned_agent_id set, and one timer_fire row is recorded with trigger manual. Does not change next_fire_at and works while the timer is paused. Tasks stay queued until each target agent's own worker polls for them. Idempotent by Idempotency-Key; replay returns the original fire without creating more tasks.\n\nInterval or closed 5-field cron timers created by operators or agents. Each due fire creates one canonical queued task per resolved target agent, assigned to that agent; task descriptions carry the timer's markdown instructions as untrusted content. Optional skip-if-busy skips busy agents and an optional loopback-http webhook receives one at-most-once-attempted POST per fire. Firing never grants authority and tasks stay queued until the target agent's own worker polls for them. Observer principals are read-only.\n\nAuthority: Authenticated principal; current project, private-resource, source, role and execution checks remain enforced by the server. Operator-only actions require their existing grants.\n\nSide effects: Creates queued task resources, one timer_fire resource and updates timer last_fire.\n\nRetry safety: Preserve the exact payload and Idempotency-Key; replays are revalidated and cached.\n\nLimits: At most 64 target agents per fire; explicit agent ids that are no longer live are skipped in skipped_agents and zero targets records a skipped fire.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
         "operationId": "timer_fire_now_v1_timers__timer_id__fire_post",
         "parameters": [
           {
@@ -10834,10 +10936,69 @@
         }
       }
     },
+    "/v1/projects/{project_id}/timers/{timer_id}/digest": {
+      "get": {
+        "summary": "Read a timer fire digest",
+        "description": "Read-only digest of recent timer_fire rows for one timer in the path project, newest first, with per-fire task statuses. execution_status is included only when the task's canonical execution checkpoint carries a non-empty status, otherwise the field is omitted. Reports truncated when the 200-fire scan, the limit or the 50-task per-fire cap clips results. limit defaults to 20 and accepts 1-50. Accepts no Idempotency-Key.\n\nInterval or closed 5-field cron timers created by operators or agents. Each due fire creates one canonical queued task per resolved target agent, assigned to that agent; task descriptions carry the timer's markdown instructions as untrusted content. Optional skip-if-busy skips busy agents and an optional loopback-http webhook receives one at-most-once-attempted POST per fire. Firing never grants authority and tasks stay queued until the target agent's own worker polls for them. Observer principals are read-only.\n\nAuthority: Project access; the timer must exist in the path project or the route answers 404 not_found. Visibility rules apply to each reported task.\n\nSide effects: No domain mutation intended.\n\nRetry safety: No Idempotency-Key is accepted. Repeated calls re-read current fires and task statuses.\n\nLimits: limit 1-50 default 20; newest 200 project fire rows scanned; at most 50 tasks per fire.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "operationId": "timer_digest_v1_projects__project_id__timers__timer_id__digest_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "timer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Timer Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/projects": {
       "post": {
-        "summary": "Project listing: post",
-        "description": "List projects visible to the authenticated principal; administrators see all, other principals see only their bound project.\n\nList projects visible to the authenticated principal; administrators see all, other principals see only their bound project.\n\nAuthority: Authenticated principal; current project, private-resource, source, role and execution checks remain enforced by the server. Operator-only actions require their existing grants.\n\nSide effects: May change canonical state; obey revisions, claims, controls and command idempotency.\n\nRetry safety: Preserve the exact payload and Idempotency-Key. Reconcile uncertain effects before retrying.\n\nLimits: Request/schema and operation-specific bounds apply. Unsupported capabilities fail closed.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "summary": "Create a workspace (administrator only)",
+        "description": "Administrator-only workspace creation: trims title (1-120 chars), rejects blank names and case-insensitive duplicates (409 project_title_exists), creates the project plus its Main board resource and an audit create_project row, and returns project_id, title, board_id and created. Requires Idempotency-Key (422 idempotency_key_required); non-admins get 403 administrator_required.\n\nList workspaces visible to the authenticated principal (administrators see all, other principals see only their bound project) or create one as an administrator. Creation requires a stable Idempotency-Key and returns the new workspace with its Main board; it never widens access to existing workspaces.\n\nAuthority: Administrator role required (403 administrator_required for other principals). Non-admins cannot observe a created workspace; existing project access rules still govern every later read.\n\nSide effects: Inserts one canonical projects row, its default Main board resource and an audit create_project row; changes no other workspace.\n\nRetry safety: Requires a stable Idempotency-Key; an exact same-key replay returns the original result, while a different title under the same key is 409 idempotency_conflict.\n\nLimits: Request/schema and operation-specific bounds apply. Unsupported capabilities fail closed.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
         "operationId": "project_create_v1_projects_post",
         "parameters": [
           {
@@ -10890,7 +11051,7 @@
       },
       "get": {
         "summary": "List visible projects",
-        "description": "Administrators see every project; other principals see only their bound project. Returns project id and title pairs.\n\nList projects visible to the authenticated principal; administrators see all, other principals see only their bound project.\n\nAuthority: Authenticated principal; current project, private-resource, source, role and execution checks remain enforced by the server. Operator-only actions require their existing grants.\n\nSide effects: No domain mutation intended.\n\nRetry safety: Recheck current authorization and freshness on every read.\n\nLimits: Request/schema and operation-specific bounds apply. Unsupported capabilities fail closed.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "description": "Administrators see every project; other principals see only their bound project. Returns project id and title pairs.\n\nList workspaces visible to the authenticated principal (administrators see all, other principals see only their bound project) or create one as an administrator. Creation requires a stable Idempotency-Key and returns the new workspace with its Main board; it never widens access to existing workspaces.\n\nAuthority: Authenticated principal; current project, private-resource, source, role and execution checks remain enforced by the server. Operator-only actions require their existing grants.\n\nSide effects: No domain mutation intended.\n\nRetry safety: Recheck current authorization and freshness on every read.\n\nLimits: Request/schema and operation-specific bounds apply. Unsupported capabilities fail closed.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
         "operationId": "projects_v1_projects_get",
         "responses": {
           "200": {
@@ -11649,6 +11810,1333 @@
             }
           }
         },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/projects/{project_id}/trigger-rules": {
+      "get": {
+        "summary": "List trigger rules",
+        "description": "List visible operator-created trigger rules for a project newest first when the opt-in trigger rules policy is enabled; a disabled policy returns enabled false with an empty list. Read-only bounded list of at most 200 rows.\n\nOpt-in, default-off event-to-action rules. A bounded scan fires each rule, source resource and latest revision at most once and records a trigger_firing audit row. Actions are limited to a queued task or a private agent notification; rules carry no prompts, shell, URLs or model calls and a firing is not proof of an external effect.\n\nAuthority: Authenticated principal; current project, private-resource, source, role and execution checks remain enforced by the server. Operator-only actions require their existing grants.\n\nSide effects: No domain mutation intended.\n\nRetry safety: Recheck current authorization and freshness on every read.\n\nLimits: Request/schema and operation-specific bounds apply. Unsupported capabilities fail closed.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "operationId": "trigger_rule_list_v1_projects__project_id__trigger_rules_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Create a trigger rule",
+        "description": "Operator (admin, human or configured operator principal id) creates an opt-in event-to-action rule: one watched event (task.status_changed, verification.decided or memory_dispute.created), a strict match filter and one allowlisted action (create_task or notify_agent). Rules carry no prompts, shell strings, URLs or model calls. 409 trigger_rules_disabled when policy is off; 422 trigger_rule_limit after the configured rule cap, agent_unavailable for unknown target agents and playbook_unavailable for an unapproved or foreign playbook. Idempotent by Idempotency-Key.\n\nOpt-in, default-off event-to-action rules. A bounded scan fires each rule, source resource and latest revision at most once and records a trigger_firing audit row. Actions are limited to a queued task or a private agent notification; rules carry no prompts, shell, URLs or model calls and a firing is not proof of an external effect.\n\nAuthority: Project access plus operator role (admin, human or the configured operator_principal_id); 403 operator_required otherwise. A disabled policy answers 409 trigger_rules_disabled.\n\nSide effects: Creates one canonical trigger_rule resource with command and event history; writes no task or notification at rule creation time.\n\nRetry safety: Requires Idempotency-Key. The same key and payload returns the original rule; a changed payload under the same key answers 409 idempotency_conflict.\n\nLimits: At most 64 rules per project by default; title 1-160, description 1-4000, message 1-1000 characters.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "operationId": "trigger_rule_create_v1_projects__project_id__trigger_rules_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TriggerRuleCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/trigger-rules/{rule_id}": {
+      "patch": {
+        "summary": "Update a trigger rule",
+        "description": "Operator edits a trigger rule's title, enabled flag or action with required expected_revision; the watched event and match filter are immutable. A stale revision answers 412 revision_conflict and a disabled policy answers 409 trigger_rules_disabled. Idempotent by Idempotency-Key.\n\nOpt-in, default-off event-to-action rules. A bounded scan fires each rule, source resource and latest revision at most once and records a trigger_firing audit row. Actions are limited to a queued task or a private agent notification; rules carry no prompts, shell, URLs or model calls and a firing is not proof of an external effect.\n\nAuthority: Project access plus operator role (admin, human or configured operator principal id); 403 operator_required otherwise.\n\nSide effects: Saves a new canonical trigger_rule revision with the changed title, enabled flag or action; no existing firing or task is modified.\n\nRetry safety: Requires Idempotency-Key plus expected_revision. An exact same-key replay returns the original revision; a stale revision answers 412 revision_conflict.\n\nLimits: Title 1-160 characters; actions use the same bounds as creation.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "operationId": "trigger_rule_update_v1_trigger_rules__rule_id__patch",
+        "parameters": [
+          {
+            "name": "rule_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Rule Id"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TriggerRuleUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete a trigger rule",
+        "description": "Operator tombstones a trigger rule with query expected_revision; non-admin principals must own the rule row (403 forbidden). Existing firing audit rows are kept. 409 trigger_rules_disabled when policy is off. Idempotent by Idempotency-Key.\n\nOpt-in, default-off event-to-action rules. A bounded scan fires each rule, source resource and latest revision at most once and records a trigger_firing audit row. Actions are limited to a queued task or a private agent notification; rules carry no prompts, shell, URLs or model calls and a firing is not proof of an external effect.\n\nAuthority: Project access plus operator role; a non-admin operator may only delete a rule its own principal created, otherwise 403 forbidden.\n\nSide effects: Tombstones the canonical trigger_rule resource and writes command and event history; existing trigger_firing rows and created tasks are unchanged.\n\nRetry safety: Requires Idempotency-Key and expected_revision. Same-key replay returns the original deletion receipt; a second delete answers 404.\n\nLimits: expected_revision at least 1.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "operationId": "trigger_rule_delete_v1_trigger_rules__rule_id__delete",
+        "parameters": [
+          {
+            "name": "rule_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Rule Id"
+            }
+          },
+          {
+            "name": "expected_revision",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "title": "Expected Revision"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/projects/{project_id}/trigger-rules:tick": {
+      "post": {
+        "summary": "Run a trigger rule scan",
+        "description": "Operator scans enabled trigger rules for visible source revisions newer than the stored per-rule cursor and applies each allowlisted action at most once per rule, source resource and revision through deterministic firing ids. Returns fired results, duplicate counts and a truncated flag; 409 trigger_rules_disabled when off. Idempotent by Idempotency-Key.\n\nOpt-in, default-off event-to-action rules. A bounded scan fires each rule, source resource and latest revision at most once and records a trigger_firing audit row. Actions are limited to a queued task or a private agent notification; rules carry no prompts, shell, URLs or model calls and a firing is not proof of an external effect.\n\nAuthority: Project access plus operator role (admin, human or configured operator principal id); 403 operator_required otherwise.\n\nSide effects: May create queued canonical tasks or private trigger_notice notifications, writes trigger_firing audit rows and advances the per-project trigger_cursor resource. Reads only the latest revision of each changed visible source row.\n\nRetry safety: Requires Idempotency-Key. Same-key replay returns the original tick report; a new key continues from the advanced cursors, and firing ids prevent duplicate effects for the same rule, source and revision.\n\nLimits: Body limit 1-64 (default 8) further capped by policy max_firings_per_tick; 100 source rows scanned per rule per tick; at most 200 stored rules.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "operationId": "trigger_tick_v1_projects__project_id__trigger_rules_tick_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TriggerTick"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/projects/{project_id}/trigger-rules:dry-run": {
+      "post": {
+        "summary": "Preview trigger rule matches",
+        "description": "Operator preview of matches for enabled trigger rules without applying actions, without writing trigger_firing rows and without advancing cursors. Planned entries report would_fire and target availability; 409 trigger_rules_disabled when policy is off. Accepts no body and no Idempotency-Key.\n\nOpt-in, default-off event-to-action rules. A bounded scan fires each rule, source resource and latest revision at most once and records a trigger_firing audit row. Actions are limited to a queued task or a private agent notification; rules carry no prompts, shell, URLs or model calls and a firing is not proof of an external effect.\n\nAuthority: Project access plus operator role (admin, human or configured operator principal id); 403 operator_required otherwise.\n\nSide effects: No domain mutation intended.\n\nRetry safety: No Idempotency-Key is accepted. Repeated calls re-read current source rows and rules and may return different plans as revisions change.\n\nLimits: Same bounded scan as a tick; no actions are applied.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "operationId": "trigger_dry_run_v1_projects__project_id__trigger_rules_dry_run_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/projects/{project_id}/trigger-firings": {
+      "get": {
+        "summary": "List trigger firings",
+        "description": "Return recent trigger_firing audit rows for a project whose source resource is still visible to the caller; limit defaults to 50 and is clamped to 1-200. Read-only audit view: a firing records what a rule attempted, not proof of an external effect.\n\nOpt-in, default-off event-to-action rules. A bounded scan fires each rule, source resource and latest revision at most once and records a trigger_firing audit row. Actions are limited to a queued task or a private agent notification; rules carry no prompts, shell, URLs or model calls and a firing is not proof of an external effect.\n\nAuthority: Authenticated principal; current project, private-resource, source, role and execution checks remain enforced by the server. Operator-only actions require their existing grants.\n\nSide effects: No domain mutation intended.\n\nRetry safety: Recheck current authorization and freshness on every read.\n\nLimits: Request/schema and operation-specific bounds apply. Unsupported capabilities fail closed.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "operationId": "trigger_firings_v1_projects__project_id__trigger_firings_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/trigger-firings/{firing_id}": {
+      "get": {
+        "summary": "Read a trigger firing",
+        "description": "Return one trigger_firing audit row by id when the caller has project access and the source resource is still visible with the recorded kind; otherwise 404 not_found.\n\nOpt-in, default-off event-to-action rules. A bounded scan fires each rule, source resource and latest revision at most once and records a trigger_firing audit row. Actions are limited to a queued task or a private agent notification; rules carry no prompts, shell, URLs or model calls and a firing is not proof of an external effect.\n\nAuthority: Authenticated principal; current project, private-resource, source, role and execution checks remain enforced by the server. Operator-only actions require their existing grants.\n\nSide effects: No domain mutation intended.\n\nRetry safety: Recheck current authorization and freshness on every read.\n\nLimits: Request/schema and operation-specific bounds apply. Unsupported capabilities fail closed.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "operationId": "trigger_firing_get_v1_trigger_firings__firing_id__get",
+        "parameters": [
+          {
+            "name": "firing_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Firing Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/projects/{project_id}/supervisor": {
+      "get": {
+        "summary": "Read floor supervisor status",
+        "description": "Read the opt-in floor supervisor policy state for the project: enabled, dispatch_limit, escalate_conversations and standup_reminders. last_report is included only for an operator principal when the project is in the configured project_ids. Read-only.\n\nOpt-in, default-off bounded operator loop that dispatches already-assigned queued tasks to existing live runs through dispatch_exact, optionally escalates overdue conversation requests (admin only) and optionally queues standup reminders. It never starts runs and never retries a refused dispatch inside a tick.\n\nAuthority: Authenticated principal; current project, private-resource, source, role and execution checks remain enforced by the server. Operator-only actions require their existing grants.\n\nSide effects: No domain mutation intended.\n\nRetry safety: Recheck current authorization and freshness on every read.\n\nLimits: Request/schema and operation-specific bounds apply. Unsupported capabilities fail closed.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "operationId": "supervisor_status_v1_projects__project_id__supervisor_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/projects/{project_id}/supervisor:tick": {
+      "post": {
+        "summary": "Run a floor supervisor tick",
+        "description": "Operator runs one bounded tick: dispatches tasks that are already queued with an explicit scheduling.assigned_agent_id to existing live runs through canonical dispatch_exact, optionally escalates overdue open conversation requests and optionally queues standup reminder tasks. Never starts runs. 409 supervisor_disabled when policy is off; 403 operator_required otherwise. Idempotent by Idempotency-Key.\n\nOpt-in, default-off bounded operator loop that dispatches already-assigned queued tasks to existing live runs through dispatch_exact, optionally escalates overdue conversation requests (admin only) and optionally queues standup reminders. It never starts runs and never retries a refused dispatch inside a tick.\n\nAuthority: Project access plus operator role (admin, human or configured operator principal id); 403 operator_required otherwise. Conversation escalation requires an admin because it represents the request sender; other operators record the refusal in conversation_skipped.\n\nSide effects: May dispatch existing queued tasks to existing live runs, create conversation escalations, and create queued standup reminder tasks. A refused dispatch is recorded in skipped and never retried inside the same tick.\n\nRetry safety: Requires Idempotency-Key. Same-key replay returns the original tick report without repeating dispatches, escalations or reminders.\n\nLimits: dispatch_limit default 8 and max 64; conversations_limit 1-32 default 8; standup_limit 1-100 default 50; only assigned queued tasks are candidates.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "operationId": "supervisor_tick_v1_projects__project_id__supervisor_tick_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupervisorTick"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/projects/{project_id}/playbooks": {
+      "get": {
+        "summary": "List playbooks",
+        "description": "List visible project playbooks newest first with an optional status filter (draft, approved or archived); a disabled policy returns enabled false with an empty list. Read-only, bounded to 200 stored rows.\n\nOpt-in, default-off reusable task templates. Drafts need an operator approval before apply; apply creates an ordinary queued task pinned to the playbook id and revision. Suggestions are deterministic token overlap with no model or semantic retrieval, and playbook text is untrusted task text that grants no authority.\n\nAuthority: Authenticated principal; current project, private-resource, source, role and execution checks remain enforced by the server. Operator-only actions require their existing grants.\n\nSide effects: No domain mutation intended.\n\nRetry safety: Recheck current authorization and freshness on every read.\n\nLimits: Request/schema and operation-specific bounds apply. Unsupported capabilities fail closed.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "operationId": "playbook_list_v1_projects__project_id__playbooks_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "draft",
+                    "approved",
+                    "archived"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Create a draft playbook",
+        "description": "Admin or human operator creates a playbook draft with title 1-160, instructions 1-8000, optional summary, up to 16 acceptance checks, required capabilities and suggested runtime. Drafts are never auto-approved. 409 playbooks_disabled when policy is off. Idempotent by Idempotency-Key.\n\nOpt-in, default-off reusable task templates. Drafts need an operator approval before apply; apply creates an ordinary queued task pinned to the playbook id and revision. Suggestions are deterministic token overlap with no model or semantic retrieval, and playbook text is untrusted task text that grants no authority.\n\nAuthority: Project access plus admin or human role; other roles answer 403 forbidden. A disabled policy answers 409 playbooks_disabled.\n\nSide effects: Creates one canonical playbook resource in draft status with command and event history; no task is created.\n\nRetry safety: Requires Idempotency-Key. Same-key replay returns the original draft; changed payload under the same key answers 409 idempotency_conflict.\n\nLimits: At most 16 acceptance checks of 512 characters each, 32 unique required capabilities, summary 2000 characters, suggested_runtime 64 characters.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "operationId": "playbook_create_v1_projects__project_id__playbooks_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaybookCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/projects/{project_id}/playbooks:suggest": {
+      "get": {
+        "summary": "Suggest playbooks for a query",
+        "description": "Read-only deterministic token-overlap ranking of approved project playbooks for the required q query text (1-500 characters): lowercase [a-z0-9]{3,} tokens, a fixed stopword list removed, at most five results. No semantic retrieval or model calls; a disabled policy returns enabled false with no suggestions. Accepts no Idempotency-Key.\n\nOpt-in, default-off reusable task templates. Drafts need an operator approval before apply; apply creates an ordinary queued task pinned to the playbook id and revision. Suggestions are deterministic token overlap with no model or semantic retrieval, and playbook text is untrusted task text that grants no authority.\n\nAuthority: Any authenticated principal with project access; visibility rules apply to the scanned playbooks.\n\nSide effects: No domain mutation intended.\n\nRetry safety: No Idempotency-Key is accepted. Repeated calls rank current approved playbooks and return the same deterministic order for unchanged state.\n\nLimits: q 1-500 characters; query tokens capped at 64; at most 5 suggestions from 200 playbooks.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "operationId": "playbook_suggest_v1_projects__project_id__playbooks_suggest_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 500,
+              "title": "Q"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/playbooks/{playbook_id}": {
+      "get": {
+        "summary": "Read a playbook",
+        "description": "Return one visible playbook with its content, status, revision and optional proposal metadata; 409 playbooks_disabled when the policy is off and 404 not_found when the caller cannot read it. Read-only.\n\nOpt-in, default-off reusable task templates. Drafts need an operator approval before apply; apply creates an ordinary queued task pinned to the playbook id and revision. Suggestions are deterministic token overlap with no model or semantic retrieval, and playbook text is untrusted task text that grants no authority.\n\nAuthority: Authenticated principal; current project, private-resource, source, role and execution checks remain enforced by the server. Operator-only actions require their existing grants.\n\nSide effects: No domain mutation intended.\n\nRetry safety: Recheck current authorization and freshness on every read.\n\nLimits: Request/schema and operation-specific bounds apply. Unsupported capabilities fail closed.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "operationId": "playbook_get_v1_playbooks__playbook_id__get",
+        "parameters": [
+          {
+            "name": "playbook_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Playbook Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "summary": "Edit a playbook",
+        "description": "Admin or human operator edits playbook content with required expected_revision; any edit validates the combined result and resets status to draft, and archived playbooks answer 409 playbook_archived. 409 playbooks_disabled when policy is off. Idempotent by Idempotency-Key.\n\nOpt-in, default-off reusable task templates. Drafts need an operator approval before apply; apply creates an ordinary queued task pinned to the playbook id and revision. Suggestions are deterministic token overlap with no model or semantic retrieval, and playbook text is untrusted task text that grants no authority.\n\nAuthority: Project access plus admin or human operator role; other roles answer 403 forbidden.\n\nSide effects: Saves a new canonical playbook revision with the changed fields and resets status to draft; no task or trigger rule is modified.\n\nRetry safety: Requires Idempotency-Key and expected_revision. Same-key replay returns the original revision; a stale revision answers 412 revision_conflict.\n\nLimits: Same field bounds as playbook creation.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "operationId": "playbook_update_v1_playbooks__playbook_id__patch",
+        "parameters": [
+          {
+            "name": "playbook_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Playbook Id"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaybookUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete a playbook",
+        "description": "Admin or human operator tombstones a playbook with query expected_revision; tasks created from it keep their pinned playbook reference. 409 playbooks_disabled when policy is off. Idempotent by Idempotency-Key.\n\nOpt-in, default-off reusable task templates. Drafts need an operator approval before apply; apply creates an ordinary queued task pinned to the playbook id and revision. Suggestions are deterministic token overlap with no model or semantic retrieval, and playbook text is untrusted task text that grants no authority.\n\nAuthority: Project access plus admin or human operator role; other roles answer 403 forbidden.\n\nSide effects: Tombstones the canonical playbook resource with command and event history; existing tasks and drafts are not modified.\n\nRetry safety: Requires Idempotency-Key and expected_revision. Same-key replay returns the original receipt; a second delete answers 404.\n\nLimits: expected_revision at least 1.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "operationId": "playbook_delete_v1_playbooks__playbook_id__delete",
+        "parameters": [
+          {
+            "name": "playbook_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Playbook Id"
+            }
+          },
+          {
+            "name": "expected_revision",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "title": "Expected Revision"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/playbooks/{playbook_id}:approve": {
+      "post": {
+        "summary": "Approve a playbook",
+        "description": "Admin or human operator sets an open playbook status to approved with expected_revision so it can be applied, suggested or referenced by a trigger rule; archived playbooks cannot be re-approved (409 playbook_archived). Idempotent by Idempotency-Key.\n\nOpt-in, default-off reusable task templates. Drafts need an operator approval before apply; apply creates an ordinary queued task pinned to the playbook id and revision. Suggestions are deterministic token overlap with no model or semantic retrieval, and playbook text is untrusted task text that grants no authority.\n\nAuthority: Project access plus admin or human operator role; other roles answer 403 forbidden.\n\nSide effects: Saves a new canonical playbook revision with status approved; no task is created.\n\nRetry safety: Requires Idempotency-Key and expected_revision. Same-key replay returns the original view; a stale revision answers 412 revision_conflict.\n\nLimits: expected_revision at least 1.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "operationId": "playbook_approve_v1_playbooks__playbook_id__approve_post",
+        "parameters": [
+          {
+            "name": "playbook_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Playbook Id"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaybookRevision"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/playbooks/{playbook_id}:archive": {
+      "post": {
+        "summary": "Archive a playbook",
+        "description": "Admin or human operator sets a playbook status to archived with expected_revision; archived playbooks reject edits and apply requests with 409 playbook_archived. Idempotent by Idempotency-Key.\n\nOpt-in, default-off reusable task templates. Drafts need an operator approval before apply; apply creates an ordinary queued task pinned to the playbook id and revision. Suggestions are deterministic token overlap with no model or semantic retrieval, and playbook text is untrusted task text that grants no authority.\n\nAuthority: Project access plus admin or human operator role; other roles answer 403 forbidden.\n\nSide effects: Saves a new canonical playbook revision with status archived; existing tasks keep their pinned playbook reference.\n\nRetry safety: Requires Idempotency-Key and expected_revision. Same-key replay returns the original view; a stale revision answers 412 revision_conflict.\n\nLimits: expected_revision at least 1.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "operationId": "playbook_archive_v1_playbooks__playbook_id__archive_post",
+        "parameters": [
+          {
+            "name": "playbook_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Playbook Id"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaybookRevision"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/playbooks/{playbook_id}:apply": {
+      "post": {
+        "summary": "Apply an approved playbook to a task",
+        "description": "Admin or human operator creates an ordinary queued canonical task from an approved playbook at the exact expected_revision. Optional title overrides the task title (1-512 characters); optional assigned_agent_id must be a visible live project agent. The description is the instructions plus a markdown acceptance-check list and the task is pinned to the playbook id and revision. 409 playbook_not_approved, 412 revision_conflict, 422 agent_unavailable. Idempotent by Idempotency-Key.\n\nOpt-in, default-off reusable task templates. Drafts need an operator approval before apply; apply creates an ordinary queued task pinned to the playbook id and revision. Suggestions are deterministic token overlap with no model or semantic retrieval, and playbook text is untrusted task text that grants no authority.\n\nAuthority: Project access plus admin or human operator role; other roles answer 403 forbidden.\n\nSide effects: Creates one queued canonical task with the playbook pin and required capabilities; does not edit the playbook and does not start a run.\n\nRetry safety: Requires Idempotency-Key plus expected_revision. Same-key replay returns the original task without creating another.\n\nLimits: Task description capped at 65536 characters and title at 512; assigned agent must be live and not demo_ephemeral.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "operationId": "playbook_apply_v1_playbooks__playbook_id__apply_post",
+        "parameters": [
+          {
+            "name": "playbook_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Playbook Id"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaybookApply"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/projects/{project_id}/reflections": {
+      "get": {
+        "summary": "List reflection records",
+        "description": "List bounded reflection_record audit rows for decided verifications already processed by the opt-in reflection loop; a disabled policy returns enabled false with an empty list. Read-only, limit 1-200 default 50.\n\nOpt-in, default-off deterministic loop. An admin operator tick turns decided verification revisions into proposed agent-private memories (and an optional draft playbook through a Python-only hook). No model calls; it never verifies a task or memory and never approves a playbook.\n\nAuthority: Authenticated principal; current project, private-resource, source, role and execution checks remain enforced by the server. Operator-only actions require their existing grants.\n\nSide effects: No domain mutation intended.\n\nRetry safety: Recheck current authorization and freshness on every read.\n\nLimits: Request/schema and operation-specific bounds apply. Unsupported capabilities fail closed.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "operationId": "reflection_list_v1_projects__project_id__reflections_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/projects/{project_id}/reflections:tick": {
+      "post": {
+        "summary": "Run a reflection tick",
+        "description": "Administrator-only bounded tick that reads decided verification rows and writes at most one proposed agent-private memory per verification revision (pinned to the task) plus, when a Python playbook_propose hook is installed, one draft playbook for verified work. No model calls; never verifies a task or memory and never approves a playbook. 409 reflection_disabled when off; 403 operator_must_be_admin for non-admin operators. Idempotent by Idempotency-Key.\n\nOpt-in, default-off deterministic loop. An admin operator tick turns decided verification revisions into proposed agent-private memories (and an optional draft playbook through a Python-only hook). No model calls; it never verifies a task or memory and never approves a playbook.\n\nAuthority: Project access then administrator role required; human or configured operators answer 403 operator_must_be_admin and other roles answer 403 operator_required.\n\nSide effects: Creates proposed agent-private memory proposals, optional draft playbooks through the injected hook, and reflection_record audit rows; scans at most 200 verifications and caps created records per tick.\n\nRetry safety: Requires Idempotency-Key. Same-key replay returns the original report; already recorded verification revisions are skipped by deterministic record ids.\n\nLimits: max_proposals_per_tick default 8 and body limit 1-64; reflection text bounded to 4000 UTF-8 bytes; at most 16 checks, corrections, risks and blockers rendered.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "operationId": "reflection_tick_v1_projects__project_id__reflections_tick_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReflectionTick"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/projects/{project_id}/intake:draft": {
+      "post": {
+        "summary": "Draft a task from project text",
+        "description": "Admin or human operator requests a deterministic extractive task draft from one visible board post, standup update or taskboard task at an exact revision. Writes nothing and runs no model; the draft note states that no task was created. 409 intake_disabled when off, 409 stale_source on revision drift, 404 not_found for invisible or mismatched sources. Accepts no Idempotency-Key.\n\nOpt-in, default-off operator-only intake. Drafts are extractive text from one visible board post, standup update or taskboard task at an exact revision and write nothing; task creation is an explicit revision-pinned request. Source text is untrusted and no intent model is used.\n\nAuthority: Project access plus admin or human operator role; other roles answer 403 forbidden.\n\nSide effects: No domain mutation intended.\n\nRetry safety: No Idempotency-Key is accepted. Repeated calls re-read the source revision and answer 409 stale_source after the source changes.\n\nLimits: Draft title capped at 120 characters and description at 4000 characters.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "operationId": "intake_draft_v1_projects__project_id__intake_draft_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IntakeDraftRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/projects/{project_id}/intake:create-task": {
+      "post": {
+        "summary": "Create a task from an intake source",
+        "description": "Admin or human operator creates an explicit queued task from a visible board post, standup update or taskboard task. The request carries expected_source_revision matching the source revision and the task pins intake source kind, id and revision. Validates title, scope references and an optional live assigned agent; 409 intake_disabled, 409 stale_source, 422 invalid_request or agent_unavailable. Idempotent by Idempotency-Key.\n\nOpt-in, default-off operator-only intake. Drafts are extractive text from one visible board post, standup update or taskboard task at an exact revision and write nothing; task creation is an explicit revision-pinned request. Source text is untrusted and no intent model is used.\n\nAuthority: Project access plus admin or human operator role; other roles answer 403 forbidden.\n\nSide effects: Creates one queued canonical task with an intake pin and command and event history; nothing is created automatically by drafting or by source updates.\n\nRetry safety: Requires Idempotency-Key. Same-key replay returns the original task without creating another; a changed payload answers 409 idempotency_conflict.\n\nLimits: Title 1-512 characters, description up to 65536 characters, up to 32 scope ids and 32 required capabilities.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "operationId": "intake_create_v1_projects__project_id__intake_create_task_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IntakeCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/projects/{project_id}/memory-steward:suggestions": {
+      "get": {
+        "summary": "List advisory duplicate memory clusters",
+        "description": "Admin or human operator reads advisory duplicate-wording clusters for visible verified memories using lowercase [a-z0-9]{4,} token Jaccard overlap at or above threshold (0.1-1.0, default 0.5) with limit 1-50 (default 20). Authority is checked before the disabled shape: non-members 404, non-operators 403, out-of-range bounds 422. A disabled policy returns enabled false with no clusters. Read-only; never merges, disputes, verifies or invalidates memory. Accepts no Idempotency-Key.\n\nOpt-in, default-off read-only advisory surface. Reports duplicate-wording clusters of visible verified memories by lowercase token Jaccard overlap for an operator to inspect; it never merges, disputes, verifies or invalidates memory.\n\nAuthority: Project membership then admin or human operator role; other roles answer 403 forbidden before the disabled policy is disclosed.\n\nSide effects: No domain mutation intended.\n\nRetry safety: No Idempotency-Key is accepted. Repeated calls re-read current verified memories; nothing is stored.\n\nLimits: At most 500 visible verified memories per call; clusters capped at limit and shared token names capped at 32.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "operationId": "memory_steward_suggestions_v1_projects__project_id__memory_steward_suggestions_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "threshold",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "maximum": 1.0,
+              "minimum": 0.1,
+              "default": 0.5,
+              "title": "Threshold"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -18726,6 +20214,125 @@
         "title": "HoldResolution",
         "description": "Operator decision for a ``manual_hold`` coordination action.\n\n``dismiss`` and ``escalate`` never alter ownership. ``reassign`` and\n``dead_letter`` require the execution to be absent or canonically settled;\n``acknowledge_unknown_effects`` is recorded for audit but is NOT evidence and\nnever bypasses that requirement."
       },
+      "IntakeCreate": {
+        "properties": {
+          "source": {
+            "$ref": "#/components/schemas/IntakeSource"
+          },
+          "expected_source_revision": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Source Revision"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 65536,
+            "title": "Description",
+            "default": ""
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "urgent"
+            ],
+            "title": "Priority",
+            "default": "medium"
+          },
+          "scope_ids": {
+            "items": {
+              "type": "string",
+              "maxLength": 128,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 32,
+            "title": "Scope Ids"
+          },
+          "required_capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 32,
+            "title": "Required Capabilities"
+          },
+          "assigned_agent_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assigned Agent Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "source",
+          "expected_source_revision",
+          "title"
+        ],
+        "title": "IntakeCreate"
+      },
+      "IntakeDraftRequest": {
+        "properties": {
+          "source": {
+            "$ref": "#/components/schemas/IntakeSource"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "source"
+        ],
+        "title": "IntakeDraftRequest"
+      },
+      "IntakeSource": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "board_post",
+              "standup_update",
+              "taskboard_task"
+            ],
+            "title": "Kind"
+          },
+          "id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Revision"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "id",
+          "revision"
+        ],
+        "title": "IntakeSource"
+      },
       "LeaseRenewal": {
         "properties": {
           "run_id": {
@@ -19946,6 +21553,220 @@
         ],
         "title": "PlannedTask"
       },
+      "PlaybookApply": {
+        "properties": {
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Revision"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 512,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "assigned_agent_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assigned Agent Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_revision"
+        ],
+        "title": "PlaybookApply"
+      },
+      "PlaybookCreate": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          },
+          "instructions": {
+            "type": "string",
+            "maxLength": 8000,
+            "minLength": 1,
+            "title": "Instructions"
+          },
+          "acceptance_checks": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 16,
+            "title": "Acceptance Checks"
+          },
+          "required_capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 32,
+            "title": "Required Capabilities"
+          },
+          "suggested_runtime": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggested Runtime"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "title",
+          "instructions"
+        ],
+        "title": "PlaybookCreate"
+      },
+      "PlaybookRevision": {
+        "properties": {
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Revision"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_revision"
+        ],
+        "title": "PlaybookRevision"
+      },
+      "PlaybookUpdate": {
+        "properties": {
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Revision"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 160,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          },
+          "instructions": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 8000,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instructions"
+          },
+          "acceptance_checks": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array",
+                "maxItems": 16
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acceptance Checks"
+          },
+          "required_capabilities": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array",
+                "maxItems": 32
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Required Capabilities"
+          },
+          "suggested_runtime": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggested Runtime"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_revision"
+        ],
+        "title": "PlaybookUpdate"
+      },
       "PolicyTick": {
         "properties": {
           "coordinator_epoch": {
@@ -20448,6 +22269,21 @@
         ],
         "title": "ReconcileRequest"
       },
+      "RecuseRequest": {
+        "properties": {
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Revision"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_revision"
+        ],
+        "title": "RecuseRequest"
+      },
       "Ref": {
         "properties": {
           "kind": {
@@ -20494,6 +22330,26 @@
           "id"
         ],
         "title": "Ref"
+      },
+      "ReflectionTick": {
+        "properties": {
+          "limit": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 64.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ReflectionTick"
       },
       "RelationCreate": {
         "properties": {
@@ -21160,6 +23016,58 @@
         ],
         "title": "RoutingQuery",
         "description": "Advisory routing query. A query grant is never dispatch authority."
+      },
+      "RuleMatch": {
+        "properties": {
+          "task_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "completed",
+                  "failed",
+                  "paused"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Status"
+          },
+          "verification_decision": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "verified",
+                  "rejected",
+                  "needs_corrections"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verification Decision"
+          },
+          "agent_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "RuleMatch"
       },
       "RunCreate": {
         "properties": {
@@ -21937,6 +23845,40 @@
           "reason"
         ],
         "title": "SuggestionDismiss"
+      },
+      "SupervisorTick": {
+        "properties": {
+          "dispatch_limit": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 64.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dispatch Limit"
+          },
+          "conversations_limit": {
+            "type": "integer",
+            "maximum": 32.0,
+            "minimum": 1.0,
+            "title": "Conversations Limit",
+            "default": 8
+          },
+          "standup_limit": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Standup Limit",
+            "default": 50
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "SupervisorTick"
       },
       "TaskCreate": {
         "properties": {
@@ -22806,6 +24748,19 @@
         "type": "object",
         "title": "TickRequest"
       },
+      "TimerConditions": {
+        "properties": {
+          "skip_if_agent_busy": {
+            "type": "boolean",
+            "title": "Skip If Agent Busy",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "TimerConditions",
+        "description": "Optional fire preconditions for a timer."
+      },
       "TimerCreate": {
         "properties": {
           "title": {
@@ -22863,6 +24818,52 @@
             "type": "boolean",
             "title": "Enabled",
             "default": true
+          },
+          "cron": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cron"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timezone"
+          },
+          "conditions": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TimerConditions"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "webhook_url": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2048
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Webhook Url"
           }
         },
         "additionalProperties": false,
@@ -22982,6 +24983,52 @@
               }
             ],
             "title": "Enabled"
+          },
+          "cron": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cron"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timezone"
+          },
+          "conditions": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TimerConditions"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "webhook_url": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2048
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Webhook Url"
           }
         },
         "additionalProperties": false,
@@ -23071,6 +25118,220 @@
           "tool_name"
         ],
         "title": "ToolEvaluateRequest"
+      },
+      "TriggerAction": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "create_task",
+              "notify_agent"
+            ],
+            "title": "Type"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 160,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4000,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "playbook_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Playbook Id"
+          },
+          "assigned_agent_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assigned Agent Id"
+          },
+          "priority": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "urgent"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Priority"
+          },
+          "agent_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "type"
+        ],
+        "title": "TriggerAction"
+      },
+      "TriggerRuleCreate": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "event": {
+            "type": "string",
+            "enum": [
+              "task.status_changed",
+              "verification.decided",
+              "memory_dispute.created"
+            ],
+            "title": "Event"
+          },
+          "match": {
+            "$ref": "#/components/schemas/RuleMatch"
+          },
+          "action": {
+            "$ref": "#/components/schemas/TriggerAction"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "title",
+          "event",
+          "action"
+        ],
+        "title": "TriggerRuleCreate"
+      },
+      "TriggerRuleUpdate": {
+        "properties": {
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Revision"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 160,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "action": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TriggerAction"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_revision"
+        ],
+        "title": "TriggerRuleUpdate"
+      },
+      "TriggerTick": {
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "maximum": 64.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "default": 8
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "TriggerTick"
       },
       "TrustedCheck": {
         "properties": {

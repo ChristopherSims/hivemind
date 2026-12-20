@@ -1,0 +1,66 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "title": {
+      "maxLength": 160,
+      "minLength": 1,
+      "title": "Title",
+      "type": "string"
+    },
+    "summary": {
+      "anyOf": [
+        {
+          "maxLength": 2000,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Summary"
+    },
+    "instructions": {
+      "maxLength": 8000,
+      "minLength": 1,
+      "title": "Instructions",
+      "type": "string"
+    },
+    "acceptance_checks": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 16,
+      "title": "Acceptance Checks",
+      "type": "array"
+    },
+    "required_capabilities": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 32,
+      "title": "Required Capabilities",
+      "type": "array"
+    },
+    "suggested_runtime": {
+      "anyOf": [
+        {
+          "maxLength": 64,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Suggested Runtime"
+    }
+  },
+  "required": [
+    "title",
+    "instructions"
+  ],
+  "title": "PlaybookFields",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

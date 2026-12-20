@@ -1,0 +1,15 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "limit": {
+      "default": 8,
+      "maximum": 64,
+      "minimum": 1,
+      "title": "Limit",
+      "type": "integer"
+    }
+  },
+  "title": "TriggerTick",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
