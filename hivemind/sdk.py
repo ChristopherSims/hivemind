@@ -287,6 +287,19 @@ class Client:
         return self.request("POST", f"agents/{quote(agent_id, safe='')}/standups",
                             request, key=key)
 
+    def briefing_room(self, project_id):
+        from urllib.parse import quote
+        return self.request("GET", f"projects/{quote(project_id, safe='')}/briefing-room")
+
+    def agent_briefing(self, agent_id):
+        from urllib.parse import quote
+        return self.request("GET", f"agents/{quote(agent_id, safe='')}/briefing")
+
+    def update_agent_briefing(self, agent_id, request, key=None):
+        from urllib.parse import quote
+        return self.request("PUT", f"agents/{quote(agent_id, safe='')}/briefing",
+                            request, key=key)
+
     def workfloor_messages(self, project_id, *, limit=60, after=None):
         from urllib.parse import quote, urlencode
         params = {"limit": limit}
