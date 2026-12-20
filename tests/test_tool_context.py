@@ -182,6 +182,32 @@ def test_keyless_decision_preview_routes_do_not_claim_mutation_or_idempotency(fu
     assert "late result is discarded" in recipient["description"]
 
 
+def test_workspace_create_metadata_is_explicit_and_accurate(full_app):
+    catalog = tool_context.manifest(full_app)
+    operations = {item["id"]: item for item in catalog["operations"]}
+    entry = OPERATIONS["POST /v1/projects"]
+    assert isinstance(entry, dict)
+    descriptor = operations["POST /v1/projects"]
+    assert descriptor["summary"] == "Create a workspace (administrator only)"
+    assert descriptor["inputs"]["body_schema"] == "ProjectCreate"
+    assert "Idempotency-Key" in descriptor["description"]
+    assert "project_title_exists" in descriptor["description"]
+    assert "administrator_required" in descriptor["description"]
+    assert "administrator_required" in descriptor["authority"]
+    default_side = "May change canonical state; obey revisions, claims, controls and command idempotency."
+    default_retry = "Preserve the exact payload and Idempotency-Key. Reconcile uncertain effects before retrying."
+    assert descriptor["side_effects"] != default_side
+    assert descriptor["side_effects"] == entry["side_effects"]
+    assert "Main board" in descriptor["side_effects"]
+    assert descriptor["retry_safety"] != default_retry
+    assert descriptor["retry_safety"] == entry["retry_safety"]
+    assert "idempotency_conflict" in descriptor["retry_safety"]
+    # Creation is not a read-only preview and must not be described as one.
+    assert descriptor["side_effects"] != "No domain mutation intended."
+    listed = operations["GET /v1/projects"]
+    assert "see only their bound project" in listed["context"]
+
+
 def test_phone_pairing_metadata_is_explicit_and_accurate(full_app):
     catalog = tool_context.manifest(full_app)
     operations = {item["id"]: item for item in catalog["operations"]}

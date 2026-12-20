@@ -16,14 +16,22 @@ from hivemind.cli import initialize
 from hivemind.example_workspace import (
     CHATTER_INTERVAL_SECONDS,
     CHATTER_SCRIPT,
+    DECISION_ROWS,
     DEMO_NOTE,
+    DIRECT_MESSAGE_THREADS,
+    EXAMPLE_KIND_POSTS,
+    EXAMPLE_POSTS,
+    EXTRA_TASKS,
     HEARTBEAT_INTERVAL_SECONDS,
     MAX_EPHEMERAL_CYCLES,
+    MEMORY_ITEMS,
     PROJECT_TITLE,
     ROSTER,
     ROSTER_INTERVAL_SECONDS,
     ROSTER_PERSONAS,
     STALE_HEARTBEAT_AGE_SECONDS,
+    TASKBOARD_CARDS,
+    WORKFLOOR_MESSAGES,
     ExampleWorkspaceAutomation,
     append_demo_chatter,
     is_fresh_store,
@@ -119,7 +127,14 @@ def test_seed_populates_marked_roster_and_is_idempotent(tmp_path):
         assert first["seeded"] is True and first["already"] is False
         assert first["project_id"] == config["project_id"]
         assert first["agents"] == 12
-        assert first["workfloor_messages"] == 12
+        assert first["workfloor_messages"] == len(WORKFLOOR_MESSAGES)
+        direct_count = sum(len(thread) for thread in DIRECT_MESSAGE_THREADS)
+        assert first["messages"] == direct_count
+        assert first["taskboard_tasks"] == len(TASKBOARD_CARDS)
+        assert first["tasks"] == 2 + len(EXTRA_TASKS)
+        assert first["posts"] == len(EXAMPLE_POSTS) + len(EXAMPLE_KIND_POSTS)
+        assert first["memories"] == len(MEMORY_ITEMS)
+        assert first["decisions"] == len(DECISION_ROWS)
         assert first["zones"] == EXPECTED_ZONE_COUNTS
         assert is_fresh_store(store) is False
         project = store.db.execute(
@@ -143,7 +158,10 @@ def test_seed_populates_marked_roster_and_is_idempotent(tmp_path):
         marker_body = json.loads(store.db.execute(
             "SELECT body FROM resources WHERE kind='example_seed' AND deleted=0").fetchone()["body"])
         assert marker_body["zones"] == EXPECTED_ZONE_COUNTS
-        assert marker_body["workfloor_messages"] == 12
+        assert marker_body["workfloor_messages"] == len(WORKFLOOR_MESSAGES)
+        assert marker_body["messages"] == direct_count
+        assert marker_body["memories"] == len(MEMORY_ITEMS)
+        assert marker_body["decisions"] == len(DECISION_ROWS)
 
         kinds = {}
         for row in store.db.execute(
@@ -155,11 +173,19 @@ def test_seed_populates_marked_roster_and_is_idempotent(tmp_path):
             else:
                 assert body.get("demo_note") == DEMO_NOTE, (row["kind"], body.get("id"))
             kinds[row["kind"]] = kinds.get(row["kind"], 0) + 1
-        assert kinds == {"agent": 12, "run": 10, "task": 2, "board_post": 4,
-                         "nexus_lease": 1, "example_seed": 1, "workfloor_message": 12}
+        assert kinds == {
+            "agent": 12, "run": 10, "task": 2 + len(EXTRA_TASKS),
+            "taskboard_task": len(TASKBOARD_CARDS),
+            "board_post": len(EXAMPLE_POSTS) + len(EXAMPLE_KIND_POSTS),
+            "nexus_lease": 1, "example_seed": 1,
+            "workfloor_message": len(WORKFLOOR_MESSAGES),
+            "message": direct_count, "memory": len(MEMORY_ITEMS),
+            "decision_evaluation": len(DECISION_ROWS),
+        }
         posts = [json.loads(row["body"]) for row in store.db.execute(
             "SELECT body FROM resources WHERE kind='board_post' AND deleted=0").fetchall()]
         assert all(post["content"]["text"].startswith("Example:") for post in posts)
+        assert {"decision", "finding", "warning", "question"} <= {post["kind"] for post in posts}
 
         def snapshot():
             seq = store.db.execute(
@@ -425,7 +451,7 @@ def test_seeded_workfloor_messages_are_demo_chat_between_roster_agents(seeded):
     store = app.state.store
     rows = store.db.execute(
         "SELECT body FROM resources WHERE kind='workfloor_message' AND deleted=0").fetchall()
-    assert len(rows) == 12
+    assert len(rows) == len(WORKFLOOR_MESSAGES)
     agent_ids = {json.loads(row["body"])["id"] for row in store.db.execute(
         "SELECT body FROM resources WHERE kind='agent' AND deleted=0")}
     bodies = [json.loads(row["body"]) for row in rows]
@@ -449,11 +475,72 @@ def test_seeded_workfloor_messages_are_demo_chat_between_roster_agents(seeded):
     assert max(created_stamps) - min(created_stamps) >= 30 * 60
 
     feed = _get(client, config, f"projects/{config['project_id']}/workfloor-messages?limit=100")
-    assert len(feed["items"]) == 12
+    direct_count = sum(len(thread) for thread in DIRECT_MESSAGE_THREADS)
+    assert len(feed["items"]) == len(WORKFLOOR_MESSAGES) + direct_count
     assert {item["demo"] for item in feed["items"]} == {True}
     assert {item["kind"] for item in feed["items"]} == kinds
     assert all(item["from"] in agent_ids for item in feed["items"])
     assert feed["cursor"] == max(item["seq"] for item in feed["items"])
+
+
+def test_seeded_conversations_tasks_memories_and_decisions_are_visible(seeded):
+    app, client, config, stamp = seeded
+    store = app.state.store
+    project_id = config["project_id"]
+    direct_count = sum(len(thread) for thread in DIRECT_MESSAGE_THREADS)
+
+    messages = [json.loads(row["body"]) for row in store.db.execute(
+        "SELECT body FROM resources WHERE kind='message' AND deleted=0").fetchall()]
+    assert len(messages) == direct_count
+    assert all(message["demo"] is True for message in messages)
+    assert all(message["demo_note"] == DEMO_NOTE for message in messages)
+    assert all(message["content"]["text"].startswith("Example:") for message in messages)
+    assert all(message["from"] != message["to"] for message in messages)
+    message_ids = {message["id"] for message in messages}
+    replies = [message for message in messages if message.get("in_reply_to")]
+    assert len(replies) == direct_count - len(DIRECT_MESSAGE_THREADS)
+    assert all(message["in_reply_to"] in message_ids for message in replies)
+    conversation = _get(client, config, f"projects/{project_id}/conversations?limit=100")
+    assert len(conversation["items"]) == direct_count
+
+    board = _get(client, config, f"projects/{project_id}/taskboard")
+    assert len(board["tasks"]) == len(TASKBOARD_CARDS)
+    assert all(board["counts"][column] > 0
+               for column in ("backlog", "todo", "in_progress", "review", "done"))
+    assert any("issue" in task["labels"] for task in board["tasks"])
+    cards = [json.loads(row["body"]) for row in store.db.execute(
+        "SELECT body FROM resources WHERE kind='taskboard_task' AND deleted=0").fetchall()]
+    assert all(card["demo"] is True and card["demo_note"] == DEMO_NOTE for card in cards)
+    assert all(card["title"].startswith("Example:") for card in cards)
+
+    tasks = [json.loads(row["body"]) for row in store.db.execute(
+        "SELECT body FROM resources WHERE kind='task' AND deleted=0").fetchall()]
+    assert len(tasks) == 2 + len(EXTRA_TASKS)
+    assert {"queued", "running", "completed", "failed", "blocked"} <= {
+        task["status"] for task in tasks}
+    assert all(task["demo"] is True and task["demo_note"] == DEMO_NOTE for task in tasks)
+
+    posts = [json.loads(row["body"]) for row in store.db.execute(
+        "SELECT body FROM resources WHERE kind='board_post' AND deleted=0").fetchall()]
+    assert {"decision", "finding", "warning", "question", "answer"} <= {
+        post["kind"] for post in posts}
+
+    queue = _get(client, config, f"memories/review-queue?project_id={project_id}")
+    assert len(queue["memories"]) == len(MEMORY_ITEMS)
+    assert {memory["status"] for memory in queue["memories"]} == {
+        "verified", "proposed", "rejected"}
+    assert all(memory["demo"] is True and memory["demo_note"] == DEMO_NOTE
+               for memory in queue["memories"])
+    assert all(memory["content"]["text"].startswith("Example:") for memory in queue["memories"])
+    assert all(memory["evidence_refs"] for memory in queue["memories"])
+
+    decisions = _get(client, config, f"projects/{project_id}/decisions")
+    assert len(decisions) == len(DECISION_ROWS)
+    assert {decision["strategy"] for decision in decisions} == {
+        row["strategy"] for row in DECISION_ROWS}
+    assert all(decision["demo"] is True for decision in decisions)
+    assert any(decision["status"] == "fallback" for decision in decisions)
+    assert any(decision["status"] == "abstained" for decision in decisions)
 
 
 def test_chatter_tick_appends_scripted_demo_messages_only_on_seeded_projects(seeded):
@@ -476,14 +563,14 @@ def test_chatter_tick_appends_scripted_demo_messages_only_on_seeded_projects(see
         return {table: store.db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
                 for table in ("versions", "jobs")}
 
-    assert len(messages()) == 12
+    assert len(messages()) == len(WORKFLOOR_MESSAGES)
     before_counts = counts()
     report = automation.scheduled_tick()
     assert report["errors"] == {}
     assert report["chatter_appended"] == 1 and report["chatter_total"] == 1
     assert CHATTER_INTERVAL_SECONDS == 12
     appended = messages()
-    assert len(appended) == 13
+    assert len(appended) == len(WORKFLOOR_MESSAGES) + 1
     newest = appended[-1]
     sender, recipient, text = CHATTER_SCRIPT[0]
     agent_names = names()
@@ -508,7 +595,7 @@ def test_chatter_tick_appends_scripted_demo_messages_only_on_seeded_projects(see
     sender, recipient, text = CHATTER_SCRIPT[1]
     assert second["text"] == text and second["demo"] is True and second["note"] == DEMO_NOTE
     assert second["to"] is None
-    assert len(messages()) == 14
+    assert len(messages()) == len(WORKFLOOR_MESSAGES) + 2
 
     # A second project with the same roster names but no example_seed marker is ignored.
     other = uid("project")
@@ -522,7 +609,7 @@ def test_chatter_tick_appends_scripted_demo_messages_only_on_seeded_projects(see
                 "description": "other project agent", "created_at": now()})
     report = append_demo_chatter(store, script_index=2)
     assert report["appended"] == 1 and report["projects"] == 1 and report["errors"] == {}
-    assert len(messages()) == 15
+    assert len(messages()) == len(WORKFLOOR_MESSAGES) + 3
     assert store.db.execute(
         "SELECT COUNT(*) FROM resources WHERE kind='workfloor_message' AND project=?",
         (other,)).fetchone()[0] == 0
@@ -561,7 +648,7 @@ def test_chatter_requires_seed_marker_and_cycles_bounded_script(tmp_path):
         total = store.db.execute(
             "SELECT COUNT(*) FROM resources WHERE kind='workfloor_message' AND deleted=0"
         ).fetchone()[0]
-        assert total == 12 + count + 1
+        assert total == len(WORKFLOOR_MESSAGES) + count + 1
     finally:
         store.close()
 

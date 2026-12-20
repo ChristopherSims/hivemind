@@ -6,8 +6,10 @@ Docker image. Every row it writes carries ``"demo": true`` and a text note
 saying it is example demo data, never attested activity: nothing here records
 events, evidence, or verified work, and no seeded row is a claim that an agent
 actually ran. The project title becomes ``Example workspace`` and the board
-posts are prefixed ``Example:``. It also seeds 12 demo ``workfloor_message``
-rows (agent->agent and agent chat) spread over the previous ~40 minutes.
+posts are prefixed ``Example:``. It also seeds demo ``workfloor_message`` rows
+(agent->agent and agent chat), agent ``message`` conversations, taskboard cards,
+additional tasks, demo board posts of several kinds, memories with evidence
+links, and decision-evaluation rows so the main dashboard views are populated.
 
 The seed is idempotent: a marker resource (kind ``example_seed``, ``demo: true``)
 or any other demo-marked resource in the project short-circuits the second call
@@ -35,7 +37,7 @@ from __future__ import annotations
 import json
 import math
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import models as m
@@ -63,6 +65,20 @@ EXAMPLE_POSTS = (
     "Example: this workspace is seeded demo data, not attested activity",
 )
 
+# Additional Main board posts so the board shows non-status kinds too:
+# decisions, findings, warnings, questions, requests and answers.
+EXAMPLE_KIND_POSTS = (
+    ("decision", "Example: Decision: keep token rotation on short-lived leases with replay checks."),
+    ("decision", "Example: Decision: Workfloor stays its own Android tab and Overview opens the dashboard."),
+    ("decision", "Example: Decision: review memory proposals before retrieval can use them."),
+    ("finding", "Example: Found a stale fixture behind the token rotation test failure."),
+    ("warning", "Example: CI is flaky on the phone pairing test; rerun before escalating."),
+    ("question", "Example: Should the release notes include the Android tab change?"),
+    ("request", "Example: Please add rollback steps to the release checklist."),
+    ("answer", "Example: Added rollback steps and linked the backup verification step."),
+    ("message", "Example: Standup: Ada is finishing rotation tests and Bram is tidying the layout."),
+)
+
 # Seeded demo Workfloor chat: (sender_key, recipient_key | None, text, age_seconds).
 # A None recipient is an agent chat bubble (to null); otherwise it is agent -> agent.
 WORKFLOOR_MESSAGES = (
@@ -78,6 +94,190 @@ WORKFLOOR_MESSAGES = (
     ("gus", None, "Example: Reviewing the rotation change for secret handling.", 960),
     ("bram", "ada", "Example: Can you expose the new endpoint for the tab?", 600),
     ("ada", "bram", "Example: Yes, I will post the shape once the tests pass.", 300),
+    ("dax", "gus", "Example: Gus, can you review the token rotation failure path?", 2250),
+    ("gus", "dax", "Example: Looking now; I suspect a stale fixture in the test setup.", 2180),
+    ("fay", "elin", "Example: Release metrics query is ready for your check.", 2040),
+    ("elin", "fay", "Example: Thanks, I will fold them into the release checklist.", 1930),
+    ("hana", "nexus", "Example: I drafted handoff notes for the Android tab split.", 1500),
+    ("nexus", "hana", "Example: Nice, add a line about the Overview tab switch.", 1410),
+    ("ivo", None, "Example: Sketched a compact tablet layout for the station rail.", 1120),
+    ("bram", "ivo", "Example: The compact rail reads well on the 12-inch tablet.", 1020),
+    ("ivo", "bram", "Example: Great, I will tidy the spacing tokens next.", 950),
+    ("jae", "kai", "Example: Did the heartbeat refresh job stay green overnight?", 840),
+    ("kai", "jae", "Example: Yes, no stale windows after the last restart.", 760),
+    ("jae", "kai", "Example: Perfect, I will note that in the demo summary.", 700),
+    ("gus", "cleo", "Example: Cleo, please keep the token rotation logs out of CI output.", 660),
+    ("cleo", "gus", "Example: Agreed, redacting the log line in the fixture now.", 620),
+    ("ada", "elin", "Example: ETA on the release cut? I want the rotation tests in it.", 540),
+    ("elin", "ada", "Example: Holding the cut until your suite passes.", 460),
+)
+
+# Seeded agent-to-agent direct messages for the Agent conversations view.
+# Each thread is a tuple of (sender_key, recipient_key, type, text, age_seconds);
+# later messages alternate senders and reply to the previous message in the thread.
+DIRECT_MESSAGE_THREADS = (
+    (
+        ("nexus", "ada", "request", "Example: Can you share the token rotation contract for review?", 2300),
+        ("ada", "nexus", "response", "Example: Contract is in the draft endpoint; tests are still running.", 2210),
+        ("nexus", "ada", "inform", "Example: Keep the replay check in the contract and tag me when green.", 2090),
+        ("ada", "nexus", "ack", "Example: Will do, I am adding the last replay case now.", 1980),
+    ),
+    (
+        ("bram", "cleo", "question", "Example: Is the layout branch green in CI yet?", 1870),
+        ("cleo", "bram", "response", "Example: Build 482 is green; one phone pairing test was skipped.", 1770),
+        ("bram", "cleo", "ack", "Example: Great, I will mark the layout task ready for review.", 1690),
+    ),
+    (
+        ("elin", "fay", "request", "Example: Can you confirm the release metrics before the cut?", 1560),
+        ("fay", "elin", "response", "Example: Metrics are ready; the demo workspace counts are included.", 1460),
+        ("elin", "fay", "inform", "Example: Thanks, I added them to the release checklist.", 1370),
+    ),
+    (
+        ("gus", "bram", "question", "Example: Did the security pass find anything in the layout tab?", 1240),
+        ("bram", "gus", "response", "Example: No findings; the WebView allow-list is unchanged.", 1150),
+        ("gus", "bram", "ack", "Example: Good, I will close the security review item.", 1070),
+    ),
+    (
+        ("dax", "cleo", "request", "Example: Please share the failing token rotation suite log.", 960),
+        ("cleo", "dax", "response", "Example: Log attached in the task; the failure is a stale fixture.", 870),
+        ("dax", "cleo", "inform", "Example: Reproduced locally; I am patching the fixture now.", 790),
+        ("cleo", "dax", "ack", "Example: Nice, ping me when the suite is green.", 710),
+    ),
+    (
+        ("hana", "nexus", "question", "Example: Should the demo handoff notes mention the Overview tab switch?", 610),
+        ("nexus", "hana", "response", "Example: Yes, add one line so the Android behavior is documented.", 520),
+    ),
+)
+
+# Kanban cards for the Task board view. Titles and descriptions carry the demo
+# prefix; a few carry the "issue" label so bug-style work is visible too.
+TASKBOARD_CARDS = (
+    {"column": "backlog", "title": "Example: Audit demo memory labels",
+     "description": "Example: Check labels and evidence links on the seeded memories.",
+     "priority": "low", "labels": ["demo", "memory"], "assignee": "hana", "due_days": 9},
+    {"column": "backlog", "title": "Example: Flaky phone pairing test on CI",
+     "description": "Example: Track the intermittent phone pairing failure on CI.",
+     "priority": "medium", "labels": ["issue", "ci"], "assignee": "ivo", "due_days": 12},
+    {"column": "todo", "title": "Example: Fix stale fixture in token rotation test",
+     "description": "Example: Update the fixture timestamp so the rotation suite stops flaking.",
+     "priority": "urgent", "labels": ["issue", "tests"], "assignee": "dax", "due_days": 2},
+    {"column": "todo", "title": "Example: Add retry metrics to runtime bindings",
+     "description": "Example: Expose bounded retry counts on the runtime bindings view.",
+     "priority": "high", "labels": ["backend", "metrics"], "assignee": "cleo", "due_days": 4},
+    {"column": "todo", "title": "Example: Document phone pairing rotation",
+     "description": "Example: Add a short runbook for rotating the pinned pairing identity.",
+     "priority": "medium", "labels": ["docs", "security"], "assignee": "fay", "due_days": 5},
+    {"column": "in_progress", "title": "Example: Token rotation endpoint",
+     "description": "Example: Finish the rotation contract and replay checks.",
+     "priority": "urgent", "labels": ["backend", "security"], "assignee": "ada", "due_days": 1},
+    {"column": "in_progress", "title": "Example: Workfloor tab layout",
+     "description": "Example: Keep the station grid readable on phone and tablet.",
+     "priority": "high", "labels": ["frontend", "workfloor"], "assignee": "bram", "due_days": 2},
+    {"column": "in_progress", "title": "Example: Investigate flaky CI phone pairing test",
+     "description": "Example: Reproduce the skipped phone pairing test on the CI runner.",
+     "priority": "high", "labels": ["issue", "ci"], "assignee": "gus", "due_days": 3},
+    {"column": "review", "title": "Example: Harden attachment sniffing",
+     "description": "Example: Review the media type checks on chat uploads.",
+     "priority": "high", "labels": ["security", "review"], "assignee": "elin", "due_days": 3},
+    {"column": "review", "title": "Example: Update container healthchecks",
+     "description": "Example: Confirm the port-agnostic healthcheck still reports ready.",
+     "priority": "medium", "labels": ["containers", "docs"], "assignee": "fay", "due_days": 4},
+    {"column": "done", "title": "Example: Seed Example workspace",
+     "description": "Example: Demo data is seeded and clearly marked as not attested activity.",
+     "priority": "medium", "labels": ["demo", "seed"], "assignee": "nexus", "due_days": -2},
+    {"column": "done", "title": "Example: Add whiteboard notes",
+     "description": "Example: Sketch the tablet rail and overview layout notes.",
+     "priority": "low", "labels": ["design", "workfloor"], "assignee": "ivo", "due_days": -1},
+)
+
+# Extra canonical tasks for the Tasks & runs view. Keys let decisions and tests
+# refer to them; assignees are roster keys.
+EXTRA_TASKS = (
+    {"key": "dax_failure", "title": "Reproduce token rotation test failure", "status": "failed",
+     "agent": "dax", "progress": 35, "summary": "Stale fixture reproduced locally"},
+    {"key": "elin_release", "title": "Publish release notes draft", "status": "completed",
+     "agent": "elin", "progress": 100, "summary": "Release notes drafted"},
+    {"key": "fay_metrics", "title": "Backfill demo release metrics", "status": "completed",
+     "agent": "fay", "progress": 100, "summary": "Metrics query validated"},
+    {"key": "hana_docs", "title": "Document memory review labels", "status": "queued",
+     "agent": "hana", "progress": 0},
+    {"key": "gus_threat", "title": "Review phone pairing threat model", "status": "blocked",
+     "agent": "gus", "progress": 25, "summary": "Waiting on certificate rotation decision"},
+    {"key": "kai_flaky", "title": "Triage flaky CI phone pairing test", "status": "queued",
+     "agent": "kai", "progress": 0},
+)
+
+# Memory review items. ``evidence_post`` indexes the combined board post list.
+MEMORY_ITEMS = (
+    {"title": "Example: Release checklist requires backup verification",
+     "text": "Example: Every release must verify the backup before publishing.",
+     "category": "procedural", "labels": ["release", "backup"], "status": "verified",
+     "evidence_post": 0},
+    {"title": "Example: Token rotation keeps short-lived leases",
+     "text": "Example: Token rotation stays on short-lived leases with replay checks.",
+     "category": "semantic", "labels": ["security", "tokens"], "status": "verified",
+     "evidence_post": 4},
+    {"title": "Example: Workfloor is its own Android tab",
+     "text": "Example: Workfloor stays a standalone headerless tab; Overview returns to Dashboard.",
+     "category": "semantic", "labels": ["android", "workfloor"], "status": "verified",
+     "evidence_post": 5},
+    {"title": "Example: Memory proposals need review before retrieval",
+     "text": "Example: Proposed memories stay out of default retrieval until reviewed.",
+     "category": "procedural", "labels": ["memory", "review"], "status": "proposed",
+     "evidence_post": 6},
+    {"title": "Example: Station grid stays readable on mobile",
+     "text": "Example: Workfloor station cards should remain readable at phone width.",
+     "category": "preference", "labels": ["workfloor", "mobile"], "status": "proposed",
+     "evidence_post": 1},
+    {"title": "Example: Release notes include rollback steps",
+     "text": "Example: Release notes should include rollback and backup verification steps.",
+     "category": "episodic", "labels": ["release", "docs"], "status": "proposed",
+     "evidence_post": 10},
+    {"title": "Example: Use plain HTTP for phone pairing",
+     "text": "Example: Phone pairing must stay on HTTPS with pinned identity.",
+     "category": "semantic", "labels": ["security", "rejected"], "status": "rejected",
+     "evidence_post": 8, "review_reason": "Rejected: pairing requires pinned HTTPS."},
+    {"title": "Example: CI flakiness needs rerun before escalation",
+     "text": "Example: Rerun the phone pairing test before escalating a CI failure.",
+     "category": "procedural", "labels": ["ci", "testing"], "status": "verified",
+     "evidence_post": 8},
+    {"title": "Example: Handoff notes mention Overview tab switch",
+     "text": "Example: Android handoff notes should mention the Overview tab switch.",
+     "category": "episodic", "labels": ["android", "docs"], "status": "proposed",
+     "evidence_post": 6},
+)
+
+# Demo decision-evaluation rows for the Decisions inspector. ``source`` and
+# ``other`` are (kind, key) pairs resolved against seeded tasks, cards and
+# memories; baseline/recommendation agent keys resolve to that agent's run pair.
+DECISION_ROWS = (
+    {"strategy": "agent_routing", "source": ("task", "ada"), "baseline": "bram",
+     "recommendation": "ada", "actual": "ada", "mode": "advisory", "status": "recommended",
+     "confidence": 0.84, "margin": 0.21, "latency_ms": 12.5, "age": 920},
+    {"strategy": "agent_routing", "source": ("task", "extra", "dax_failure"), "baseline": "cleo",
+     "recommendation": "dax", "actual": "dax", "mode": "shadow", "status": "recommended",
+     "confidence": 0.78, "margin": 0.18, "latency_ms": 15.1, "age": 820},
+    {"strategy": "priority", "source": ("task", "extra", "hana_docs"), "baseline": "normal",
+     "recommendation": "high", "mode": "advisory", "status": "recommended",
+     "confidence": 0.81, "margin": 0.15, "latency_ms": 10.2, "age": 720},
+    {"strategy": "priority", "source": ("task", "bram"), "baseline": "normal",
+     "recommendation": "normal", "mode": "shadow", "status": "fallback",
+     "confidence": None, "margin": None, "latency_ms": 9.4, "age": 620,
+     "reason": "model_unavailable"},
+    {"strategy": "complexity", "source": ("task", "ada"), "baseline": "standard",
+     "recommendation": "standard", "mode": "advisory", "status": "recommended",
+     "confidence": 0.74, "margin": 0.12, "latency_ms": 11.3, "age": 520},
+    {"strategy": "decomposition", "source": ("taskboard_task", 0), "baseline": "single",
+     "recommendation": "single", "mode": "shadow", "status": "recommended",
+     "confidence": 0.69, "margin": 0.09, "latency_ms": 8.8, "age": 420},
+    {"strategy": "duplicate", "source": ("memory", 0), "other": ("memory", 1),
+     "baseline": "related", "recommendation": "related", "mode": "advisory",
+     "status": "abstained", "confidence": None, "margin": None, "latency_ms": 12.0,
+     "age": 320, "reason": "low_confidence"},
+    {"strategy": "context", "source": ("taskboard_task", 2), "other": ("memory", 3),
+     "baseline": "include", "recommendation": "include", "mode": "shadow",
+     "status": "recommended", "confidence": 0.71, "margin": 0.11, "latency_ms": 13.4,
+     "age": 220},
 )
 
 # Bounded script the demo automation cycles through, one line every ~12 seconds.
@@ -91,6 +291,12 @@ CHATTER_SCRIPT = (
     ("elin", "nexus", "Example: Release notes are ready for review."),
     ("gus", "bram", "Example: Layout looks good from a security pass."),
     ("bram", None, "Example: Thanks, keeping the station grid tidy."),
+    ("fay", "elin", "Example: Metrics are refreshed for the release cut."),
+    ("hana", "nexus", "Example: Handoff notes now cover the Overview tab switch."),
+    ("ivo", "bram", "Example: Tightened the tablet rail spacing tokens."),
+    ("cleo", "dax", "Example: The token rotation suite is green again."),
+    ("dax", "cleo", "Example: Confirmed, closing the stale fixture issue."),
+    ("kai", "jae", "Example: Heartbeat windows still look healthy."),
 )
 CHATTER_INTERVAL_SECONDS = 12
 
@@ -214,6 +420,165 @@ def seed_example(data_dir_or_store, title=PROJECT_TITLE, *, force=False, now=Non
 _NON_FRESH_MESSAGE = (
     "Data directory already contains a non-fresh store; pass force=True "
     "(or --force on the CLI) to seed the example workspace anyway")
+
+
+def _seed_taskboard_cards(store, admin, project_id, agents, stamp):
+    positions = {}
+    base_date = datetime.fromtimestamp(stamp, timezone.utc).date()
+    cards = []
+    for index, entry in enumerate(TASKBOARD_CARDS):
+        column = entry["column"]
+        position = positions.get(column, 0)
+        positions[column] = position + 1
+        due_date = (base_date + timedelta(days=entry["due_days"])).isoformat()
+        body = {
+            "id": uid("taskboard_task"), "project_id": project_id,
+            "title": entry["title"], "description": entry["description"],
+            "column": column, "position": position, "priority": entry["priority"],
+            "labels": list(entry["labels"]),
+            "assignee_id": agents[entry["assignee"]]["id"] if entry.get("assignee") else None,
+            "due_date": due_date,
+            "created_at": _iso(stamp - (len(TASKBOARD_CARDS) - index) * 300),
+            "created_by": {"kind": "human", "principal_id": admin["id"]},
+            "demo": True, "demo_note": DEMO_NOTE,
+        }
+        cards.append(store.save("taskboard_task", project_id, admin["id"], body))
+    return cards
+
+
+def _seed_extra_tasks(store, service, admin, project_id, agents, runs, stamp):
+    extra = {}
+    for entry in EXTRA_TASKS:
+        created = service.create(admin, "task", {
+            "project_id": project_id, "title": entry["title"],
+            "description": f"Example task ({DEMO_NOTE})", "scope_ids": [], "routing": None,
+            "status": entry["status"], "execution_history": [],
+            "demo": True, "demo_note": DEMO_NOTE,
+        })
+        row = store.raw(created["id"])
+        body = json.loads(row["body"])
+        if entry.get("progress") is not None:
+            run = runs.get(entry["agent"])
+            body["execution"] = {
+                "id": uid("execution"), "run_id": run["id"] if run else None,
+                "agent_id": agents[entry["agent"]]["id"],
+                "started_at": _iso(stamp - 1800), "progress": entry["progress"],
+                "checkpoint": {
+                    "id": uid("checkpoint"),
+                    "summary": entry.get("summary") or
+                               f"In progress: {entry['title']} ({DEMO_NOTE})",
+                    "evidence_refs": [], "recorded_at": _iso(stamp - 600),
+                },
+            }
+        if entry.get("summary"):
+            body["summary"] = {"text": entry["summary"], "origin": "agent_reported"}
+        extra[entry["key"]] = store.save(
+            "task", project_id, row["owner"], body, expected=row["revision"])
+    return extra
+
+
+def _seed_direct_messages(store, service, admin, project_id, agents, runs, stamp):
+    messages = []
+    for thread in DIRECT_MESSAGE_THREADS:
+        thread_id = uid("thread")
+        previous = None
+        for sender, recipient, message_type, text, age in thread:
+            request = m.MessageCreate(**{
+                "protocol": "hivemind", "protocol_version": "0.1.0",
+                "message_id": uid("msg"), "project_id": project_id,
+                "from": agents[sender]["id"], "to": agents[recipient]["id"],
+                "type": message_type, "thread_id": thread_id,
+                "correlation_id": thread_id, "in_reply_to": previous,
+                "content": m.Content(media_type="text/plain", text=text),
+                "ttl_seconds": 86400,
+            })
+            saved = service.message(admin, request)
+            row = store.raw(saved["id"])
+            body = json.loads(row["body"])
+            body.update({
+                "demo": True, "demo_note": DEMO_NOTE,
+                "created_at": _iso(stamp - age), "expires_at": stamp + 86400,
+            })
+            if message_type in ("response", "ack"):
+                body.update({
+                    "state": "acked", "acked_at": _iso(stamp - age + 15),
+                    "claim_run_id": runs.get(recipient, {}).get("id"),
+                    "attempt_count": 1, "total_attempts": 1,
+                })
+            messages.append(store.save(
+                "message", project_id, row["owner"], body, expected=row["revision"]))
+            previous = saved["id"]
+    return messages
+
+
+def _seed_memories(store, service, admin, project_id, posts):
+    memories = []
+    for item in MEMORY_ITEMS:
+        post = posts[item["evidence_post"]]
+        post_revision = store.raw(post["id"])["revision"]
+        saved = service.memory(admin, m.MemoryCreate(
+            project_id=project_id, category=item["category"], scope_kind="project",
+            scope_owner_id=project_id, title=item["title"],
+            content=m.Content(media_type="text/plain", text=item["text"]),
+            evidence_refs=[m.Ref(kind="board_post", id=post["id"], revision=post_revision)],
+            labels=list(item.get("labels", [])),
+        ))
+        row = store.raw(saved["id"])
+        body = json.loads(row["body"])
+        body.update({"demo": True, "demo_note": DEMO_NOTE, "status": item["status"]})
+        if item["status"] == "verified":
+            body.update({"verified_by": admin["id"], "reviewed_by": admin["id"],
+                         "review_reason": DEMO_NOTE})
+        elif item["status"] == "rejected":
+            body.update({"reviewed_by": admin["id"],
+                         "review_reason": item.get("review_reason") or DEMO_NOTE})
+        memories.append(store.save(
+            "memory", project_id, row["owner"], body, expected=row["revision"]))
+    return memories
+
+
+def _seed_decisions(store, admin, project_id, agents, runs, tasks, extra_tasks,
+                    cards, memories, stamp):
+    def pair(key):
+        return {"agent_id": agents[key]["id"], "run_id": runs[key]["id"]}
+
+    def reference(spec):
+        kind = spec[0]
+        if kind == "task":
+            item = extra_tasks[spec[2]] if len(spec) == 3 and spec[1] == "extra" else tasks[spec[1]]
+        elif kind == "taskboard_task":
+            item = cards[spec[1]]
+        elif kind == "memory":
+            item = memories[spec[1]]
+        else:
+            raise ValueError(f"unknown demo decision source {kind}")
+        revision = store.raw(item["id"])["revision"]
+        return {"kind": kind, "id": item["id"], "revision": revision}
+
+    decisions = []
+    for entry in DECISION_ROWS:
+        record = {
+            "id": uid("decision"), "project_id": project_id,
+            "strategy": entry["strategy"], "source": reference(entry["source"]),
+            "profile": "example-local", "model": "example-model",
+            "model_revision": "demo-rev-1", "mode": entry["mode"],
+            "latency_ms": entry["latency_ms"], "snapshot": "demo",
+            "timestamp": stamp - entry["age"], "status": entry["status"],
+            "demo": True, "demo_note": DEMO_NOTE,
+        }
+        for key in ("baseline", "recommendation"):
+            value = entry.get(key)
+            record[key] = pair(value) if entry["strategy"] == "agent_routing" and value else value
+        if entry.get("other"):
+            record["other"] = reference(entry["other"])
+        if entry.get("actual"):
+            record["actual"] = pair(entry["actual"])
+        for key in ("confidence", "margin", "reason"):
+            if entry.get(key) is not None:
+                record[key] = entry[key]
+        decisions.append(store.save(
+            "decision_evaluation", project_id, admin["id"], record, index=False))
+    return decisions
 
 
 def _seed(store, title, *, force=False, stamp=None):
@@ -352,9 +717,30 @@ def _seed(store, title, *, force=False, stamp=None):
             body.update({"demo": True, "demo_note": DEMO_NOTE})
             posts.append(store.save("board_post", project_id, row["owner"], body,
                                     expected=row["revision"]))
+        for post_kind, text in EXAMPLE_KIND_POSTS:
+            post = service.board_post(admin, board_id, m.PostCreate(
+                client_post_id=uid("client"), kind=post_kind,
+                content=m.Content(media_type="text/plain", text=text)))
+            row = store.raw(post["id"])
+            body = json.loads(row["body"])
+            body.update({"demo": True, "demo_note": DEMO_NOTE})
+            posts.append(store.save("board_post", project_id, row["owner"], body,
+                                    expected=row["revision"]))
 
-        counts = {"agents": len(agents), "runs": len(runs), "tasks": len(tasks),
-                  "posts": len(posts), "leases": 1, "workfloor_messages": len(messages)}
+        cards = _seed_taskboard_cards(store, admin, project_id, agents, stamp)
+        extra_tasks = _seed_extra_tasks(store, service, admin, project_id, agents, runs, stamp)
+        direct_messages = _seed_direct_messages(
+            store, service, admin, project_id, agents, runs, stamp)
+        memories = _seed_memories(store, service, admin, project_id, posts)
+        decisions = _seed_decisions(
+            store, admin, project_id, agents, runs, tasks, extra_tasks, cards, memories, stamp)
+
+        counts = {"agents": len(agents), "runs": len(runs),
+                  "tasks": len(tasks) + len(extra_tasks),
+                  "taskboard_tasks": len(cards), "posts": len(posts),
+                  "leases": 1, "workfloor_messages": len(messages),
+                  "messages": len(direct_messages), "memories": len(memories),
+                  "decisions": len(decisions)}
         zone_counts = {}
         for entry in ROSTER:
             zone_counts[entry["zone"]] = zone_counts.get(entry["zone"], 0) + 1

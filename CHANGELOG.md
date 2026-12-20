@@ -140,6 +140,10 @@ describes the request/response contract, not this release.
   `docs/limitations.md` and `docs/agent-capabilities.md`, MkDocs navigation entries,
   README documentation links, and specific `/v1/tool-context` operation metadata for
   every new route and for playbook proposal/timer metadata.
+- **Workspace creation operation metadata.** The `/v1/tool-context` catalog now gives
+  `POST /v1/projects` explicit administrator-only authority, side effects and retry
+  safety metadata, and `GET /v1/projects` shared workspace-directory context; covered
+  by `tests/test_tool_context.py`.
 
 ### Changed
 
@@ -175,6 +179,17 @@ describes the request/response contract, not this release.
   335 total operations) plus verification/timers/reflection route notes.
 - **README Bento preview.** README now includes a Bento dashboard screenshot with a
   short caption.
+- **Android Dashboard and Workfloor tabs.** The app's Dashboard tab loads the main Bento
+  board (`/projects/<project_id>/board`), while Workfloor is its own tab loading the
+  standalone headerless Workfloor route (`/workfloor/<project_id>`), so the Bento header no
+  longer stacks under the native app bar inside Workfloor. In-WebView navigation between
+  Overview and Workfloor switches the selected native tab to match.
+- **Expanded Example workspace demo.** The seed now adds more agent-to-agent Workfloor
+  messages and direct conversation threads, taskboard cards across all five columns
+  (including issue-labeled cards), extra tasks in queued/running/completed/failed/blocked
+  states, board posts across decision/finding/warning/question/request/answer kinds, demo
+  memories with evidence links and review states, and demo decision-evaluation rows for the
+  Decisions inspector, all demo-marked.
 
 ### Fixed
 
@@ -238,17 +253,6 @@ describes the request/response contract, not this release.
 - **Workfloor isolation.** Workfloor remains out of scope for the UI refresh; no Workfloor
   selectors or files were changed, and its legacy tokens are preserved by the Bento
   compatibility block.
-- **Android Dashboard and Workfloor tabs.** The app's Dashboard tab loads the main Bento
-  board (`/projects/<project_id>/board`), while Workfloor is its own tab loading the
-  standalone headerless Workfloor route (`/workfloor/<project_id>`), so the Bento header no
-  longer stacks under the native app bar inside Workfloor. In-WebView navigation between
-  Overview and Workfloor switches the selected native tab to match.
-- **Expanded Example workspace demo.** The seed now adds more agent-to-agent Workfloor
-  messages and direct conversation threads, taskboard cards across all five columns
-  (including issue-labeled cards), extra tasks in queued/running/completed/failed/blocked
-  states, board posts across decision/finding/warning/question/request/answer kinds, demo
-  memories with evidence links and review states, and demo decision-evaluation rows for the
-  Decisions inspector, all demo-marked.
 
 ### Fixed
 
