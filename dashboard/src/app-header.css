@@ -40,11 +40,12 @@
 
 /* Workspace + fleet meta */
 .app-header .ws-meta {
-  display: flex; flex-direction: column; justify-content: center; gap: 2px;
+  display: flex; flex-direction: column; justify-content: center; gap: 1px;
   padding-left: 10px; border-left: 1px solid var(--border);
   flex: 0 1 auto; min-width: 0; line-height: 1;
 }
 .app-header .ws-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.app-header .ws-live { display: flex; justify-content: center; min-width: 0; }
 .app-header .project-label { margin-left: 0; display: inline-flex; align-items: center; min-width: 0; }
 .app-header .project-label-text {
   position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
@@ -66,8 +67,8 @@
   background: currentColor; margin-right: 0;
 }
 .app-header .connection.live { color: var(--success); background: var(--success-surface); }
-.app-header .fleet-line { display: flex; align-items: center; gap: 5px; font-family: var(--app-mono);
-  font-size: 11px; white-space: nowrap; }
+.app-header .fleet-line { display: flex; align-items: center; gap: 5px; padding-left: 3px;
+  font-family: var(--app-mono); font-size: 11px; white-space: nowrap; }
 .app-header .fleet-ok { color: var(--success); display: inline-flex; align-items: center; gap: 4px; }
 .app-header .fleet-alert { color: var(--warning); display: inline-flex; align-items: center; gap: 4px; }
 .app-header .fleet-ok::before, .app-header .fleet-alert::before {

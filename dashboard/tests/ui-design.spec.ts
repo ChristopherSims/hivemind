@@ -400,14 +400,17 @@ test("desktop header controls stay inside their columns at 1280", async ({page})
       const el = document.querySelector(selector);
       if (!el) return null;
       const r = el.getBoundingClientRect();
-      return {x: r.x, right: r.right, width: r.width};
+      return {x: r.x, right: r.right, width: r.width, top: r.top, bottom: r.bottom};
     };
     return {select: pick(".project-label select"), connection: pick("header .connection"),
       badge: pick("header .role-badge"), header: pick(".app-header")};
   });
   expect(rects.select).not.toBeNull();
   expect(rects.connection).not.toBeNull();
-  expect(rects.select!.right).toBeLessThanOrEqual(rects.connection!.x + 0.5);
+  expect(rects.connection!.top).toBeGreaterThanOrEqual(rects.select!.bottom - 0.5);
+  const selectCenter = (rects.select!.x + rects.select!.right) / 2;
+  const connectionCenter = (rects.connection!.x + rects.connection!.right) / 2;
+  expect(Math.abs(selectCenter - connectionCenter)).toBeLessThanOrEqual(1);
   if (rects.badge) expect(rects.connection!.right).toBeLessThanOrEqual(rects.badge.x + 0.5);
   expect(rects.select!.x).toBeGreaterThanOrEqual(rects.header!.x);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();

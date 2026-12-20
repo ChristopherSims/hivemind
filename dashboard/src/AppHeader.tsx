@@ -1,6 +1,7 @@
 import React, {useEffect, useMemo, useRef, useState} from "react";
 import {ChevronDown, Command, LogOut, Monitor, Moon, MoreHorizontal, Sun, X} from "lucide-react";
 import {AgentIdentity, agentAppearance, agentLabel} from "./AgentIdentity";
+import {AddWorkspaceDialog, type CreatedWorkspace} from "./AddWorkspaceDialog";
 import {AgentStatusBar} from "./AgentStatusBar";
 import {statusBarGroups, statusBarSummary, type StudioSnapshot} from "./agent-studio";
 import {BrandMark} from "./BrandMark";
@@ -20,6 +21,7 @@ export type AppHeaderProps = {
   project: string;
   projects: ProjectOption[];
   onProjectChange: (projectId: string) => void;
+  onWorkspaceCreated?: (workspace: CreatedWorkspace) => void;
   connection: string;
   role: string;
   operatorHash?: string | null;
@@ -47,7 +49,7 @@ export type AppHeaderProps = {
  * and the Light/Dark theme control. Agent tabs stay as a compact removable chip row below.
  */
 export function AppHeader({
-  groups, currentTab, project, projects, onProjectChange, connection, role, operatorHash,
+  groups, currentTab, project, projects, onProjectChange, onWorkspaceCreated, connection, role, operatorHash,
   studio, agents, openAgentTabs, onSelectTab, onCloseAgentTab, viewerEnabled, onToggleViewer,
   onCloseViewerTab, themeMode, uiTheme, onModeChange, onOpenPalette, onOpenStudio, onSignOut,
   mobile, shellReady,
@@ -55,6 +57,7 @@ export function AppHeader({
   const [openGroup, setOpenGroup] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [shellOpen, setShellOpen] = useState(false);
+  const [addWorkspaceOpen, setAddWorkspaceOpen] = useState(false);
   const headerRef = useRef<HTMLElement>(null);
   const moreRef = useRef<HTMLButtonElement>(null);
   const triggerRefs = useRef<Record<string, HTMLButtonElement | null>>({});
@@ -123,9 +126,18 @@ export function AppHeader({
     setOpenGroup(current => (current === id ? null : id));
   }
 
+  const ADD_WORKSPACE_VALUE = "__add_workspace__";
   const projectSelect = <select aria-label="Project" value={project}
-    onChange={event => { onProjectChange(event.target.value); setShellOpen(false); }}>
+    onChange={event => {
+      if (event.target.value === ADD_WORKSPACE_VALUE) {
+        closePanels();
+        setAddWorkspaceOpen(true);
+        return;
+      }
+      onProjectChange(event.target.value); setShellOpen(false);
+    }}>
     {projects.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
+    {role === "admin" && <option value={ADD_WORKSPACE_VALUE}>+ Add workspace...</option>}
   </select>;
 
   const connectionBadge = <span role="status"
@@ -218,8 +230,8 @@ export function AppHeader({
             <label className="project-label"><span className="project-label-text">Workspace</span>
               {projectSelect}
             </label>
-            {connectionBadge}
           </div>
+          <div className="ws-live">{connectionBadge}</div>
           {fleetLine}
         </div>}
 
@@ -316,5 +328,12 @@ export function AppHeader({
         </span>;
       })}
     </nav>
+
+    <AddWorkspaceDialog open={addWorkspaceOpen}
+      onClose={() => setAddWorkspaceOpen(false)}
+      onCreated={created => {
+        setAddWorkspaceOpen(false);
+        onWorkspaceCreated?.(created);
+      }}/>
   </div>;
 }
