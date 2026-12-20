@@ -2,6 +2,7 @@
 import hashlib
 import hmac
 import json
+import math
 import os
 from pathlib import Path
 
@@ -535,7 +536,46 @@ def integration_options(filename):
             "background": item.get("background", False)}
     if "review_automation" in config:
         from .review_automation import ReviewPolicy
-        options["review_automation"] = {"policy": ReviewPolicy(**config["review_automation"])}
+        item = config["review_automation"]
+        if not isinstance(item, dict):
+            raise ValueError("Invalid review automation configuration")
+        allowed = {"enabled", "reviewer_principal_ids", "checks", "operator_principal_id",
+                   "interval_seconds", "excluded_reviewer_agent_ids",
+                   "max_reviews_per_reviewer_per_tick"}
+        if set(item) - allowed:
+            raise ValueError("Invalid review automation configuration")
+        values = dict(item)
+        if "enabled" in values and type(values["enabled"]) is not bool:
+            raise ValueError("Invalid review automation configuration")
+        if "operator_principal_id" in values:
+            operator = values["operator_principal_id"]
+            if operator is not None and (not isinstance(operator, str) or not operator
+                                         or len(operator) > 128):
+                raise ValueError("Invalid review automation configuration")
+        if "interval_seconds" in values:
+            interval = values["interval_seconds"]
+            if (isinstance(interval, bool) or not isinstance(interval, (int, float))
+                    or not math.isfinite(interval) or not 1 <= interval <= 3600):
+                raise ValueError("Invalid review automation configuration")
+        for key in ("reviewer_principal_ids", "checks", "excluded_reviewer_agent_ids"):
+            if key not in values:
+                continue
+            entries = values[key]
+            if (not isinstance(entries, list) or len(entries) > 128
+                    or any(not isinstance(entry, str) or not entry or len(entry) > 128
+                           for entry in entries)
+                    or len(set(entries)) != len(entries)):
+                raise ValueError("Invalid review automation configuration")
+            values[key] = tuple(entries)
+        if "max_reviews_per_reviewer_per_tick" in values:
+            cap = values["max_reviews_per_reviewer_per_tick"]
+            if type(cap) is not int or not 1 <= cap <= 16:
+                raise ValueError("Invalid review automation configuration")
+        try:
+            policy = ReviewPolicy(**values)
+        except (TypeError, ValueError):
+            raise ValueError("Invalid review automation configuration") from None
+        options["review_automation"] = {"policy": policy}
     if "workfloor_state" in config:
         item = config["workfloor_state"]
         allowed = {"enabled", "interval_seconds", "stale_run_after_seconds",

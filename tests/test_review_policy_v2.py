@@ -1,5 +1,6 @@
 """Reviewer policy v2: exclusion, recusal, per-tick workload cap and workload stats."""
 
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -123,6 +124,81 @@ def test_review_policy_bounds():
     assert ra.ReviewPolicy(max_reviews_per_reviewer_per_tick=16).max_reviews_per_reviewer_per_tick == 16
 
 
+def test_review_automation_config_loads_and_coerces_policy(tmp_path):
+    from hivemind.model_wiring import integration_options
+    path = tmp_path / "integrations.json"
+    path.write_text(json.dumps({"review_automation": {
+        "enabled": True, "reviewer_principal_ids": ["principal_a", "principal_b"],
+        "checks": ["unit", "lint"], "operator_principal_id": "principal_a",
+        "interval_seconds": 15,
+        "excluded_reviewer_agent_ids": ["agent_blocked", "agent_other"],
+        "max_reviews_per_reviewer_per_tick": 4}}), encoding="utf-8")
+    policy = integration_options(path)["review_automation"]["policy"]
+    assert policy.enabled is True
+    assert policy.reviewer_principal_ids == ("principal_a", "principal_b")
+    assert policy.checks == ("unit", "lint")
+    assert policy.operator_principal_id == "principal_a"
+    assert policy.interval_seconds == 15
+    assert policy.excluded_reviewer_agent_ids == ("agent_blocked", "agent_other")
+    assert policy.max_reviews_per_reviewer_per_tick == 4
+
+
+def test_review_automation_config_without_new_fields_still_loads(tmp_path):
+    from hivemind.model_wiring import integration_options
+    path = tmp_path / "integrations.json"
+    path.write_text(json.dumps({"review_automation": {
+        "enabled": True, "reviewer_principal_ids": ["principal_a"],
+        "checks": ["unit"], "operator_principal_id": None,
+        "interval_seconds": 30.0}}), encoding="utf-8")
+    policy = integration_options(path)["review_automation"]["policy"]
+    assert policy.reviewer_principal_ids == ("principal_a",)
+    assert policy.checks == ("unit",)
+    assert policy.operator_principal_id is None
+    assert policy.excluded_reviewer_agent_ids == ()
+    assert policy.max_reviews_per_reviewer_per_tick == 2
+
+
+@pytest.mark.parametrize("section", [
+    "not-an-object",
+    ["not", "an", "object"],
+    {"enabled": "true"},
+    {"enabled": 1},
+    {"reviewer_principal_ids": "principal_a"},
+    {"reviewer_principal_ids": ["ok", ""]},
+    {"reviewer_principal_ids": ["ok", "ok"]},
+    {"reviewer_principal_ids": ["x" * 129]},
+    {"reviewer_principal_ids": ["p"] * 129},
+    {"reviewer_principal_ids": [1]},
+    {"checks": "unit"},
+    {"checks": ["ok", 1]},
+    {"checks": [""]},
+    {"operator_principal_id": ""},
+    {"operator_principal_id": 5},
+    {"interval_seconds": True},
+    {"interval_seconds": 0},
+    {"interval_seconds": 3601},
+    {"interval_seconds": "30"},
+    {"excluded_reviewer_agent_ids": "agent"},
+    {"excluded_reviewer_agent_ids": [""]},
+    {"excluded_reviewer_agent_ids": ["a", "a"]},
+    {"excluded_reviewer_agent_ids": ["x" * 129]},
+    {"excluded_reviewer_agent_ids": ["agent"] * 129},
+    {"excluded_reviewer_agent_ids": [1]},
+    {"max_reviews_per_reviewer_per_tick": 0},
+    {"max_reviews_per_reviewer_per_tick": 17},
+    {"max_reviews_per_reviewer_per_tick": True},
+    {"max_reviews_per_reviewer_per_tick": 1.0},
+    {"max_reviews_per_reviewer_per_tick": "2"},
+    {"unknown": True},
+])
+def test_review_automation_config_rejects_malformed_policy(tmp_path, section):
+    from hivemind.model_wiring import integration_options
+    path = tmp_path / "bad.json"
+    path.write_text(json.dumps({"review_automation": section}), encoding="utf-8")
+    with pytest.raises(ValueError, match="Invalid review automation configuration"):
+        integration_options(path)
+
+
 # ---------------------------------------------------------------------------
 # Recusal
 # ---------------------------------------------------------------------------
@@ -238,6 +314,52 @@ def test_recusal_fences_missing_assignment_revision_and_decided_status(world):
     assert unchanged["recused_reviewer_agent_ids"] == []
 
 
+def test_recuse_idempotent_replay_recomputes_evidence_redaction(world):
+    producer = world.agent("Producer")
+    producer_token = world.credential(producer)
+    run = world.run(producer, producer_token)
+    scope = world.scope(f"tasks/verify/{uid('scope')}", paths=["export"])
+    task = world.call("POST", "tasks", {"project_id": world.project, "title": "Recusal replay",
+                                        "scope_ids": [scope["id"]]})
+    world.claim(producer, run, scope, producer_token)
+    active = world.call("POST", f"tasks/{task['id']}:start",
+                        {"expected_revision": task["revision"], "run_id": run["id"]},
+                        producer_token)
+    completed = world.call("POST", f"tasks/{task['id']}:checkpoint", {
+        "expected_revision": active["revision"], "run_id": run["id"],
+        "execution_id": active["execution"]["id"], "checkpoint_id": uid("checkpoint"),
+        "status": "completed", "progress": 100, "summary": "Export implemented"}, producer_token)
+    artifact = world.call("POST", "artifacts", {
+        "project_id": world.project, "title": "Export artifact",
+        "content": {"media_type": "text/plain", "text": "export result"},
+        "run_id": run["id"]}, producer_token)
+    refs = [{"kind": "artifact", "id": artifact["id"], "revision": artifact["revision"]}]
+    verification = world.call("POST", "verifications", {
+        "task_id": completed["id"], "run_id": run["id"],
+        "execution_id": completed["execution"]["id"], "completion_claimed": True,
+        "summary": "Export implemented", "artifact_refs": refs,
+        "test_evidence": [{"name": "unit", "outcome": "pass",
+                           "detail": "reported by the agent"}]}, producer_token)
+    reviewer_a, token_a, _ = reviewer(world, "Reviewer A")
+    assigned = assign(world, verification, reviewer_a, producer_token)
+    recused = recuse(world, assigned, token_a, key="recuse-replay")
+    assert recused["evidence_available"] is True and recused["evidence_unavailable"] is False
+    assert recused["test_evidence"]
+
+    store = world.app.state.store
+    row = store.raw(artifact["id"])
+    with store.transaction():
+        store.save("artifact", row["project"], row["owner"],
+                   {**json.loads(row["body"]), "title": "Tampered artifact"})
+    fresh = world.call("GET", f"verifications/{verification['id']}", token=token_a)
+    assert fresh["evidence_available"] is False and fresh["evidence_unavailable"] is True
+    assert fresh["test_evidence"] == [] and fresh["effective_status"] == "pending"
+
+    # The cached command receipt is re-viewed for the current evidence state.
+    replayed = recuse(world, assigned, token_a, key="recuse-replay")
+    assert replayed == fresh
+
+
 def test_recusal_list_is_unique_and_bounded(world):
     verification = pending_verification(world)["verification"]
     recused_ids = []
@@ -297,6 +419,36 @@ def test_auto_review_skips_excluded_and_recused_reviewers(world):
     waiting = world.call("GET", f"verifications/{second['id']}", token=producer_token)
     assert waiting["status"] == "pending" and waiting["reviewer_agent_id"] is None
     assert waiting["review"] is None and waiting["checks"] == []
+
+
+def test_preview_filters_excluded_and_recused_reviewers(world):
+    producer = world.agent("Producer")
+    producer_token = world.credential(producer)
+    run = world.run(producer, producer_token)
+    reviewer_a, _, reviewer_a_principal = reviewer(world, "Reviewer A")
+    reviewer_b, reviewer_b_token, reviewer_b_principal = reviewer(world, "Reviewer B")
+    first = pending_verification(world, title="Preview exclusion", agent=producer,
+                                 token=producer_token, run=run)
+    configure_automation(world, (reviewer_a_principal, reviewer_b_principal),
+                         excluded_reviewer_agent_ids=(reviewer_a["id"],))
+
+    first_preview = world.call("POST", "review-automation:preview", {
+        "project_id": world.project, "task_id": first["task"]["id"]})
+    assert len(first_preview["items"]) == 1
+    item = first_preview["items"][0]
+    assert item["verification_id"] == first["verification"]["id"]
+    assert [entry["agent_id"] for entry in item["eligible_reviewers"]] == [reviewer_b["id"]]
+    assert item["eligible_reviewers"][0]["principal_id"] == reviewer_b_principal
+
+    second = pending_verification(world, title="Preview recusal", agent=producer,
+                                  token=producer_token, run=run)
+    assigned = assign(world, second["verification"], reviewer_b, producer_token)
+    recused = recuse(world, assigned, reviewer_b_token)
+    assert recused["recused_reviewer_agent_ids"] == [reviewer_b["id"]]
+    second_preview = world.call("POST", "review-automation:preview", {
+        "project_id": world.project, "task_id": second["task"]["id"]})
+    assert len(second_preview["items"]) == 1
+    assert second_preview["items"][0]["eligible_reviewers"] == []
 
 
 def test_per_tick_reviewer_cap_limits_decisions_and_reports_waiting(world):
@@ -485,3 +637,36 @@ def test_reviewer_stats_truncates_at_1000_visible_rows(world):
     assert truncated["reviewers"] == [{
         "agent_id": reviewer_agent["id"], "assigned": 1000,
         "decisions": {"verified": 1, "rejected": 0, "needs_corrections": 0, "pending": 999}}]
+
+
+def test_reviewer_stats_bounds_raw_scan_and_reports_truncated(world, monkeypatch):
+    monkeypatch.setattr(ra, "REVIEWER_STATS_RAW_SCAN_LIMIT", 5)
+    reviewer_agent = world.agent("Bounded reviewer")
+    admin_principal = world.app.state.store.db.execute(
+        "SELECT id FROM principals WHERE role='admin' ORDER BY id LIMIT 1").fetchone()[0]
+    store = world.app.state.store
+
+    def bulk(count, prefix):
+        with store.transaction():
+            for index in range(count):
+                store.save("verification", world.project, admin_principal, {
+                    "id": f"verification_scan_{prefix}_{index}", "project_id": world.project,
+                    "reviewer_agent_id": reviewer_agent["id"], "status": "pending",
+                }, history=False, index=False)
+
+    bulk(2, "visible")
+    bulk(4, "private")
+    producer = world.agent("Private owner")
+    with store.transaction():
+        for row in store.db.execute(
+                "SELECT id FROM resources WHERE kind='verification' AND project=? "
+                "ORDER BY seq DESC LIMIT 4", (world.project,)).fetchall():
+            store.db.execute("UPDATE resources SET private_agent=? WHERE id=?",
+                             (producer["id"], row["id"]))
+
+    human_token = world.credential(role="human")
+    stats = world.call("GET", f"projects/{world.project}/reviewer-stats", token=human_token)
+    assert stats["truncated"] is True
+    assert stats["reviewers"] == [{
+        "agent_id": reviewer_agent["id"], "assigned": 1,
+        "decisions": {"verified": 0, "rejected": 0, "needs_corrections": 0, "pending": 1}}]

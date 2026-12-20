@@ -882,8 +882,8 @@ def install(app, service=None, principal=None, command=None, envelope=None, *, v
     @app.post("/v1/verifications/{verification_id}:recuse")
     async def verification_recuse(verification_id: str, body: RecuseRequest, p=Depends(principal),
                                   idempotency_key: str | None = Header(None)):
-        return command(p, "verification-recuse:" + verification_id, idempotency_key, body,
-                       lambda: domain.recuse(p, verification_id, body))
+        return _viewed(command(p, "verification-recuse:" + verification_id, idempotency_key, body,
+                               lambda: domain.recuse(p, verification_id, body)), domain.view, p)
 
     @app.post("/v1/verifications/{verification_id}:check")
     async def verification_check(verification_id: str, body: TrustedCheck, p=Depends(principal),

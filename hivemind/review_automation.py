@@ -17,6 +17,7 @@ MAX_REVIEWS_PER_REVIEWER_PER_TICK = 16
 # two pending reviews would be decided by the same reviewer in one tick.
 DEFAULT_MAX_REVIEWS_PER_REVIEWER_PER_TICK = 2
 REVIEWER_STATS_SCAN_LIMIT = 1000
+REVIEWER_STATS_RAW_SCAN_LIMIT = REVIEWER_STATS_SCAN_LIMIT * 4
 DECISION_BUCKETS = ("verified", "rejected", "needs_corrections", "pending")
 
 
@@ -253,18 +254,21 @@ class ReviewAutomation:
         visible = []
         with self.store.lock:
             cursor = self.store.db.execute(
-                "SELECT * FROM resources WHERE kind=? AND project=? AND deleted=0 ORDER BY seq DESC",
-                (VERIFICATION_KIND, project_id))
+                "SELECT * FROM resources WHERE kind=? AND project=? AND deleted=0 "
+                "ORDER BY seq DESC LIMIT ?",
+                (VERIFICATION_KIND, project_id, REVIEWER_STATS_RAW_SCAN_LIMIT + 1))
             try:
-                for row in cursor:
-                    if not self.store.visible(row, principal):
-                        continue
-                    visible.append(json.loads(row["body"]))
-                    if len(visible) > REVIEWER_STATS_SCAN_LIMIT:
-                        break
+                raw_rows = cursor.fetchall()
             finally:
                 cursor.close()
-        truncated = len(visible) > REVIEWER_STATS_SCAN_LIMIT
+        raw_truncated = len(raw_rows) > REVIEWER_STATS_RAW_SCAN_LIMIT
+        for row in raw_rows[:REVIEWER_STATS_RAW_SCAN_LIMIT]:
+            if not self.store.visible(row, principal):
+                continue
+            visible.append(json.loads(row["body"]))
+            if len(visible) > REVIEWER_STATS_SCAN_LIMIT:
+                break
+        truncated = raw_truncated or len(visible) > REVIEWER_STATS_SCAN_LIMIT
         reviewers = {}
         for body in visible[:REVIEWER_STATS_SCAN_LIMIT]:
             agent_id = body.get("reviewer_agent_id")
