@@ -74,21 +74,21 @@ describes the request/response contract, not this release.
   tag read from the `demo` flag, and an all-demo floor shows one demo banner; Standup and Timers
   copy no longer names API routes; goal cards resolve agent names and hide raw ids and revisions;
   the task board shows one shared zero-card panel with `Add your first task`; view failures render
-  once inside their pane instead of a duplicate shell alert (UX-02, UX-04, UX-05, UX-06).
+  once inside their pane instead of a duplicate shell alert.
 - **Shared confirmations and preserved drafts.** A shared `ConfirmDialog` replaces browser
   confirms for timer delete, phone disconnect, whiteboard note and task deletes; task detail
   drafts survive card switches and refreshes; Standup marks unsaved schedule changes, disables
-  Save until edited, and confirms Start cycle (UX-07, UX-08, UX-14).
+  Save until edited, and confirms Start cycle.
 - **Connect an agent and memory review.** Administration gains a `Connect an agent` panel for
   admins that registers agents through `POST /v1/agents` and prints the CLI
   `hivemind issue-token` command without storing a token; memory review shows per-card reasons
-  and converts local date pickers to UTC (UX-01, UX-09).
+  and converts local date pickers to UTC.
 - **Navigation and mobile chrome.** Workspace tabs are grouped into Work, Agents and System with
   a narrow-width More views menu that keeps every view reachable in two clicks; the main board
   eyebrow matches its tab label; desktop-only header controls move behind the mobile More menu;
   the command palette exposes combobox semantics with Escape focus return and the status trigger
   focuses its panel; the dock CLEAR action confirms, its hint follows the pointer type, and the
-  standalone page no longer links to itself (UX-03, UX-10, UX-11, UX-18).
+  standalone page no longer links to itself.
 - **Desktop navigation dropdowns.** Work, Agents and System render as pill dropdown triggers that
   show the active view for that group; opening one lists its views, selecting closes the menu,
   and Escape or an outside click dismisses it. The narrow-width strip and More views panel are
@@ -96,32 +96,31 @@ describes the request/response contract, not this release.
 - **Whiteboard, timers and goals.** Whiteboard gains fit mode, zoom controls, a keyboard hint and
   visible save state; Timers lists existing timers above the form with a neutral title
   placeholder and shows the absolute local next fire beside the relative label; Goals and
-  Handoffs share one Refresh and show a live updated time (UX-12, UX-13, UX-19).
+  Handoffs share one Refresh and show a live updated time.
 - **Focus rings and touch targets.** Controls with `outline: none` gain explicit focus rings and
-  the shell tab strip, header actions and Workfloor dock meet 44 px touch targets at 390 px
-  (UX-15).
+  the shell tab strip, header actions and Workfloor dock meet 44 px touch targets at 390 px.
 - **Android connect and Agents.** The connect form column is centred and capped with
   `Connect to server`, `Uses HTTPS on port 8443` and an eight-digit code hint; agent cards
   collapse zero counters into one muted footer, hide unknown capture notes, label the zone, show
-  a visible Message button, and the header summarises stale heartbeats (UX-16, UX-17).
+  a visible Message button, and the header summarises stale heartbeats.
 - **Dashboard look cleanup.** Shared type scale tokens (`--text-2xs` to `--text-3xl`) in the theme,
   shared `.surface-head`, `.chip` and `.count-pill` primitives, literal font sizes swept onto
-  tokens, one page-title scale, and unique tab icons (UI-01, UI-02, UI-04, UI-11). ASCII labels
+  tokens, one page-title scale, and unique tab icons. ASCII labels
   replace non-ASCII glyphs in the shell and Workfloor, the mobile header is compact and the
   tab strip gains a snap and fade cue, the board post tail is systematic, the task board uses a
   plain column caption with a mobile scroll cue, and the whiteboard note metadata is darkened
-  and enlarged past AA (UI-10, UI-12, UI-13, UI-14, UI-19).
+  and enlarged past AA.
 - **Workfloor look cleanup.** Hatched full-width indeterminate progress beside
-  `PROGRESS UNKNOWN` (UI-06), AA contrast on comms stamps and placeholders (UI-09), a 9px pixel
-  floor for action keys, filter counts and dock keys (UI-03), wrapping 13-agent nameplates
-  with reserved dock clearance (UI-08), the DEMO chip on demo comms rows only (UI-18), and
-  dock/comms CSS owned by `workfloor-chat.css` (UI-20).
+  `PROGRESS UNKNOWN`, AA contrast on comms stamps and placeholders, a 9px pixel
+  floor for action keys, filter counts and dock keys, wrapping 13-agent nameplates
+  with reserved dock clearance, the DEMO chip on demo comms rows only, and
+  dock/comms CSS owned by `workfloor-chat.css`.
 - **Privacy, credentials, context and conflict surfaces.** Privacy and audit screens restyled
   on the shell tokens; credential, context and thread radii tokenised; the conflict console
-  uses danger and warning tokens (UI-05, UI-07).
-- **Android look cleanup.** Branded connect card around the shared honeycomb mark (UI-15),
-  capped tablet chat bubbles and three taller agent columns (UI-16), and a live status chip in
-  the top bar instead of the raw server origin (UI-17).
+  uses danger and warning tokens.
+- **Android look cleanup.** Branded connect card around the shared honeycomb mark,
+  capped tablet chat bubbles and three taller agent columns, and a live status chip in
+  the top bar instead of the raw server origin.
 - **Workfloor header shortcut.** Removed Workfloor from the shell tab strip; the header Workfloor
   full-view button now uses an 8-bit pixel honeycomb icon and remains the entry point to
   `/workfloor/{id}`. The `/projects/{id}/workfloor` view route stays for deep links and reloads.
