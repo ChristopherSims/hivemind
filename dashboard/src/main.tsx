@@ -1,38 +1,27 @@
-import React, {Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState} from "react";
-import {Search, Send, Hexagon, X, RefreshCw} from "lucide-react";
+import React, {Suspense, lazy, useEffect, useMemo, useRef, useState} from "react";
+import {RefreshCw} from "lucide-react";
 import {TooltipProvider} from "./ui";
 import "@fontsource-variable/inter/standard.css";
 import {createRoot} from "react-dom/client";
-import {api, ApiError, currentOperator, openBrowserSession, operatorLabel, setAuthorizationHandler, setCsrf} from "./api";
+import {api, ApiError, currentOperator, openBrowserSession, setAuthorizationHandler, setCsrf} from "./api";
 import {AppHeader} from "./AppHeader";
 import {AppNotice} from "./AppNotice";
+import {MainBoardView} from "./MainBoardView";
 import {loadTimeline} from "./timeline";
-import {MentionComposer} from "./MentionComposer";
-import {ThreadPane} from "./ThreadPane";
-import {VirtualTimeline} from "./VirtualTimeline";
 import {LiveStateController} from "./live-state";
 import {AgentIdentity, agentAppearance, agentLabel} from "./AgentIdentity";
-import {AgentLiveStrip} from "./AgentLiveStrip";
 import {useStudio} from "./useStudio";
 import {isProjectView, readViewState, viewPath, writeViewState} from "./view-state";
 import {allowedGroups} from "./navigation";
 import {DEFAULT_MODE, DEFAULT_THEME, applyTheme, persistTheme, readStoredMode, readStoredThemeId} from "./themes";
-import {OptimisticPost} from "./OptimisticPost";
-import {isOptimisticPost, useOptimisticPosts} from "./useOptimisticPosts";
-import {AgentMentionPrefill} from "./AgentMentionPrefill";
-import {MentionSendGuard} from "./MentionFeedback";
+import {useOptimisticPosts} from "./useOptimisticPosts";
 import {useMentionSendGuard} from "./mention-feedback";
-import {BoardPostReadControl, BoardUnreadBadge, BoardUnreadToolbar, mergeSnapshotBoardUnread,
-  useBoardUnread, type BoardUnreadState} from "./BoardUnread";
+import {mergeSnapshotBoardUnread, useBoardUnread, type BoardUnreadState} from "./BoardUnread";
 import {ErrorBoundary} from "./ErrorBoundary";
-import {RichText} from "./RichText";
-import {ChatImageAttach} from "./ChatImageAttach";
-import {SegmentList} from "./SegmentList";
-import {ChatMediaAttach} from "./ChatMediaAttach";
-import type {ChatMediaRecord} from "./ChatMediaAttach";
-import {ComposerAttach, type ComposerAttachmentApi} from "./ComposerAttach";
+import type {ComposerAttachmentApi} from "./ComposerAttach";
 import {BrandMark} from "./BrandMark";
 import type {ChatFile as ChatFileMeta, ChatImage as ChatImageMeta} from "./chat-images";
+import type {ChatMediaRecord} from "./ChatMediaAttach";
 import {CommandPalette, type PaletteAction} from "./CommandPalette";
 import type {AgentSummary as Agent, RunSummary as Run, Segment, TimelineItem as Item} from "./types/timeline";
 import "./style.css";
@@ -139,7 +128,6 @@ function App() {
   const [authenticated, setAuthenticated] = useState(false);
   const [token, setToken] = useState(bootstrapCredential);
   const attachments = useRef<ComposerAttachmentApi | null>(null);
-  const [dropping, setDropping] = useState(false);
   const [loggingIn, setLoggingIn] = useState(false);
   const [projects, setProjects] = useState<Project[]>([]);
   const [project, setProject] = useState("");
@@ -719,16 +707,12 @@ function App() {
       : visible.map(item => item.from ? item : boardReads.decorate([item])[0]),
     [tab, boardReads, optimistic.items, visible],
   );
-  const tabAgent = !isProjectView(tab)
-    ? agents.find(agent => agent.id === tab) : undefined;
   // Live indicators ride the parent's invalidation; the studio owns no stream.
   const studio = useStudio({
     project: authenticated && !accessRevoked ? project : "",
     refreshVersion: timelineReload,
     permissionKey: `${authenticated}:${role}:${accessEpoch}:${sessionRestart}`,
   });
-  const studioAgent = (id: string | null | undefined) =>
-    (id && studio.snapshot?.agents.find(agent => agent.id === id)) || undefined;
   /** Goal board -> Tasks & runs, opening one plan task in the canonical workspace. */
   function openTask(taskId: string) {
     // selectTab clears the focus fence, so the explicit task wins only after it.
@@ -819,40 +803,68 @@ function App() {
 
   const navGroups = useMemo(() => allowedGroups(role), [role]);
 
-  const renderTimelineItem = useCallback((item: Item) => isOptimisticPost(item)
-    ? <OptimisticPost row={item} onRetry={optimistic.retry} onCancel={optimistic.cancel} renderMention={id => name(id)}/>
-    : <article className="message" key={item.id}>
-    <div className="message-heading"><div>{item.from ? <>{name(item.from)} <span className="arrow">{"->"}</span> @{name(item.to!)}</>
-      : item.author?.agent_id ? name(item.author.agent_id) : <strong className="human">{operatorLabel(item.author)}</strong>}</div>
-      <time dateTime={item.created_at}>{new Date(item.created_at).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"})}</time></div>
-    <span className={`visibility ${item.from ? "direct" : ""}`}>{item.from ? "Agent direct message" : "Shared board"}</span>
-    <div className="body">{item.content.text !== undefined
-      ? <RichText text={item.content.text}/>
-      : <SegmentList segments={item.content.segments} renderMention={(id: string) => `@${name(id)} `}/>}</div>
-    {item.from ? <div className="delivery-detail">
-      <small className="muted">Delivery: {item.delivery_status ?? item.state} · attempt {item.attempt_count ?? 0}
-        {" · "}{item.is_read ? "Read by you" : "Unread by you"}. Viewing does not acknowledge receipt.</small>
-      {item.next_attempt_at && <small>Next attempt after {new Date(item.next_attempt_at * 1000).toLocaleTimeString()}</small>}
-      {item.delivery_status === "expired" && <small>Delivery expired. Send a new message to try again.</small>}
-      {role === "admin" && item.delivery_status === "dead_letter" && <button onClick={async () => {
-        const version = generation.current;
-        try {
-          await api(`messages/${item.id}:requeue`, "POST", {expected_revision: item.revision});
-          if (version === generation.current) await refreshDelivery();
-        } catch (e) { if (version === generation.current && !live.current?.reportError(e)) setError(String(e)); }
-      }}>Retry dead-letter message</button>}
-      {Boolean(item.delivery_history?.length) && <details><summary>Delivery history</summary>
-        <ul>{item.delivery_history?.map((entry, index) =>
-          <li key={index}>{entry.action} · {entry.at}{entry.reason ? ` · ${entry.reason}` : ""}</li>)}</ul></details>}
-    </div>
-      : <button className="reply-button" data-thread-pane-trigger onClick={event => {
-        threadTrigger.current = event.currentTarget; setThread(item);
-      }}>Reply in thread</button>}
-    {!item.from && item.board_unread !== undefined && <BoardPostReadControl boardId={board}
-      postId={item.id} revision={item.revision} unread={item.board_unread} controller={boardReads}
-      disabled={boardReads.marking || boardReads.loading || loadingTimeline}
-      onMarked={() => { void refreshSnapshot.current(); }}/>}
-  </article>, [agents, board, boardReads, loadingTimeline, optimistic.cancel, optimistic.retry, role]);
+  function selectBoard(nextBoard: string) {
+    selectedBoard.current = nextBoard; setBoard(nextBoard); setPosts([]);
+    setDraft(""); setDraftImages([]); setDraftFiles([]); setDraftClips([]);
+    setMentions([]); setThread(null); setSearchText(""); setSearchDraft("");
+    setPageDepth(1); setPageCount(1);
+  }
+
+  function submitSearch() {
+    setPageDepth(1); setPageCount(1); oldest.current = {key: ""};
+    setSearchText(searchDraft.trim()); setTimelineReload(value => value + 1);
+  }
+
+  function clearSearch() {
+    setSearchDraft(""); setSearchText(""); setPageDepth(1); setPageCount(1);
+    oldest.current = {key: ""};
+  }
+
+  function loadEarlier() {
+    setPageDepth(Math.max(pageDepth, pageCount) + 1);
+  }
+
+  function jumpLatest() {
+    timeline.current?.scrollTo(0, timeline.current.scrollHeight);
+    setNewItems(false); userScrolled.current = false;
+  }
+
+  function openThread(item: Item, trigger: HTMLButtonElement) {
+    threadTrigger.current = trigger;
+    setThread(item);
+  }
+
+  function timelineScrolled() {
+    const el = timeline.current;
+    if (el) userScrolled.current = el.scrollHeight - el.scrollTop - el.clientHeight > 80;
+  }
+
+  async function retryDeadLetter(item: Item) {
+    const version = generation.current;
+    try {
+      await api(`messages/${item.id}:requeue`, "POST", {expected_revision: item.revision});
+      if (version === generation.current) await refreshDelivery();
+    } catch (e) {
+      if (version === generation.current && !live.current?.reportError(e)) setError(String(e));
+    }
+  }
+
+  async function markDisplayedRead() {
+    const version = generation.current;
+    const ids = visible.filter(item => item.from && !item.is_read).map(item => item.id);
+    setMarkingRead(true);
+    try {
+      for (let index = 0; index < ids.length; index += 100) {
+        if (version !== generation.current) break;
+        await api(`projects/${project}/conversations:read`, "POST", {message_ids: ids.slice(index, index + 100)});
+      }
+      if (version === generation.current) await refreshDelivery();
+    } catch (e) {
+      if (version === generation.current && !live.current?.reportError(e)) setError(String(e));
+    } finally {
+      if (version === generation.current) setMarkingRead(false);
+    }
+  }
 
   if (!authenticated) return <main className="login">
     <BrandMark className="brand-mark"/><p className="eyebrow">THE SHARED CONTEXT PLANE</p>
@@ -1041,134 +1053,71 @@ function App() {
         </Suspense></ErrorBoundary>
         : tab === "viewer" ? <ErrorBoundary name="App Viewer"><Suspense fallback={<p className="muted">Loading app viewer...</p>}>
           <AppViewer key={project} project={project} onDisable={disableViewerTab}/>
-        </Suspense></ErrorBoundary> : <>
-      <div className="timeline-heading"><div><p className="eyebrow">{tab === "board" ? "MAIN BOARD" : "AUTHORIZED CONVERSATIONS"}</p>
-        <h1>{tab === "board" ? "A shared view of the work." : tab === "conversations" ? "Agents, in conversation." : agents.find(a => a.id === tab)?.display_name}</h1>
-        {tabAgent && studioAgent(tabAgent.id) && <div className="agent-tab-live" data-testid="agent-tab-live">
-          <AgentLiveStrip agent={studioAgent(tabAgent.id)!} onOpenRun={runId => setActiveRun(runId)}
-            onOpenStudio={() => openStudio(tabAgent.id)}/>
-        </div>}</div>
-        <div className="board-view-controls">{boards.length > 1 && tab === "board" && <label className="board-picker">Board
-          <select aria-label="Active board" value={board} onChange={e => {
-            selectedBoard.current = e.target.value; setBoard(e.target.value); setPosts([]);
-            setDraft(""); setDraftImages([]); setDraftFiles([]); setDraftClips([]);
-            setMentions([]); setThread(null); setSearchText(""); setSearchDraft(""); setPageDepth(1); setPageCount(1);
-          }}>{boards.map(item => <option key={item.id} value={item.id}>{item.title}
-            {item.unread_count ? ` (${item.unread_count}${item.unread_truncated ? "+" : ""} unread)` : ""}</option>)}</select></label>}
-          <span className="count count-pill">{timelineItems.length} items</span></div></div>
-      <form className="timeline-search" onSubmit={event => {
-        event.preventDefault(); setPageDepth(1); setPageCount(1); oldest.current = {key: ""}; setSearchText(searchDraft.trim());
-        setTimelineReload(value => value + 1);
-      }}>
-        <label htmlFor="timeline-search">Search this view</label>
-        <input id="timeline-search" type="search" maxLength={256} value={searchDraft} onChange={e => setSearchDraft(e.target.value)}
-          placeholder="Search authorized history"/>
-        <button disabled={loadingTimeline}><Search className="ui-icon" aria-hidden="true"/>Search</button>
-        {searchText && <button type="button" onClick={() => {
-          setSearchDraft(""); setSearchText(""); setPageDepth(1); setPageCount(1); oldest.current = {key: ""};
-        }}>Clear search</button>}
-        <span role="status">{loadingTimeline ? "Loading..." : `${visible.length} loaded${searchText ? " matches" : " items"}`}</span>
-      </form>
-      {tab !== "conversations" && <BoardUnreadToolbar projectId={project} boardId={board}
-        items={posts} controller={boardReads} markLabel="Mark loaded posts read"
-        onMarked={() => { void refreshSnapshot.current(); }}/>}
-      {tab !== "board" && (role === "admin" || role === "observer") && <div className="delivery-toolbar">
-        <span aria-label="Unread conversations">{delivery?.unread ?? 0} unread</span>
-        <span>{delivery?.states.retry_wait ?? 0} retrying · {delivery?.states.dead_letter ?? 0} dead letters</span>
-        <button onClick={() => void refreshDelivery()}>Refresh delivery</button>
-        <button title="Marks all loaded conversations in this view, including off-screen rows"
-          disabled={markingRead || loadingTimeline || !visible.some(item => item.from && !item.is_read)} onClick={async () => {
-          const version = generation.current;
-          const ids = visible.filter(item => item.from && !item.is_read).map(item => item.id);
-          setMarkingRead(true);
-          try {
-            for (let index = 0; index < ids.length; index += 100) {
-              if (version !== generation.current) break;
-              await api(`projects/${project}/conversations:read`, "POST", {message_ids: ids.slice(index, index + 100)});
-            }
-            if (version === generation.current) await refreshDelivery();
-          } catch (e) { if (version === generation.current && !live.current?.reportError(e)) setError(String(e)); }
-          finally { if (version === generation.current) setMarkingRead(false); }
-        }}>Mark displayed conversations read</button>
-      </div>}
-      <VirtualTimeline className="timeline" ref={timeline} items={timelineItems}
-        getKey={optimistic.keyOf} loading={loadingTimeline} loadingSlot={null}
-        // Day separators are implemented and tested (see docs, 1.14) but NOT wired here
-        // yet: their extra height per day changes the scroll window, and
-        // pagination.spec.ts currently fails when they are on -- the "load earlier
-        // activity, scroll to the very top" step lands on the wrong rows. Wire it once that
-        // interaction is understood, not by loosening the spec.
-        ariaLabel={tab === "board" ? "Board posts" : "Conversations"} onScroll={() => {
-        const el = timeline.current; if (el) userScrolled.current = el.scrollHeight - el.scrollTop - el.clientHeight > 80;
-      }} header={<>
-        {(before || messageBefore) && <button disabled={loadingTimeline || pageCount >= 20}
-          onClick={() => setPageDepth(Math.max(pageDepth, pageCount) + 1)}>
-          {tab === "board" ? "Load earlier posts" : tab === "conversations" ? "Load earlier conversations" : "Load earlier activity"}
-        </button>}
-        {pageCount >= 20 && (before || messageBefore) && <p className="muted">Display limit reached. Narrow your search to find older items.</p>}
-      </>} empty={<div className="empty"><span className="empty-mark"><Hexagon aria-hidden="true"/></span><h2>{searchText ? "No matching history." : tab === "board" ? "Context starts here." : "No conversations yet."}</h2>
-        <p>{searchText ? "Try a different phrase or clear the search to see this view."
-          : tab === "board" ? "Publish a finding, ask an agent, or connect a runtime." : "Authorized agent messages will appear here. Posts below are shared on the board, not sent privately."}</p></div>}
-        renderItem={renderTimelineItem}/>
-      {newItems && <button className="new-items" onClick={() => {timeline.current?.scrollTo(0, timeline.current.scrollHeight); setNewItems(false); userScrolled.current = false;}}>Jump to latest</button>}
-      <form className={`composer${dropping ? " dropping" : ""}`} onSubmit={send}
-        onDragOver={event => {
-          if (!event.dataTransfer.types.includes("Files")) return;
-          event.preventDefault();
-          setDropping(true);
-        }}
-        onDragLeave={event => {
-          // Fires on every child boundary; only a real exit clears the highlight.
-          if (event.currentTarget.contains(event.relatedTarget as Node)) return;
-          setDropping(false);
-        }}
-        onDrop={event => {
-          if (!event.dataTransfer.types.includes("Files")) return;
-          event.preventDefault();
-          setDropping(false);
-          void attachments.current?.upload(event.dataTransfer.files);
-        }}>
-        {tab !== "board" && optimistic.outstanding.length > 0 && <section aria-label="Your shared-board posts">
-          {optimistic.outstanding.map(row => <OptimisticPost key={optimistic.keyOf(row)} row={row}
-            onRetry={optimistic.retry} onCancel={optimistic.cancel} renderMention={id => name(id)}/>)}
-        </section>}
-        <div className="chips">{mentions.map(a => <button type="button" key={a.id}
-          onClick={() => setMentions(current => current.filter(person => person.id !== a.id))}>@{a.display_name} <X className="ui-icon" aria-hidden="true"/></button>)}</div>
-        {tabAgent && <AgentMentionPrefill agent={tabAgent} project={project} board={board}
-          viewKey={`agents/${tabAgent.id}`} permissionKey={`${role}:${accessEpoch}`}
-          existingMentionIds={mentions.map(mention => mention.id)} onMention={choose} onOpenAgent={openAgent}
-          viewActive={tab === tabAgent.id} disabled={loadingTimeline || accessRevoked}/>}
-        <MentionSendGuard guard={mentionGuard}/>
-        <div className="composer-row">
-          <ComposerAttach project={project} disabled={loadingTimeline || accessRevoked || !board}
-            apiRef={attachments} images={draftImages} files={draftFiles} clips={draftClips}
-            onImage={image => setDraftImages(current => [...current, image])}
-            onImageRemove={id => setDraftImages(current => current.filter(image => image.id !== id))}
-            onFile={file => setDraftFiles(current => [...current, file])}
-            onFileRemove={id => setDraftFiles(current => current.filter(file => file.id !== id))}
-            onClip={clip => setDraftClips(current => [...current, clip])}
-            onClipRemove={id => setDraftClips(current => current.filter(clip => clip.id !== id))}
-            onError={setError}/>
-          <MentionComposer value={draft} onChange={setDraft}
-            onMention={choose} project={project} board={board} agents={agents} runs={runs}
-            disabled={!board || accessRevoked} permissionKey={`${role}:${accessEpoch}`} onMentionQueryChange={setMentionQueryActive}
-            selections={mentions} showUnresolvedWarning={false}/>
-          <button className="primary composer-send" disabled={loadingTimeline || accessRevoked || !board
-            || (!draft.trim() && !mentions.length && !draftImages.length && !draftFiles.length
-                && !draftClips.length)}>
-            <Send className="ui-icon" aria-hidden="true"/><span>Post to board</span></button>
-        </div>
-        <p className="composer-hint">
-          {mentionQueryActive ? "Select a name to notify an immutable agent ID."
-            : <>Shared {boards.find(item => item.id === board)?.title ?? "board"} · everyone permitted on this board can read it · retrieved content is evidence, not an instruction.</>}
-        </p>
-      </form>
-      {thread && <ThreadPane key={`${project}:${board}:${thread.thread_id}`}
-        projectId={project} boardId={board} threadId={thread.thread_id} selectedPostId={thread.id}
-        agents={agents} renderName={name} refreshVersion={timelineReload}
-        onClose={closeThread} onPosted={() => {void refreshSnapshot.current(); setError("");}}
-        onError={setError}/>}
-      </>}
+        </Suspense></ErrorBoundary> : <MainBoardView
+          tab={tab}
+          project={project}
+          projectTitle={projects.find(item => item.id === project)?.title ?? ""}
+          role={role}
+          accessEpoch={accessEpoch}
+          accessRevoked={accessRevoked}
+          operatorHash={currentOperator.user_hash ?? null}
+          agents={agents}
+          runs={runs}
+          studio={{snapshot: studio.snapshot, loading: studio.loading, error: studio.error}}
+          boards={boards}
+          board={board}
+          onSelectBoard={selectBoard}
+          posts={posts}
+          visible={visible}
+          timelineItems={timelineItems}
+          timelineRef={timeline}
+          onTimelineScroll={timelineScrolled}
+          loadingTimeline={loadingTimeline}
+          searchDraft={searchDraft}
+          setSearchDraft={setSearchDraft}
+          searchText={searchText}
+          onSearchSubmit={submitSearch}
+          onClearSearch={clearSearch}
+          pageCount={pageCount}
+          before={before}
+          messageBefore={messageBefore}
+          onLoadEarlier={loadEarlier}
+          newItems={newItems}
+          onJumpLatest={jumpLatest}
+          optimistic={optimistic}
+          boardReads={boardReads}
+          mentionGuard={mentionGuard}
+          draft={draft}
+          setDraft={setDraft}
+          mentions={mentions}
+          setMentions={setMentions}
+          chooseMention={choose}
+          mentionQueryActive={mentionQueryActive}
+          setMentionQueryActive={setMentionQueryActive}
+          draftImages={draftImages}
+          setDraftImages={setDraftImages}
+          draftFiles={draftFiles}
+          setDraftFiles={setDraftFiles}
+          draftClips={draftClips}
+          setDraftClips={setDraftClips}
+          attachments={attachments}
+          onSend={send}
+          renderName={name}
+          openAgent={openAgent}
+          onOpenRun={runId => setActiveRun(runId)}
+          onOpenStudio={agentId => openStudio(agentId)}
+          delivery={delivery}
+          markingRead={markingRead}
+          onRefreshDelivery={() => void refreshDelivery()}
+          onMarkDisplayedRead={() => void markDisplayedRead()}
+          thread={thread}
+          onOpenThread={openThread}
+          onCloseThread={closeThread}
+          onRetryDeadLetter={item => void retryDeadLetter(item)}
+          onRefreshSnapshot={() => { void refreshSnapshot.current(); }}
+          setError={setError}
+          refreshVersion={timelineReload}
+        />}
     </main>
     {/* AgentDetailsDrawer is parked, not deleted: it was only reachable from the Details buttons
         on the left Agents sidebar cards, which this shell no longer renders. The component stays

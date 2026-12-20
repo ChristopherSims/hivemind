@@ -296,9 +296,10 @@ test.describe("focused thread pane (isolated harness)", () => {
     });
     expect(radii.topLeft).toBeLessThan(radii.bottomRight);
     expect(radii.bottomRight).toBeGreaterThanOrEqual(20);
-    const board = readFileSync(resolve("src/style.css"), "utf8");
+    const board = readFileSync(resolve("src/main-board.css"), "utf8");
     expect(board).toMatch(/\.message \{[^}]*padding: 14px 18px;/);
-    expect(board).toContain("margin: 8px 0 2px;");
+    const shared = readFileSync(resolve("src/style.css"), "utf8");
+    expect(shared).toContain("margin: 8px 0 2px;");
   });
 });
 

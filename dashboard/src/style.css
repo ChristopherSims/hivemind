@@ -122,25 +122,6 @@ aside { padding: 24px 16px; border-right: 1px solid var(--hairline); overflow: a
 .tabs .agent-tab.magenta { --agent-tab-color: var(--agent-magenta); }
 .tabs .agent-tab.nexus { --agent-tab-color: var(--agent-nexus); }
 .timeline-heading { padding: 28px 32px 20px; display: flex; justify-content: space-between; align-items: center; gap: 16px; }
-.board-view-controls { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
-.board-picker { font-size: var(--text-xs); color: var(--muted); }
-.board-picker select { max-width: 180px; }
-.timeline-search { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 0 32px 16px; font-size: var(--text-sm); }
-.timeline-search label { color: var(--muted); }
-.timeline-search input { min-width: 0; flex: 1; min-height: var(--control-height); padding: 10px 14px; border: 1px solid var(--hairline); border-radius: var(--radius-control); background: color-mix(in srgb, var(--raised) 38%, var(--surface)); color: var(--text); transition: border-color var(--duration-fast) var(--ease-standard); }
-.timeline-search input:focus { border-color: var(--accent-border); }
-.timeline-search span { color: var(--muted); font-size: var(--text-xs); }
-.timeline-search button { display: inline-flex; gap: 6px; align-items: center; justify-content: center; border: 1px solid var(--hairline); background: color-mix(in srgb, var(--raised) 38%, var(--surface)); border-radius: var(--radius-pill); min-height: var(--control-height); }
-.timeline-search button:hover:not(:disabled) { border-color: var(--border-strong); }
-.workspace > .board-unread-toolbar { margin: 0 32px 16px; }
-.delivery-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 0 32px 16px; font-size: var(--text-sm); }
-.delivery-toolbar button { border: 1px solid var(--border); background: var(--surface); }
-.delivery-detail { display: grid; gap: 6px; margin-top: 12px; font-size: var(--text-sm); overflow-wrap: anywhere; }
-.delivery-detail button { justify-self: start; border: 1px solid var(--border); }
-.unread-badge { margin-left: 3px; color: var(--success); }
-.timeline { overflow: auto; flex: 1; padding: 0 32px 20px; scrollbar-color: var(--border-strong) transparent; min-height: 200px; }
-.message { background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--radius-tile); border-top-left-radius: 10px; padding: 14px 18px; margin: 0 0 12px; box-shadow: var(--shadow-card); background-image: var(--grad-panel); transition: border-color var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-soft); }
-.message:hover { border-color: var(--border); transform: translateY(-1px); }
 .message-heading { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .message time { font-size: var(--text-xs); color: var(--muted); font-variant-numeric: tabular-nums; }
 .agent-name { padding: 0; display: inline-flex; align-items: center; gap: 6px; font-weight: 600; background: none !important; }
@@ -158,20 +139,6 @@ aside { padding: 24px 16px; border-right: 1px solid var(--hairline); overflow: a
 .visibility { display: inline-block; font-size: var(--text-xs); letter-spacing: .5px; text-transform: uppercase; color: var(--success); background: var(--success-surface); border: 1px solid var(--success-border); padding: 2px 8px; margin-top: 6px; border-radius: var(--radius-pill); }
 .visibility.direct { color: var(--agent-violet); background: var(--direct-surface); border-color: var(--direct-border); }
 .body { white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0 2px; font-size: var(--text-base); color: var(--text); line-height: 1.7; max-width: 76ch; }
-.reply-button { color: var(--muted); padding: 4px 0; font-size: var(--text-xs); }
-.composer { margin: 0 32px 16px; border: 1px solid var(--border); border-radius: var(--radius-tile); background: var(--surface); flex-shrink: 0; padding: 10px 12px; box-shadow: var(--shadow-panel); background-image: var(--grad-panel); transition: border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-soft); }
-.composer:focus-within { border-color: var(--accent-border); box-shadow: var(--shadow-panel), 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); }
-/* Dropping is a state of the whole composer, not of the `+`: the reader aims at the box. */
-.composer.dropping { border-color: var(--accent-border); background: var(--accent-surface); }
-.composer-row { display: flex; align-items: flex-end; gap: 8px; }
-.composer-row .mention-composer { flex: 1; min-width: 0; }
-.composer-send { display: inline-flex; align-items: center; gap: 7px; flex-shrink: 0; min-height: 36px; white-space: nowrap; }
-.composer-hint { margin: 6px 0 0; font-size: var(--text-xs); line-height: 1.45; color: var(--muted); }
-.composer textarea { width: 100%; resize: none; min-height: 36px; max-height: 112px; background: transparent; border: 0; color: var(--text); padding: 7px 0; }
-/* The field's own rules say resize:vertical / 64px. Three classes, so this row decides:
-   a one-line composer does not need a drag grip, and the grip was the only thing drawn at
-   the field's right edge. */
-.composer-row .mention-composer .mention-field { resize: none; min-height: 36px; max-height: 112px; padding: 7px 0; }
 .chips { display: flex; gap: 5px; flex-wrap: wrap; }
 .chips button { background: var(--accent-surface); color: var(--accent-text); font-size: var(--text-xs); padding: 4px 10px; margin-top: 10px; border-radius: var(--radius-pill); }
 .input-wrap { position: relative; }
@@ -188,8 +155,6 @@ aside { padding: 24px 16px; border-right: 1px solid var(--hairline); overflow: a
 .empty p { font-size: var(--text-sm); max-width: 480px; margin: 0 auto; }
 .empty-mark { display: inline-grid; place-items: center; width: 46px; height: 46px; border-radius: var(--radius-tile); background: var(--accent-surface); color: var(--accent-text); box-shadow: inset 0 0 0 1px var(--accent-border); }
 .empty-mark svg { width: 22px; height: 22px; stroke-width: 1.4; }
-.new-items { position: absolute; right: 40px; bottom: 205px; background: var(--accent-surface); color: var(--accent-text); border: 1px solid var(--accent-border); box-shadow: var(--shadow-popover); font-size: var(--text-xs); }
-.reply-context { font-size: var(--text-xs); color: var(--muted); }
 .login { max-width: 480px; margin: 12vh auto; padding: 40px; border: 1px solid var(--hairline); border-radius: var(--radius-tile); background: var(--surface); background-image: var(--grad-panel); box-shadow: var(--shadow-popover); }
 .login h1 { font-size: 42px; font-weight: 650; letter-spacing: -.035em; }
 .login form { display: flex; flex-direction: column; gap: 12px; margin: 30px 0; }
@@ -288,20 +253,6 @@ aside { padding: 24px 16px; border-right: 1px solid var(--hairline); overflow: a
   .tabs { padding: 5px 10px; }
   .timeline-heading { padding: 22px 20px; gap: 14px; flex-wrap: wrap; }
   h1 { font-size: var(--text-2xl); }
-  .board-view-controls { justify-content: flex-start; }
-  .timeline-search { padding: 0 16px 16px; }
-  .timeline-search label { flex-basis: 100%; }
-  .timeline-search input { flex: 1 1 140px; }
-  .timeline-search > span { flex-basis: 100%; }
-  .workspace > .board-unread-toolbar { margin: 0 16px 16px; }
-  .timeline { padding: 0 16px 16px; min-height: 230px; }
-  .message { padding: 16px; }
-  .composer { margin: 0 16px 16px; padding: 14px; }
-  /* Narrow viewports: the send pill is a touch target (44px), not a 36px desktop control. */
-  .composer-send { min-height: 44px; }
-  .composer-label span { display: block; margin: 0; }
-  .composer-footer small { display: none; }
-  .reply-button { min-height: var(--control-height); padding: 8px; }
   .admin-workspace { padding: 22px 16px 30px; }
   .admin-panel { padding: 18px; }
   .memory-workspace > .muted, .memory-toolbar, .memory-list, .memory-panel { margin-left: 16px; margin-right: 16px; }

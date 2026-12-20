@@ -45,18 +45,19 @@ test("surfaces stay soft: rounded, lifted, and pastel rather than boxed", async 
     const cs = getComputedStyle(el);
     return {radius: parseFloat(cs.borderTopLeftRadius), shadow: cs.boxShadow};
   });
-  expect(composer.radius).toBeGreaterThanOrEqual(20);
+  expect(composer.radius).toBeGreaterThanOrEqual(14);
   expect(composer.shadow).not.toBe("none");
 
-  // Message cards are lifted tiles with one tucked corner, not outlined boxes.
+  // Chat rows are uniform rounded Bento rows, painted on the surface (not outlined cards).
   const card = await page.locator(".message").first().evaluate(el => {
     const cs = getComputedStyle(el);
-    return {radius: parseFloat(cs.borderBottomRightRadius), shadow: cs.boxShadow,
-      topLeft: parseFloat(cs.borderTopLeftRadius), bottomRight: parseFloat(cs.borderBottomRightRadius)};
+    return {radius: parseFloat(cs.borderTopLeftRadius), bottomRight: parseFloat(cs.borderBottomRightRadius),
+      background: cs.backgroundColor, shadow: cs.boxShadow};
   });
-  expect(card.radius).toBeGreaterThanOrEqual(20);
-  expect(card.shadow).not.toBe("none");
-  expect(card.topLeft).toBeLessThan(card.bottomRight);
+  expect(card.radius).toBeGreaterThanOrEqual(10);
+  expect(card.radius).toBe(card.bottomRight);
+  expect(card.background).not.toBe("rgba(0, 0, 0, 0)");
+  expect(card.shadow).toBe("none");
 
   // The primary action is a gradient with a glow, not a flat fill. Checked before leaving the
   // board, because the composer only exists on a board view.
