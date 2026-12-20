@@ -26,13 +26,18 @@ from __future__ import annotations
 
 import json
 import math
+import threading
 import time
+import urllib.error
+import urllib.request
 from datetime import datetime, timezone
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 
 from fastapi import Depends, Header, Query, Request
 from pydantic import Field, StrictBool, field_validator, model_validator
 
+from . import cron
 from .models import ID, Model, Revision, UTCDateTime
 from .storage import Problem, digest, uid
 
@@ -53,6 +58,17 @@ SCAN_LIMIT = 1000
 MIN_ANCHOR_EPOCH = 0.0
 MAX_ANCHOR_EPOCH = datetime(2100, 1, 1, tzinfo=timezone.utc).timestamp()
 OPERATOR_ROLES = ("admin", "human")
+_WEBHOOK_LOCK = threading.Lock()
+MAX_CRON = 128
+MAX_TIMEZONE = 64
+MAX_WEBHOOK_URL = 2048
+DEFAULT_TIMEZONE = "UTC"
+WEBHOOK_TIMEOUT = 3.0
+DEFAULT_DIGEST_LIMIT = 20
+MAX_DIGEST_LIMIT = 50
+MAX_DIGEST_TASKS = 50
+FIRE_SCAN_LIMIT = 200
+TERMINAL_TASK_STATUSES = ("completed", "failed", "cancelled")
 
 TIMER_PRESETS = (
     {
@@ -163,6 +179,19 @@ def next_fire_iso(anchor_at: str, interval_minutes: int, after_epoch: float) -> 
         raise Problem("invalid_request", 422) from exc
 
 
+def next_timer_fire_iso(timer_body, after_epoch: float) -> str:
+    """Next scheduled slot for a stored timer body: cron when set, interval otherwise."""
+    if timer_body.get("cron"):
+        try:
+            return _epoch_iso(cron.next_fire(
+                timer_body["cron"], timer_body.get("timezone") or DEFAULT_TIMEZONE, after_epoch))
+        except (ValueError, OSError, OverflowError) as exc:
+            raise Problem("invalid_request", 422) from exc
+    anchor = timer_body.get("anchor_at") or _epoch_iso(after_epoch)
+    interval = timer_body.get("interval_minutes") or DEFAULT_INTERVAL_MINUTES
+    return next_fire_iso(anchor, interval, after_epoch)
+
+
 def _clean_title(value):
     return value.strip() if isinstance(value, str) else value
 
@@ -171,6 +200,12 @@ def _normalize_markdown(value):
     if not isinstance(value, str):
         return value
     return value.replace("\r\n", "\n").replace("\r", "\n").strip()
+
+
+class TimerConditions(Model):
+    """Optional fire preconditions for a timer."""
+
+    skip_if_agent_busy: bool = False
 
 
 class TimerCreate(Model):
@@ -184,6 +219,10 @@ class TimerCreate(Model):
     target_mode: Literal["all", "agents"] = "all"
     agent_ids: list[ID] = Field(default_factory=list, max_length=MAX_TARGETS)
     enabled: StrictBool = True
+    cron: Annotated[str, Field(max_length=MAX_CRON)] | None = None
+    timezone: Annotated[str, Field(max_length=MAX_TIMEZONE)] | None = None
+    conditions: TimerConditions | None = None
+    webhook_url: Annotated[str, Field(max_length=MAX_WEBHOOK_URL)] | None = None
 
     _clean = field_validator("title", mode="before")(_clean_title)
     _markdown = field_validator("instructions", mode="before")(_normalize_markdown)
@@ -201,6 +240,17 @@ class TimerCreate(Model):
             raise ValueError("agent_ids is required when target_mode is agents")
         if self.target_mode == "all" and self.agent_ids:
             raise ValueError("agent_ids must be empty when target_mode is all")
+        if self.cron is not None:
+            try:
+                cron.validate_cron(self.cron)
+                cron.validate_timezone(self.timezone if self.timezone is not None
+                                       else DEFAULT_TIMEZONE)
+            except ValueError as exc:
+                raise ValueError("invalid cron expression or timezone") from exc
+            if self.interval_minutes != DEFAULT_INTERVAL_MINUTES:
+                raise ValueError("interval_minutes and cron are mutually exclusive")
+        elif self.timezone is not None:
+            raise ValueError("timezone requires cron")
         return self
 
 
@@ -216,6 +266,10 @@ class TimerUpdate(Model):
     target_mode: Literal["all", "agents"] | None = None
     agent_ids: list[ID] | None = Field(default=None, max_length=MAX_TARGETS)
     enabled: StrictBool | None = None
+    cron: Annotated[str, Field(max_length=MAX_CRON)] | None = None
+    timezone: Annotated[str, Field(max_length=MAX_TIMEZONE)] | None = None
+    conditions: TimerConditions | None = None
+    webhook_url: Annotated[str, Field(max_length=MAX_WEBHOOK_URL)] | None = None
 
     _clean = field_validator("title", mode="before")(_clean_title)
     _markdown = field_validator("instructions", mode="before")(_normalize_markdown)
@@ -231,6 +285,25 @@ class TimerUpdate(Model):
         if value is not None and len(set(value)) != len(value):
             raise ValueError("agent_ids must be unique")
         return value
+
+    @model_validator(mode="after")
+    def check_schedule(self):
+        if self.cron:
+            try:
+                cron.validate_cron(self.cron)
+                if self.timezone is not None:
+                    cron.validate_timezone(self.timezone)
+            except ValueError as exc:
+                raise ValueError("invalid cron expression or timezone") from exc
+            if (self.interval_minutes is not None
+                    and self.interval_minutes != DEFAULT_INTERVAL_MINUTES):
+                raise ValueError("interval_minutes and cron are mutually exclusive")
+        elif self.timezone is not None:
+            try:
+                cron.validate_timezone(self.timezone)
+            except ValueError as exc:
+                raise ValueError("unknown timezone") from exc
+        return self
 
 
 class TimerFireNow(Model):
@@ -310,11 +383,15 @@ def _clean_timer_body(body):
     keys = ("id", "project_id", "title", "instructions", "interval_minutes", "anchor_at",
             "target_mode", "agent_ids", "enabled", "next_fire_at", "last_fire",
             "last_fired_at", "owner_principal_id", "owner_agent_id", "created_at")
-    return {key: body.get(key) for key in keys}
+    cleaned = {key: body.get(key) for key in keys}
+    for key in ("cron", "timezone", "conditions", "webhook_url", "schedule_kind"):
+        if body.get(key) is not None:
+            cleaned[key] = body.get(key)
+    return cleaned
 
 
 def _fire_view(body):
-    return {
+    view = {
         "id": body.get("id"),
         "timer_id": body.get("timer_id"),
         "project_id": body.get("project_id"),
@@ -328,6 +405,9 @@ def _fire_view(body):
         "skipped_agents": list(body.get("skipped_agents") or []),
         "instructions_sha256": body.get("instructions_sha256"),
     }
+    if body.get("webhook_result") is not None:
+        view["webhook_result"] = body["webhook_result"]
+    return view
 
 
 def _timer_view(saved, principal, agents_by_id, owner_principal_id=None):
@@ -349,7 +429,7 @@ def _timer_view(saved, principal, agents_by_id, owner_principal_id=None):
         "owner_principal_id")
     can_delete = role == "admin" or (
         row_owner is not None and principal.get("id") == row_owner)
-    return {
+    view = {
         "id": saved.get("id"),
         "project_id": saved.get("project_id"),
         "title": saved.get("title"),
@@ -369,6 +449,10 @@ def _timer_view(saved, principal, agents_by_id, owner_principal_id=None):
         "updated_at": saved.get("updated_at"),
         "revision": saved.get("revision"),
     }
+    for key in ("cron", "timezone", "conditions", "webhook_url"):
+        if saved.get(key) is not None:
+            view[key] = saved[key]
+    return view
 
 
 def _fire_sort_key(fire):
@@ -432,10 +516,187 @@ def _timers_payload(store, principal, project_id, *, limit, fire_limit, snapshot
     return payload
 
 
+def check_webhook_url(url):
+    """Allow only loopback plain HTTP with an explicit port and no credentials/query/fragment."""
+    if not isinstance(url, str) or not url or len(url) > MAX_WEBHOOK_URL:
+        raise Problem("invalid_webhook_url", 422)
+    if any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in url):
+        raise Problem("invalid_webhook_url", 422)
+    if "?" in url or "#" in url:
+        raise Problem("invalid_webhook_url", 422)
+    try:
+        parsed = urlsplit(url)
+        port = parsed.port
+    except ValueError:
+        raise Problem("invalid_webhook_url", 422) from None
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme != "http":
+        raise Problem("invalid_webhook_url", 422)
+    if host not in ("127.0.0.1", "localhost", "::1"):
+        raise Problem("invalid_webhook_url", 422)
+    if port is None or not (1 <= port <= 65535):
+        raise Problem("invalid_webhook_url", 422)
+    if parsed.username is not None or parsed.password is not None:
+        raise Problem("invalid_webhook_url", 422)
+    if parsed.query or parsed.fragment:
+        raise Problem("invalid_webhook_url", 422)
+    return url
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Reject redirects so a 3xx fails instead of following to another endpoint."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def send_webhook(descriptor, timeout=WEBHOOK_TIMEOUT):
+    """Best-effort single POST to a loopback webhook; never raises."""
+    try:
+        url = check_webhook_url(descriptor.get("url"))
+    except (Problem, AttributeError):
+        return {"status": "failed", "http_status": None}
+    payload = descriptor.get("payload")
+    if not isinstance(payload, dict):
+        payload = {}
+    try:
+        data = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
+        request = urllib.request.Request(url, data=data, method="POST",
+                                         headers={"Content-Type": "application/json"})
+        opener = urllib.request.build_opener(
+            urllib.request.ProxyHandler({}), _NoRedirectHandler())
+    except Exception:
+        return {"status": "failed", "http_status": None}
+    try:
+        with opener.open(request, timeout=timeout) as response:
+            status = getattr(response, "status", None)
+            if not isinstance(status, int):
+                status = response.getcode()
+            try:
+                response.read(65536)
+            except OSError:
+                pass
+    except urllib.error.HTTPError as error:
+        status = error.code
+        try:
+            error.read(65536)
+        except OSError:
+            pass
+        return {"status": "failed", "http_status": status}
+    except Exception:
+        return {"status": "failed", "http_status": None}
+    if isinstance(status, int) and 200 <= status < 300:
+        return {"status": "sent", "http_status": status}
+    return {"status": "failed", "http_status": status if isinstance(status, int) else None}
+
+
+def _deliver_webhook(store, descriptor):
+    """Deliver once after the fire transaction committed and record the result."""
+    try:
+        if not isinstance(descriptor, dict):
+            return None
+        fire_id = descriptor.get("fire_id")
+        if not isinstance(fire_id, str) or not fire_id:
+            return None
+        with _WEBHOOK_LOCK:
+            try:
+                with store.lock:
+                    row = store.raw(fire_id, FIRE_KIND)
+                    body = json.loads(row["body"])
+            except Exception:
+                return None
+            if not isinstance(body, dict):
+                return None
+            existing = body.get("webhook_result")
+            if existing is not None:
+                return existing
+            try:
+                result = send_webhook(descriptor)
+            except Exception:
+                result = {"status": "failed", "http_status": None}
+            body["webhook_result"] = result
+            try:
+                store.save(FIRE_KIND, row["project"], row["owner"], body,
+                           history=False, index=False, expected=row["revision"])
+            except Exception:
+                pass
+            return result
+    except Exception:
+        return None
+
+
+def _busy_agents(store, principal, project_id):
+    """Agents with a live task execution (non-terminal status, no ended_at)."""
+    rows = store.db.execute(
+        "SELECT * FROM resources WHERE kind='task' AND project=? AND deleted=0 "
+        "ORDER BY seq DESC LIMIT ?", (project_id, SCAN_LIMIT)).fetchall()
+    busy = set()
+    for row in rows:
+        if not store.visible(row, principal):
+            continue
+        try:
+            body = json.loads(row["body"])
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(body, dict) or body.get("status") in TERMINAL_TASK_STATUSES:
+            continue
+        execution = body.get("execution")
+        if not isinstance(execution, dict) or not execution or execution.get("ended_at"):
+            continue
+        scheduling = body.get("scheduling") if isinstance(body.get("scheduling"), dict) else {}
+        agent_id = scheduling.get("assigned_agent_id") or execution.get("agent_id")
+        if isinstance(agent_id, str) and agent_id:
+            busy.add(agent_id)
+    return busy
+
+
+def _digest_task(store, principal, task_id):
+    if not isinstance(task_id, str) or not task_id:
+        return {"task_id": task_id, "status": "missing"}
+    try:
+        task = store.get(task_id, principal, "task")
+    except Problem:
+        return {"task_id": task_id, "status": "missing"}
+    entry = {"task_id": task_id, "status": task.get("status")}
+    execution = task.get("execution")
+    if isinstance(execution, dict) and execution:
+        execution_status = execution.get("status")
+        if not isinstance(execution_status, str) or not execution_status:
+            execution_status = task.get("status")
+        if isinstance(execution_status, str) and execution_status:
+            entry["execution_status"] = execution_status
+    return entry
+
+
+def _digest_payload(store, principal, project_id, timer_id, limit):
+    all_fires = store.list(FIRE_KIND, project_id, principal, FIRE_SCAN_LIMIT)
+    scan_truncated = len(all_fires) >= FIRE_SCAN_LIMIT
+    matching = [fire for fire in all_fires
+                if isinstance(fire, dict) and fire.get("timer_id") == timer_id]
+    matching.sort(key=_fire_sort_key, reverse=True)
+    truncated = bool(scan_truncated or len(matching) > limit)
+    entries = []
+    for fire in matching[:limit]:
+        task_ids = list(fire.get("task_ids") or [])
+        if len(task_ids) > MAX_DIGEST_TASKS:
+            truncated = True
+        entries.append({
+            "fire_id": fire.get("id"),
+            "fired_at": fire.get("fired_at"),
+            "trigger": fire.get("trigger"),
+            "status": fire.get("status"),
+            "tasks": [_digest_task(store, principal, task_id)
+                      for task_id in task_ids[:MAX_DIGEST_TASKS]],
+        })
+    return {"timer_id": timer_id, "fires": entries, "truncated": truncated}
+
+
 def create_timer(service, principal, project_id, body, owner_agent_id=None):
     store = service.store
     service.project_access(principal, project_id)
     _validate_targets(store, principal, project_id, body.target_mode, body.agent_ids)
+    if body.webhook_url is not None:
+        check_webhook_url(body.webhook_url)
     count = store.db.execute(
         "SELECT count(*) FROM resources WHERE kind=? AND project=? AND deleted=0",
         (TIMER_KIND, project_id)).fetchone()[0]
@@ -443,7 +704,27 @@ def create_timer(service, principal, project_id, body, owner_agent_id=None):
         raise Problem("timer_limit", 422)
     at = _now()
     anchor = body.anchor_at or _epoch_iso(at)
-    next_fire = next_fire_iso(anchor, body.interval_minutes, at)
+    extra = {}
+    if body.cron is not None:
+        if body.interval_minutes != DEFAULT_INTERVAL_MINUTES:
+            raise Problem("invalid_request", 422)
+        timezone_name = body.timezone if body.timezone is not None else DEFAULT_TIMEZONE
+        try:
+            cron.validate_cron(body.cron)
+            next_fire = _epoch_iso(cron.next_fire(body.cron, timezone_name, at))
+        except (ValueError, OSError, OverflowError) as exc:
+            raise Problem("invalid_request", 422) from exc
+        extra["cron"] = body.cron
+        extra["timezone"] = timezone_name
+        extra["schedule_kind"] = "cron"
+    else:
+        if body.timezone is not None:
+            raise Problem("invalid_request", 422)
+        next_fire = next_fire_iso(anchor, body.interval_minutes, at)
+    if body.conditions is not None:
+        extra["conditions"] = body.conditions.model_dump()
+    if body.webhook_url is not None:
+        extra["webhook_url"] = body.webhook_url
     saved = service.create(principal, TIMER_KIND, {
         "id": uid("timer"),
         "project_id": project_id,
@@ -459,6 +740,7 @@ def create_timer(service, principal, project_id, body, owner_agent_id=None):
         "last_fired_at": None,
         "owner_principal_id": principal["id"],
         "owner_agent_id": owner_agent_id,
+        **extra,
     })
     agents_by_id = _agent_lookup(_live_agents(store, principal, project_id))
     return {**_timer_view(saved, principal, agents_by_id), "id": saved["id"]}
@@ -476,6 +758,16 @@ def fire_timer(service, principal, timer_row, *, trigger, scheduled_for=None, no
     live_agents = _live_agents(store, principal, project_id)
     agents_by_id = _agent_lookup(live_agents)
     targets, skipped_agents = resolve_targets(timer, live_agents)
+    if (timer.get("conditions") or {}).get("skip_if_agent_busy"):
+        busy = _busy_agents(store, principal, project_id)
+        if busy:
+            remaining = []
+            for agent in targets:
+                if agent["id"] in busy:
+                    skipped_agents.append({"agent_id": agent["id"], "reason": "busy"})
+                else:
+                    remaining.append(agent)
+            targets = remaining
 
     tasks = []
     target_meta = []
@@ -535,17 +827,29 @@ def fire_timer(service, principal, timer_row, *, trigger, scheduled_for=None, no
     updated["last_fire"] = last_fire
     updated["last_fired_at"] = fired_at
     if trigger == "schedule":
-        updated["next_fire_at"] = next_fire_iso(
-            timer["anchor_at"], timer["interval_minutes"], at)
+        updated["next_fire_at"] = next_timer_fire_iso(timer, at)
     saved_timer = store.save(TIMER_KIND, project_id, timer_row["owner"],
                              _clean_timer_body(updated), expected=timer_row["revision"])
-    return {
+    response = {
         "id": fire_id,
         "timer_id": timer["id"],
         "timer": _timer_view(saved_timer, principal, agents_by_id, timer_row["owner"]),
         "fire": _fire_view(saved_fire),
         "tasks": tasks,
     }
+    if timer.get("webhook_url"):
+        response["webhook"] = {
+            "url": timer["webhook_url"],
+            "payload": {
+                "timer_id": timer["id"],
+                "fire_id": fire_id,
+                "status": status,
+                "task_count": len(tasks),
+                "fired_at": fired_at,
+            },
+            "fire_id": fire_id,
+        }
+    return response
 
 
 AUTOMATION_INTERVAL_SECONDS = 1.0
@@ -639,6 +943,10 @@ class TimerAutomation:
                 except Exception as error:
                     report["errors"].append({"timer_id": body["id"], "code": type(error).__name__})
                     continue
+            if result.get("webhook"):
+                webhook_result = _deliver_webhook(self.store, result["webhook"])
+                if webhook_result is not None and isinstance(result.get("fire"), dict):
+                    result["fire"] = {**result["fire"], "webhook_result": webhook_result}
             report["fired"].append({"timer_id": body["id"], "fire_id": result["id"],
                                     "task_count": len(result["tasks"])})
         self.last_report = report
@@ -648,9 +956,7 @@ class TimerAutomation:
         fired_at = _epoch_iso(at)
         try:
             updated = dict(body)
-            updated["next_fire_at"] = next_fire_iso(
-                body.get("anchor_at") or fired_at,
-                body.get("interval_minutes") or DEFAULT_INTERVAL_MINUTES, at)
+            updated["next_fire_at"] = next_timer_fire_iso(body, at)
             updated["last_fired_at"] = fired_at
             updated["last_fire"] = {
                 "id": None, "fired_at": fired_at, "trigger": "schedule",
@@ -748,16 +1054,57 @@ def install(app, service, principal, command, envelope, **options):
                     raise Problem("invalid_request", 422)
                 if "agent_ids" in fields:
                     _validate_targets(store, p, project_id, "agents", updated["agent_ids"])
+            if "cron" in fields:
+                if body.cron is None:
+                    raise Problem("invalid_request", 422)
+                if body.cron == "":
+                    updated.pop("cron", None)
+                    updated.pop("timezone", None)
+                    updated.pop("schedule_kind", None)
+                else:
+                    try:
+                        cron.validate_cron(body.cron)
+                    except ValueError as exc:
+                        raise Problem("invalid_request", 422) from exc
+                    updated["cron"] = body.cron
+                    updated["schedule_kind"] = "cron"
+            if "timezone" in fields:
+                if body.timezone is None:
+                    raise Problem("invalid_request", 422)
+                if not updated.get("cron"):
+                    raise Problem("invalid_request", 422)
+                try:
+                    cron.validate_timezone(body.timezone)
+                except ValueError as exc:
+                    raise Problem("invalid_request", 422) from exc
+                updated["timezone"] = body.timezone
+            if "conditions" in fields:
+                if body.conditions is None:
+                    raise Problem("invalid_request", 422)
+                existing = updated.get("conditions")
+                existing = existing if isinstance(existing, dict) else {}
+                updated["conditions"] = {**existing, **body.conditions.model_dump()}
+            if "webhook_url" in fields:
+                if body.webhook_url is None:
+                    raise Problem("invalid_request", 422)
+                check_webhook_url(body.webhook_url)
+                updated["webhook_url"] = body.webhook_url
+            if updated.get("cron"):
+                if updated.get("interval_minutes", DEFAULT_INTERVAL_MINUTES) != DEFAULT_INTERVAL_MINUTES:
+                    raise Problem("invalid_request", 422)
+                if not updated.get("timezone"):
+                    updated["timezone"] = DEFAULT_TIMEZONE
             schedule_changed = (
-                ("interval_minutes" in fields
-                 and updated["interval_minutes"] != timer.get("interval_minutes"))
+                "cron" in fields
+                or ("timezone" in fields and bool(updated.get("cron")))
+                or ("interval_minutes" in fields
+                    and updated["interval_minutes"] != timer.get("interval_minutes"))
                 or ("anchor_at" in fields and updated["anchor_at"] != timer.get("anchor_at"))
                 or ("enabled" in fields and bool(updated["enabled"])
                     and not bool(timer.get("enabled", True)))
             )
             if schedule_changed:
-                updated["next_fire_at"] = next_fire_iso(
-                    updated["anchor_at"], updated["interval_minutes"], _now())
+                updated["next_fire_at"] = next_timer_fire_iso(updated, _now())
             saved = store.save(TIMER_KIND, project_id, row["owner"], _clean_timer_body(updated),
                                expected=body.expected_revision)
             agents_by_id = _agent_lookup(_live_agents(store, p, project_id))
@@ -774,7 +1121,29 @@ def install(app, service, principal, command, envelope, **options):
             timer = json.loads(row["body"])
             _require_manager(p, timer)
             return fire_timer(service, p, row, trigger="manual", scheduled_for=None)
-        return command(p, "timer-fire:" + timer_id, idempotency_key, body, fire_manual)
+        response = command(p, "timer-fire:" + timer_id, idempotency_key, body, fire_manual)
+        data = response.get("data") if isinstance(response, dict) else None
+        if isinstance(data, dict) and data.get("webhook"):
+            webhook_result = _deliver_webhook(store, data["webhook"])
+            if webhook_result is not None and isinstance(data.get("fire"), dict):
+                data["fire"] = {**data["fire"], "webhook_result": webhook_result}
+        return response
+
+    @app.get("/v1/projects/{project_id}/timers/{timer_id}/digest")
+    async def timer_digest(request: Request, project_id: str, timer_id: str,
+                           limit: int = Query(DEFAULT_DIGEST_LIMIT, ge=1, le=MAX_DIGEST_LIMIT),
+                           p=Depends(principal)):
+        """Read-only digest of recent fires and task statuses for one timer."""
+        with store.lock:
+            p = app.state.authenticate_request(request)
+            service.project_access(p, project_id)
+            try:
+                timer = store.get(timer_id, p, TIMER_KIND)
+            except Problem:
+                raise Problem("not_found", 404) from None
+            if timer.get("project_id") != project_id:
+                raise Problem("not_found", 404)
+            return envelope(_digest_payload(store, p, project_id, timer_id, limit))
 
     @app.delete("/v1/timers/{timer_id}")
     async def timer_delete(request: Request, timer_id: str, body: Revision,
@@ -796,5 +1165,6 @@ def install(app, service, principal, command, envelope, **options):
         "POST /v1/agents/{agent_id}/timers",
         "PATCH /v1/timers/{timer_id}",
         "POST /v1/timers/{timer_id}:fire",
+        "GET /v1/projects/{project_id}/timers/{timer_id}/digest",
         "DELETE /v1/timers/{timer_id}",
-    ], "models": [TimerCreate, TimerUpdate, TimerFireNow]}
+    ], "models": [TimerCreate, TimerUpdate, TimerConditions, TimerFireNow]}
