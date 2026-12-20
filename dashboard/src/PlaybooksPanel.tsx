@@ -19,11 +19,9 @@ import type {AutomationAgent} from "./AutomationView";
 
 export type PlaybooksPanelProps = {
   project: string;
-  role?: string;
   refreshVersion?: number;
   permissionKey?: string;
   agents: AutomationAgent[];
-  onError?: (message: string) => void;
   onLoaded?: () => void;
 };
 
@@ -226,7 +224,7 @@ export function PlaybooksPanel({project, refreshVersion = 0, permissionKey = "",
 
   async function submitApply(event: React.FormEvent) {
     event.preventDefault();
-    if (!applyFor) return;
+    if (!applyFor || applyResult) return;
     if (applyTitle.trim().length > 512) {
       setApplyError("Title override is limited to 512 characters.");
       return;
@@ -347,6 +345,9 @@ export function PlaybooksPanel({project, refreshVersion = 0, permissionKey = "",
         <div className="playbooks-form-head">
           <h2>{editing ? "Edit playbook" : "New playbook"}</h2>
           {editing && <p className="auto-muted">Saving an edit resets the playbook to draft; approve it again to apply.</p>}
+          {editing && <p className="auto-muted" data-testid="playbook-edit-clear-note">
+            Clearing Summary or Suggested runtime is not supported by the server; leave them
+            unchanged or enter new text.</p>}
         </div>
         {formError && <p className="auto-alert" role="alert" data-testid="playbook-form-error">
           <TriangleAlert className="auto-ico" aria-hidden="true"/><span>{formError}</span></p>}
@@ -398,11 +399,11 @@ export function PlaybooksPanel({project, refreshVersion = 0, permissionKey = "",
           <label className="auto-field"><span>Title override (optional)</span>
             <input data-testid="playbook-apply-title" value={applyTitle} maxLength={512}
               autoComplete="off" placeholder={applyFor.title}
-              onChange={event => setApplyTitle(event.target.value)}/>
+              onChange={event => { setApplyTitle(event.target.value); setApplyResult(null); }}/>
           </label>
           <label className="auto-field"><span>Assignee (optional)</span>
             <select data-testid="playbook-apply-agent" value={applyAgent}
-              onChange={event => setApplyAgent(event.target.value)}>
+              onChange={event => { setApplyAgent(event.target.value); setApplyResult(null); }}>
               <option value="">Unassigned</option>
               {agents.map(agent => <option key={agent.id} value={agent.id}>{agent.display_name}</option>)}
             </select>
@@ -413,7 +414,7 @@ export function PlaybooksPanel({project, refreshVersion = 0, permissionKey = "",
           {applyResult.revision ?? "-"}.</p>}
         <div className="playbooks-form-actions">
           <button type="submit" className="auto-btn auto-btn-primary" data-testid="playbook-apply-submit"
-            disabled={busy}>Create queued task</button>
+            disabled={busy || Boolean(applyResult)}>Create queued task</button>
           <button type="button" className="auto-btn" data-testid="playbook-apply-cancel"
             onClick={closeApply} disabled={busy}>Close</button>
         </div>

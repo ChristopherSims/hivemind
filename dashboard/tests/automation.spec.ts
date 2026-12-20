@@ -96,6 +96,8 @@ type ReflectionState = {
   playbookProposals?: boolean;
   records: ReflectionRecord[];
   tick: ReflectionTickReport | null;
+  malformed?: boolean;
+  tickFailure?: {status: number; code: string; message: string} | null;
 };
 
 type RequestRecord = {method: string; path: string; body: unknown; key: string | null};
@@ -105,6 +107,7 @@ type StubState = {
   firings: TriggerFiring[];
   playbooks: Playbook[];
   playbooksEnabled: boolean;
+  playbooksMalformed: boolean;
   suggestions: Playbook[];
   supervisor: Record<string, unknown>;
   dryRun: TriggerTickReport | null;
@@ -118,7 +121,7 @@ type Stubbed = StubState & {requests: RequestRecord[]; unexpected: string[]};
 function baseState(over: Partial<StubState> = {}): StubState {
   return {
     rules: [], rulesEnabled: true, firings: [firing()], playbooks: [], playbooksEnabled: true,
-    suggestions: [], supervisor: {...SUPERVISOR_OFF}, dryRun: null, tick: null,
+    playbooksMalformed: false, suggestions: [], supervisor: {...SUPERVISOR_OFF}, dryRun: null, tick: null,
     supervisorTick: null, applyConflict: false,
     reflections: {enabled: true, playbookProposals: true, records: [], tick: null}, ...over,
   };
@@ -211,6 +214,7 @@ async function stub(page: Page, state: StubState): Promise<Stubbed> {
       return ok(route, {enabled: true, suggestions});
     }
     if (method === "GET" && /^projects\/[^/]+\/playbooks$/.test(bare)) {
+      if (self.playbooksMalformed) return ok(route, {unexpected: true});
       if (!self.playbooksEnabled) return ok(route, {enabled: false, playbooks: []});
       const status = url.searchParams.get("status");
       const playbooks = self.playbooks.filter(item => !status || item.status === status);
@@ -291,6 +295,7 @@ async function stub(page: Page, state: StubState): Promise<Stubbed> {
       return ok(route, {playbook_id: id, deleted: true});
     }
     if (method === "GET" && /^projects\/[^/]+\/reflections$/.test(bare)) {
+      if (self.reflections.malformed) return ok(route, {unexpected: true});
       if (!self.reflections.enabled) return ok(route, {enabled: false, records: []});
       return ok(route, {enabled: true,
         ...(self.reflections.playbookProposals === undefined
@@ -300,6 +305,10 @@ async function stub(page: Page, state: StubState): Promise<Stubbed> {
     if (method === "POST" && /^projects\/[^/]+\/reflections:tick$/.test(bare)) {
       if (!self.reflections.enabled) {
         return fail(route, 409, "reflection is disabled", "reflection_disabled");
+      }
+      if (self.reflections.tickFailure) {
+        const failure = self.reflections.tickFailure;
+        return fail(route, failure.status, failure.message, failure.code);
       }
       return ok(route, self.reflections.tick);
     }
@@ -804,6 +813,8 @@ test.describe("automation (isolated harness)", () => {
     await expect(row.getByTestId("playbook-apply")).toBeVisible();
     await row.getByTestId("playbook-edit").click();
     await expect(page.getByTestId("playbook-form")).toBeVisible();
+    await expect(page.getByTestId("playbook-edit-clear-note")).toContainText(
+      "Clearing Summary or Suggested runtime is not supported by the server");
     await expect(page.getByTestId("playbook-title")).toHaveValue("Triage checklist");
     await expect(page.getByTestId("playbook-summary")).toHaveValue("Sort incoming work.");
     await expect(page.getByTestId("playbook-instructions")).toHaveValue("Read the report.\nRecord findings.");
@@ -947,6 +958,137 @@ test.describe("automation (isolated harness)", () => {
     expect(errors).toEqual([]);
   });
 
+  test("playbook apply disables repeat submission after success until an input changes", async ({page}) => {
+    const errors = track(page);
+    const api = await stub(page, baseState({
+      rulesEnabled: false,
+      playbooks: [playbook({id: "pb_1", status: "approved", revision: 2})],
+    }));
+    await page.goto(HARNESS);
+    await page.getByTestId("automation-tab-playbooks").click();
+    const row = page.locator('[data-testid="playbook-row"][data-playbook="pb_1"]');
+    await row.getByTestId("playbook-apply").click();
+    const submit = page.getByTestId("playbook-apply-submit");
+    await submit.click();
+    await expect(page.getByTestId("playbook-apply-result")).toContainText("task_applied_1");
+    await expect(submit).toBeDisabled();
+    // A programmatic click on the disabled control cannot queue a second task.
+    await submit.evaluate((node: HTMLButtonElement) => node.click());
+    await page.waitForTimeout(100);
+    expect(api.requests.filter(request => request.path === "playbooks/pb_1:apply")).toHaveLength(1);
+
+    await page.getByTestId("playbook-apply-title").fill("Second apply");
+    await expect(submit).toBeEnabled();
+    await expect(page.getByTestId("playbook-apply-result")).toHaveCount(0);
+    await submit.click();
+    await expect(page.getByTestId("playbook-apply-result")).toContainText("task_applied_1");
+    const applies = api.requests.filter(request => request.path === "playbooks/pb_1:apply");
+    expect(applies).toHaveLength(2);
+    expect(applies[1].body).toEqual({expected_revision: 2, title: "Second apply"});
+    expect(api.unexpected).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  test("playbook detail renders the proposal source and malformed playbook payloads show an honest error", async ({page}) => {
+    const errors = track(page);
+    const api = await stub(page, baseState({
+      rulesEnabled: false,
+      playbooks: [playbook({id: "pb_prop", status: "approved",
+        proposal: {task_id: "task_1", task_revision: 3, verification_id: "ver_1"}})],
+    }));
+    await page.goto(HARNESS);
+    await page.getByTestId("automation-tab-playbooks").click();
+    const row = page.locator('[data-testid="playbook-row"][data-playbook="pb_prop"]');
+    await row.getByTestId("playbook-view").click();
+    const proposal = page.getByTestId("playbook-detail-proposal");
+    await expect(proposal).toContainText("Proposed from task task_1 (revision 3)");
+    await expect(proposal).toContainText("verification ver_1");
+    expect(api.unexpected).toEqual([]);
+    expect(errors).toEqual([]);
+
+    const badErrors = track(page);
+    const bad = await stub(page, baseState({rulesEnabled: false, playbooksMalformed: true}));
+    await page.goto(HARNESS);
+    await page.getByTestId("automation-tab-playbooks").click();
+    await expect(page.getByTestId("playbooks-error"))
+      .toContainText("The playbooks response was not understood.");
+    await expect(page.getByTestId("playbook-row")).toHaveCount(0);
+    expect(bad.unexpected).toEqual([]);
+    expect(badErrors).toEqual([]);
+  });
+
+  test("malformed reflection payloads show an honest error", async ({page}) => {
+    const errors = track(page);
+    const api = await stub(page, baseState({
+      rulesEnabled: false,
+      reflections: {enabled: true, malformed: true, records: [], tick: null},
+    }));
+    await page.goto(HARNESS);
+    await page.getByTestId("automation-tab-reflection").click();
+    await expect(page.getByTestId("reflection-error"))
+      .toContainText("The reflection response was not understood.");
+    await expect(page.getByTestId("reflection-row")).toHaveCount(0);
+    expect(api.unexpected).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  test("reflection human role sees no tick control and an admin-required note while records stay visible", async ({page}) => {
+    const errors = track(page);
+    const api = await stub(page, baseState({
+      rulesEnabled: false,
+      reflections: {enabled: true, playbookProposals: true,
+        records: [reflectionRecord()], tick: null},
+    }));
+    await page.goto(HARNESS);
+    await page.getByTestId("automation-tab-reflection").click();
+    await expect(page.getByTestId("reflection-panel")).toBeVisible();
+    await expect(page.getByTestId("reflection-tick")).toHaveCount(0);
+    await expect(page.getByTestId("reflection-admin-required")).toContainText(
+      "Running a reflection tick requires an admin operator.");
+    await expect(page.getByTestId("reflection-row")).toHaveCount(1);
+    await expect(page.getByTestId("reflection-row").first()).toContainText("mem_1");
+    expect(api.requests.some(request => request.method === "POST")).toBe(false);
+
+    await page.getByTestId("harness-admin-role").click();
+    await expect(page.getByTestId("reflection-tick")).toBeVisible();
+    await expect(page.getByTestId("reflection-admin-required")).toHaveCount(0);
+    await expect(page.getByTestId("reflection-row")).toHaveCount(1);
+    expect(api.unexpected).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  test("reflection clears a stale success notice when a later tick fails", async ({page}) => {
+    const errors = track(page);
+    const api = await stub(page, baseState({
+      rulesEnabled: false,
+      reflections: {enabled: true, playbookProposals: true,
+        records: [reflectionRecord()], tick: REFLECTION_TICK},
+    }));
+    await page.goto(HARNESS);
+    await page.getByTestId("harness-admin-role").click();
+    await page.getByTestId("automation-tab-reflection").click();
+    await page.getByTestId("reflection-tick").click();
+    await expect(page.getByTestId("reflection-notice"))
+      .toHaveText("Reflection tick finished: 2 created, 2 skipped.");
+    await expect(page.getByTestId("reflection-created")).toHaveCount(2);
+
+    api.reflections.tickFailure = {status: 409, code: "reflection_disabled",
+      message: "reflection is disabled"};
+    await page.getByTestId("reflection-tick").click();
+    await expect(page.getByTestId("reflection-tick-error")).toContainText("reflection is disabled");
+    await expect(page.getByTestId("reflection-notice")).toHaveCount(0);
+    await expect(page.getByTestId("reflection-created")).toHaveCount(0);
+
+    api.reflections.tickFailure = null;
+    api.reflections.tick = null;
+    await page.getByTestId("reflection-tick").click();
+    await expect(page.getByTestId("reflection-tick-error"))
+      .toContainText("The reflection tick response was not understood.");
+    await expect(page.getByTestId("reflection-notice")).toHaveCount(0);
+    expect(api.unexpected).toEqual([]);
+    expect(errors.filter(message => !/status of 409/i.test(message))).toEqual([]);
+  });
+
   test("reflection disabled shows an honest notice and hides tick", async ({page}) => {
     const errors = track(page);
     const api = await stub(page, baseState({
@@ -979,6 +1121,7 @@ test.describe("automation (isolated harness)", () => {
       },
     }));
     await page.goto(HARNESS);
+    await page.getByTestId("harness-admin-role").click();
     await page.getByTestId("automation-tab-reflection").click();
     await expect(page.getByTestId("reflection-no-playbooks")).toContainText(
       "Playbook proposals are not wired (the playbooks capability is not installed). Verified outcomes still create proposed memories.");
@@ -1052,6 +1195,7 @@ test.describe("automation (isolated harness)", () => {
       },
     }));
     await page.goto(HARNESS);
+    await page.getByTestId("harness-admin-role").click();
     const rulesTab = page.getByTestId("automation-tab-rules");
     const supervisorTab = page.getByTestId("automation-tab-supervisor");
     const playbooksTab = page.getByTestId("automation-tab-playbooks");

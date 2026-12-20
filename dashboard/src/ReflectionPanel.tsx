@@ -18,7 +18,6 @@ export type ReflectionPanelProps = {
   refreshVersion?: number;
   permissionKey?: string;
   agents?: AutomationAgent[];
-  onError?: (message: string) => void;
   onLoaded?: () => void;
 };
 
@@ -35,7 +34,7 @@ function decisionTone(decision: string) {
   return decision === "verified" ? "on" : decision === "rejected" ? "alert" : "off";
 }
 
-export function ReflectionPanel({project, refreshVersion = 0, permissionKey = "",
+export function ReflectionPanel({project, role = "", refreshVersion = 0, permissionKey = "",
   agents = [], onLoaded}: ReflectionPanelProps) {
   const [payload, setPayload] = useState<ReflectionsPayload | null>(null);
   const [loading, setLoading] = useState(true);
@@ -96,12 +95,15 @@ export function ReflectionPanel({project, refreshVersion = 0, permissionKey = ""
   async function tick() {
     setBusy(true);
     setTickError("");
+    setNotice("");
+    setTickReport(null);
     try {
       const raw = await api<unknown>(
         `projects/${encodeURIComponent(project)}/reflections:tick`, "POST", {limit: 8});
       const report = asReflectionTickReport(raw);
       if (!report) {
         setTickReport(null);
+        setNotice("");
         setTickError("The reflection tick response was not understood.");
         return;
       }
@@ -111,6 +113,7 @@ export function ReflectionPanel({project, refreshVersion = 0, permissionKey = ""
       await load();
     } catch (cause) {
       setTickReport(null);
+      setNotice("");
       setTickError(errorMessage(cause));
     } finally {
       setBusy(false);
@@ -118,6 +121,7 @@ export function ReflectionPanel({project, refreshVersion = 0, permissionKey = ""
   }
 
   const enabled = Boolean(payload?.enabled);
+  const isAdmin = role === "admin";
   const records = payload?.records ?? [];
   const agentNames = new Map(agents.map(agent => [agent.id, agent.display_name]));
 
@@ -134,9 +138,13 @@ export function ReflectionPanel({project, refreshVersion = 0, permissionKey = ""
     </div>}
     {enabled && <>
       <div className="reflection-toolbar">
-        <button type="button" className="auto-btn auto-btn-primary" data-testid="reflection-tick"
-          onClick={() => void tick()} disabled={busy}>
-          <Play className="auto-ico" aria-hidden="true"/>Run reflection tick</button>
+        {isAdmin
+          ? <button type="button" className="auto-btn auto-btn-primary" data-testid="reflection-tick"
+            onClick={() => void tick()} disabled={busy}>
+            <Play className="auto-ico" aria-hidden="true"/>Run reflection tick</button>
+          : <p className="auto-muted reflection-toolbar-note" data-testid="reflection-admin-required">
+            Running a reflection tick requires an admin operator.
+          </p>}
         <span className="auto-muted reflection-toolbar-note">
           One explicit tick reads decided verifications. Nothing runs until you tick.
         </span>

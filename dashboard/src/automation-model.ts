@@ -404,12 +404,15 @@ export function buildPlaybookApply(book: Playbook, title: string, assignedAgentI
   return body;
 }
 
+const PLAYBOOK_STATUSES = new Set<PlaybookStatus>(["draft", "approved", "archived"]);
+
 function asPlaybookRow(item: unknown): Playbook | null {
   if (!item || typeof item !== "object") return null;
   const row = item as Partial<Playbook> & {acceptance_checks?: unknown;
     required_capabilities?: unknown; proposal?: unknown};
   if (typeof row.id !== "string" || typeof row.title !== "string"
-      || typeof row.instructions !== "string" || typeof row.status !== "string"
+      || typeof row.instructions !== "string"
+      || typeof row.status !== "string" || !PLAYBOOK_STATUSES.has(row.status as PlaybookStatus)
       || typeof row.revision !== "number") return null;
   const checks = Array.isArray(row.acceptance_checks)
     ? row.acceptance_checks.filter((entry): entry is string => typeof entry === "string") : [];
@@ -480,6 +483,8 @@ export type ReflectionTickReport = {
   project_id: string; created: ReflectionTickCreated[]; skipped: ReflectionTickSkipped[];
 };
 
+const REFLECTION_DECISIONS = new Set<string>(["verified", "needs_corrections", "rejected"]);
+
 export function asReflectionsPayload(raw: unknown): ReflectionsPayload | null {
   if (!raw || typeof raw !== "object") return null;
   const value = raw as {enabled?: unknown; records?: unknown; playbook_proposals?: unknown};
@@ -491,6 +496,7 @@ export function asReflectionsPayload(raw: unknown): ReflectionsPayload | null {
     if (typeof row.id !== "string" || typeof row.verification_id !== "string"
         || typeof row.verification_revision !== "number" || typeof row.task_id !== "string"
         || typeof row.producer_agent_id !== "string" || typeof row.decision !== "string"
+        || !REFLECTION_DECISIONS.has(row.decision)
         || typeof row.memory_id !== "string" || typeof row.created_at !== "string") continue;
     records.push({
       id: row.id, project_id: typeof row.project_id === "string" ? row.project_id : "",

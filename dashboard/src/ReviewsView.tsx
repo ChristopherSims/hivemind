@@ -23,7 +23,6 @@ export type ReviewsViewProps = {
   role: string;
   refreshVersion?: number;
   permissionKey?: string;
-  onError?: (message: string) => void;
   agents: ReviewAgent[];
 };
 
@@ -452,6 +451,7 @@ export function ReviewsView({project, role, refreshVersion = 0, permissionKey = 
     const checks = row.checks ?? [];
     const tests = evidenceUnavailable ? [] : (row.test_evidence ?? []);
     const statusValue = row.effective_status || row.status;
+    const effectivePendingFromEvidence = !rowOpen && evidenceUnavailable && statusValue === "pending";
     return <>
       <div className="rv-detail-head">
         <div className="rv-detail-heading">
@@ -536,7 +536,11 @@ export function ReviewsView({project, role, refreshVersion = 0, permissionKey = 
         {row.review.reason && <p className="rv-muted">{row.review.reason}</p>}
       </div>}
       {!canOperate ? null : !rowOpen
-        ? <p className="rv-note" data-testid="review-decided-note">This verification is decided. Reviewer actions are closed.</p>
+        ? <p className="rv-note" data-testid="review-decided-note">
+          {effectivePendingFromEvidence
+            ? "Stored decision is closed; evidence is unavailable, so the effective status is pending."
+            : "This verification is decided. Reviewer actions are closed."}
+        </p>
         : <>
           <div className="rv-section rv-action">
             <h3>Assign independent reviewer</h3>

@@ -20,7 +20,6 @@ export type AutomationViewProps = {
   role: string;
   refreshVersion?: number;
   permissionKey?: string;
-  onError?: (message: string) => void;
   agents: AutomationAgent[];
 };
 
@@ -116,7 +115,7 @@ export function AutomationView({project, role, refreshVersion = 0, permissionKey
         <section className="auto-pane" role="tabpanel" id="automation-pane-playbooks"
           data-testid="automation-pane-playbooks"
           aria-labelledby="automation-tab-playbooks" hidden={tab !== "playbooks"}>
-          {visited.has("playbooks") && <PlaybooksPanel project={project} role={role}
+          {visited.has("playbooks") && <PlaybooksPanel project={project}
             permissionKey={permissionKey} refreshVersion={version} agents={agents}
             onLoaded={() => setUpdatedAt(Date.now())}/>}
         </section>

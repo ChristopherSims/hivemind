@@ -18,7 +18,6 @@ function Harness() {
   const [role, setRole] = useState(params.get("role") ?? "human");
   const [permissionKey, setPermissionKey] = useState("perm-1");
   const [refreshVersion, setRefreshVersion] = useState(0);
-  const [error, setError] = useState("");
   function switchRole(next: string) {
     setRole(next);
     setPermissionKey(`perm-${next}`);
@@ -26,7 +25,6 @@ function Harness() {
   return <main style={{padding: 12, maxWidth: 1180, margin: 0, boxSizing: "border-box",
     fontFamily: "system-ui", color: "#e8eef7", background: "#0c121c"}}>
     <p data-testid="harness-scope" data-project={project}>{project} / {permissionKey}</p>
-    {error && <p data-testid="harness-error" role="alert">{error}</p>}
     <div style={{display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 6}}>
       <button type="button" data-testid="harness-refresh"
         onClick={() => setRefreshVersion(value => value + 1)}>Refresh</button>
@@ -42,7 +40,7 @@ function Harness() {
         onClick={() => switchRole("agent")}>Agent role</button>
     </div>
     <ReviewsView project={project} role={role} refreshVersion={refreshVersion}
-      permissionKey={permissionKey} onError={setError} agents={AGENTS}/>
+      permissionKey={permissionKey} agents={AGENTS}/>
   </main>;
 }
 

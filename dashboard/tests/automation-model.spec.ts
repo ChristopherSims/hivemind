@@ -178,6 +178,8 @@ test("playbook payloads normalize rows and reject malformed shapes", () => {
       status: "approved", revision: 2, created_at: "2026-01-01T00:00:00Z",
       proposal: {task_id: "task_1", task_revision: 3, verification_id: "ver_1"}},
     {id: "broken"},
+    {id: "pb_bad_status", project_id: "p", title: "Bad", instructions: "Do it.",
+      status: "bogus", revision: 1},
   ]});
   expect(parsed?.enabled).toBe(true);
   expect(parsed?.playbooks).toHaveLength(1);
@@ -189,7 +191,11 @@ test("playbook payloads normalize rows and reject malformed shapes", () => {
   expect(asPlaybooksPayload({enabled: true})).toBeNull();
   expect(asPlaybooksPayload({enabled: true, playbooks: "nope"})).toBeNull();
   expect(asPlaybooksPayload(null)).toBeNull();
-  const suggestions = asPlaybookSuggestions({enabled: true, suggestions: [playbook({status: "approved"})]});
+  const suggestions = asPlaybookSuggestions({enabled: true, suggestions: [
+    playbook({status: "approved"}),
+    {id: "pb_bad_status", project_id: "p", title: "Bad", instructions: "Do it.",
+      status: "bogus", revision: 1},
+  ]});
   expect(suggestions?.suggestions.map(book => book.id)).toEqual(["pb_1"]);
   expect(asPlaybookSuggestions({enabled: true})).toBeNull();
   expect(asPlaybookSuggestions({enabled: false, suggestions: []})).toEqual({enabled: false, suggestions: []});
@@ -206,11 +212,23 @@ test("reflection payloads keep playbook_proposals honest and normalize records a
       task_id: "task_1", producer_agent_id: "agt_1", decision: "verified", memory_id: "mem_1",
       playbook_id: "pb_1", text_sha256: "abc", created_at: "2026-01-01T00:00:00Z"},
     {id: "broken"},
+    {id: "rec_bad_decision", project_id: "p", verification_id: "ver_bad",
+      verification_revision: 1, task_id: "task_bad", producer_agent_id: "agt_1",
+      decision: "bogus", memory_id: "mem_bad", playbook_id: null,
+      created_at: "2026-01-01T00:00:00Z"},
   ]});
   expect(enabledProposals?.playbook_proposals).toBe(true);
   expect(enabledProposals?.records).toHaveLength(1);
   expect(enabledProposals?.records[0]).toMatchObject({id: "rec_1", memory_id: "mem_1",
     playbook_id: "pb_1", decision: "verified"});
+  for (const decision of ["verified", "needs_corrections", "rejected"]) {
+    const parsedDecision = asReflectionsPayload({enabled: true, records: [
+      {id: "rec_d", project_id: "p", verification_id: "ver_d", verification_revision: 1,
+        task_id: "task_d", producer_agent_id: "agt_1", decision, memory_id: "mem_d",
+        playbook_id: null, created_at: "2026-01-01T00:00:00Z"},
+    ]});
+    expect(parsedDecision?.records).toHaveLength(1);
+  }
   expect(asReflectionsPayload({enabled: false, records: []})).toEqual({enabled: false, records: []});
   expect(asReflectionsPayload({enabled: "yes", records: []})).toBeNull();
   expect(asReflectionsPayload({enabled: true})).toBeNull();

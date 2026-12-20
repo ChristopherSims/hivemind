@@ -1056,7 +1056,7 @@ function App() {
             <AutomationView key={project} project={project} role={role}
               refreshVersion={timelineReload}
               permissionKey={`${authenticated}:${role}:${accessEpoch}:${sessionRestart}`}
-              onError={setError} agents={agents}/>
+              agents={agents}/>
           </Suspense></ErrorBoundary>
         : tab === "timers" ? <ErrorBoundary name="Timers"><Suspense fallback={<p className="muted">Loading timers...</p>}>
             <TimersView key={project} project={project} role={role}
@@ -1068,7 +1068,7 @@ function App() {
             <ReviewsView key={project} project={project} role={role}
               refreshVersion={timelineReload}
               permissionKey={`${authenticated}:${role}:${accessEpoch}:${sessionRestart}`}
-              onError={setError} agents={agents}/>
+              agents={agents}/>
           </Suspense></ErrorBoundary>
         : tab === "tasks" ? <ErrorBoundary name="Tasks & Runs"><Suspense fallback={<p className="muted">Loading tasks...</p>}>
           <TaskRunWorkspace key={project} project={project} role={role} agents={agents}

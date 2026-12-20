@@ -1216,6 +1216,22 @@ test.describe("timers (isolated harness)", () => {
       .getByTestId("timer-next-absolute")).toHaveCount(0);
   });
 
+  test("create stub rejects a cron timer whose interval_minutes is not the 60-minute default", async ({page}) => {
+    await stub(page, {payload: fixture()});
+    await page.goto(HARNESS);
+    const result = await page.evaluate(async () => {
+      const response = await fetch("/v1/projects/proj-1/timers", {
+        method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({title: "Bad cron", instructions: "Do it.", cron: "0 9 * * 1-5",
+          timezone: "UTC", interval_minutes: 15, target_mode: "all", agent_ids: [], enabled: true}),
+      });
+      return {status: response.status, body: await response.json()};
+    });
+    expect(result.status).toBe(422);
+    expect(result.body.error.code).toBe("invalid_request");
+    expect(result.body.error.message).toContain("interval_minutes must be 60");
+  });
+
   test("cron creation sends cron and timezone, omits interval_minutes, and renders in the ledger", async ({page}) => {
     const errors: string[] = [];
     page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
@@ -1664,6 +1680,10 @@ async function stub(page: Page, state: StubState): Promise<Stubbed> {
       const input = body as Record<string, unknown>;
       const interval = Number(input.interval_minutes ?? 60);
       const cron = typeof input.cron === "string" && input.cron ? input.cron : null;
+      if (cron && interval !== 60) {
+        return fail(route, 422,
+          "invalid_request: interval_minutes must be 60 when cron is set", "invalid_request");
+      }
       const created: TimerRecord = {
         id: `timer_new_${self.payload.timers.length + 1}`,
         project_id: decodeURIComponent(createMatch[1]),

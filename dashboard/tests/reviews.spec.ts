@@ -9,7 +9,7 @@ import {
 } from "../src/reviews-model";
 
 const DASHBOARD = fileURLToPath(new URL("..", import.meta.url));
-const HARNESS_PORT = 5236;
+const HARNESS_PORT = 5247;
 const HARNESS = `http://127.0.0.1:${HARNESS_PORT}/tests/harness/reviews.html`;
 let harness: ChildProcess | null = null;
 
@@ -651,6 +651,36 @@ test.describe("reviews (isolated harness)", () => {
     await page.getByTestId("harness-agent-role").click();
     await expect(page.getByTestId("reviews-unavailable")).toContainText("admin, human and observer roles only");
     await expect(page.getByTestId("reviews-error")).toHaveCount(0);
+    expect(api.unexpected).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  test("(k) evidence-unavailable stored-verified row shows effective-pending wording with closed actions", async ({page}) => {
+    const errors = track(page);
+    const api = await stub(page, baseState({
+      rows: [row({
+        id: "ver_ev_missing", title: "Verification for Missing evidence task",
+        status: "verified", effective_status: "pending", independently_verified: false,
+        reviewer_agent_id: "agt_2", assigned_reviewer_agent_ids: ["agt_2"], required_reviews: 1,
+        revision: 5, evidence_available: false, evidence_unavailable: true,
+        reported: {summary: "Should not be shown", completion_claimed: true},
+        test_evidence: [{name: "pytest", outcome: "pass", trust: "self_reported", objective: false}],
+        review: {decision: "verified", reviewer_agent_id: "agt_2", reason: "Legacy record",
+          decided_at: "2026-12-20T11:00:00Z"},
+      })],
+    }));
+    await page.goto(`${HARNESS}?role=admin`);
+    await page.locator('[data-testid="review-row"][data-verification="ver_ev_missing"] [data-testid="review-open"]').click();
+    await expect(page.getByTestId("review-detail")).toBeVisible();
+    await expect(page.getByTestId("review-status")).toHaveText("Pending review");
+    await expect(page.getByTestId("review-evidence-warning")).toContainText("Evidence unavailable");
+    const note = page.getByTestId("review-decided-note");
+    await expect(note).toHaveText(
+      "Stored decision is closed; evidence is unavailable, so the effective status is pending.");
+    await expect(note).not.toContainText("This verification is decided. Reviewer actions are closed.");
+    await expect(page.getByTestId("review-decide-form")).toHaveCount(0);
+    await expect(page.getByTestId("review-recuse")).toHaveCount(0);
+    await expect(page.getByTestId("review-assign")).toHaveCount(0);
     expect(api.unexpected).toEqual([]);
     expect(errors).toEqual([]);
   });
