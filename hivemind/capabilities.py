@@ -41,6 +41,7 @@ FEATURE_MODULES = (
     "agent_studio",
     "workfloor_state",
     "workfloor_chat",
+    "briefing_room",
     "taskboard",
     "whiteboard",
     "standup",
