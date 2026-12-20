@@ -146,6 +146,7 @@ def integration_options(filename):
     if not isinstance(config, dict):
         raise ValueError("Integration configuration must be an object")
     if set(config) - {"memory_pipeline", "runtime_tokenizers", "review_automation", "verification",
+                      "verification_review",
                       "git_collaboration", "git_reviewer_runtime", "nexus_git_automation", "os_isolation",
                       "telemetry", "coordination_policy", "control_capture", "memory_lifecycle",
                       "message_push", "goal_orchestration", "structured_handoffs", "capability_routing",
@@ -617,7 +618,22 @@ def integration_options(filename):
         options["workfloor_state"] = dict(item)
     if "verification" in config:
         from .verification import TrustedVerifier
-        options["verification"] = {"verifier": TrustedVerifier(**config["verification"])}
+        options.setdefault("verification", {})["verifier"] = TrustedVerifier(**config["verification"])
+    if "verification_review" in config:
+        from .verification import QUORUM_MAX, VerificationPolicy
+        item = config["verification_review"]
+        if not isinstance(item, dict) or set(item) - {"quorum"}:
+            raise ValueError("Invalid verification review configuration")
+        values = dict(item)
+        if "quorum" in values:
+            quorum = values["quorum"]
+            if type(quorum) is not int or not 1 <= quorum <= QUORUM_MAX:
+                raise ValueError("Invalid verification review configuration")
+        try:
+            policy = VerificationPolicy(**values)
+        except (TypeError, ValueError):
+            raise ValueError("Invalid verification review configuration") from None
+        options.setdefault("verification", {})["policy"] = policy
     if "os_isolation" in config:
         from .os_isolation import IsolationPolicy, IsolationRefused, plan
         item = config["os_isolation"]

@@ -1625,7 +1625,11 @@ OPERATIONS = {
     "POST /v1/verifications/{verification_id}:assign-reviewer": (
         "Assign an independent reviewer",
         "Assign a reviewer distinct from the producer with expected revision; independence and revision "
-        "fencing apply. Idempotent by Idempotency-Key."),
+        "fencing apply. Under a quorum policy (required_reviews above 1) each call appends a distinct "
+        "reviewer agent id to assigned_reviewer_agent_ids up to required_reviews and answers 409 "
+        "reviewer_quorum_full beyond the cap; re-assigning an existing reviewer is idempotent. The "
+        "first assigned reviewer stays in reviewer_agent_id; 409 reviewer_recused and 422 "
+        "reviewer_must_differ_from_producer apply. Idempotent by Idempotency-Key."),
     "POST /v1/verifications/{verification_id}:check": (
         "Record a trusted check",
         "Record an allowlisted local trusted check result bound to the current verifier; verified "
@@ -1634,7 +1638,14 @@ OPERATIONS = {
     "POST /v1/verifications/{verification_id}:decide": (
         "Record a review decision",
         "Record an independent reviewer decision (verified, needs_corrections or rejected) with expected "
-        "revision; self-reports cannot satisfy verified. Idempotent by Idempotency-Key."),
+        "revision; self-reports cannot satisfy verified. The voting reviewer is the optional "
+        "reviewer_agent_id when supplied (409 reviewer_not_assigned if not assigned), else the caller's "
+        "own agent when assigned, else the single assigned reviewer; 422 reviewer_agent_id_required "
+        "when several reviewers are assigned and none is named. Each reviewer replaces their own "
+        "review_votes entry and never counts twice; rejected and needs_corrections finalize on one "
+        "vote, while verified finalizes only after required_reviews distinct verified votes (review "
+        "carries quorum and votes) and otherwise stays pending with quorum_remaining. Idempotent by "
+        "Idempotency-Key."),
     "POST /v1/verifications/{verification_id}:begin-correction": (
         "Open a correction",
         "Open a bounded correction request on a verification needing corrections with expected revision; "
@@ -2378,24 +2389,31 @@ OPERATIONS = {
             "shared token names capped at 32."),
     },
     "POST /v1/verifications/{verification_id}:recuse": {
-        "summary": "Recuse the assigned reviewer",
+        "summary": "Recuse an assigned reviewer",
         "description": (
-            "Administrator or the currently assigned reviewer agent records a recusal with "
-            "expected_revision: appends the reviewer agent id to recused_reviewer_agent_ids "
-            "(at most 16 unique ids), clears reviewer_agent_id and assignment, and prevents "
-            "later reassignment of that reviewer (409 reviewer_recused). 409 "
-            "reviewer_not_assigned, 409 verification_decided, 412 revision_conflict, 422 "
-            "recusal_limit_reached, 403 forbidden. Idempotent by Idempotency-Key."),
+            "Administrator or an assigned reviewer agent records a recusal with expected_revision: "
+            "the reviewer is the optional reviewer_agent_id when supplied (must be assigned, else "
+            "409 reviewer_not_assigned), else the caller's own agent when assigned, else the single "
+            "assigned reviewer; with several assigned reviewers and no explicit id an administrator "
+            "answers 422 reviewer_agent_id_required. The recusal appends the reviewer agent id to "
+            "recused_reviewer_agent_ids (at most 16 unique ids), removes that reviewer from "
+            "assigned_reviewer_agent_ids, moves reviewer_agent_id to the next assigned reviewer and "
+            "clears assignment when the primary changes or none remain, withdraws only that "
+            "reviewer's own review_votes entries, and prevents later reassignment (409 "
+            "reviewer_recused). 409 reviewer_not_assigned, 409 verification_decided, 412 "
+            "revision_conflict, 422 recusal_limit_reached, 403 forbidden. Idempotent by "
+            "Idempotency-Key."),
         "authority": (
-            "Administrator or the assigned reviewer agent for that verification; other "
-            "principals answer 403 forbidden. Project visibility applies."),
+            "Administrator or an assigned reviewer agent for that verification; other principals "
+            "answer 403 forbidden. Project visibility applies."),
         "side_effects": (
-            "Updates the canonical verification record: records the recusal, clears the "
-            "reviewer assignment and appends command and event history; task, checks and "
-            "decision state are unchanged."),
+            "Updates the canonical verification record: records the recusal, removes the reviewer "
+            "from the assignment list, withdraws that reviewer's votes and appends command and event "
+            "history; task, checks, other reviewers' votes and decision state are unchanged unless "
+            "the primary reviewer moves."),
         "retry_safety": (
-            "Requires Idempotency-Key and expected_revision. Same-key replay returns the "
-            "original verification view; a stale revision answers 412 revision_conflict."),
+            "Requires Idempotency-Key and expected_revision. Same-key replay returns the original "
+            "verification view; a stale revision answers 412 revision_conflict."),
         "limits": "At most 16 unique recused reviewer agent ids per verification.",
     },
     "GET /v1/projects/{project_id}/reviewer-stats": {

@@ -113,24 +113,92 @@ recent verifications per project and is a bounded scan, not a scheduler.
 
 ### Recusal and reviewer workload
 
-- `POST /v1/verifications/{id}:recuse` with `expected_revision` lets an administrator or
-  the currently assigned reviewer agent recuse that reviewer. It appends the agent id to
-  `recused_reviewer_agent_ids` (at most 16, `recusal_limit_reached`), clears
-  `reviewer_agent_id` and `assignment`, and requires an assigned reviewer
+- `POST /v1/verifications/{id}:recuse` with `expected_revision` and optional
+  `reviewer_agent_id` lets an administrator or an assigned reviewer agent recuse one
+  reviewer, resolved with the same rules as `:decide` (an explicit id must be assigned,
+  else the caller's own agent when assigned, else the single assigned reviewer; several
+  assigned reviewers with no explicit id answer `422 reviewer_agent_id_required`). It
+  appends the agent id to `recused_reviewer_agent_ids` (at most 16,
+  `recusal_limit_reached`), removes the reviewer from `assigned_reviewer_agent_ids`,
+  moves `reviewer_agent_id` to the next assigned reviewer (null when none remain),
+  clears `assignment` when the primary changes or none remain, withdraws only that
+  reviewer's own `review_votes` entries, and requires an assigned reviewer
   (`reviewer_not_assigned`) and an open verification (`verification_decided`). A later
   `:assign-reviewer` for a recused agent answers `409 reviewer_recused`. Every view
   includes `recused_reviewer_agent_ids` (empty list when none).
 - Review automation policy also carries `excluded_reviewer_agent_ids` (up to 128 unique
   agent ids that are never selected), and a reviewer cannot receive more than
   `max_reviews_per_reviewer_per_tick` decisions in one tick (default 2, range 1..16);
-  pending items that only have capped reviewers wait as `waiting_independent_reviewer`.
+  pending items that only have capped reviewers wait as `waiting_independent_reviewer`
+  (or `waiting_review_quorum` under a quorum policy).
 - `GET /v1/projects/{id}/reviewer-stats` is an admin or human operator read-only view of
   per-reviewer workload: for each recorded `reviewer_agent_id`, `assigned` total and
   counts in `pending`, `verified`, `rejected` and `needs_corrections`, computed from up
   to 1,000 recent visible verifications with a `truncated` flag. It is counts only, with
   no score, ranking or model output.
-- Multi-reviewer quorum is still not implemented; `:decide` remains a terminal
-  single-reviewer decision.
+
+## Multi-reviewer quorum
+
+Verification supports an opt-in quorum policy:
+
+```python
+from hivemind import verification
+from hivemind.verification import VerificationPolicy
+
+domain = verification.install(app, policy=VerificationPolicy(quorum=2))
+```
+
+`quorum` must be a real integer from 1 to 3 (default 1; a boolean or any other value
+raises `ValueError`). With the default policy every decision path is unchanged from the
+single-reviewer flow. The private integration configuration selects the same policy with
+the `verification_review` section (`{"quorum": 2}`), merged into
+`options["verification"]["policy"]` alongside the `verification` verifier section.
+
+With `quorum` above 1:
+
+- A submission snapshots `required_reviews` equal to the policy quorum, starts with
+  `assigned_reviewer_agent_ids: []` and `review_votes: []`, and keeps `reviewer_agent_id`
+  as the first assigned reviewer (or null).
+- `:assign-reviewer` appends distinct reviewer agent ids to `assigned_reviewer_agent_ids`
+  up to `required_reviews`; re-assigning an existing reviewer is idempotent and a further
+  distinct reviewer answers `409 reviewer_quorum_full`. The other assignment rules
+  (same-project reviewer, `reviewer_must_differ_from_producer`, `reviewer_recused`,
+  `reviewer_assignment_forbidden`, `verification_decided`) still apply. With the default
+  quorum 1 assigning a different reviewer still replaces the single reviewer, as before.
+- `:decide` accepts an optional `reviewer_agent_id`. The voting reviewer is that id
+  (which must be assigned, else `409 reviewer_not_assigned`), else the caller's own agent
+  when it is assigned, else the single assigned reviewer; when several reviewers are
+  assigned and none is named the request answers `422 reviewer_agent_id_required`. The
+  caller must still be able to represent the voting reviewer (`forbidden` otherwise).
+- Every vote is recorded in `review_votes` with exactly `reviewer_agent_id`, `decision`,
+  `reason`, `decided_by_principal_id`, `decided_at` and `trust` (`independent_review`).
+  A reviewer may replace their own vote while the verification is open and is never
+  counted twice.
+- `rejected` and `needs_corrections` remain terminal on a single vote from any assigned
+  reviewer.
+- `verified` finalizes only when at least `required_reviews` distinct reviewer agents
+  voted `verified`; the stored `review` then carries `quorum` (the requirement) and
+  `votes` (the count of distinct verified votes). Before that the verification stays
+  `pending`, `review` stays null and the view reports `quorum_remaining` (0 for terminal
+  statuses, otherwise `required_reviews` minus the number of distinct verified votes).
+  Producer self-review, evidence availability, reported failures, trusted-check gates
+  and correction checks apply to every vote exactly as for the single-reviewer flow.
+- Recording a trusted check (`:check`), amending a pending submission (`:update`) or
+  resolving a correction (`POST /v1/corrections/{id}:resolve`) clears `review_votes`
+  because the underlying checks or evidence changed; existing reviewer assignments are
+  kept.
+- `:recuse` with a quorum verification removes the recusing reviewer from
+  `assigned_reviewer_agent_ids` and drops only that reviewer's own `review_votes`
+  entries; other reviewers' votes remain.
+
+Every verification view includes `assigned_reviewer_agent_ids`, `required_reviews`,
+`review_votes` and `quorum_remaining`. Review automation with a quorum policy assigns
+every needed distinct reviewer first, records the configured trusted checks once, then
+votes as each distinct reviewer principal; when fewer than `required_reviews` eligible
+reviewers (after exclusion, recusal and the per-tick per-reviewer cap) exist it reports
+`state: "waiting_review_quorum"` with `eligible` and `required` and writes nothing, while
+decided quorum results include `votes` and `required`. Preview items include
+`required_reviews` when it is above 1.
 
 ## Trusted local verifier
 
@@ -251,25 +319,33 @@ state.
 - Reviewer eligibility is same-project registered-agent membership plus "not the
   producer", minus operators' `ReviewPolicy.excluded_reviewer_agent_ids` (a tuple of
   at most 128 unique non-empty agent ids) and any reviewer recused on the specific
-  verification. `POST /v1/verifications/{id}:recuse` (admin or the currently assigned
-  reviewer agent, with `expected_revision`) appends the reviewer agent id to
-  `recused_reviewer_agent_ids` (at most 16 unique ids, `422 recusal_limit_reached`
-  beyond), clears `reviewer_agent_id` and `assignment`, and blocks reassigning that
+  verification. `POST /v1/verifications/{id}:recuse` (admin or an assigned reviewer
+  agent, with `expected_revision` and optional `reviewer_agent_id`) appends the reviewer
+  agent id to `recused_reviewer_agent_ids` (at most 16 unique ids, `422
+  recusal_limit_reached` beyond), removes that reviewer from
+  `assigned_reviewer_agent_ids`, moves `reviewer_agent_id` to the next assigned
+  reviewer (clearing `assignment` when the primary changes or none remain), withdraws
+  only that reviewer's own `review_votes` entries, and blocks reassigning that
   reviewer (`409 reviewer_recused`); recusal also requires an assigned reviewer
-  (`409 reviewer_not_assigned`) and an open verification (`409 verification_decided`).
+  (`409 reviewer_not_assigned`, or `422 reviewer_agent_id_required` when several are
+  assigned and none is named) and an open verification (`409 verification_decided`).
   Review automation enforces a per-tick per-reviewer cap
   `max_reviews_per_reviewer_per_tick` (default 2, 1..16); reviewers at the cap are
   treated as ineligible for further decisions in that tick. `GET
   /v1/projects/{id}/reviewer-stats` (admin or human operator) returns read-only
   per-reviewer `assigned` totals and `pending`/`verified`/`rejected`/`needs_corrections`
   counts over up to 1,000 recent visible verifications with a `truncated` flag.
-  Per-project eligibility rules, reputation and multi-reviewer quorum are still not
-  implemented: `:decide` remains a terminal single-reviewer decision.
+  Opt-in multi-reviewer quorum (`VerificationPolicy(quorum=1..3)` or the
+  `verification_review.quorum` config section) records per-reviewer `review_votes`:
+  `verified` requires `quorum` distinct reviewer votes while `rejected` and
+  `needs_corrections` stay single-vote terminal decisions. Per-project eligibility
+  rules and reputation are still not implemented.
 - Review automation (`hivemind/review_automation.py`) is opt-in: when enabled through the
   private integration configuration, its scheduled tick assigns the configured reviewer
-  (skipping excluded and recused reviewers, honoring the per-tick cap), records the
-  allowlisted trusted checks and decides pending verifications. Without that
-  configuration nothing schedules review and a parent process must poll
+  or reviewers (skipping excluded and recused reviewers, honoring the per-tick cap and
+  reporting `waiting_review_quorum` when the pool is short of the verification quorum),
+  records the allowlisted trusted checks once and decides pending verifications. Without
+  that configuration nothing schedules review and a parent process must poll
   `GET /v1/verifications?status=pending` (or open corrections).
 - Fine-grained authorization grants, remote/multi-tenant deployment, SDK, MCP, CLI, and
   dashboard surfaces are not part of this milestone.
@@ -284,13 +360,13 @@ domain = verification.install(app, verifier=verification.TrustedVerifier(root, {
 }))
 ```
 
-`install(app, service=None, principal=None, command=None, envelope=None, *, verifier=None)`
+`install(app, service=None, principal=None, command=None, envelope=None, *, verifier=None, policy=None)`
 accepts the same collaborators the API factory uses (service, principal dependency,
 command/idempotency wrapper, response envelope) and falls back to self-contained defaults
-built from `app.state.service` when they are omitted. It registers the routes above,
-stores the domain on `app.state.verification`, stores the verifier on
-`app.state.trusted_verifier` (replaceable at runtime), and returns the domain so a parent
-can adjust `max_cycles`.
+built from `app.state.service` when they are omitted. `policy` is an optional
+`VerificationPolicy` (default quorum 1). It registers the routes above, stores the domain
+on `app.state.verification`, stores the verifier on `app.state.trusted_verifier`
+(replaceable at runtime), and returns the domain so a parent can adjust `max_cycles`.
 
 Follow-ups the host owns:
 

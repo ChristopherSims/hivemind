@@ -50,6 +50,8 @@ OPEN_STATUSES = ("pending", "needs_corrections")
 DECISIONS = ("verified", "needs_corrections", "rejected")
 TERMINAL_RUN_STATUSES = frozenset({"completed", "failed", "cancelled"})
 MAX_CORRECTION_CYCLES = 5
+QUORUM_MAX = 3
+MAX_REVIEW_VOTES = 8
 MAX_CHECKS = 16
 MAX_EVIDENCE_REFS = 64
 MAX_RECUSED_REVIEWERS = 16
@@ -69,6 +71,20 @@ BLOCKED_ARGUMENTS = frozenset({
     "--encodedcommand", "--interactive", "-i",
 })
 CHECK_NAME = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
+VOTE_FIELDS = ("reviewer_agent_id", "decision", "reason", "decided_by_principal_id",
+               "decided_at", "trust")
+
+
+@dataclass(frozen=True)
+class VerificationPolicy:
+    """Operator policy for the verification domain. Defaults keep single-reviewer behavior."""
+
+    quorum: int = 1
+
+    def __post_init__(self):
+        if isinstance(self.quorum, bool) or not isinstance(self.quorum, int) \
+                or not 1 <= self.quorum <= QUORUM_MAX:
+            raise ValueError("quorum must be an integer between 1 and 3")
 
 
 # ---------------------------------------------------------------------------
@@ -113,6 +129,7 @@ class ReviewerAssignment(m.Model):
 
 class RecuseRequest(m.Model):
     expected_revision: int = m.Field(ge=1)
+    reviewer_agent_id: m.ID | None = None
 
 
 class TrustedCheck(m.Model):
@@ -126,6 +143,7 @@ class ReviewDecision(m.Model):
     decision: Literal["verified", "needs_corrections", "rejected"]
     reason: str = m.Field(min_length=1, max_length=4096)
     correction_items: list[str] = m.Field(default_factory=list, max_length=16)
+    reviewer_agent_id: m.ID | None = None
 
     @m.model_validator(mode="after")
     def items(self):
@@ -365,11 +383,32 @@ class TrustedVerifier:
 class Verifications:
     """Result submissions, independent reviewer decisions, and corrections."""
 
-    def __init__(self, service, verifier: TrustedVerifier | None = None, max_cycles: int = MAX_CORRECTION_CYCLES):
+    def __init__(self, service, verifier: TrustedVerifier | None = None,
+                 max_cycles: int = MAX_CORRECTION_CYCLES, policy: VerificationPolicy | None = None):
         self.service = service
         self.store = service.store
         self.verifier = verifier
         self.max_cycles = int(max_cycles)
+        self.policy = policy or VerificationPolicy()
+        self.quorum = self.policy.quorum
+
+    # -- compatibility helpers --------------------------------------------
+    @staticmethod
+    def _assigned(body):
+        values = body.get("assigned_reviewer_agent_ids")
+        if isinstance(values, list):
+            return [item for item in values if isinstance(item, str) and item]
+        return [body["reviewer_agent_id"]] if body.get("reviewer_agent_id") else []
+
+    @staticmethod
+    def _required(body):
+        value = body.get("required_reviews")
+        return value if isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= QUORUM_MAX else 1
+
+    @staticmethod
+    def _votes(body):
+        values = body.get("review_votes")
+        return [dict(item) for item in values if isinstance(item, dict)] if isinstance(values, list) else []
 
     # -- helpers ----------------------------------------------------------
     def _save(self, kind: str, body: dict, expected: int | None) -> dict:
@@ -449,6 +488,20 @@ class Verifications:
         result = dict(body)
         recused = result.get("recused_reviewer_agent_ids")
         result["recused_reviewer_agent_ids"] = list(recused) if isinstance(recused, list) else []
+        assigned = self._assigned(result)
+        result["assigned_reviewer_agent_ids"] = assigned
+        result["reviewer_agent_id"] = assigned[0] if assigned else None
+        required = self._required(result)
+        result["required_reviews"] = required
+        votes = [{key: vote.get(key) for key in VOTE_FIELDS} for vote in self._votes(result)]
+        result["review_votes"] = votes
+        if result.get("status") in ("verified", "rejected", "needs_corrections"):
+            result["quorum_remaining"] = 0
+        else:
+            verified_reviewers = {
+                vote["reviewer_agent_id"] for vote in votes
+                if vote.get("decision") == "verified" and vote.get("reviewer_agent_id")}
+            result["quorum_remaining"] = max(0, required - len(verified_reviewers))
         available = self._evidence_available(principal, result.get("evidence_refs", []))
         reported = result.get("reported") or {}
         result["evidence_available"] = available
@@ -535,7 +588,9 @@ class Verifications:
             "test_evidence": self._test_evidence(request.test_evidence),
             "evidence_refs": refs,
             "checks": [],
-            "reviewer_agent_id": None, "assignment": None, "review": None,
+            "reviewer_agent_id": None, "assigned_reviewer_agent_ids": [],
+            "required_reviews": self.quorum, "review_votes": [],
+            "assignment": None, "review": None,
             "recused_reviewer_agent_ids": [],
             "corrections": {"cycles": 0, "open_ids": [], "resolved_ids": []},
             "correction_history": [],
@@ -577,6 +632,7 @@ class Verifications:
                 "checkpoint_id": (execution.get("checkpoint") or {}).get("id"), "trust": "self_reported",
             },
             "checks": [],
+            "review_votes": [],
             "check_history": [*body.get("check_history", []), body.get("checks", [])][-5:],
         }
         return self._save(VERIFICATION_KIND, updated, request.expected_revision)
@@ -598,19 +654,48 @@ class Verifications:
         recused = body.get("recused_reviewer_agent_ids")
         if isinstance(recused, list) and reviewer["id"] in recused:
             raise Problem("reviewer_recused", 409)
-        updated = {**body, "reviewer_agent_id": reviewer["id"],
-                   "assignment": {"assigned_by_principal_id": principal["id"],
-                                  "assigned_by_agent_id": principal.get("agent"), "assigned_at": now()}}
+        assigned = self._assigned(body)
+        required = self._required(body)
+        if reviewer["id"] in assigned:
+            return body
+        if required <= 1:
+            # Default single-reviewer policy keeps handoff: a new reviewer replaces the one.
+            assigned = [reviewer["id"]]
+        elif len(assigned) >= required:
+            raise Problem("reviewer_quorum_full", 409)
+        else:
+            assigned = [*assigned, reviewer["id"]]
+        updated = {**body, "assigned_reviewer_agent_ids": assigned,
+                   "reviewer_agent_id": assigned[0],
+                   "assignment": {"reviewer_agent_id": assigned[0],
+                                  "assigned_by_principal_id": principal["id"],
+                                  "assigned_by_agent_id": principal.get("agent"),
+                                  "assigned_at": now()}}
         return self._save(VERIFICATION_KIND, updated, request.expected_revision)
 
     def recuse(self, principal: dict, verification_id: str, request: RecuseRequest) -> dict:
         body = self.store.get(verification_id, principal, VERIFICATION_KIND)
-        reviewer = body.get("reviewer_agent_id")
-        if principal["role"] != "admin":
-            if not reviewer or principal.get("agent") != reviewer:
+        assigned = self._assigned(body)
+        requested = request.reviewer_agent_id
+        if requested:
+            if requested not in assigned:
+                raise Problem("reviewer_not_assigned", 409)
+            reviewer = requested
+            self.service.represent(principal, reviewer)
+        elif not assigned:
+            if principal["role"] != "admin":
                 raise Problem("forbidden", 403)
-        if not reviewer:
             raise Problem("reviewer_not_assigned", 409)
+        elif principal.get("agent") in assigned:
+            reviewer = principal["agent"]
+        elif len(assigned) == 1:
+            if principal["role"] != "admin":
+                raise Problem("forbidden", 403)
+            reviewer = assigned[0]
+        else:
+            if principal["role"] != "admin":
+                raise Problem("forbidden", 403)
+            raise Problem("reviewer_agent_id_required", 422)
         if body["status"] not in OPEN_STATUSES:
             raise Problem("verification_decided", 409)
         if body["revision"] != request.expected_revision:
@@ -624,8 +709,14 @@ class Verifications:
             if len(recused) >= MAX_RECUSED_REVIEWERS:
                 raise Problem("recusal_limit_reached", 422)
             recused.append(reviewer)
+        remaining = [item for item in assigned if item != reviewer]
+        primary_changed = not remaining or body.get("reviewer_agent_id") != remaining[0]
         updated = {**body, "recused_reviewer_agent_ids": recused,
-                   "reviewer_agent_id": None, "assignment": None}
+                   "assigned_reviewer_agent_ids": remaining,
+                   "reviewer_agent_id": remaining[0] if remaining else None,
+                   "assignment": None if primary_changed else body.get("assignment"),
+                   "review_votes": [vote for vote in self._votes(body)
+                                    if vote.get("reviewer_agent_id") != reviewer]}
         saved = self._save(VERIFICATION_KIND, updated, request.expected_revision)
         return self.view(principal, saved)
 
@@ -667,7 +758,7 @@ class Verifications:
             raise Problem("check_effect_unknown", 409) from None
         record = {**result_record, "recorded_at": now(), "recorded_by_principal_id": principal["id"],
                   "trust": "trusted_local_check", "objective": True}
-        updated = {**body, "checks": [*body.get("checks", []), record]}
+        updated = {**body, "checks": [*body.get("checks", []), record], "review_votes": []}
         return self._save(VERIFICATION_KIND, updated, request.expected_revision)
 
     def decide(self, principal: dict, verification_id: str, request: ReviewDecision) -> dict:
@@ -676,9 +767,20 @@ class Verifications:
             raise Problem("verification_decided")
         if body["revision"] != request.expected_revision:
             raise Problem("revision_conflict", 412)
-        reviewer = body.get("reviewer_agent_id")
-        if not reviewer:
+        assigned = self._assigned(body)
+        if not assigned:
             raise Problem("reviewer_assignment_required")
+        requested = request.reviewer_agent_id
+        if requested:
+            if requested not in assigned:
+                raise Problem("reviewer_not_assigned", 409)
+            reviewer = requested
+        elif principal.get("agent") in assigned:
+            reviewer = principal["agent"]
+        elif len(assigned) == 1:
+            reviewer = assigned[0]
+        else:
+            raise Problem("reviewer_agent_id_required", 422)
         if reviewer == body["agent_id"]:
             raise Problem("reviewer_must_differ_from_producer", 422)
         self.service.represent(principal, reviewer)
@@ -702,10 +804,24 @@ class Verifications:
                 raise Problem("correction_items_required", 422)
             if corrections["cycles"] + 1 > self.max_cycles:
                 raise Problem("correction_limit_reached")
-        review = {"decision": request.decision, "reviewer_agent_id": reviewer,
-                  "decided_by_principal_id": principal["id"], "decided_at": now(), "reason": request.reason,
-                  "trust": "independent_review"}
-        updated = {**body, "status": request.decision, "review": review}
+        vote = {"reviewer_agent_id": reviewer, "decision": request.decision,
+                "reason": request.reason, "decided_by_principal_id": principal["id"],
+                "decided_at": now(), "trust": "independent_review"}
+        votes = [item for item in self._votes(body)
+                 if item.get("reviewer_agent_id") != reviewer] + [vote]
+        votes = votes[-MAX_REVIEW_VOTES:]
+        required = self._required(body)
+        if request.decision == "verified" and required > 1:
+            distinct = {item.get("reviewer_agent_id") for item in votes
+                        if item.get("decision") == "verified" and item.get("reviewer_agent_id")}
+            if len(distinct) < required:
+                # Open vote: keep the pending status and review, expose quorum_remaining.
+                return self._save(VERIFICATION_KIND, {**body, "review_votes": votes},
+                                  request.expected_revision)
+            review = {**vote, "quorum": required, "votes": len(distinct)}
+        else:
+            review = vote
+        updated = {**body, "status": request.decision, "review": review, "review_votes": votes}
         if request.decision == "needs_corrections":
             correction = self.store.save(CORRECTION_KIND, body["project_id"], principal["id"], {
                 "id": uid(CORRECTION_KIND), "project_id": body["project_id"],
@@ -749,7 +865,8 @@ class Verifications:
         corrections = body.get("corrections") or {"cycles": 0, "open_ids": [], "resolved_ids": []}
         updated = {
             **body, "status": "pending", "evidence_refs": self._merge(body["evidence_refs"], refs),
-            "checks": [], "check_history": [*body.get("check_history", []), body.get("checks", [])][-5:],
+            "checks": [], "review_votes": [],
+            "check_history": [*body.get("check_history", []), body.get("checks", [])][-5:],
             "corrections": {
                 **corrections,
                 "open_ids": [value for value in corrections["open_ids"] if value != correction_id],
@@ -824,14 +941,15 @@ def _viewed(result, view, principal):
     return result
 
 
-def install(app, service=None, principal=None, command=None, envelope=None, *, verifier=None):
+def install(app, service=None, principal=None, command=None, envelope=None, *, verifier=None, policy=None):
     """Register verification routes on ``app``.
 
     ``service``, ``principal``, ``command``, and ``envelope`` mirror the collaborators used
     by the API factory, so the host application can pass its own closures. All of them are
     optional: sensible self-contained defaults are created from ``app.state.service``.
     ``verifier`` is an optional :class:`TrustedVerifier`; it is also stored on
-    ``app.state.trusted_verifier`` so it can be replaced at runtime. Returns the domain.
+    ``app.state.trusted_verifier`` so it can be replaced at runtime. ``policy`` is an
+    optional :class:`VerificationPolicy` (default quorum 1). Returns the domain.
     """
     from .capabilities import replace_routes
     replace_routes(app, __name__)
@@ -839,7 +957,7 @@ def install(app, service=None, principal=None, command=None, envelope=None, *, v
     envelope = envelope or _default_envelope
     command = command or _default_command(service, envelope)
     principal = principal or _default_principal(service.store)
-    app.state.verification = Verifications(service, verifier)
+    app.state.verification = Verifications(service, verifier, policy=policy)
     if verifier is not None:
         app.state.trusted_verifier = verifier
     domain = app.state.verification

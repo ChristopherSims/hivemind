@@ -111,8 +111,9 @@ sweeping are disabled prerequisites. See [project workspaces](dashboard-search.m
   scheduling, bounded retries, checkpoints and restart journal. Independent verification
   requires allowlisted trusted checks and a separate reviewer; completion/dependencies
   remain self-reported. Opt-in post-task reflection proposes agent-private memories from
-  decided verifications and the reviewer policy adds exclusion, recusal and per-tick
-  caps (quorum still not implemented). Arbitrary runtime effects/application state are
+  decided verifications and the reviewer policy adds exclusion, recusal, opt-in
+  multi-reviewer quorum (1..3 with per-reviewer votes, default single reviewer) and
+  per-tick caps. Arbitrary runtime effects/application state are
   not transactionally preserved. Unknown effects block automatic restart. Runtime
   controls are cooperative.
   See [integrated agent capabilities](agent-capabilities.md).
@@ -165,10 +166,14 @@ sweeping are disabled prerequisites. See [project workspaces](dashboard-search.m
   checkpoint carries one.
 - **Review policy:** `excluded_reviewer_agent_ids` (at most 128 unique ids), per-
   verification recusal through `:recuse` (at most 16 recused agents, admin or assigned
-  reviewer), a per-tick per-reviewer decision cap (default 2, max 16) and read-only
-  `reviewer-stats` over up to 1,000 recent verifications. Multi-reviewer quorum and
-  reputation scoring remain unimplemented; `:decide` stays a terminal single-reviewer
-  decision.
+  reviewer, optional `reviewer_agent_id`, withdraws that reviewer's own votes), a
+  per-tick per-reviewer decision cap (default 2, max 16) and read-only `reviewer-stats`
+  over up to 1,000 recent verifications. Opt-in multi-reviewer quorum
+  (`verification_review.quorum` 1..3, default 1) snapshots `required_reviews` and records
+  per-reviewer `review_votes`: `verified` needs `quorum` distinct reviewer votes while
+  `rejected` and `needs_corrections` stay single-vote terminal decisions. Review
+  automation assigns all required reviewers and reports `waiting_review_quorum` when the
+  eligible pool is short; reputation scoring remains unimplemented.
 - **Capture:** opt-in runtime hooks and SDK spool, not a continuous filesystem watcher,
   full tool proxy, or private-transcript collector. No hidden reasoning is captured.
   Hook daemons run explicitly. Explicit lifecycle reconciliation and bounded hash-only

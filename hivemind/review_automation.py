@@ -169,7 +169,7 @@ class ReviewAutomation:
                 triage = ({"unavailable": True, "reason": "preview_deadline"}
                           if time.monotonic() >= deadline
                           else self._triage(principal, request.project_id, original))
-            items.append({
+            item = {
                 "verification_id": original["id"], "task_id": original["task_id"],
                 "title": original["title"], "status": original["status"],
                 "producer_agent_id": original.get("agent_id"),
@@ -181,7 +181,12 @@ class ReviewAutomation:
                 "test_evidence": [{"name": item.get("name"), "outcome": item.get("outcome")}
                                   for item in (original.get("test_evidence") or [])[:16]],
                 "note": PREVIEW_ITEM_NOTE,
-            })
+            }
+            required = domain._required(original)
+            if required > 1:
+                # Quorum snapshots are reported only when they differ from the single-review default.
+                item["required_reviews"] = required
+            items.append(item)
         return {
             "policy": {"enabled": bool(self.policy.enabled),
                        "required_checks": list(self.policy.checks),
@@ -190,6 +195,14 @@ class ReviewAutomation:
             "items": items,
             "note": PREVIEW_NOTE,
         }
+
+    def _record_checks(self, domain, principal, current, verifier):
+        names = {item["name"] for item in current.get("checks", [])}
+        for name in self.policy.checks:
+            if name not in names:
+                current = domain.record_check(principal, current["id"], TrustedCheck(
+                    expected_revision=current["revision"], check_name=name), verifier=verifier)
+        return current
 
     def tick(self, principal, request):
         if principal["role"] not in ("admin", "human"):
@@ -203,41 +216,91 @@ class ReviewAutomation:
             raise Problem("trusted_verifier_unavailable", 503)
         results = []
         decided_by_reviewer = {}
+        cap = self.policy.max_reviews_per_reviewer_per_tick
         for original in domain.list(principal, request.project_id, status="pending")["verifications"][:request.limit]:
+            required = domain._required(original)
             reviewers = self._reviewers(request.project_id, original["agent_id"], original)
+            if required <= 1:
+                if not reviewers:
+                    results.append({"id": original["id"], "state": "waiting_independent_reviewer"})
+                    continue
+                if original["evidence_unavailable"]:
+                    results.append({"id": original["id"], "state": "evidence_unavailable"})
+                    continue
+                eligible = [item for item in reviewers
+                            if decided_by_reviewer.get(item["agent"], 0) < cap]
+                if not eligible:
+                    results.append({"id": original["id"], "state": "waiting_independent_reviewer"})
+                    continue
+                reviewer = next((item for item in eligible if item["agent"] == original.get("reviewer_agent_id")),
+                                eligible[0])
+                current = original
+                if current.get("reviewer_agent_id") != reviewer["agent"]:
+                    current = domain.assign_reviewer(principal, current["id"], ReviewerAssignment(
+                        expected_revision=current["revision"], reviewer_agent_id=reviewer["agent"]))
+                current = self._record_checks(domain, principal, current, verifier)
+                passing = (all(item["ok"] for item in current["checks"])
+                           and not any(item["outcome"] == "fail" for item in current["test_evidence"]))
+                decision = "verified" if passing else (
+                    "rejected" if current["corrections"]["cycles"] >= domain.max_cycles else "needs_corrections")
+                current = domain.decide(reviewer, current["id"], ReviewDecision(
+                    expected_revision=current["revision"], decision=decision,
+                    reason="Configured independent review and trusted local checks",
+                    correction_items=[] if decision != "needs_corrections" else ["Resolve configured check failures"]))
+                decided_by_reviewer[reviewer["agent"]] = decided_by_reviewer.get(reviewer["agent"], 0) + 1
+                results.append({"id": current["id"], "state": current["status"],
+                                "correction_ids": current["corrections"]["open_ids"]})
+                continue
             if not reviewers:
-                results.append({"id": original["id"], "state": "waiting_independent_reviewer"})
+                results.append({"id": original["id"], "state": "waiting_review_quorum",
+                                "eligible": 0, "required": required})
                 continue
             if original["evidence_unavailable"]:
                 results.append({"id": original["id"], "state": "evidence_unavailable"})
                 continue
-            cap = self.policy.max_reviews_per_reviewer_per_tick
-            eligible = [item for item in reviewers
-                        if decided_by_reviewer.get(item["agent"], 0) < cap]
-            if not eligible:
-                results.append({"id": original["id"], "state": "waiting_independent_reviewer"})
+            available = [item for item in reviewers
+                         if decided_by_reviewer.get(item["agent"], 0) < cap]
+            assigned = domain._assigned(original)
+            ordered = ([item for item in available if item["agent"] in assigned]
+                       + [item for item in available if item["agent"] not in assigned])
+            candidates = ordered[:required]
+            if len(candidates) < required:
+                results.append({"id": original["id"], "state": "waiting_review_quorum",
+                                "eligible": len(candidates), "required": required})
                 continue
-            reviewer = next((item for item in eligible if item["agent"] == original.get("reviewer_agent_id")),
-                            eligible[0])
             current = original
-            if current.get("reviewer_agent_id") != reviewer["agent"]:
+            for candidate in candidates:
+                assigned_now = domain._assigned(current)
+                if candidate["agent"] in assigned_now or len(assigned_now) >= required:
+                    continue
                 current = domain.assign_reviewer(principal, current["id"], ReviewerAssignment(
-                    expected_revision=current["revision"], reviewer_agent_id=reviewer["agent"]))
-            names = {item["name"] for item in current.get("checks", [])}
-            for name in self.policy.checks:
-                if name not in names:
-                    current = domain.record_check(principal, current["id"], TrustedCheck(
-                        expected_revision=current["revision"], check_name=name), verifier=verifier)
+                    expected_revision=current["revision"], reviewer_agent_id=candidate["agent"]))
+            current_assigned = set(domain._assigned(current))
+            voters = [item for item in candidates if item["agent"] in current_assigned]
+            if len(voters) < required:
+                results.append({"id": current["id"], "state": "waiting_review_quorum",
+                                "eligible": len(voters), "required": required})
+                continue
+            # Recording a trusted check clears review_votes, so assign and check before voting.
+            current = self._record_checks(domain, principal, current, verifier)
             passing = (all(item["ok"] for item in current["checks"])
                        and not any(item["outcome"] == "fail" for item in current["test_evidence"]))
             decision = "verified" if passing else (
                 "rejected" if current["corrections"]["cycles"] >= domain.max_cycles else "needs_corrections")
-            current = domain.decide(reviewer, current["id"], ReviewDecision(
-                expected_revision=current["revision"], decision=decision,
-                reason="Configured independent review and trusted local checks",
-                correction_items=[] if decision != "needs_corrections" else ["Resolve configured check failures"]))
-            decided_by_reviewer[reviewer["agent"]] = decided_by_reviewer.get(reviewer["agent"], 0) + 1
+            voted = {vote.get("reviewer_agent_id") for vote in domain._votes(current)}
+            for reviewer in voters:
+                if reviewer["agent"] in voted:
+                    continue
+                current = domain.decide(reviewer, current["id"], ReviewDecision(
+                    expected_revision=current["revision"], decision=decision,
+                    reason="Configured independent review and trusted local checks",
+                    correction_items=[] if decision != "needs_corrections" else ["Resolve configured check failures"],
+                    reviewer_agent_id=reviewer["agent"]))
+                decided_by_reviewer[reviewer["agent"]] = decided_by_reviewer.get(reviewer["agent"], 0) + 1
+                if current["status"] != "pending":
+                    break
             results.append({"id": current["id"], "state": current["status"],
+                            "votes": len(domain._votes(current)), "required": required,
                             "correction_ids": current["corrections"]["open_ids"]})
         return {"results": results}
 
