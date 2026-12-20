@@ -5,6 +5,7 @@ import time
 
 from PIL import Image
 
+from hivemind.briefing_room import page_id_for
 from hivemind.storage import uid
 
 WAV = (b"RIFF" + (36).to_bytes(4, "little") + b"WAVEfmt " + (16).to_bytes(4, "little")
@@ -163,6 +164,8 @@ def test_invalid_blocks_are_rejected(world):
         {"title": "x", "blocks": [{"type": "links", "items": [{"label": "bad", "url": "javascript:alert(1)"}]}]},
         {"title": "x", "blocks": [{"type": "links", "items": [{"label": "bad", "url": "ftp://example.com"}]}]},
         {"title": "x", "blocks": [{"type": "links", "items": [{"label": "bad", "url": "https://example.com/a b"}]}]},
+        {"title": "x", "blocks": [{"type": "links", "items": [{"label": "bad", "url": "https://example.com/a\x7fb"}]}]},
+        {"title": "x", "blocks": [{"type": "links", "items": [{"label": "bad", "url": "https://example.com/a\u009fb"}]}]},
         {"title": "x", "blocks": [{"type": "markdown", "content": ""}]},
         {"title": "   ", "blocks": []},
         {"title": "x", "blocks": [{"type": "markdown", "content": "x"}] * 41},
@@ -362,6 +365,52 @@ def test_index_omits_pages_for_deleted_agents_and_sorts_agents_case_insensitivel
     assert zed["id"] not in [page["agent_id"] for page in room["pages"]]
 
 
+def test_index_boundary_keeps_alphabetical_first_200_and_reports_overflow(world):
+    store = world.app.state.store
+    admin_id = store.db.execute(
+        "SELECT id FROM principals WHERE role='admin' ORDER BY rowid LIMIT 1").fetchone()[0]
+    ids = {}
+    with store.transaction():
+        for index in range(200):
+            name = f"A{index:03d}"
+            agent = store.save("agent", world.project, admin_id, {
+                "id": uid("agent"), "project_id": world.project,
+                "display_name": name, "description": "Bulk agent", "created_at": time.time(),
+            }, history=False, index=False)
+            ids[name] = agent["id"]
+        zlast = store.save("agent", world.project, admin_id, {
+            "id": uid("agent"), "project_id": world.project,
+            "display_name": "Zlast", "description": "Bulk agent", "created_at": time.time(),
+        }, history=False, index=False)
+        ids["Zlast"] = zlast["id"]
+        for name, agent_id in ids.items():
+            store.save("briefing_page", world.project, admin_id, {
+                "id": page_id_for(agent_id), "project_id": world.project,
+                "agent_id": agent_id, "title": f"Briefing {name}", "summary": None,
+                "blocks": [], "author": {"kind": "agent", "agent_id": agent_id},
+                "created_at": time.time(), "updated_at": time.time(),
+            }, history=False, index=False)
+    room = world.call("GET", f"projects/{world.project}/briefing-room")
+    expected_names = [f"A{index:03d}" for index in range(200)]
+    assert [agent["display_name"] for agent in room["agents"]] == expected_names
+    assert room["agents"][0]["id"] == ids["A000"]
+    assert ids["Zlast"] not in [agent["id"] for agent in room["agents"]]
+    assert len(room["pages"]) == 200
+    assert [page["agent_id"] for page in room["pages"]] == [
+        agent["id"] for agent in room["agents"]]
+    assert room["pages"][0]["title"] == "Briefing A000"
+    assert room["truncated"] is True
+    # With Zlast gone there are 200 live agents but its page row is still a live
+    # orphan, so the page bound alone keeps truncated true.
+    revision = world.call("GET", f"agents/{ids['Zlast']}")["revision"]
+    world.call("DELETE", f"agents/{ids['Zlast']}", {"expected_revision": revision})
+    room = world.call("GET", f"projects/{world.project}/briefing-room")
+    assert [agent["display_name"] for agent in room["agents"]] == expected_names
+    assert len(room["pages"]) == 200
+    assert ids["Zlast"] not in [page["agent_id"] for page in room["pages"]]
+    assert room["truncated"] is True
+
+
 def test_page_survives_agent_zone_and_name_updates(world):
     agent, token, created = _agent_with_page(world, "Ada")
     world.call("PATCH", f"agents/{agent['id']}",
@@ -378,12 +427,12 @@ def test_detail_lists_revisions_newest_first_and_serves_old_snapshot(world):
     token = world.credential(agent)
     image = _upload_image(world, token)
     first = world.call("PUT", f"agents/{agent['id']}/briefing", {
-        "title": "Revision one",
+        "title": "Revision one", "summary": "First summary",
         "blocks": [{"type": "markdown", "content": "one"},
                    {"type": "image", "image_id": image["id"], "alt": "Terrain"}],
     }, token)
     second = world.call("PUT", f"agents/{agent['id']}/briefing", {
-        "title": "Revision two", "expected_revision": 1,
+        "title": "Revision two", "summary": "Second summary", "expected_revision": 1,
         "blocks": [{"type": "markdown", "content": "two"}],
     }, token)
     detail = world.call("GET", f"agents/{agent['id']}/briefing")
@@ -393,10 +442,14 @@ def test_detail_lists_revisions_newest_first_and_serves_old_snapshot(world):
     assert detail["update_request"] is None
     assert [item["revision"] for item in detail["revisions"]] == [2, 1]
     assert detail["revisions"][0]["current"] is True
+    assert detail["revisions"][0]["title"] == "Revision two"
+    assert detail["revisions"][0]["summary"] == "Second summary"
     assert detail["revisions"][0]["block_count"] == 1
     assert detail["revisions"][0]["updated_at"] == second["updated_at"]
     assert detail["revisions"][0]["author"] == {"kind": "agent", "agent_id": agent["id"]}
     assert detail["revisions"][1]["current"] is False
+    assert detail["revisions"][1]["title"] == "Revision one"
+    assert detail["revisions"][1]["summary"] == "First summary"
     assert detail["revisions"][1]["block_count"] == 2
     assert detail["revisions"][1]["updated_at"] == first["updated_at"]
     old = world.call("GET", f"agents/{agent['id']}/briefing?revision=1")

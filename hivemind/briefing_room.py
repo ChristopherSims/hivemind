@@ -84,8 +84,9 @@ def _http_url(value: str) -> str:
     if not isinstance(value, str):
         raise ValueError("url must be a string")
     text = value.strip()
-    if not text or len(text) > MAX_URL or any(ch.isspace() or ord(ch) < 32 for ch in text):
-        raise ValueError("url must be one http(s) URL without whitespace")
+    if not text or len(text) > MAX_URL or any(
+            ch.isspace() or ord(ch) < 32 or 0x7F <= ord(ch) <= 0x9F for ch in text):
+        raise ValueError("url must be one http(s) URL without whitespace or control characters")
     parsed = urlparse(text)
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         raise ValueError("url must use http or https")
@@ -211,12 +212,29 @@ class BriefingUpdateRequestCreate(Model):
 
 
 def _agent_list(store, principal, project_id):
-    """Authorized project agents sorted by display name, bounded at MAX_AGENTS."""
-    agents = store.list("agent", project_id, principal, MAX_AGENTS)
-    items = [{"id": agent.get("id"), "display_name": agent.get("display_name"),
-              "zone": agent.get("zone")} for agent in agents if agent.get("id")]
-    items.sort(key=lambda item: ((item.get("display_name") or "").casefold(), item["id"]))
-    return items
+    """Visible live project agents by lowercased display name, plus overflow flag.
+
+    Scans at most SCAN_LIMIT + 1 rows in deterministic display-name order so the
+    alphabetically first MAX_AGENTS are selected regardless of resource seq order.
+    Returns every visible agent up to the scan bound; callers slice to MAX_AGENTS
+    after reading the overflow flag.
+    """
+    rows = store.db.execute(
+        "SELECT * FROM resources WHERE kind='agent' AND project=? AND deleted=0 "
+        "ORDER BY lower(json_extract(body,'$.display_name')) ASC, id ASC LIMIT ?",
+        (project_id, SCAN_LIMIT + 1)).fetchall()
+    scan_truncated = len(rows) > SCAN_LIMIT
+    items = []
+    for row in rows[:SCAN_LIMIT]:
+        if not store.visible(row, principal):
+            continue
+        body = json.loads(row["body"])
+        if not body.get("id"):
+            continue
+        items.append({"id": body.get("id"), "display_name": body.get("display_name"),
+                      "zone": body.get("zone")})
+    items.sort(key=lambda item: ((item.get("display_name") or "").lower(), item["id"]))
+    return items, bool(scan_truncated or len(items) > MAX_AGENTS)
 
 
 def _page_row(store, agent_id):
@@ -372,7 +390,8 @@ def _split_attachments(store, principal, project_id, page_id, segments):
 
 
 def _room_payload(store, principal, project_id, at_epoch):
-    agents = _agent_list(store, principal, project_id)
+    all_agents, agents_truncated = _agent_list(store, principal, project_id)
+    agents = all_agents[:MAX_AGENTS]
     known = {agent["id"]: agent for agent in agents}
     pages, scan_truncated = _scan_pages(store, principal, project_id)
     by_agent = {}
@@ -383,7 +402,10 @@ def _room_payload(store, principal, project_id, at_epoch):
         by_agent[agent_id] = body
     ordered = [by_agent[agent["id"]] for agent in agents if agent["id"] in by_agent]
     summaries = [_page_summary(body, _agent_view(known[body["agent_id"]])) for body in ordered]
-    truncated = bool(scan_truncated or len(summaries) > MAX_PAGES)
+    # Overflow is judged before slicing agents or summaries so both bounds stay
+    # reachable when the two limits are equal (MAX_AGENTS == MAX_PAGES == 200).
+    page_truncated = len(pages) > MAX_PAGES
+    truncated = bool(scan_truncated or agents_truncated or page_truncated)
     return {
         "project_id": project_id,
         "agents": agents,
@@ -430,6 +452,8 @@ def _revision_entries(row, bodies):
         body = bodies[revision]
         entries.append({
             "revision": revision,
+            "title": body.get("title") or "",
+            "summary": body.get("summary"),
             "updated_at": body.get("updated_at"),
             "author": body.get("author") or {"kind": "agent", "agent_id": body.get("agent_id")},
             "block_count": len(body.get("blocks") or []),
