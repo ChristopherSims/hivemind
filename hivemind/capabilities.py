@@ -50,6 +50,7 @@ FEATURE_MODULES = (
     "usage_guide",
     "decision_api",
     "relations",
+    "trigger_rules",
 )
 INSTALLED_FEATURE_MODULES = FEATURE_MODULES
 

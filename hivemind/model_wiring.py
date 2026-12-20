@@ -150,7 +150,7 @@ def integration_options(filename):
                       "message_push", "goal_orchestration", "structured_handoffs", "capability_routing",
                       "artifact_contracts", "task_budgets", "activity_stream", "memory_event_bridge",
                       "blocked_tasks", "worker_provisioning", "native_artifact_verifiers",
-                      "workfloor_state", "decision_engine"}:
+                      "workfloor_state", "decision_engine", "trigger_rules"}:
         raise ValueError("Unknown integration configuration section")
     options = {}
     if "native_artifact_verifiers" in config:
@@ -189,6 +189,29 @@ def integration_options(filename):
         if item.get("requests_enabled", False) and not item.get("explain_enabled", True):
             raise ValueError("Blocked task requests require explanations")
         options["blocked_tasks"] = {"policy": BlockedTasksPolicy(**item)}
+    if "trigger_rules" in config:
+        from .trigger_rules import TriggerPolicy
+        item = config["trigger_rules"]
+        if not isinstance(item, dict) or set(item) - {"policy"}:
+            raise ValueError("Invalid trigger rules configuration")
+        values = item.get("policy", {})
+        if not isinstance(values, dict):
+            raise ValueError("Invalid trigger rules configuration")
+        allowed = {"enabled", "operator_principal_id", "project_ids", "interval_seconds",
+                   "max_rules_per_project", "max_firings_per_tick"}
+        if set(values) - allowed:
+            raise ValueError("Invalid trigger rules configuration")
+        if "project_ids" in values:
+            ids = values["project_ids"]
+            if not isinstance(ids, list) or len(ids) > 20 or \
+                    any(not isinstance(entry, str) or not entry for entry in ids):
+                raise ValueError("Invalid trigger rules configuration")
+            values = {**values, "project_ids": tuple(ids)}
+        try:
+            policy = TriggerPolicy(**values)
+        except (TypeError, ValueError):
+            raise ValueError("Invalid trigger rules configuration") from None
+        options["trigger_rules"] = {"policy": policy}
     if "memory_event_bridge" in config:
         from .memory_event_bridge import BridgePolicy
         item = config["memory_event_bridge"]
