@@ -99,6 +99,8 @@ export type BriefingDetail = {
 const IMAGE_ID = /^chat_image_[A-Za-z0-9-]{8,80}$/;
 const MEDIA_ID = /^chat_media_[A-Za-z0-9-]{8,80}$/;
 const FILE_ID = /^chat_file_[A-Za-z0-9-]{8,80}$/;
+const ISO_TIMESTAMP =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 
 function record(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -113,8 +115,20 @@ function strOrNull(value: unknown, max = 512): string | null {
   return typeof value === "string" && value.trim() ? value.slice(0, max) : null;
 }
 
-function numOrNull(value: unknown): number | null {
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
+/** Normalize backend timestamps (epoch seconds or ISO-8601) to epoch seconds. */
+function timestampOrNull(value: unknown): number | null {
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  if (typeof value !== "string") return null;
+  const text = value.trim();
+  if (!ISO_TIMESTAMP.test(text)) return null;
+  const millis = Date.parse(text);
+  return Number.isFinite(millis) ? millis / 1000 : null;
+}
+
+/** Normalize a text timestamp (epoch seconds or ISO-8601) to canonical UTC ISO. */
+function isoTimestampOrNull(value: unknown): string | null {
+  const epoch = timestampOrNull(value);
+  return epoch === null ? null : new Date(epoch * 1000).toISOString();
 }
 
 function intOrNull(value: unknown): number | null {
@@ -160,7 +174,7 @@ function asSummary(raw: unknown): BriefingSummary | null {
     summary: strOrNull(item.summary, 320),
     block_count: intOrNull(item.block_count) ?? 0,
     revision: intOrNull(item.revision),
-    updated_at: numOrNull(item.updated_at),
+    updated_at: timestampOrNull(item.updated_at),
     author: asAuthor(item.author),
   };
 }
@@ -201,7 +215,7 @@ function asRevision(raw: unknown): BriefingRevision | null {
   if (revision === null || revision < 1) return null;
   return {
     revision,
-    updated_at: numOrNull(item.updated_at),
+    updated_at: timestampOrNull(item.updated_at),
     author: asAuthor(item.author),
     block_count: intOrNull(item.block_count) ?? 0,
     title: str(item.title, 160),
@@ -232,7 +246,7 @@ function asResponse(raw: unknown): BriefingResponse | null {
     revision: intOrNull(item.revision),
     text,
     author: asAuthor(item.author),
-    created_at: strOrNull(item.created_at, 64),
+    created_at: isoTimestampOrNull(item.created_at),
   };
 }
 
@@ -255,7 +269,7 @@ function asUpdateRequest(raw: unknown): BriefingUpdateRequest | null {
     id,
     note: str(item.note, 300),
     author: asAuthor(item.author),
-    created_at: strOrNull(item.created_at, 64),
+    created_at: isoTimestampOrNull(item.created_at),
   };
 }
 
@@ -271,7 +285,7 @@ export function asBriefingRoom(raw: unknown): BriefingRoomPayload | null {
   return {
     project_id: projectId, agents, pages,
     truncated: item.truncated === true,
-    generated_at: numOrNull(item.generated_at),
+    generated_at: timestampOrNull(item.generated_at),
   };
 }
 
@@ -297,8 +311,8 @@ export function asBriefingPage(raw: unknown): BriefingPage | null {
     blocks,
     attachments: asAttachments(item.attachments),
     author: asAuthor(item.author),
-    created_at: numOrNull(item.created_at),
-    updated_at: numOrNull(item.updated_at),
+    created_at: timestampOrNull(item.created_at),
+    updated_at: timestampOrNull(item.updated_at),
     revision: intOrNull(item.revision),
   };
 }

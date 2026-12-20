@@ -95,12 +95,12 @@ test.describe("briefing-model contract", () => {
     ]);
     expect(detail!.responses).toEqual([
       {id: "res-1", revision: 3, text: "Looks good",
-        author: {kind: "operator", role: "human"}, created_at: "2026-12-19T00:00:00Z"},
+        author: {kind: "operator", role: "human"}, created_at: "2026-12-19T00:00:00.000Z"},
     ]);
     expect(detail!.update_request).toEqual({
       id: "req-1", note: "Refresh the render",
       author: {kind: "operator", role: "admin", user_hash: "uh"},
-      created_at: "2026-12-19T00:05:00Z",
+      created_at: "2026-12-19T00:05:00.000Z",
     });
     const unpublished = asBriefingDetail({
       agent: {id: "agent-2", display_name: "Bram", zone: null},
@@ -158,6 +158,110 @@ test.describe("briefing-model contract", () => {
     });
     expect(orderedAgents(unpublished).map(agent => agent.id)).toEqual(["agent-2", "agent-5"]);
     expect(orderedAgents(null)).toEqual([]);
+  });
+
+  test("normalizes ISO-8601 timestamps with fractional seconds and Z on every timestamp field", () => {
+    const summaryIso = "2026-12-19T00:00:00.250Z";
+    const generatedIso = "2026-12-19T00:01:00.5Z";
+    const pageCreatedIso = "2026-12-18T22:00:00Z";
+    const pageUpdatedIso = "2026-12-19T00:00:00.125Z";
+    const revisionIso = "2026-12-18T23:59:59.75Z";
+    const responseIso = "2026-12-19T00:00:00.123456Z";
+    const requestIso = "2026-12-19T00:05:00.600Z";
+    const room = asBriefingRoom({
+      project_id: "proj-1",
+      agents: [{id: "agent-1", display_name: "Ada", zone: "Build"}],
+      pages: [{page_id: "briefing_page_agent-1", agent_id: "agent-1",
+        updated_at: summaryIso}],
+      generated_at: generatedIso,
+    });
+    expect(room!.pages[0].updated_at).toBe(Date.parse(summaryIso) / 1000);
+    expect(room!.generated_at).toBe(Date.parse(generatedIso) / 1000);
+    expect(updatedLabel(room!.pages[0].updated_at, Date.parse(summaryIso) + 15 * 60000))
+      .toBe("Updated 15 min ago");
+
+    const detail = asBriefingDetail({
+      agent: {id: "agent-1", display_name: "Ada", zone: "Build"},
+      published: true,
+      page: {id: "briefing_page_agent-1", project_id: "proj-1", agent_id: "agent-1",
+        title: "ISO page", summary: null, revision: 2, created_at: pageCreatedIso,
+        updated_at: pageUpdatedIso, blocks: [], attachments: {}},
+      revisions: [{revision: 2, title: "ISO page", summary: null,
+        updated_at: revisionIso, author: {kind: "agent", agent_id: "agent-1"},
+        block_count: 0, current: true}],
+      responses: [{id: "res-iso", revision: 2, text: "Fractional seconds",
+        author: {kind: "operator", role: "human"}, created_at: responseIso},
+        {id: "res-num", revision: 2, text: "Epoch seconds",
+          author: {kind: "operator", role: "human"}, created_at: 1797638400}],
+      update_request: {id: "req-iso", note: "ISO request",
+        author: {kind: "operator", role: "admin"}, created_at: requestIso},
+    });
+    expect(detail!.page!.created_at).toBe(Date.parse(pageCreatedIso) / 1000);
+    expect(detail!.page!.updated_at).toBe(Date.parse(pageUpdatedIso) / 1000);
+    expect(detail!.revisions[0].updated_at).toBe(Date.parse(revisionIso) / 1000);
+    expect(detail!.responses[0].created_at)
+      .toBe(new Date(Date.parse(responseIso)).toISOString());
+    expect(detail!.responses[1].created_at).toBe("2026-12-19T00:00:00.000Z");
+    expect(detail!.update_request!.created_at)
+      .toBe(new Date(Date.parse(requestIso)).toISOString());
+
+    const invalid = asBriefingDetail({
+      agent: null,
+      published: true,
+      page: {id: "briefing_page_agent-1", project_id: "proj-1", agent_id: "agent-1",
+        title: "Bad times", created_at: "yesterday", updated_at: 42,
+        blocks: [], attachments: {}},
+      revisions: [{revision: 1, title: "Bad revision", updated_at: "not-a-time"}],
+      responses: [{id: "res-bad", text: "Bad response", created_at: "2026-13-40T99:99:99Z"}],
+      update_request: {id: "req-bad", note: "Bad request", created_at: ""},
+    });
+    expect(invalid!.page!.created_at).toBeNull();
+    expect(invalid!.page!.updated_at).toBe(42);
+    expect(invalid!.revisions[0].updated_at).toBeNull();
+    expect(invalid!.responses[0].created_at).toBeNull();
+    expect(invalid!.update_request!.created_at).toBeNull();
+    const badRoom = asBriefingRoom({
+      project_id: "proj-1",
+      agents: [{id: "agent-1", display_name: "Ada", zone: null}],
+      pages: [{page_id: "briefing_page_agent-1", agent_id: "agent-1", updated_at: "soon"}],
+      generated_at: "never",
+    });
+    expect(badRoom!.pages[0].updated_at).toBeNull();
+    expect(badRoom!.generated_at).toBeNull();
+  });
+
+  test("orders agents newest-first when page timestamps arrive as ISO strings", () => {
+    const room = asBriefingRoom({
+      project_id: "proj-1",
+      agents: [
+        {id: "agent-1", display_name: "Ada", zone: "Build"},
+        {id: "agent-2", display_name: "Bram", zone: null},
+        {id: "agent-3", display_name: "Cleo", zone: "Ops"},
+        {id: "agent-4", display_name: "Dax", zone: "Build"},
+      ],
+      pages: [
+        {page_id: "briefing_page_agent-1", agent_id: "agent-1",
+          updated_at: "2026-12-19T10:00:00Z"},
+        {page_id: "briefing_page_agent-3", agent_id: "agent-3", updated_at: null},
+        {page_id: "briefing_page_agent-4", agent_id: "agent-4",
+          updated_at: "2026-12-19T12:00:00.500Z"},
+      ],
+    });
+    expect(orderedAgents(room).map(agent => agent.id))
+      .toEqual(["agent-4", "agent-1", "agent-3", "agent-2"]);
+    const invalid = asBriefingRoom({
+      project_id: "proj-1",
+      agents: [
+        {id: "agent-1", display_name: "Ada", zone: null},
+        {id: "agent-5", display_name: "Eli", zone: null},
+      ],
+      pages: [
+        {page_id: "briefing_page_agent-1", agent_id: "agent-1",
+          updated_at: "2026-12-19T10:00:00Z"},
+        {page_id: "briefing_page_agent-5", agent_id: "agent-5", updated_at: "garbage"},
+      ],
+    });
+    expect(orderedAgents(invalid).map(agent => agent.id)).toEqual(["agent-1", "agent-5"]);
   });
 
   test("validates URLs, attachment ids and progress values", () => {
@@ -703,6 +807,68 @@ test.describe("Briefing Room view", () => {
     await expect(pane.locator('.br-block[data-block="unsupported"]'))
       .toContainText('Unsupported block type "future_widget"');
     expect(state.methods.every(method => method === "GET")).toBe(true);
+    guard.assertClean();
+  });
+
+  test("normalizes ISO timestamp room and detail payloads in the rendered view", async ({page}) => {
+    const guard = trackConsole(page);
+    const now = Math.floor(Date.now() / 1000);
+    const isoAt = (seconds: number) => new Date(seconds * 1000).toISOString();
+    const isoRoom = {
+      ...ROOM,
+      pages: [
+        {...ROOM.pages[0], updated_at: isoAt(now - 3600)},
+        {...ROOM.pages[1], updated_at: isoAt(now - 600).replace(".000Z", ".500Z")},
+      ],
+      generated_at: isoAt(now),
+    };
+    const isoDetail = (agentId: string, revision: number | null) => {
+      const base = defaultDetail(agentId, revision) as Record<string, unknown> | null;
+      if (!base || agentId !== "agent-1") return base;
+      const basePage = base.page as Record<string, unknown>;
+      const revisions = (base.revisions as Array<Record<string, unknown>>).map(item => ({
+        ...item, updated_at: isoAt(item.updated_at as number),
+      }));
+      const responses = (base.responses as Array<Record<string, unknown>>).map(item => ({
+        ...item, created_at: isoAt(now - 120).replace(".000Z", ".250Z"),
+      }));
+      return {
+        ...base,
+        page: {...basePage,
+          created_at: isoAt(basePage.created_at as number),
+          updated_at: isoAt(basePage.updated_at as number)},
+        revisions,
+        responses,
+        update_request: {id: "req-iso-view", note: "Refresh via ISO payload.",
+          author: {kind: "operator", role: "admin"}, created_at: isoAt(now - 60)},
+      };
+    };
+    await stub(page, {room: isoRoom, detail: isoDetail});
+    await page.goto(HARNESS);
+    await expect(page.getByTestId("briefing-room")).toBeVisible();
+    await expect(page.getByTestId("br-agent")).toHaveCount(3);
+    const order = await page.locator('[data-testid="br-agent"]')
+      .evaluateAll(nodes => nodes.map(node => node.getAttribute("data-agent")));
+    expect(order).toEqual(["agent-1", "agent-3", "agent-2"]);
+    const adaButton = page.locator('[data-testid="br-agent"][data-agent="agent-1"]');
+    await expect(adaButton).toContainText("Updated 10 min ago");
+    await expect(adaButton).not.toContainText("Update time unknown");
+    const cleoButton = page.locator('[data-testid="br-agent"][data-agent="agent-3"]');
+    await expect(cleoButton).toContainText("Updated 1 h ago");
+    await expect(cleoButton).not.toContainText("Update time unknown");
+    const pane = page.getByTestId("br-page");
+    await expect(pane).toContainText("Environment build");
+    await expect(pane).toContainText("Updated 10 min ago");
+    await expect(pane).not.toContainText("Update time unknown");
+    const historyTimes = page.locator(".hist-item .hi-time");
+    await expect(historyTimes).toHaveCount(3);
+    await expect(historyTimes.nth(0)).toHaveText("Updated 10 min ago");
+    await expect(historyTimes.nth(1)).toHaveText("Updated 1 h ago");
+    await expect(historyTimes.nth(2)).toHaveText("Updated 2 h ago");
+    const generated = page.locator(".br-generated");
+    await expect(generated).toContainText("Updated");
+    await expect(generated).not.toContainText("Update time unknown");
+    await expect(page.locator(".req-banner-text")).toHaveText("Update requested from Ada.");
     guard.assertClean();
   });
 
