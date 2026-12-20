@@ -38,6 +38,14 @@ def _mark_task(store, task_id, *, status, execution=None, agent_id=None):
     return store.save("task", row["project"], row["owner"], body, expected=row["revision"])
 
 
+def _save_timer_fire(store, admin, project_id, timer_id, fired_at):
+    return store.save("timer_fire", project_id, admin["id"], {
+        "id": uid("timer_fire"), "timer_id": timer_id, "project_id": project_id,
+        "trigger": "manual", "scheduled_for": None, "fired_at": fired_at,
+        "status": "fired", "reason": None, "task_ids": [], "targets": [],
+        "skipped_agents": [], "instructions_sha256": digest("x")})
+
+
 @contextmanager
 def _webhook_server(status=200, headers=None):
     records = []
@@ -100,6 +108,41 @@ def test_cron_parser_validates_and_finds_next_slot():
         cron.next_fire("0 9 * * *", "Not/AZone", after)
 
 
+def test_cron_rejects_non_ascii_digits():
+    with pytest.raises(ValueError, match="invalid cron field"):
+        cron.validate_cron("\u0660 9 * * *")
+    with pytest.raises(ValueError, match="invalid cron field"):
+        cron.validate_cron("0 9 * * \u0661")
+    with pytest.raises(ValueError, match="invalid cron field"):
+        cron.validate_cron("\u00b2 * * * *")
+    with pytest.raises(ValueError, match="invalid cron field"):
+        cron.validate_cron("\uff11 * * * *")
+    with pytest.raises(ValueError, match="invalid cron step"):
+        cron.validate_cron("*/\u0662 * * * *")
+    with pytest.raises(ValueError, match="invalid cron range"):
+        cron.validate_cron("0-\u0665 * * * *")
+
+
+def test_cron_day_of_month_and_day_of_week_use_and_semantics():
+    after = _ts(2025, 12, 19, 12, 0)  # Friday 2025-12-19
+    # Day 1 AND Friday: only dates that are both the first and a Friday match.
+    assert cron.next_fire("0 0 1 * 5", "UTC", after) == _ts(2026, 5, 1)
+    # A later Friday that is not the first is skipped, so the answer is unchanged.
+    assert cron.next_fire("0 0 1 * 5", "UTC", _ts(2025, 12, 26, 12, 0)) == _ts(2026, 5, 1)
+
+
+def test_cron_timezone_validation_rejects_bad_names_without_zone_lookup():
+    for bad in (None, 123, True, "", " ", "\t", "CON", "con", "PRN", "AUX", "NUL",
+                "COM1", "COM9", "LPT1", "LPT9", "Etc/CON", "UTC ", " UTC", "UTC\n",
+                "Not/AZone", "foo.bar", "foo\\bar", "\u00c9tc/UTC", "U" * 65):
+        with pytest.raises(ValueError, match="unknown_timezone"):
+            cron.validate_timezone(bad)
+    with pytest.raises(ValueError, match="unknown_timezone"):
+        cron.next_fire("0 9 * * *", "CON", NOW)
+    assert cron.validate_timezone("UTC") is True
+    assert cron.validate_timezone("Etc/UTC") is True
+
+
 def test_cron_non_utc_timezone_when_zone_data_available():
     try:
         ZoneInfo("America/New_York")
@@ -116,6 +159,21 @@ def test_models_strictness_and_bounds():
         timers.TimerCreate(title="T", instructions="x", cron="bad cron")
     with pytest.raises(ValidationError):
         timers.TimerCreate(title="T", instructions="x", cron="0 9 * * *", timezone="Not/AZone")
+    for bad_timezone in ("", " ", "\t", "CON", "UTC ", "Etc/CON", "foo.bar"):
+        with pytest.raises(ValidationError):
+            timers.TimerCreate(title="T", instructions="x", cron="0 9 * * *",
+                               timezone=bad_timezone)
+    with pytest.raises(ValidationError):
+        timers.TimerCreate(title="T", instructions="x", cron="0 9 * * *", timezone=None)
+    with pytest.raises(ValidationError):
+        timers.TimerCreate.model_validate({"title": "T", "instructions": "x", "cron": "0 9 * * *",
+                                           "timezone": 123})
+    with pytest.raises(ValidationError):
+        timers.TimerUpdate(expected_revision=1, timezone="CON")
+    with pytest.raises(ValidationError):
+        timers.TimerUpdate(expected_revision=1, timezone="")
+    with pytest.raises(ValidationError):
+        timers.TimerUpdate(expected_revision=1, timezone=None)
     with pytest.raises(ValidationError):
         timers.TimerCreate(title="T", instructions="x", timezone="UTC")
     with pytest.raises(ValidationError):
@@ -169,6 +227,53 @@ def test_create_timer_with_cron_computes_next_fire_and_rejects_mixed_fields(worl
     interval_raw = json.loads(world.app.state.store.raw(interval["id"])["body"])
     assert "cron" not in interval_raw and "timezone" not in interval_raw
     assert "schedule_kind" not in interval_raw
+
+
+def test_timezone_validation_rejects_bad_names_and_normalizes_valid_ones(world, monkeypatch):
+    monkeypatch.setattr(timers, "_now", lambda: NOW)
+    base = {"title": "Tz check", "instructions": "x", "cron": "0 9 * * *"}
+    bad_timezones = ["", " ", "\t", "CON", "con", "PRN", "AUX", "NUL", "COM1", "LPT9",
+                     "UTC ", " UTC", "UTC\n", "Not/AZone", "Etc/CON", "Etc/UTC\n",
+                     "foo.bar", "foo\\bar", "\u00c9tc/UTC", "U" * 65]
+    for index, bad in enumerate(bad_timezones):
+        error = world.call("POST", f"projects/{world.project}/timers",
+                           {**base, "timezone": bad}, key=f"bad-tz-create-{index}", status=422)
+        assert error["error"]["code"] == "invalid_request"
+    for index, bad in enumerate((123, True, ["UTC"], {"name": "UTC"})):
+        error = world.call("POST", f"projects/{world.project}/timers",
+                           {**base, "timezone": bad}, key=f"bad-tz-type-{index}", status=422)
+        assert error["error"]["code"] == "invalid_request"
+    error = world.call("POST", f"projects/{world.project}/timers",
+                       {**base, "timezone": None}, key="bad-tz-null", status=422)
+    assert error["error"]["code"] == "invalid_request"
+    error = world.call("POST", f"projects/{world.project}/timers",
+                       {**base, "cron": "\u0660 9 * * *"}, key="bad-cron-digit", status=422)
+    assert error["error"]["code"] == "invalid_request"
+    defaulted = world.call("POST", f"projects/{world.project}/timers", base, key="tz-default")
+    assert defaulted["timezone"] == "UTC"
+    raw = json.loads(world.app.state.store.raw(defaulted["id"])["body"])
+    assert raw["timezone"] == "UTC"
+    etc = world.call("POST", f"projects/{world.project}/timers",
+                     {**base, "timezone": "Etc/UTC"}, key="tz-etc-utc")
+    assert etc["timezone"] == "Etc/UTC"
+    assert etc["next_fire_at"] == defaulted["next_fire_at"]
+    for bad in bad_timezones:
+        error = world.call("PATCH", f"timers/{defaulted['id']}",
+                           {"expected_revision": 1, "timezone": bad}, status=422)
+        assert error["error"]["code"] == "invalid_request"
+    for bad in (123, True, None):
+        error = world.call("PATCH", f"timers/{defaulted['id']}",
+                           {"expected_revision": 1, "timezone": bad}, status=422)
+        assert error["error"]["code"] == "invalid_request"
+    valid = world.call("PATCH", f"timers/{defaulted['id']}",
+                       {"expected_revision": 1, "timezone": "UTC"})
+    assert valid["timezone"] == "UTC" and valid["revision"] == 2
+    valid_etc = world.call("PATCH", f"timers/{defaulted['id']}",
+                           {"expected_revision": 2, "timezone": "Etc/UTC"})
+    assert valid_etc["timezone"] == "Etc/UTC" and valid_etc["revision"] == 3
+    listed = world.call("GET", f"projects/{world.project}/timers")
+    view = next(item for item in listed["timers"] if item["id"] == defaulted["id"])
+    assert view["timezone"] == "Etc/UTC"
 
 
 def test_webhook_url_rejection_on_create_and_update(world, monkeypatch):
@@ -369,7 +474,7 @@ def test_webhook_failure_is_recorded_and_never_fails_fire(world, monkeypatch):
         timer = world.call("POST", f"projects/{world.project}/timers", {
             "title": "Hook 500", "instructions": "Report.", "target_mode": "agents",
             "agent_ids": [ada["id"]], "webhook_url": f"http://127.0.0.1:{port}/hook"})
-        fired = world.call("POST", f"timers/{timer['id']}:fire", {})
+        fired = world.call("POST", f"timers/{timer['id']}:fire", {}, key="fail-hook-fire")
         assert event.wait(2.0)
         assert len(records) == 1
         assert fired["fire"]["status"] == "fired" and len(fired["tasks"]) == 1
@@ -377,6 +482,9 @@ def test_webhook_failure_is_recorded_and_never_fails_fire(world, monkeypatch):
         listing = world.call("GET", f"projects/{world.project}/timers")
         stored_fire = next(item for item in listing["fires"] if item["id"] == fired["id"])
         assert stored_fire["webhook_result"] == {"status": "failed", "http_status": 500}
+        replay = world.call("POST", f"timers/{timer['id']}:fire", {}, key="fail-hook-fire")
+        assert replay["id"] == fired["id"]
+        assert len(records) == 1
     probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     probe.bind(("127.0.0.1", 0))
     dead_port = probe.getsockname()[1]
@@ -390,6 +498,112 @@ def test_webhook_failure_is_recorded_and_never_fails_fire(world, monkeypatch):
     assert fired2["fire"]["webhook_result"]["status"] == "failed"
     assert fired2["fire"]["webhook_result"]["http_status"] is None
     assert len(world.call("GET", f"tasks?project_id={world.project}")) == 2
+
+
+def test_manual_fire_webhook_does_not_block_event_loop_and_writes_intent(world, monkeypatch):
+    monkeypatch.setattr(timers, "_now", lambda: NOW)
+    ada = world.agent("Ada")
+    store = world.app.state.store
+    entered, release = threading.Event(), threading.Event()
+    seen = {}
+
+    def slow_send(descriptor, timeout=timers.WEBHOOK_TIMEOUT):
+        seen["descriptor"] = descriptor
+        entered.set()
+        assert release.wait(5)
+        return {"status": "sent", "http_status": 200}
+
+    monkeypatch.setattr(timers, "send_webhook", slow_send)
+    timer = world.call("POST", f"projects/{world.project}/timers", {
+        "title": "Slow hook", "instructions": "Report.", "target_mode": "agents",
+        "agent_ids": [ada["id"]], "webhook_url": "http://127.0.0.1:9/hook"})
+    fired = {}
+
+    def fire():
+        fired["response"] = world.call("POST", f"timers/{timer['id']}:fire", {},
+                                       key="slow-hook-fire")
+
+    thread = threading.Thread(target=fire, daemon=True)
+    thread.start()
+    try:
+        assert entered.wait(3)
+        fire_id = seen["descriptor"]["fire_id"]
+        stored = json.loads(store.raw(fire_id, "timer_fire")["body"])
+        assert stored["webhook_result"] == {"status": "attempted", "http_status": None}
+        read = {}
+
+        def read_timers():
+            read["response"] = world.call("GET", f"projects/{world.project}/timers")
+
+        reader = threading.Thread(target=read_timers, daemon=True)
+        reader.start()
+        reader.join(2.0)
+        assert not reader.is_alive()
+        assert "response" in read
+        assert thread.is_alive()
+    finally:
+        release.set()
+        thread.join(5)
+    assert not thread.is_alive()
+    assert fired["response"]["fire"]["webhook_result"] == {"status": "sent", "http_status": 200}
+
+
+def test_webhook_final_save_failure_still_suppresses_replay(world, monkeypatch):
+    monkeypatch.setattr(timers, "_now", lambda: NOW)
+    ada = world.agent("Ada")
+    store = world.app.state.store
+    original_save = store.save
+
+    def failing_final_save(kind, project, owner, body, *args, **kwargs):
+        result = body.get("webhook_result") if isinstance(body, dict) else None
+        if (kind == "timer_fire" and isinstance(result, dict)
+                and result.get("status") in ("sent", "failed")):
+            raise RuntimeError("simulated final webhook save failure")
+        return original_save(kind, project, owner, body, *args, **kwargs)
+
+    with _webhook_server() as (port, records, event):
+        timer = world.call("POST", f"projects/{world.project}/timers", {
+            "title": "Final save fails", "instructions": "Report.", "target_mode": "agents",
+            "agent_ids": [ada["id"]], "webhook_url": f"http://127.0.0.1:{port}/hook"})
+        monkeypatch.setattr(store, "save", failing_final_save)
+        fired = world.call("POST", f"timers/{timer['id']}:fire", {}, key="final-save-fire")
+        assert event.wait(2.0)
+        assert len(records) == 1
+        assert fired["fire"]["status"] == "fired" and len(fired["tasks"]) == 1
+        assert fired["fire"]["webhook_result"] == {"status": "sent", "http_status": 200}
+        stored = json.loads(store.raw(fired["id"], "timer_fire")["body"])
+        assert stored["webhook_result"] == {"status": "attempted", "http_status": None}
+        replay = world.call("POST", f"timers/{timer['id']}:fire", {}, key="final-save-fire")
+        assert replay["id"] == fired["id"]
+        assert replay["fire"]["webhook_result"] == {"status": "attempted", "http_status": None}
+        assert len(records) == 1
+
+
+def test_webhook_intent_save_failure_skips_sending(world, monkeypatch):
+    monkeypatch.setattr(timers, "_now", lambda: NOW)
+    ada = world.agent("Ada")
+    store = world.app.state.store
+    original_save = store.save
+
+    def failing_intent_save(kind, project, owner, body, *args, **kwargs):
+        result = body.get("webhook_result") if isinstance(body, dict) else None
+        if (kind == "timer_fire" and isinstance(result, dict)
+                and result.get("status") == "attempted"):
+            raise RuntimeError("simulated intent save failure")
+        return original_save(kind, project, owner, body, *args, **kwargs)
+
+    with _webhook_server() as (port, records, event):
+        timer = world.call("POST", f"projects/{world.project}/timers", {
+            "title": "Intent fails", "instructions": "Report.", "target_mode": "agents",
+            "agent_ids": [ada["id"]], "webhook_url": f"http://127.0.0.1:{port}/hook"})
+        monkeypatch.setattr(store, "save", failing_intent_save)
+        fired = world.call("POST", f"timers/{timer['id']}:fire", {}, key="intent-fail-fire")
+        assert fired["fire"]["status"] == "fired" and len(fired["tasks"]) == 1
+        assert "webhook_result" not in fired["fire"]
+        assert not event.wait(0.5)
+        assert records == []
+        stored = json.loads(store.raw(fired["id"], "timer_fire")["body"])
+        assert "webhook_result" not in stored
 
 
 def test_webhook_redirect_is_not_followed(world, monkeypatch):
@@ -484,15 +698,20 @@ def test_digest_lists_recent_fires_and_task_statuses(world, monkeypatch):
     assert listing_final["fires"] == listing_after["fires"]
     store = world.app.state.store
     first_task_id = first["tasks"][0]["id"]
-    _mark_task(store, first_task_id, status="paused",
-               execution={"id": "exec_paused", "status": "paused", "run_id": None})
+    run = world.run(ada)
+    checkpoint = {"id": "ckpt_paused", "summary": "Paused midway", "evidence_refs": [],
+                  "report": None, "recorded_at": timers._epoch_iso(NOW)}
+    execution = {"id": uid("execution"), "run_id": run["id"], "agent_id": ada["id"],
+                 "started_at": timers._epoch_iso(NOW), "progress": 40,
+                 "checkpoint": checkpoint}
+    _mark_task(store, first_task_id, status="paused", execution=execution)
     second_row = store.raw(second["tasks"][0]["id"])
     admin = _admin(store)
     store.delete(second["tasks"][0]["id"], admin, second_row["revision"])
     after = world.call("GET", f"projects/{world.project}/timers/{timer['id']}/digest?limit=5")
     by_fire = {item["fire_id"]: item for item in after["fires"]}
-    assert by_fire[first["id"]]["tasks"] == [
-        {"task_id": first_task_id, "status": "paused", "execution_status": "paused"}]
+    # Real canonical executions/checkpoints carry no status, so execution_status is omitted.
+    assert by_fire[first["id"]]["tasks"] == [{"task_id": first_task_id, "status": "paused"}]
     assert by_fire[second["id"]]["tasks"] == [
         {"task_id": second["tasks"][0]["id"], "status": "missing"}]
 
@@ -528,6 +747,25 @@ def test_digest_authorization_and_cross_project_isolation(world, monkeypatch):
         "title": "Other", "instructions": "x"}, key="other-timer")
     world.call("GET", f"projects/{world.project}/timers/{other_timer['id']}/digest", status=404)
     world.call("GET", f"projects/{world.project}/timers/timer_missing/digest", status=404)
+
+
+def test_digest_scan_boundary_does_not_report_truncated_at_exact_limit(world, monkeypatch):
+    monkeypatch.setattr(timers, "_now", lambda: NOW)
+    monkeypatch.setattr(timers, "FIRE_SCAN_LIMIT", 2)
+    timer = world.call("POST", f"projects/{world.project}/timers", {
+        "title": "Boundary", "instructions": "x"})
+    store = world.app.state.store
+    admin = _admin(store)
+    for index in range(2):
+        _save_timer_fire(store, admin, world.project, timer["id"],
+                         timers._epoch_iso(NOW + index * 60))
+    exact = world.call("GET", f"projects/{world.project}/timers/{timer['id']}/digest?limit=5")
+    assert exact["truncated"] is False
+    assert len(exact["fires"]) == 2
+    _save_timer_fire(store, admin, world.project, timer["id"], timers._epoch_iso(NOW + 120))
+    over = world.call("GET", f"projects/{world.project}/timers/{timer['id']}/digest?limit=5")
+    assert over["truncated"] is True
+    assert len(over["fires"]) == 2
 
 
 def test_digest_caps_tasks_per_fire_and_marks_truncated(world, monkeypatch):

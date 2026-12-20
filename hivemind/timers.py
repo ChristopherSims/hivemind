@@ -24,6 +24,7 @@ Routes
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import math
 import threading
@@ -232,8 +233,20 @@ class TimerCreate(Model):
     def validate_anchor(cls, value):
         return _check_anchor(value)
 
+    @field_validator("timezone")
+    @classmethod
+    def validate_timezone(cls, value):
+        if value is not None:
+            try:
+                cron.validate_timezone(value)
+            except ValueError as exc:
+                raise ValueError("unknown timezone") from exc
+        return value
+
     @model_validator(mode="after")
     def targets(self):
+        if "timezone" in self.model_fields_set and self.timezone is None:
+            raise ValueError("timezone cannot be null")
         if len(set(self.agent_ids)) != len(self.agent_ids):
             raise ValueError("agent_ids must be unique")
         if self.target_mode == "agents" and not self.agent_ids:
@@ -279,6 +292,16 @@ class TimerUpdate(Model):
     def validate_anchor(cls, value):
         return _check_anchor(value)
 
+    @field_validator("timezone")
+    @classmethod
+    def validate_timezone(cls, value):
+        if value is not None:
+            try:
+                cron.validate_timezone(value)
+            except ValueError as exc:
+                raise ValueError("unknown timezone") from exc
+        return value
+
     @field_validator("agent_ids")
     @classmethod
     def unique_agents(cls, value):
@@ -288,6 +311,8 @@ class TimerUpdate(Model):
 
     @model_validator(mode="after")
     def check_schedule(self):
+        if "timezone" in self.model_fields_set and self.timezone is None:
+            raise ValueError("timezone cannot be null")
         if self.cron:
             try:
                 cron.validate_cron(self.cron)
@@ -591,7 +616,12 @@ def send_webhook(descriptor, timeout=WEBHOOK_TIMEOUT):
 
 
 def _deliver_webhook(store, descriptor):
-    """Deliver once after the fire transaction committed and record the result."""
+    """Deliver once after the fire transaction committed and record the result.
+
+    A durable ``attempted`` marker is persisted with CAS before any network send;
+    if that marker cannot be saved the webhook is not sent. Replays see any
+    existing ``webhook_result`` (attempted, sent or failed) and never resend.
+    """
     try:
         if not isinstance(descriptor, dict):
             return None
@@ -610,14 +640,21 @@ def _deliver_webhook(store, descriptor):
             existing = body.get("webhook_result")
             if existing is not None:
                 return existing
+            intent_body = {**body, "webhook_result": {
+                "status": "attempted", "http_status": None}}
+            try:
+                saved = store.save(FIRE_KIND, row["project"], row["owner"], intent_body,
+                                   history=False, index=False, expected=row["revision"])
+            except Exception:
+                return None
             try:
                 result = send_webhook(descriptor)
             except Exception:
                 result = {"status": "failed", "http_status": None}
-            body["webhook_result"] = result
+            final_body = {**saved, "webhook_result": result}
             try:
-                store.save(FIRE_KIND, row["project"], row["owner"], body,
-                           history=False, index=False, expected=row["revision"])
+                store.save(FIRE_KIND, row["project"], row["owner"], final_body,
+                           history=False, index=False, expected=saved["revision"])
             except Exception:
                 pass
             return result
@@ -660,19 +697,31 @@ def _digest_task(store, principal, task_id):
     entry = {"task_id": task_id, "status": task.get("status")}
     execution = task.get("execution")
     if isinstance(execution, dict) and execution:
-        execution_status = execution.get("status")
-        if not isinstance(execution_status, str) or not execution_status:
-            execution_status = task.get("status")
-        if isinstance(execution_status, str) and execution_status:
-            entry["execution_status"] = execution_status
+        # Canonical task_progress checkpoints record no status; report one only
+        # if a checkpoint actually carries it, otherwise omit the field.
+        checkpoint = execution.get("checkpoint")
+        checkpoint_status = checkpoint.get("status") if isinstance(checkpoint, dict) else None
+        if isinstance(checkpoint_status, str) and checkpoint_status:
+            entry["execution_status"] = checkpoint_status
     return entry
 
 
 def _digest_payload(store, principal, project_id, timer_id, limit):
-    all_fires = store.list(FIRE_KIND, project_id, principal, FIRE_SCAN_LIMIT)
-    scan_truncated = len(all_fires) >= FIRE_SCAN_LIMIT
-    matching = [fire for fire in all_fires
-                if isinstance(fire, dict) and fire.get("timer_id") == timer_id]
+    rows = store.db.execute(
+        "SELECT * FROM resources WHERE kind=? AND project=? AND deleted=0 "
+        "ORDER BY seq DESC LIMIT ?", (FIRE_KIND, project_id, FIRE_SCAN_LIMIT + 1)).fetchall()
+    scan_truncated = len(rows) > FIRE_SCAN_LIMIT
+    all_fires = []
+    for row in rows[:FIRE_SCAN_LIMIT]:
+        if not store.visible(row, principal):
+            continue
+        try:
+            body = json.loads(row["body"])
+        except (TypeError, ValueError):
+            continue
+        if isinstance(body, dict):
+            all_fires.append(body)
+    matching = [fire for fire in all_fires if fire.get("timer_id") == timer_id]
     matching.sort(key=_fire_sort_key, reverse=True)
     truncated = bool(scan_truncated or len(matching) > limit)
     entries = []
@@ -1121,13 +1170,16 @@ def install(app, service, principal, command, envelope, **options):
             timer = json.loads(row["body"])
             _require_manager(p, timer)
             return fire_timer(service, p, row, trigger="manual", scheduled_for=None)
-        response = command(p, "timer-fire:" + timer_id, idempotency_key, body, fire_manual)
-        data = response.get("data") if isinstance(response, dict) else None
-        if isinstance(data, dict) and data.get("webhook"):
-            webhook_result = _deliver_webhook(store, data["webhook"])
+        with store.lock:
+            response = command(p, "timer-fire:" + timer_id, idempotency_key, body, fire_manual)
+            data = response.get("data") if isinstance(response, dict) else None
+            descriptor = data.get("webhook") if isinstance(data, dict) else None
+        if isinstance(descriptor, dict) and isinstance(data, dict):
+            webhook_result = await asyncio.to_thread(_deliver_webhook, store, descriptor)
             if webhook_result is not None and isinstance(data.get("fire"), dict):
                 data["fire"] = {**data["fire"], "webhook_result": webhook_result}
         return response
+    timer_fire_now.hivemind_detached_work = True
 
     @app.get("/v1/projects/{project_id}/timers/{timer_id}/digest")
     async def timer_digest(request: Request, project_id: str, timer_id: str,
