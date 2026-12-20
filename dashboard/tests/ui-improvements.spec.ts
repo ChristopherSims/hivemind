@@ -16,12 +16,16 @@ async function login(page: Page, token = fixture().token) {
 test("command palette, theme toggle, and browser Back/Forward navigation work", async ({page}) => {
   await login(page);
 
-  // Theme toggle switches data-theme between dark and light.
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  await page.getByRole("button", {name: "Switch to light theme"}).click();
+  // Theme toggle switches data-theme between light and dark while data-ui-theme stays Bento.
+  await expect(page.locator("html")).toHaveAttribute("data-ui-theme", "bento");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await expect(page.getByTestId("theme-name")).toContainText("Bento");
   await page.getByRole("button", {name: "Switch to dark theme"}).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(page.locator("html")).toHaveAttribute("data-ui-theme", "bento");
+  await page.getByRole("button", {name: "Switch to light theme"}).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await expect(page.locator("html")).toHaveAttribute("data-ui-theme", "bento");
 
   // Command palette opens via button, filters, and navigates to Tasks & runs.
   await page.getByRole("button", {name: "Open command palette"}).click();

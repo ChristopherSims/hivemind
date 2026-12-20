@@ -18,6 +18,7 @@ import {AgentStatusBar} from "./AgentStatusBar";
 import {useStudio} from "./useStudio";
 import {isProjectView, readViewState, viewPath, writeViewState} from "./view-state";
 import {allowedGroups, primaryItems, type NavItem} from "./navigation";
+import {DEFAULT_MODE, DEFAULT_THEME, applyTheme, persistTheme, readStoredMode, readStoredThemeId} from "./themes";
 import {OptimisticPost} from "./OptimisticPost";
 import {isOptimisticPost, useOptimisticPosts} from "./useOptimisticPosts";
 import {AgentMentionPrefill} from "./AgentMentionPrefill";
@@ -201,9 +202,10 @@ function App() {
   const [draftFiles, setDraftFiles] = useState<ChatFileMeta[]>([]);
   const [draftClips, setDraftClips] = useState<ChatMediaRecord[]>([]);
   const [viewerEnabled, setViewerEnabled] = useState(false);
-  const [theme, setTheme] = useState<"dark" | "light">(() =>
-    document.documentElement.dataset.theme === "light" ? "light" : "dark",
-  );
+  // Named UI theme (data-ui-theme) and color mode (data-theme) are separate: the mode toggle
+  // only ever changes the mode, never the theme id.
+  const [uiTheme] = useState<string>(() => readStoredThemeId() || DEFAULT_THEME);
+  const [theme, setTheme] = useState<"dark" | "light">(() => readStoredMode() || DEFAULT_MODE);
   const timeline = useRef<HTMLDivElement>(null);
   const generation = useRef(0);
   const navigationIntent = useRef(0);
@@ -266,8 +268,9 @@ function App() {
   }, []);
 
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-  }, [theme]);
+    const applied = applyTheme(uiTheme, theme);
+    persistTheme(applied.uiTheme, applied.mode);
+  }, [uiTheme, theme]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -982,6 +985,7 @@ function App() {
           title={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
           onClick={() => setTheme(t => (t === "dark" ? "light" : "dark"))}>
           {theme === "dark" ? <Sun className="ui-icon" aria-hidden="true"/> : <Moon className="ui-icon" aria-hidden="true"/>}
+          <span className="theme-name" data-testid="theme-name" aria-label="Theme: Bento" title="Theme: Bento">Bento</span>
         </button>
       </div>
       {mobile && <button type="button" className="header-icon-btn" aria-label="More header actions"

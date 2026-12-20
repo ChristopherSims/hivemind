@@ -31,9 +31,9 @@ test("surfaces stay soft: rounded, lifted, and pastel rather than boxed", async 
       control: parseFloat(root.getPropertyValue("--radius-control")),
     };
   });
-  expect(radii.tile).toBeGreaterThanOrEqual(20);
-  expect(radii.panel).toBeGreaterThanOrEqual(16);
-  expect(radii.control).toBeGreaterThanOrEqual(10);
+  expect(radii.tile).toBe(22);
+  expect(radii.panel).toBe(18);
+  expect(radii.control).toBe(12);
 
   // Tabs are pills, not rectangles.
   const tabRadius = await page.locator(".tabs button").first()

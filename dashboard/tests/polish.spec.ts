@@ -118,7 +118,15 @@ test("applied search, selected board, and loaded page depth survive reload", asy
   await expect(page.getByLabel("Shared board message")).toHaveValue("");
   expect(new URL(page.url()).search).toBe("");
   expect(readViewState(new URL(page.url()).hash)).toEqual({board: board.id, query, pages: 2});
-  expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0]);
+  // Only the named theme preference is persisted; drafts, credentials and view state never are.
+  const storage = await page.evaluate(() => ({
+    localKeys: Object.keys(localStorage).sort(),
+    mode: localStorage.getItem("hivemind.mode"),
+    uiTheme: localStorage.getItem("hivemind.uiTheme"),
+    sessionKeys: Object.keys(sessionStorage),
+  }));
+  expect(storage).toEqual({localKeys: ["hivemind.mode", "hivemind.uiTheme"], mode: "light",
+    uiTheme: "bento", sessionKeys: []});
   await page.getByRole("button", {name: "Sign out"}).click();
   await expect(page.getByLabel("Local human credential")).toBeVisible();
   expect(new URL(page.url()).hash).toBe("");

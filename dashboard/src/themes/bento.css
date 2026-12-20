@@ -1,0 +1,312 @@
+/* Bento named theme. Primitives come from the locked Bento baseline (warm cream ground,
+   paper tiles, ink text, teal action, orange signal). Legacy semantic variable names are
+   mapped on top so existing component stylesheets recolor without per-view edits.
+
+   Contract:
+   - :root[data-ui-theme="bento"]                   = Bento light (also the default before mode paints)
+   - :root[data-ui-theme="bento"][data-theme="dark"] = Bento dark
+   - Workfloor is isolated by the compatibility block at the end of this file. */
+
+:root[data-ui-theme="bento"] {
+  color-scheme: light;
+
+  /* Bento light primitives (locked baseline). */
+  --bento-ground: #ece6db;
+  --bento-ground-2: #e3dccf;
+  --bento-dot: rgba(64,50,30,.11);
+  --bento-shell-bg: rgba(236,230,219,.9);
+  --bento-tile: #fbf8f2;
+  --bento-tile-strong: #fffdf9;
+  --bento-tile-2: #f2ece1;
+  --bento-ink: #191612;
+  --bento-ink-2: #3d372e;
+  --bento-muted: #746a5b;
+  --bento-line: #e0d7c7;
+  --bento-line-strong: #cdc2ae;
+  --bento-orange: #ff5a1f;
+  --bento-orange-ink: #ffffff;
+  --bento-orange-soft: #ffe8db;
+  --bento-orange-line: #ffc2a4;
+  --bento-teal: #0c5a56;
+  --bento-teal-btn: #0c5a56;
+  --bento-teal-btn-ink: #ffffff;
+  --bento-teal-soft: #d8eae7;
+  --bento-teal-ink: #0a4a46;
+  --bento-alert: #bf3f0c;
+  --bento-alert-soft: #ffe2d1;
+  --bento-ok: #0c7a72;
+  --bento-ring: #ff5a1f;
+  --bento-shadow: 0 1px 2px rgba(48,36,18,.05), 0 14px 30px -20px rgba(48,36,18,.34);
+  --bento-shadow-lift: 0 2px 4px rgba(48,36,18,.07), 0 22px 38px -22px rgba(48,36,18,.42);
+  --bento-composer-bg: #0b4f4b;
+  --bento-composer-ink: #f3faf7;
+  --bento-composer-muted: #a5ccc6;
+  --bento-composer-accent: #ffc3a6;
+  --bento-composer-line: rgba(255,255,255,.17);
+  --bento-composer-input: rgba(255,255,255,.07);
+  --bento-composer-placeholder: #9dc4be;
+
+  /* Contrast-checked semantic helpers derived from the Bento primitives. Every text pair
+     below clears WCAG AA (4.5:1); tests/theme-bento.spec.ts and tests/ui-design.spec.ts
+     pin the values. */
+  --bento-hairline: #19161214;
+  --bento-teal-btn-hover: #0a4a46;
+  --bento-teal-line: #a7cdc7;
+  --bento-success: #0a625c;
+  --bento-success-surface: #dcefe9;
+  --bento-success-border: #8fbfb9;
+  --bento-warning: #a6360a;
+  --bento-warning-surface: #ffe2d1;
+  --bento-warning-border: #f0b08f;
+  --bento-danger: #a3201a;
+  --bento-danger-surface: #ffe3de;
+  --bento-danger-border: #f0aaa3;
+  --bento-info: #0a4a46;
+  --bento-info-surface: #d8eae7;
+  --bento-info-border: #a7cdc7;
+  --bento-focus: #0c5a56;
+  --bento-overlay: #1916126b;
+  --bento-agent-blue: #1f5a8a;
+  --bento-agent-teal: #0a5f59;
+  --bento-agent-violet: #5a3a9e;
+  --bento-agent-coral: #a83a1e;
+  --bento-agent-green: #2c6b2c;
+  --bento-agent-magenta: #8f2a7a;
+  --bento-agent-nexus: #7a520a;
+  --bento-glow-accent: 0 10px 24px -16px #0c5a568c;
+  --bento-grad-accent: linear-gradient(180deg, #12706b 0%, #0b5753 100%);
+  --bento-grad-panel: linear-gradient(180deg, #ffffffcc, #ffffff00 62%);
+  --bento-shadow-header: 0 1px 0 var(--bento-hairline), 0 12px 28px -24px #30241238;
+  --bento-shadow-drawer: -18px 0 40px -24px #30241238;
+
+  /* Legacy semantic mapping consumed by existing component stylesheets. */
+  --bg: var(--bento-ground);
+  --surface: var(--bento-tile);
+  --raised: var(--bento-tile-strong);
+  --text: var(--bento-ink);
+  --muted: var(--bento-muted);
+  --border: var(--bento-line);
+  --border-strong: var(--bento-line-strong);
+  --accent: var(--bento-teal-btn);
+  --accent-hover: var(--bento-teal-btn-hover);
+  --accent-ink: var(--bento-teal-btn-ink);
+  --accent-text: var(--bento-teal-ink);
+  --accent-surface: var(--bento-teal-soft);
+  --accent-border: var(--bento-teal-line);
+  --honey: var(--bento-orange);
+  --success: var(--bento-success);
+  --success-surface: var(--bento-success-surface);
+  --success-border: var(--bento-success-border);
+  --warning: var(--bento-warning);
+  --warning-surface: var(--bento-warning-surface);
+  --warning-border: var(--bento-warning-border);
+  --danger: var(--bento-danger);
+  --danger-surface: var(--bento-danger-surface);
+  --danger-border: var(--bento-danger-border);
+  --info: var(--bento-info);
+  --info-surface: var(--bento-info-surface);
+  --direct-surface: var(--bento-orange-soft);
+  --direct-border: var(--bento-orange-line);
+  --focus: var(--bento-focus);
+  --overlay: var(--bento-overlay);
+  --agent-blue: var(--bento-agent-blue);
+  --agent-teal: var(--bento-agent-teal);
+  --agent-violet: var(--bento-agent-violet);
+  --agent-coral: var(--bento-agent-coral);
+  --agent-green: var(--bento-agent-green);
+  --agent-magenta: var(--bento-agent-magenta);
+  --agent-nexus: var(--bento-agent-nexus);
+
+  --radius-control: 12px;
+  --radius-panel: 18px;
+  --radius-tile: 22px;
+  --radius-pill: 999px;
+
+  --shadow-header: var(--bento-shadow-header);
+  --shadow-panel: var(--bento-shadow-lift);
+  --shadow-card: var(--bento-shadow);
+  --shadow-popover: var(--bento-shadow-lift);
+  --shadow-drawer: var(--bento-shadow-drawer);
+  --glow-accent: var(--bento-glow-accent);
+  --grad-accent: var(--bento-grad-accent);
+  --grad-panel: var(--bento-grad-panel);
+}
+
+:root[data-ui-theme="bento"][data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Bento dark primitives (locked baseline). */
+  --bento-ground: #100f0e;
+  --bento-ground-2: #181614;
+  --bento-dot: rgba(255,222,186,.07);
+  --bento-shell-bg: rgba(16,15,14,.9);
+  --bento-tile: #1c1a18;
+  --bento-tile-strong: #24211e;
+  --bento-tile-2: #272420;
+  --bento-ink: #f5efe4;
+  --bento-ink-2: #d4cbbb;
+  --bento-muted: #9e9484;
+  --bento-line: #312d28;
+  --bento-line-strong: #453f37;
+  --bento-orange: #ff6b35;
+  --bento-orange-ink: #1c0d05;
+  --bento-orange-soft: #35211a;
+  --bento-orange-line: #6d3b26;
+  --bento-teal: #5cc4ba;
+  --bento-teal-btn: #5cc4ba;
+  --bento-teal-btn-ink: #06211f;
+  --bento-teal-soft: #17322f;
+  --bento-teal-ink: #96dcd4;
+  --bento-alert: #ff8f63;
+  --bento-alert-soft: #3a2319;
+  --bento-ok: #5cc4ba;
+  --bento-ring: #ff7a45;
+  --bento-shadow: 0 1px 2px rgba(0,0,0,.45), 0 16px 32px -20px rgba(0,0,0,.85);
+  --bento-shadow-lift: 0 2px 4px rgba(0,0,0,.5), 0 24px 40px -22px rgba(0,0,0,.95);
+  --bento-composer-bg: #123b38;
+  --bento-composer-ink: #eef8f5;
+  --bento-composer-muted: #9dc3bd;
+  --bento-composer-accent: #ffb28f;
+  --bento-composer-line: rgba(255,255,255,.14);
+  --bento-composer-input: rgba(255,255,255,.06);
+  --bento-composer-placeholder: #8db4ae;
+
+  /* Contrast-checked semantic helpers derived from the Bento primitives. */
+  --bento-hairline: #ffffff12;
+  --bento-teal-btn-hover: #78d6cc;
+  --bento-teal-line: #2f6b65;
+  --bento-success: #5cc4ba;
+  --bento-success-surface: #17322a;
+  --bento-success-border: #2f6b5f;
+  --bento-warning: #ff8f63;
+  --bento-warning-surface: #3a2319;
+  --bento-warning-border: #7a5230;
+  --bento-danger: #ff9b92;
+  --bento-danger-surface: #3a1c1b;
+  --bento-danger-border: #7a3f3b;
+  --bento-info: #96dcd4;
+  --bento-info-surface: #17322f;
+  --bento-info-border: #2f6b65;
+  --bento-focus: #5cc4ba;
+  --bento-overlay: #000000a6;
+  --bento-agent-blue: #8fb8ee;
+  --bento-agent-teal: #7fd4c8;
+  --bento-agent-violet: #c4b0f5;
+  --bento-agent-coral: #f5a58c;
+  --bento-agent-green: #a8d99a;
+  --bento-agent-magenta: #e6a8dc;
+  --bento-agent-nexus: #f2cc8f;
+  --bento-glow-accent: 0 10px 26px -14px #5cc4ba6b;
+  --bento-grad-accent: linear-gradient(180deg, #6fd0c6 0%, #4fb5ab 100%);
+  --bento-grad-panel: linear-gradient(180deg, #ffffff0a, #ffffff00 62%);
+  --bento-shadow-header: 0 1px 0 var(--bento-hairline), 0 14px 30px -26px #000000b3;
+  --bento-shadow-drawer: -18px 0 44px -24px #000000cc;
+
+  /* Legacy semantic mapping consumed by existing component stylesheets. */
+  --bg: var(--bento-ground);
+  --surface: var(--bento-tile);
+  --raised: var(--bento-tile-strong);
+  --text: var(--bento-ink);
+  --muted: var(--bento-muted);
+  --border: var(--bento-line);
+  --border-strong: var(--bento-line-strong);
+  --accent: var(--bento-teal-btn);
+  --accent-hover: var(--bento-teal-btn-hover);
+  --accent-ink: var(--bento-teal-btn-ink);
+  --accent-text: var(--bento-teal-ink);
+  --accent-surface: var(--bento-teal-soft);
+  --accent-border: var(--bento-teal-line);
+  --honey: var(--bento-orange);
+  --success: var(--bento-success);
+  --success-surface: var(--bento-success-surface);
+  --success-border: var(--bento-success-border);
+  --warning: var(--bento-warning);
+  --warning-surface: var(--bento-warning-surface);
+  --warning-border: var(--bento-warning-border);
+  --danger: var(--bento-danger);
+  --danger-surface: var(--bento-danger-surface);
+  --danger-border: var(--bento-danger-border);
+  --info: var(--bento-info);
+  --info-surface: var(--bento-info-surface);
+  --direct-surface: var(--bento-orange-soft);
+  --direct-border: var(--bento-orange-line);
+  --focus: var(--bento-focus);
+  --overlay: var(--bento-overlay);
+  --agent-blue: var(--bento-agent-blue);
+  --agent-teal: var(--bento-agent-teal);
+  --agent-violet: var(--bento-agent-violet);
+  --agent-coral: var(--bento-agent-coral);
+  --agent-green: var(--bento-agent-green);
+  --agent-magenta: var(--bento-agent-magenta);
+  --agent-nexus: var(--bento-agent-nexus);
+
+  --radius-control: 12px;
+  --radius-panel: 18px;
+  --radius-tile: 22px;
+  --radius-pill: 999px;
+
+  --shadow-header: var(--bento-shadow-header);
+  --shadow-panel: var(--bento-shadow-lift);
+  --shadow-card: var(--bento-shadow);
+  --shadow-popover: var(--bento-shadow-lift);
+  --shadow-drawer: var(--bento-shadow-drawer);
+  --glow-accent: var(--bento-glow-accent);
+  --grad-accent: var(--bento-grad-accent);
+  --grad-panel: var(--bento-grad-panel);
+}
+
+/* Workfloor compatibility block: the Workfloor stays on its Neon dark tokens regardless of
+   the named theme or color mode. Every legacy variable Bento overrides is restored here to
+   its original tokens.css dark value. Never restyle Workfloor from this file; extend this
+   block instead when a new theme overrides another variable Workfloor reads. */
+html[data-ui-theme="bento"] .workfloor[data-wf-theme="neon"] {
+  --bg: #12151c;
+  --surface: #191d26;
+  --raised: #222735;
+  --text: #edf0f7;
+  --muted: #a4adbf;
+  --border: #262c3a;
+  --border-strong: #3a4358;
+  --accent: #8ea6ff;
+  --accent-hover: #a7bbff;
+  --accent-ink: #14182a;
+  --accent-text: #b8c6ff;
+  --accent-surface: #212842;
+  --accent-border: #4a589b;
+  --honey: #f2cc8f;
+  --success: #9fe3c4;
+  --success-surface: #17302a;
+  --success-border: #3f6f5e;
+  --warning: #f6cf9a;
+  --warning-surface: #322a1b;
+  --warning-border: #6f5a34;
+  --danger: #f6b3b3;
+  --danger-surface: #33211f;
+  --danger-border: #744443;
+  --info: #a9c8ff;
+  --info-surface: #1d2740;
+  --direct-surface: #2a2340;
+  --direct-border: #544a7d;
+  --focus: #8ea6ff;
+  --overlay: #0a0c13c4;
+  --agent-blue: #a5b8f5;
+  --agent-teal: #97dcc6;
+  --agent-violet: #cbb6f7;
+  --agent-coral: #f2b3a5;
+  --agent-green: #b8dfae;
+  --agent-magenta: #e5b0d8;
+  --agent-nexus: #f0d59a;
+  --radius-control: 12px;
+  --radius-panel: 20px;
+  --radius-pill: 999px;
+  --radius-tile: 26px;
+  --shadow-header: 0 1px 0 var(--hairline), 0 14px 34px -28px #05070c;
+  --shadow-panel: 0 1px 2px #06080d80, 0 18px 44px -30px #06080df2;
+  --shadow-card: 0 1px 2px #06080d73, 0 10px 26px -22px #06080de6;
+  --shadow-popover: 0 24px 60px -22px #04060be6, 0 2px 8px #04060b80;
+  --shadow-drawer: -18px 0 60px -26px #04060be6;
+  --glow-accent: 0 10px 26px -14px #8ea6ff8c;
+  --grad-accent: linear-gradient(180deg, #9db2ff 0%, #7e95f2 100%);
+  --grad-panel: linear-gradient(180deg, #ffffff08, #ffffff00 62%);
+  color-scheme: dark;
+}

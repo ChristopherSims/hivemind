@@ -39,6 +39,54 @@ test("shared text, semantic, and agent tokens meet AA text contrast", () => {
   }
 });
 
+test("Bento theme tokens meet AA text contrast in light and dark", () => {
+  const css = readFileSync(resolve("src/themes/bento.css"), "utf8");
+  const block = (selector: string) => {
+    const start = css.indexOf(selector);
+    expect(start, `missing block ${selector}`).toBeGreaterThanOrEqual(0);
+    const open = css.indexOf("{", start);
+    const close = css.indexOf("}", open);
+    return css.slice(open + 1, close);
+  };
+  const declarations = (body: string) => {
+    const map: Record<string, string> = {};
+    for (const match of body.matchAll(/--([a-z0-9-]+):\s*([^;]+);/g)) map[match[1]] = match[2].trim();
+    return map;
+  };
+  const resolveValue = (map: Record<string, string>, name: string, depth = 0): string => {
+    expect(depth, `var() cycle at --${name}`).toBeLessThan(8);
+    const value = map[name];
+    expect(value, `missing --${name}`).toBeTruthy();
+    const ref = value.match(/^var\(--([a-z0-9-]+)\)$/);
+    return ref ? resolveValue(map, ref[1], depth + 1) : value;
+  };
+  const luminance = (value: string) => {
+    const hex = resolveHex(value);
+    const channels = [0, 2, 4].map(offset => parseInt(hex.slice(offset, offset + 2), 16) / 255)
+      .map(channel => channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4);
+    return channels[0] * .2126 + channels[1] * .7152 + channels[2] * .0722;
+  };
+  const resolveHex = (value: string) => {
+    const match = value.match(/^#([\da-f]{6})$/i);
+    expect(match, `expected a 6-digit hex color, got ${value}`).not.toBeNull();
+    return match![1];
+  };
+  const pairs: [string, string][] = [["text", "bg"], ["muted", "surface"], ["muted", "raised"],
+    ["accent-ink", "accent"], ["accent-ink", "accent-hover"], ["accent-text", "accent-surface"],
+    ["success", "success-surface"], ["warning", "warning-surface"], ["danger", "danger-surface"],
+    ["info", "info-surface"],
+    ...["blue", "teal", "violet", "coral", "green", "magenta", "nexus"].map(name => [`agent-${name}`, "surface"] as [string, string])];
+  for (const [mode, selector] of [["light", ':root[data-ui-theme="bento"] {'],
+    ["dark", ':root[data-ui-theme="bento"][data-theme="dark"] {']] as const) {
+    const tokens = declarations(block(selector));
+    for (const [foreground, background] of pairs) {
+      const values = [luminance(resolveValue(tokens, foreground)), luminance(resolveValue(tokens, background))]
+        .sort((a, b) => b - a);
+      expect((values[0] + .05) / (values[1] + .05), `${mode} ${foreground} on ${background}`).toBeGreaterThanOrEqual(4.5);
+    }
+  }
+});
+
 for (const [width, height] of [[320, 740], [390, 844], [768, 1024], [1280, 900], [1920, 1080]]) {
   test(`workspace layout at ${width}px`, async ({page}, testInfo) => {
     await page.setViewportSize({width, height});
@@ -54,7 +102,7 @@ for (const [width, height] of [[320, 740], [390, 844], [768, 1024], [1280, 900],
     if (width <= 800) await expect(page.getByRole("button", {name: "Main board", exact: true})).toHaveAttribute("aria-current", "page");
     else await expect(page.locator('.nav-group-trigger[data-current="page"]')).toContainText("Main board");
     await expect(page.locator(".header-honeycomb, .header-beacon")).toHaveCount(2);
-    expect(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme)).toBe("dark");
+    expect(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme)).toBe("light");
     await expect(page.locator(".timeline-search [role='status']")).toContainText("loaded");
     await page.screenshot({path: testInfo.outputPath("workspace.png"), fullPage: true});
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
