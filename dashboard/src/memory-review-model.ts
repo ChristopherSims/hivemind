@@ -23,7 +23,7 @@ export function memoryEmptyCopy(filter: string, total: number): string {
     : "No memories match this status.";
 }
 
-export type PerspectiveId = "memories" | "proposals" | "contradictions" | "history" | "evidence";
+export type PerspectiveId = "memories" | "proposals" | "contradictions" | "duplicates" | "history" | "evidence";
 
 export type PerspectiveDefinition = {
   id: PerspectiveId;
@@ -38,6 +38,7 @@ export const MEMORY_PERSPECTIVES: PerspectiveDefinition[] = [
   {id: "memories", name: "Memories", hint: "Memory records", heading: "Memories"},
   {id: "proposals", name: "Proposals", hint: "Open version proposals", heading: "Proposal comparison"},
   {id: "contradictions", name: "Contradictions", hint: "Open contradiction reports", heading: "Contradiction pairs"},
+  {id: "duplicates", name: "Duplicates", hint: "Advisory duplicate wording", heading: "Duplicate candidates"},
   {id: "history", name: "History", hint: "Revisions of each memory", heading: "Version history",
     title: "Version history", ariaLabel: "History perspective: version history"},
   {id: "evidence", name: "Evidence", hint: "Evidence references", heading: "Evidence references"},
@@ -52,6 +53,7 @@ export type PerspectiveCountInput = {
   proposals: {status?: string | null}[];
   disputes: {status?: string | null}[];
   versionsByMemory: Record<string, unknown[] | undefined>;
+  duplicates: number | null;
 };
 
 function statusCount(items: {status?: string | null}[], match: (status: string) => boolean): number | null {
@@ -60,12 +62,13 @@ function statusCount(items: {status?: string | null}[], match: (status: string) 
 }
 
 /**
- * Derive the five perspective tab counts from loaded records only.
+ * Derive all perspective tab counts from loaded records only.
  * Missing fields stay null (rendered as unknown) instead of being invented as zero.
  */
 export function perspectiveCounts(input: PerspectiveCountInput): PerspectiveCounts {
   if (!input.loaded) {
-    return {memories: null, proposals: null, contradictions: null, history: null, evidence: null};
+    return {memories: null, proposals: null, contradictions: null, duplicates: null,
+      history: null, evidence: null};
   }
   const memories = input.memories.length;
   const proposals = statusCount(input.proposals, status => status === "proposed");
@@ -83,7 +86,7 @@ export function perspectiveCounts(input: PerspectiveCountInput): PerspectiveCoun
     if (!Array.isArray(versions)) { history = null; break; }
     history += versions.length;
   }
-  return {memories, proposals, contradictions, history, evidence};
+  return {memories, proposals, contradictions, duplicates: input.duplicates ?? null, history, evidence};
 }
 
 export function perspectiveCountText(value: number | null): string {

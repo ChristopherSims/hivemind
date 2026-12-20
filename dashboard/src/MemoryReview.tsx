@@ -1,11 +1,15 @@
 import {Decisions} from "./Decisions";
-import React, {useEffect, useMemo, useState} from "react";
+import React, {useEffect, useMemo, useRef, useState} from "react";
 import {api} from "./api";
 import {SimpleLineDiff} from "./RichText";
 import {
   MEMORY_PERSPECTIVES, localInputToUtc, memoryEmptyCopy, perspectiveCountLabel,
   perspectiveCounts, perspectiveCountText, utcToLocalInput, type PerspectiveId,
 } from "./memory-review-model";
+import {
+  STEWARD_THRESHOLDS, asMemoryStewardPayload, stewardThresholdLabel,
+  type MemoryStewardPayload,
+} from "./memory-steward-model";
 import {MemoryCardAdvice, parseLabelsInput, type MemoryAdviceMemory} from "./MemoryCardAdvice";
 import {MemoryRetentionPanel} from "./MemoryRetentionPanel";
 import {ConflictSuggestions} from "./ConflictSuggestions";
@@ -56,10 +60,14 @@ function successCopy(path: string, body: unknown): string {
   return "Memory review updated. Canonical state refreshed.";
 }
 
-export function MemoryReview({project, admin = false, role, refreshVersion = 0}: {
+export function MemoryReview({project, admin = false, role = "", refreshVersion = 0}: {
   admin?: boolean; project: string; refreshVersion?: number; role?: string;
 }) {
-  const canAdmin = role !== undefined ? role === "admin" : admin;
+  const canAdmin = role ? role === "admin" : admin;
+  const canSteward = role === "admin" || role === "human";
+  const visiblePerspectives = canSteward
+    ? MEMORY_PERSPECTIVES
+    : MEMORY_PERSPECTIVES.filter(item => item.id !== "duplicates");
   const [queue, setQueue] = useState<Queue>({memories: [], proposals: [], disputes: []});
   const [loaded, setLoaded] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -75,7 +83,13 @@ export function MemoryReview({project, admin = false, role, refreshVersion = 0}:
   const [historyFor, setHistoryFor] = useState("");
   const [historyLoadingId, setHistoryLoadingId] = useState("");
   const [filter, setFilter] = useState("all");
+  const [memoryQuery, setMemoryQuery] = useState("");
   const [tab, setTab] = useState<PerspectiveId>("memories");
+  const [steward, setSteward] = useState<MemoryStewardPayload | null>(null);
+  const [stewardLoading, setStewardLoading] = useState(false);
+  const [stewardError, setStewardError] = useState("");
+  const [stewardThreshold, setStewardThreshold] = useState(0.5);
+  const stewardSeq = useRef(0);
   const [editing, setEditing] = useState<Memory | null>(null);
   const [title, setTitle] = useState("");
   const [text, setText] = useState("");
@@ -94,7 +108,54 @@ export function MemoryReview({project, admin = false, role, refreshVersion = 0}:
     setQueue(data);
     setLoaded(true);
     setLoading(false);
+    if (canSteward && tab === "duplicates") void loadSteward();
   }
+
+  async function loadSteward(signal?: AbortSignal) {
+    if (!canSteward) return;
+    const generation = ++stewardSeq.current;
+    setStewardLoading(true);
+    setStewardError("");
+    try {
+      const raw = await api<unknown>(
+        `projects/${encodeURIComponent(project)}/memory-steward:suggestions?threshold=${stewardThreshold}&limit=20`,
+        "GET", undefined, undefined, undefined, {signal});
+      if (signal?.aborted || generation !== stewardSeq.current) return;
+      const parsed = asMemoryStewardPayload(raw);
+      if (!parsed) {
+        setSteward(null);
+        setStewardError("The steward response was not understood.");
+      } else {
+        setSteward(parsed);
+      }
+    } catch (e) {
+      if (signal?.aborted || generation !== stewardSeq.current) return;
+      setSteward(null);
+      setStewardError(String(e));
+    } finally {
+      if (generation === stewardSeq.current) setStewardLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    setSteward(null);
+    setStewardError("");
+    setStewardLoading(false);
+  }, [project, canSteward]);
+
+  useEffect(() => {
+    if (!canSteward || tab !== "duplicates") {
+      setStewardLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    void loadSteward(controller.signal);
+    return () => {
+      controller.abort();
+      stewardSeq.current += 1;
+    };
+    // Load only on explicit perspective selection, threshold change, parent refresh or permission.
+  }, [project, tab, stewardThreshold, refreshVersion, canSteward]);
   useEffect(() => {
     let disposed = false;
     async function load() {
@@ -153,7 +214,19 @@ export function MemoryReview({project, admin = false, role, refreshVersion = 0}:
   }
   function changeFilter(value: string) {
     setFilter(value);
+    if (value === "all") setMemoryQuery("");
     setHistoryFor("");
+  }
+  function clearMemoryQuery() {
+    setMemoryQuery("");
+    setHistoryFor("");
+  }
+  function openMemory(memoryId: string) {
+    setFilter("all");
+    setMemoryQuery(memoryId);
+    setHistoryFor("");
+    setEditing(null);
+    setTab("memories");
   }
   function openVersionForm(memory: MemoryAdviceMemory) {
     setEditing(memory as Memory);
@@ -191,9 +264,13 @@ export function MemoryReview({project, admin = false, role, refreshVersion = 0}:
     proposals: queue.proposals,
     disputes: queue.disputes,
     versionsByMemory: versions,
-  }), [loaded, loading, queue.memories, queue.proposals, queue.disputes, versions]);
+    duplicates: steward ? (steward.enabled ? steward.clusters!.length : null) : null,
+  }), [loaded, loading, queue.memories, queue.proposals, queue.disputes, versions, steward]);
+  const memoryQueryText = memoryQuery.trim().toLowerCase();
   const visible = queue.memories.filter(memory =>
-    filter === "all" || (memory.effective_status ?? memory.status) === filter);
+    (filter === "all" || (memory.effective_status ?? memory.status) === filter)
+    && (!memoryQueryText || memory.id.toLowerCase().includes(memoryQueryText)
+      || memory.title.toLowerCase().includes(memoryQueryText)));
   const eligible = queue.memories.filter(memory =>
     REVIEWABLE.includes(memory.effective_status ?? memory.status));
 
@@ -201,13 +278,13 @@ export function MemoryReview({project, admin = false, role, refreshVersion = 0}:
     const keys = ["ArrowLeft", "ArrowRight", "Home", "End"];
     if (!keys.includes(event.key)) return;
     event.preventDefault();
-    const index = MEMORY_PERSPECTIVES.findIndex(item => item.id === tab);
+    const index = visiblePerspectives.findIndex(item => item.id === tab);
     let next = index < 0 ? 0 : index;
-    if (event.key === "ArrowRight") next = (index + 1) % MEMORY_PERSPECTIVES.length;
-    else if (event.key === "ArrowLeft") next = (index - 1 + MEMORY_PERSPECTIVES.length) % MEMORY_PERSPECTIVES.length;
+    if (event.key === "ArrowRight") next = (index + 1) % visiblePerspectives.length;
+    else if (event.key === "ArrowLeft") next = (index - 1 + visiblePerspectives.length) % visiblePerspectives.length;
     else if (event.key === "Home") next = 0;
-    else if (event.key === "End") next = MEMORY_PERSPECTIVES.length - 1;
-    const id = MEMORY_PERSPECTIVES[next].id;
+    else if (event.key === "End") next = visiblePerspectives.length - 1;
+    const id = visiblePerspectives[next].id;
     setTab(id);
     document.getElementById(`tab-${id}`)?.focus();
   }
@@ -341,6 +418,10 @@ export function MemoryReview({project, admin = false, role, refreshVersion = 0}:
               onChange={e => changeFilter(e.target.value)}>
               {STATUSES.map(value => <option key={value} value={value}>{statusLabel(value)}</option>)}
             </select></label>
+          <label className="mr-inline-field"><span>Memory filter</span>
+            <input className="mr-ctl mr-query-input" aria-label="Filter memories"
+              placeholder="Memory id or title" value={memoryQuery}
+              onChange={e => { setMemoryQuery(e.target.value); setHistoryFor(""); }}/></label>
           <button className="mr-btn" type="button" disabled={busy}
             onClick={() => void refresh().catch(e => setError(String(e)))}>Refresh memories</button>
         </div>
@@ -351,12 +432,18 @@ export function MemoryReview({project, admin = false, role, refreshVersion = 0}:
           <span className="mr-scope-pill">Status: {statusLabel(filter)}</span>
           <button className="mr-btn mr-btn-sm" type="button" onClick={() => changeFilter("all")}>Show all memories</button>
         </>}
+        {memoryQuery && <>
+          <span className="mr-scope-pill">Memory: {memoryQuery}</span>
+          <button className="mr-btn mr-btn-sm" type="button" onClick={clearMemoryQuery}>Clear memory filter</button>
+        </>}
       </div>
       {queue.memories.length === 0
         ? emptyBlock(memoryEmptyCopy("all", 0), "A memory appears here once a board post is recorded as an evidence-backed fact. Nothing is prefilled.")
         : scoped.length === 0
-          ? emptyBlock(memoryEmptyCopy(filter, queue.memories.length),
-            `Nothing is recorded with the status "${statusLabel(filter)}". The loaded memories are unchanged.`, true)
+          ? emptyBlock(memoryQuery ? "No memories match this filter." : memoryEmptyCopy(filter, queue.memories.length),
+            memoryQuery
+              ? `No memory id or title matches "${memoryQuery}". The loaded memories are unchanged.`
+              : `Nothing is recorded with the status "${statusLabel(filter)}". The loaded memories are unchanged.`, true)
           : <div className="mr-mem-list">{scoped.map(memory => <React.Fragment key={memory.id}>
             {memoryCard(memory)}
             {editing?.id === memory.id && versionForm(memory)}
@@ -610,6 +697,78 @@ export function MemoryReview({project, admin = false, role, refreshVersion = 0}:
     </>;
   }
 
+  function duplicatesPane() {
+    if (!canSteward) return null;
+    const clusters = steward?.enabled ? steward.clusters ?? [] : [];
+    const countTag = steward == null ? "count unknown"
+      : steward.enabled ? `${clusters.length} ${clusters.length === 1 ? "cluster" : "clusters"}`
+        : "steward disabled";
+    return <div className="mr-steward" data-testid="steward-pane">
+      <div className="mr-mode-head">
+        <div className="mr-mode-title"><h2>Duplicate candidates</h2>
+          <p className="mr-mode-note">Verified memory wordings grouped by exact token overlap at or above the selected threshold. This perspective is advisory only.</p></div>
+        <div className="mr-mode-tools"><span className="mr-tag">{countTag}</span></div>
+      </div>
+      {stewardLoading
+        ? <p className="mr-empty-note mr-left mr-steward-state">Loading duplicate suggestions...</p>
+        : stewardError
+          ? <div className="mr-steward-error" role="alert">
+            <p>{stewardError}</p>
+            <button className="mr-btn mr-btn-sm" type="button"
+              onClick={() => void loadSteward()}>Refresh suggestions</button>
+          </div>
+          : steward && steward.enabled === false
+            ? <p data-testid="steward-disabled" className="muted mr-empty-note mr-left mr-steward-state">
+              Memory steward is disabled. Enable the memory_steward policy in the integration configuration.</p>
+            : steward && steward.enabled
+              ? <>
+                <p className="mr-steward-advisory">Advisory only. No memory was changed, merged or verified.</p>
+                <div className="mr-steward-controls">
+                  <label className="mr-inline-field"><span>Wording overlap threshold</span>
+                    <select className="mr-ctl" aria-label="Wording overlap threshold"
+                      value={String(stewardThreshold)}
+                      onChange={event => setStewardThreshold(Number(event.target.value))}>
+                      {STEWARD_THRESHOLDS.map(value =>
+                        <option key={value} value={String(value)}>{stewardThresholdLabel(value)}</option>)}
+                    </select></label>
+                  <button className="mr-btn" type="button" disabled={stewardLoading}
+                    onClick={() => void loadSteward()}>Refresh</button>
+                </div>
+                {clusters.length === 0
+                  ? <p className="mr-empty-note mr-left mr-steward-state">
+                    No duplicate wording candidates met this threshold. Nothing was changed.</p>
+                  : <div className="mr-steward-clusters" data-testid="steward-clusters">
+                    {clusters.map((cluster, clusterIndex) => <article className="mr-steward-cluster"
+                      data-testid="steward-cluster" key={cluster.memory_ids.join("|") || clusterIndex}>
+                      <div className="mr-steward-cluster-head">
+                        <h3>Cluster {clusterIndex + 1}</h3>
+                        <span className="mr-tag">{cluster.memory_ids.length} memories</span>
+                      </div>
+                      <ul className="mr-steward-members" aria-label={`Cluster ${clusterIndex + 1} members`}>
+                        {cluster.memory_ids.map((memoryId, memberIndex) => <li key={memoryId}
+                          className="mr-steward-member" data-memory-id={memoryId}>
+                          <div className="mr-steward-member-main">
+                            <p className="mr-steward-member-title">{cluster.titles[memberIndex] || "Title unknown"}</p>
+                            <p className="mr-steward-member-id">{memoryId}</p>
+                          </div>
+                          <button className="mr-btn mr-btn-sm" type="button"
+                            data-testid="steward-open-memory"
+                            onClick={() => openMemory(memoryId)}>Open memory</button>
+                        </li>)}
+                      </ul>
+                      {cluster.shared_tokens.length > 0 && <div className="mr-steward-tokens"
+                        aria-label={`Cluster ${clusterIndex + 1} shared tokens`}>
+                        <span className="mr-steward-tokens-label">Shared tokens</span>
+                        {cluster.shared_tokens.map(token => <span className="mr-steward-token"
+                          key={token}>{token}</span>)}
+                      </div>}
+                    </article>)}
+                  </div>}
+              </>
+              : null}
+    </div>;
+  }
+
   function renderPane(id: PerspectiveId) {
     if (!loaded) {
       if (error) {
@@ -633,6 +792,7 @@ export function MemoryReview({project, admin = false, role, refreshVersion = 0}:
     if (id === "memories") return memoriesPane();
     if (id === "proposals") return proposalsPane();
     if (id === "contradictions") return contradictionsPane();
+    if (id === "duplicates") return duplicatesPane();
     if (id === "history") return historyPane();
     return evidencePane();
   }
@@ -896,7 +1056,7 @@ export function MemoryReview({project, admin = false, role, refreshVersion = 0}:
         <section className="mr-perspectives" id="perspectives" aria-label="Memory review perspectives">
           <div className="mr-tabbar">
             <div className="mr-tabs" role="tablist" aria-label="Memory review perspectives" onKeyDown={onTabKeyDown}>
-              {MEMORY_PERSPECTIVES.map(item => {
+              {visiblePerspectives.map(item => {
                 const selected = tab === item.id;
                 return <button key={item.id} className="mr-tab" role="tab" type="button"
                   id={`tab-${item.id}`} data-tab={item.id} aria-selected={selected}
@@ -912,7 +1072,7 @@ export function MemoryReview({project, admin = false, role, refreshVersion = 0}:
             <span className="mr-tabbar-note">Counts derive from loaded records</span>
           </div>
           <div className="mr-panes">
-            {MEMORY_PERSPECTIVES.map(item =>
+            {visiblePerspectives.map(item =>
               <section key={item.id} className="mr-tabpane" role="tabpanel"
                 id={`pane-${item.id}`} aria-labelledby={`tab-${item.id}`} hidden={tab !== item.id}>
                 {renderPane(item.id)}

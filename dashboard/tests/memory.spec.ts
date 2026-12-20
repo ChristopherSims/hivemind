@@ -43,12 +43,13 @@ test("review dates convert between the local picker and UTC and empty copy is ho
 
 test("perspective counts derive from loaded records and keep sparse values unknown", () => {
   const empty = perspectiveCounts({loaded: false, memories: [], proposals: [],
-    disputes: [], versionsByMemory: {}});
-  expect(empty).toEqual({memories: null, proposals: null, contradictions: null, history: null, evidence: null});
+    disputes: [], versionsByMemory: {}, duplicates: null});
+  expect(empty).toEqual({memories: null, proposals: null, contradictions: null, duplicates: null,
+    history: null, evidence: null});
   expect(perspectiveCountText(null)).toBe("?");
   expect(perspectiveCountLabel("History", null)).toBe("History: count unknown");
   expect(MEMORY_PERSPECTIVES.map(item => item.name))
-    .toEqual(["Memories", "Proposals", "Contradictions", "History", "Evidence"]);
+    .toEqual(["Memories", "Proposals", "Contradictions", "Duplicates", "History", "Evidence"]);
 
   const counts = perspectiveCounts({
     loaded: true,
@@ -59,8 +60,10 @@ test("perspective counts derive from loaded records and keep sparse values unkno
     proposals: [{status: "proposed"}, {status: "approved"}],
     disputes: [{status: "reported"}, {status: "confirmed"}, {status: "resolved"}],
     versionsByMemory: {m1: [{}, {}], m2: [{}]},
+    duplicates: 2,
   });
-  expect(counts).toEqual({memories: 2, proposals: 1, contradictions: 2, history: 3, evidence: 3});
+  expect(counts).toEqual({memories: 2, proposals: 1, contradictions: 2, duplicates: 2,
+    history: 3, evidence: 3});
   expect(perspectiveCountText(counts.history)).toBe("3");
   expect(perspectiveCountLabel("Memories", 2)).toBe("Memories: 2");
 
@@ -70,17 +73,19 @@ test("perspective counts derive from loaded records and keep sparse values unkno
     proposals: [{}],
     disputes: [{status: "reported"}],
     versionsByMemory: {m1: [{}]},
+    duplicates: null,
   });
-  expect(sparse).toEqual({memories: 2, proposals: null, contradictions: 1, history: null, evidence: null});
+  expect(sparse).toEqual({memories: 2, proposals: null, contradictions: 1, duplicates: null,
+    history: null, evidence: null});
 });
 
-test("five perspective tabs expose derived counts, keyboard navigation and a sticky review panel", async ({page, request}) => {
+test("six perspective tabs expose derived counts, keyboard navigation and a sticky review panel", async ({page, request}) => {
   const {memory} = await seed(request, "Browser perspective source", "Tab source content");
   await login(page);
   const tablist = page.getByRole("tablist", {name: "Memory review perspectives"});
   const tabs = tablist.getByRole("tab");
-  await expect(tabs).toHaveCount(5);
-  for (const [index, label] of ["Memories", "Proposals", "Contradictions", "History", "Evidence"].entries()) {
+  await expect(tabs).toHaveCount(6);
+  for (const [index, label] of ["Memories", "Proposals", "Contradictions", "Duplicates", "History", "Evidence"].entries()) {
     await expect(tabs.nth(index)).toContainText(label);
   }
   const historyTab = page.getByRole("tab", {name: "History perspective: version history"});

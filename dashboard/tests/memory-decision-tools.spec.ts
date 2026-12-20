@@ -329,14 +329,15 @@ test.describe("memory review decision tools (isolated harness)", () => {
     expect(errors).toEqual([]);
   });
 
-  test("five perspectives navigate by click and keyboard with derived counts and a sticky panel", async ({page}) => {
+  test("perspectives navigate by click and keyboard with derived counts and a sticky panel", async ({page}) => {
     const {errors} = await openHarness(page);
     const tablist = page.getByRole("tablist", {name: "Memory review perspectives"});
     const memoriesTab = tablist.getByRole("tab", {name: "Memories"});
-    await expect(tablist.getByRole("tab")).toHaveCount(5);
+    await expect(tablist.getByRole("tab")).toHaveCount(6);
     await expect(memoriesTab).toContainText("8");
     await expect(tablist.getByRole("tab", {name: "Proposals"})).toContainText("0");
     await expect(tablist.getByRole("tab", {name: "Contradictions"})).toContainText("0");
+    await expect(tablist.getByRole("tab", {name: "Duplicates"})).toContainText("?");
     const historyTab = tablist.getByRole("tab", {name: "History perspective: version history"});
     await expect(historyTab).toContainText("History");
     await expect(historyTab).toContainText("?");

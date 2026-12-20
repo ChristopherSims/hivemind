@@ -979,7 +979,7 @@ function App() {
             onCredentialError={() => { if (selfSessionProject.current) void resumeSelfSession(); }}/>
         </Suspense></ErrorBoundary>
         : tab === "memories" ? <ErrorBoundary name="Memory Review"><Suspense fallback={<p className="muted">Loading memory review...</p>}>
-          <MemoryReview admin={role==="admin"} key={project} project={project} refreshVersion={timelineReload}/>
+          <MemoryReview admin={role==="admin"} key={project} project={project} role={role} refreshVersion={timelineReload}/>
         </Suspense></ErrorBoundary>
         : tab === "context" ? <ErrorBoundary name="Context Explorer"><Suspense fallback={<p className="muted">Loading context explorer...</p>}>
           <ContextExplorer key={project} project={project} role={role} agents={agents}
