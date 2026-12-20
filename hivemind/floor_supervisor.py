@@ -102,19 +102,28 @@ class FloorSupervisor:
         if not self.policy.enabled:
             raise Problem("supervisor_disabled", 409)
 
+    def _is_operator(self, principal):
+        return principal["role"] in ("admin", "human") or \
+            principal["id"] == self.policy.operator_principal_id
+
     def _operator(self, principal, project_id):
         self.service.project_access(principal, project_id)
-        if principal["role"] not in ("admin", "human") and \
-                principal["id"] != self.policy.operator_principal_id:
+        if not self._is_operator(principal):
             raise Problem("operator_required", 403)
 
     def status(self, principal, project_id, runner=None):
         self.service.project_access(principal, project_id)
+        last_report = None
+        if self._is_operator(principal) and project_id in self.policy.project_ids:
+            reports = getattr(runner, "last_report", None) or []
+            last_report = next((item for item in reports
+                                if isinstance(item, dict)
+                                and item.get("project_id") == project_id), None)
         return {"enabled": self.policy.enabled, "project_id": project_id,
                 "dispatch_limit": self.policy.dispatch_limit,
                 "escalate_conversations": self.policy.escalate_conversations,
                 "standup_reminders": self.policy.standup_reminders,
-                "last_report": getattr(runner, "last_report", None)}
+                "last_report": last_report}
 
     def _live_runs(self, principal, project_id):
         agents = {agent["id"]: agent for agent in _live_agents(self.store, principal, project_id)}
@@ -208,10 +217,12 @@ class FloorSupervisor:
         reminded = {(item.get("supervisor") or {}).get("agent_id")
                     for item in self.store.list("task", project_id, principal, 1000)
                     if (item.get("supervisor") or {}).get("period_start") == period_start}
+        candidates = [agent for agent in _live_agents(self.store, principal, project_id)
+                      if not agent.get("demo") and not agent.get("demo_ephemeral")
+                      and agent.get("status") not in ("deleted", "inactive", "terminated")
+                      and agent["id"] not in briefs and agent["id"] not in reminded]
         created = []
-        for agent in _live_agents(self.store, principal, project_id)[:limit]:
-            if agent["id"] in briefs or agent["id"] in reminded:
-                continue
+        for agent in candidates[:limit]:
             task = self.service.create(principal, "task", {
                 "id": uid("task"), "project_id": project_id, "title": "Post your standup brief",
                 "description": ("Write your standup brief in markdown (Done, Next, Blockers) and "
@@ -252,6 +263,28 @@ class FloorSupervisorRunner:
         self._next = 0.0
         self.last_report = None
 
+    def _operator_principal(self):
+        with self.store.lock:
+            row = self.store.db.execute(
+                "SELECT * FROM principals WHERE id=?",
+                (self.policy.operator_principal_id,)).fetchone()
+            if row is None:
+                raise Problem("configured_operator_unavailable", 403)
+            if row["agent"]:
+                agent_row = self.store.db.execute(
+                    "SELECT body FROM resources WHERE id=? AND kind='agent' AND deleted=0",
+                    (row["agent"],)).fetchone()
+                if agent_row is None:
+                    raise Problem("configured_operator_unavailable", 403)
+                try:
+                    agent_body = json.loads(agent_row["body"])
+                except (TypeError, ValueError):
+                    raise Problem("configured_operator_unavailable", 403) from None
+                if not isinstance(agent_body, dict) or agent_body.get("status") in (
+                        "deleted", "inactive", "terminated"):
+                    raise Problem("configured_operator_unavailable", 403)
+            return dict(row)
+
     def scheduled_tick(self):
         if not self.policy.enabled:
             return None
@@ -263,13 +296,7 @@ class FloorSupervisorRunner:
         self._next = moment + self.policy.interval_seconds
         reports = []
         for project in self.policy.project_ids:
-            with self.store.lock:
-                row = self.store.db.execute(
-                    "SELECT * FROM principals WHERE id=?",
-                    (self.policy.operator_principal_id,)).fetchone()
-            if row is None:
-                raise Problem("configured_operator_unavailable", 403)
-            principal = dict(row)
+            principal = self._operator_principal()
             body = SupervisorTick()
             try:
                 report = self.service.mutate(
@@ -280,6 +307,9 @@ class FloorSupervisorRunner:
             except Problem as error:
                 reports.append({"project_id": project, "error": error.code,
                                 "status": error.status})
+                continue
+            except Exception as error:
+                reports.append({"project_id": project, "error": type(error).__name__})
                 continue
             reports.append(report)
         self.last_report = reports

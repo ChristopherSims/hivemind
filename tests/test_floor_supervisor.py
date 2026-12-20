@@ -87,6 +87,75 @@ def test_tick_is_operator_only(sup):
     assert sup.call("GET", f"projects/{sup.project}/supervisor", token=token)["enabled"] is True
 
 
+def test_status_last_report_scoped_to_requested_project_and_operator(world):
+    other = world.call("POST", "projects", {"title": "Other floor"})["project_id"]
+    outside = world.call("POST", "projects", {"title": "Outside floor"})["project_id"]
+    agent_one = world.agent("One")
+    run_one = world.run(agent_one)
+    task_one = assigned_task(world, agent_one, title="One work")
+    agent_two = world.call("POST", "agents", {"project_id": other, "display_name": "Two"})
+    run_two = world.call("POST", "runs", {"project_id": other, "agent_id": agent_two["id"]})
+    task_two = assigned_task(world, agent_two, title="Two work", project=other)
+    policy = fs.SupervisorPolicy(enabled=True, operator_principal_id=admin_principal_id(world),
+                                 project_ids=(world.project, other), interval_seconds=0.0)
+    install_capability(world, fs, policy=policy)
+    report = world.app.state.floor_supervisor.scheduled_tick()
+    by_project = {item["project_id"]: item for item in report}
+    assert [entry["task_id"] for entry in by_project[world.project]["dispatched"]] == [
+        task_one["id"]]
+    assert [entry["task_id"] for entry in by_project[other]["dispatched"]] == [task_two["id"]]
+    # Admin sees only the matching project's entry, never the other project's ids.
+    admin_one = world.call("GET", f"projects/{world.project}/supervisor")
+    assert admin_one["last_report"] == by_project[world.project]
+    text_one = json.dumps(admin_one)
+    for secret in (task_two["id"], run_two["id"], agent_two["id"], other):
+        assert secret not in text_one
+    admin_two = world.call("GET", f"projects/{other}/supervisor")
+    assert admin_two["last_report"] == by_project[other]
+    text_two = json.dumps(admin_two)
+    for secret in (task_one["id"], run_one["id"], agent_one["id"], world.project):
+        assert secret not in text_two
+    # A project outside policy.project_ids never exposes a report entry.
+    admin_outside = world.call("GET", f"projects/{outside}/supervisor")
+    assert admin_outside["last_report"] is None
+    # Non-operator project members get policy summary fields but no report entry.
+    token_two = world.credential(agent_two, project=other)
+    status_two = world.call("GET", f"projects/{other}/supervisor", token=token_two)
+    assert status_two["last_report"] is None
+    status_two_text = json.dumps(status_two)
+    for secret in (task_one["id"], run_one["id"], agent_one["id"], task_two["id"],
+                   run_two["id"]):
+        assert secret not in status_two_text
+    world.call("GET", f"projects/{world.project}/supervisor", token=token_two, status=404)
+    token_one = world.credential(agent_one)
+    status_one = world.call("GET", f"projects/{world.project}/supervisor", token=token_one)
+    assert status_one["last_report"] is None
+    status_one_text = json.dumps(status_one)
+    for secret in (task_two["id"], run_two["id"], agent_two["id"]):
+        assert secret not in status_one_text
+
+
+def test_configured_operator_principal_sees_own_project_report_only(world):
+    operator = world.agent("Operator")
+    token = world.credential(operator)
+    operator_id = agent_principal_id(world, operator)
+    world.run(operator, token)
+    task = assigned_task(world, operator, title="Operator work")
+    plain = world.agent("Plain")
+    plain_token = world.credential(plain)
+    policy = fs.SupervisorPolicy(enabled=True, operator_principal_id=operator_id,
+                                 project_ids=(world.project,), interval_seconds=0.0)
+    install_capability(world, fs, policy=policy)
+    report = world.app.state.floor_supervisor.scheduled_tick()
+    assert [entry["task_id"] for entry in report[0]["dispatched"]] == [task["id"]]
+    status = world.call("GET", f"projects/{world.project}/supervisor", token=token)
+    assert status["last_report"] == report[0]
+    plain_status = world.call("GET", f"projects/{world.project}/supervisor",
+                              token=plain_token)
+    assert plain_status["last_report"] is None
+    assert task["id"] not in json.dumps(plain_status)
+
+
 def test_non_member_gets_404_when_enabled_and_disabled(world):
     sup = enable(world)
     store = sup.app.state.store
@@ -155,6 +224,30 @@ def test_busy_and_terminal_runs_are_not_dispatch_targets(sup):
     third = tick(sup)
     assert third["dispatched"] == []
     assert {"task_id": waiting["id"], "reason": "no_live_run"} in third["skipped"]
+
+
+def test_dispatch_refusal_from_canonical_claim_conflict_is_skipped(sup):
+    scope = sup.scope("website/conflict")
+    agent = sup.agent("Builder")
+    token = sup.credential(agent)
+    sup.run(agent, token)
+    holder = sup.agent("Holder")
+    holder_token = sup.credential(holder)
+    holder_run = sup.run(holder, holder_token)
+    sup.claim(holder, holder_run, scope, holder_token)
+    task = sup.call("POST", "tasks", {"project_id": sup.project,
+                                      "title": "Conflicting work", "scope_ids": [scope["id"]]})
+    store = sup.app.state.store
+    with store.transaction():
+        body = {**task, "scheduling": {**(task.get("scheduling") or {}),
+                                       "assigned_agent_id": agent["id"]}}
+        task = store.save("task", sup.project, store.raw(task["id"])["owner"], body,
+                          expected=task["revision"])
+    result = tick(sup)
+    assert result["dispatched"] == []
+    assert {"task_id": task["id"], "reason": "claim_conflict"} in result["skipped"]
+    detail = sup.call("GET", f"tasks/{task['id']}")
+    assert detail["status"] == "queued" and detail.get("execution") is None
 
 
 def test_overdue_conversation_is_escalated_exactly_once(sup):
@@ -270,6 +363,35 @@ def test_standup_reminder_suppressed_by_existing_brief(sup):
     assert row_count(sup, "task", sup.project) == 0
 
 
+def test_standup_reminders_skip_demo_agents(sup):
+    worker = sup.agent("Writer")
+    demo = sup.agent("Demo writer")
+    store = sup.app.state.store
+    with store.transaction():
+        row = store.raw(demo["id"])
+        body = {**json.loads(row["body"]), "demo": True}
+        store.save("agent", sup.project, row["owner"], body, expected=row["revision"])
+    sup = enable(sup, standup_reminders=True)
+    result = tick(sup)
+    assert [item["agent_id"] for item in result["standups"]] == [worker["id"]]
+    assert row_count(sup, "task", sup.project) == 1
+    tasks = sup.call("GET", f"tasks?project_id={sup.project}")
+    assert all((task.get("scheduling") or {}).get("assigned_agent_id") != demo["id"]
+               for task in tasks)
+
+
+def test_standup_limit_filters_briefed_agents_before_capping(sup):
+    alpha = sup.agent("Alpha")
+    zeta = sup.agent("Zeta")
+    token = sup.credential(alpha)
+    sup = enable(sup, standup_reminders=True)
+    sup.call("POST", f"agents/{alpha['id']}/standups",
+             {"markdown": "Done: brief"}, token=token)
+    result = tick(sup, standup_limit=1)
+    assert [item["agent_id"] for item in result["standups"]] == [zeta["id"]]
+    assert row_count(sup, "task", sup.project) == 1
+
+
 def test_standup_reminder_ignores_briefs_from_other_periods(sup):
     worker = sup.agent("Writer")
     token = sup.credential(worker)
@@ -304,7 +426,8 @@ def test_background_runner_dispatches_with_configured_operator(world):
     assert report and report[0]["project_id"] == sup.project
     assert len(report[0]["dispatched"]) == 1
     status = sup.call("GET", f"projects/{sup.project}/supervisor")
-    assert status["last_report"] == report
+    assert status["last_report"] == report[0]
+    assert status["last_report"]["project_id"] == sup.project
     tasks = sup.call("GET", f"tasks?project_id={sup.project}")
     assert any((task.get("execution") or {}).get("id") for task in tasks)
 
@@ -350,6 +473,76 @@ def test_background_runner_ticks_only_policy_projects_and_contains_errors(world)
     assert len(successes) == 1 and len(successes[0]["dispatched"]) == 1
     assert not any(item.get("project_id") == other for item in report)
     assert world.call("GET", f"tasks/{other_task['id']}").get("execution") is None
+
+
+def test_background_runner_contains_generic_errors_and_continues(world, monkeypatch):
+    sup = enable(world, interval_seconds=0.0)
+    agent = sup.agent("Builder")
+    sup.run(agent)
+    task = assigned_task(sup, agent)
+    broken = world.call("POST", "projects", {"title": "Broken floor"})["project_id"]
+    policy = fs.SupervisorPolicy(enabled=True,
+                                 operator_principal_id=admin_principal_id(world),
+                                 project_ids=(broken, world.project), interval_seconds=0.0)
+    install_capability(world, fs, policy=policy)
+    runner = world.app.state.floor_supervisor
+    original = runner.domain.tick
+
+    def flaky(principal, project, body, runner=None):
+        if project == broken:
+            raise RuntimeError("secret operator detail")
+        return original(principal, project, body, runner=runner)
+
+    monkeypatch.setattr(runner.domain, "tick", flaky)
+    report = runner.scheduled_tick()
+    assert report[0] == {"project_id": broken, "error": "RuntimeError"}
+    assert "secret" not in json.dumps(report)
+    assert report[1]["project_id"] == world.project
+    assert [entry["task_id"] for entry in report[1]["dispatched"]] == [task["id"]]
+    assert runner.last_report == report
+    status = world.call("GET", f"projects/{world.project}/supervisor")
+    assert status["last_report"] == report[1]
+
+
+def test_background_runner_rejects_deleted_missing_or_inactive_operator_agent(world):
+    store = world.app.state.store
+    deleted = world.agent("Deleted operator")
+    world.credential(deleted)
+    deleted_id = agent_principal_id(world, deleted)
+    with store.transaction():
+        store.db.execute("UPDATE resources SET deleted=1 WHERE id=?", (deleted["id"],))
+    install_capability(world, fs, policy=fs.SupervisorPolicy(
+        enabled=True, operator_principal_id=deleted_id, project_ids=(world.project,),
+        interval_seconds=0.0))
+    with pytest.raises(fs.Problem) as error:
+        world.app.state.floor_supervisor.scheduled_tick()
+    assert error.value.code == "configured_operator_unavailable"
+    missing = world.agent("Missing operator")
+    world.credential(missing)
+    missing_id = agent_principal_id(world, missing)
+    with store.transaction():
+        store.db.execute("UPDATE principals SET agent=? WHERE id=?",
+                         ("agent_missing", missing_id))
+    install_capability(world, fs, policy=fs.SupervisorPolicy(
+        enabled=True, operator_principal_id=missing_id, project_ids=(world.project,),
+        interval_seconds=0.0))
+    with pytest.raises(fs.Problem) as error:
+        world.app.state.floor_supervisor.scheduled_tick()
+    assert error.value.code == "configured_operator_unavailable"
+    inactive = world.agent("Inactive operator")
+    world.credential(inactive)
+    inactive_id = agent_principal_id(world, inactive)
+    with store.transaction():
+        row = store.raw(inactive["id"])
+        body = {**json.loads(row["body"]), "status": "inactive"}
+        store.save("agent", world.project, row["owner"], body, expected=row["revision"])
+    install_capability(world, fs, policy=fs.SupervisorPolicy(
+        enabled=True, operator_principal_id=inactive_id, project_ids=(world.project,),
+        interval_seconds=0.0))
+    with pytest.raises(fs.Problem) as error:
+        world.app.state.floor_supervisor.scheduled_tick()
+    assert error.value.code == "configured_operator_unavailable"
+    assert world.app.state.floor_supervisor.last_report is None
 
 
 def test_policy_rejects_malformed_types():
