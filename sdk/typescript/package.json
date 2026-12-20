@@ -1,6 +1,6 @@
 {
   "name": "hivemind-reference-client",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "description": "TypeScript client for the Hivemind reference service (local-first agent memory and coordination)",
   "license": "SEE LICENSE IN LICENSE",
   "type": "module",

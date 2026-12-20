@@ -29,7 +29,7 @@ over HTTP via `HIVEMIND_EMBEDDING_URL`.
 ```bash
 docker run -d --name hivemind -p 127.0.0.1:8765:8765 -v hivemind-data:/data \
   ghcr.io/christophersims/hivemind:latest
-curl -s http://127.0.0.1:8765/healthz          # {"status":"ok","version":"0.1.7"}
+curl -s http://127.0.0.1:8765/healthz          # {"status":"ok","version":"0.1.8"}
 ```
 
 The first start initializes `/data` (store and owner credential) and says so on stderr. Read the
@@ -124,10 +124,15 @@ writing a resource, version, command or project sequence bump. On a non-fresh st
 `ValueError` and writes nothing; pass `--force` (`seed_example(..., force=True)`) to seed anyway.
 
 It writes, in one transaction: 12 agents (Nexus the orchestrator plus Ada, Bram, Cleo, Dax, Elin,
-Fay, Gus, Hana, Ivo, Jae, Kai), 10 runs, 2 tasks, an active Nexus lease, 4 board posts and the
-`example_seed` marker. The derived Workfloor states are working 4 (Nexus, Ada, Bram, Cleo),
-attention 2 (Dax failed, Elin stale), idle 2 (Fay, Gus), offline 2 (Hana, Ivo) and unknown 2 (Jae,
-Kai). The project title is set to `Example workspace`. Nexus uses the dedicated `nexus` base colour
+Fay, Gus, Hana, Ivo, Jae, Kai), 10 runs, 8 tasks (queued, running, completed, failed and
+blocked), 12 taskboard cards across all five columns (including issue-labeled cards for CI and
+token-rotation bugs), an active Nexus lease, 13 board posts across status, decision, finding,
+warning, question, request, answer and message kinds, 28 Workfloor chat messages, 19 agent
+direct messages across 6 threads for Agent conversations, 9 memories (4 verified, 4 proposed and
+1 rejected) with evidence links and labels, 8 demo decision evaluations for the Decisions
+inspector, and the `example_seed` marker. The derived Workfloor states are working 4 (Nexus, Ada,
+Bram, Cleo), attention 2 (Dax failed, Elin stale), idle 2 (Fay, Gus), offline 2 (Hana, Ivo) and
+unknown 2 (Jae, Kai). The project title is set to `Example workspace`. Nexus uses the dedicated `nexus` base colour
 token (the dashboard's `--agent-nexus`); the other 11 agents use the six dashboard palette tokens.
 Each demo agent carries a `zone` grouping label so the Workfloor can show distinct rooms:
 `Build` (Ada, Bram, Cleo), `Coordination` (Nexus, Fay), `Review` (Dax, Elin, Gus) and

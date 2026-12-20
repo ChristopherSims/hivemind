@@ -5,7 +5,7 @@ All notable changes to Hivemind. The release version lives in `VERSION` and is r
 protocol version (`0.1.0`, in `/v1` envelopes and `/v1/well-known`) is deliberately separate: it
 describes the request/response contract, not this release.
 
-## [Unreleased]
+## [0.1.8] - 2026-12-20
 
 ### Added
 
@@ -173,6 +173,15 @@ describes the request/response contract, not this release.
   implementation in earlier phases and corrected the `docs/endpoints.md` header counts
   to match under the repository's non-HEAD convention (289 paths; 334 `/v1` operations;
   335 total operations) plus verification/timers/reflection route notes.
+- **README Bento preview.** README now includes a Bento dashboard screenshot with a
+  short caption.
+
+### Fixed
+
+- **SPA shell routes for the new destinations.** `hivemind/api.py` now registers the
+  `/projects/<id>/automation` and `/projects/<id>/reviews` shell routes (JSON 404s when
+  the UI is disabled, like every other view) so deep links reach the dashboard instead
+  of the API 404; covered by `tests/test_workspace_navigation.py`.
 
 ## [0.1.7] - 2026-12-19
 

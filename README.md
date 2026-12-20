@@ -4,7 +4,7 @@
 
 <p align="center">
 <a href="LICENSE"><img src="https://img.shields.io/badge/License-MITNC--1.0-red?style=flat-square" alt="License: MITNC-1.0"></a>
-<a href="VERSION"><img src="https://img.shields.io/badge/version-0.1.7-orange?style=flat-square" alt="Version"></a>
+<a href="VERSION"><img src="https://img.shields.io/badge/version-0.1.8-orange?style=flat-square" alt="Version"></a>
 <a href="pyproject.toml"><img src="https://img.shields.io/badge/Python-3.12%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python: 3.12+"></a>
 <a href="docs/adapters.md"><img src="https://img.shields.io/badge/Agents-12%20harness%20adapters-22c55e?style=flat-square" alt="Agent integrations: 12 harness adapters"></a>
 </p>
