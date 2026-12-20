@@ -227,10 +227,13 @@ state.
   is not searchable through the board search surface.
 - Reads and lists are bounded (1,000 recent verifications; a bounded scan per project) and
   there is no pagination or retention workflow for verification history.
-- There is no reviewer eligibility policy beyond project membership and "not the producer",
-  no reputation, no reviewer recusal, and no multi-reviewer quorum.
-- There is no background scheduler, lease, or notification: a parent process must poll
-  `GET /v1/verifications?status=pending` (or open corrections) to drive review.
+- Reviewer eligibility is limited to project membership plus "not the producer"; per-project
+  eligibility rules, recusal, reputation and multi-reviewer quorum are not implemented.
+- Review automation (`hivemind/review_automation.py`) is opt-in: when enabled through the
+  private integration configuration, its scheduled tick assigns the configured reviewer,
+  records the allowlisted trusted checks and decides pending verifications. Without that
+  configuration nothing schedules review and a parent process must poll
+  `GET /v1/verifications?status=pending` (or open corrections).
 - Fine-grained authorization grants, remote/multi-tenant deployment, SDK, MCP, CLI, and
   dashboard surfaces are not part of this milestone.
 

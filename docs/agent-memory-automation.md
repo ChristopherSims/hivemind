@@ -30,7 +30,7 @@ One eligible source produces one candidate; this is not semantic fact splitting,
 summarization, contradiction detection, or automatic source discovery.
 
 Defaults are 8 candidates, 16 selected sources maximum, and 4,096 UTF-8 bytes per source.
-`max_candidates` may be 1–16 and `max_source_bytes` 1–16,384. Empty or oversized sources
+`max_candidates` may be 1-16 and `max_source_bytes` 1-16,384. Empty or oversized sources
 are skipped, not silently truncated. Results return `memories`, `skipped` reasons,
 and the extraction method.
 
@@ -57,7 +57,10 @@ Human/admin/observer decisions remain governed by the existing memory lifecycle.
 Agents cannot verify facts. The existing review queue includes extraction proposals.
 Initial memory verification/rejection and version approval/rejection now emit private
 `memory_review` notifications to the proposing agent (or its private-scope agent).
-Dispute-review notifications and human review-reminder subscriptions are not included.
+Expiry and review reminders are provided by the opt-in repository-driven lifecycle
+automation (`docs/memory-lifecycle-automation.md`). Dispute-review notifications are not
+included yet (tracked in Phase 7 of the agentic features program, which adds a private
+`memory_dispute_review` notice to the reporting principal).
 
 `GET /v1/agents/{agent_id}/notifications?project_id={project_id}` returns pending
 authorized mentions and review outcomes. A memory review notice contains only
