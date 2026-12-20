@@ -53,6 +53,7 @@ test("mobile has no roster drawer or agents button and agents open from the pale
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
 
   const agent = data.agents[1];
+  await page.getByRole("button", {name: "More shell actions"}).click();
   await page.getByRole("button", {name: "Open command palette"}).click();
   const palette = page.getByRole("dialog", {name: "Command palette"});
   await palette.getByLabel("Filter commands").fill(agent.display_name);

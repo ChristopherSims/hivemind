@@ -1,11 +1,10 @@
 import React, {Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState} from "react";
-import {LayoutDashboard, MessagesSquare, Brain, Settings2, Search, Send, LogOut, Hexagon, Layers, Activity, Command, Sun, Moon, Monitor, Radio, Flag, GitBranch, SquareKanban, StickyNote, ClipboardList, Timer, ListTree, GitMerge, ShieldCheck, X, MoreHorizontal, RefreshCw, ChevronDown} from "lucide-react";
-import {WorkfloorPixelIcon} from "./WorkfloorPixelIcon";
+import {Search, Send, Hexagon, X, RefreshCw} from "lucide-react";
 import {TooltipProvider} from "./ui";
 import "@fontsource-variable/inter/standard.css";
 import {createRoot} from "react-dom/client";
 import {api, ApiError, currentOperator, openBrowserSession, operatorLabel, setAuthorizationHandler, setCsrf} from "./api";
-import {PairPhone} from "./PairPhone";
+import {AppHeader} from "./AppHeader";
 import {AppNotice} from "./AppNotice";
 import {loadTimeline} from "./timeline";
 import {MentionComposer} from "./MentionComposer";
@@ -14,10 +13,9 @@ import {VirtualTimeline} from "./VirtualTimeline";
 import {LiveStateController} from "./live-state";
 import {AgentIdentity, agentAppearance, agentLabel} from "./AgentIdentity";
 import {AgentLiveStrip} from "./AgentLiveStrip";
-import {AgentStatusBar} from "./AgentStatusBar";
 import {useStudio} from "./useStudio";
 import {isProjectView, readViewState, viewPath, writeViewState} from "./view-state";
-import {allowedGroups, primaryItems, type NavItem} from "./navigation";
+import {allowedGroups} from "./navigation";
 import {DEFAULT_MODE, DEFAULT_THEME, applyTheme, persistTheme, readStoredMode, readStoredThemeId} from "./themes";
 import {OptimisticPost} from "./OptimisticPost";
 import {isOptimisticPost, useOptimisticPosts} from "./useOptimisticPosts";
@@ -184,9 +182,6 @@ function App() {
   const [mobile, setMobile] = useState(() => window.matchMedia("(max-width: 800px)").matches);
   const [viewReady, setViewReady] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [navMoreOpen, setNavMoreOpen] = useState(false);
-  const [openNavGroup, setOpenNavGroup] = useState<string | null>(null);
-  const [headerMore, setHeaderMore] = useState(false);
   const [activeRun, setActiveRun] = useState<string | null>(null);
   const [studioFocus, setStudioFocus] = useState<string | null>(null);
   // A task handed to Tasks & runs from the goal board; cleared once consumed so a
@@ -221,8 +216,6 @@ function App() {
 
   function selectTab(next: string) {
     navigationIntent.current++;
-    setOpenNavGroup(null);
-    setNavMoreOpen(false);
     setActiveRun(null);
     setStudioFocus(null);
     setFocusedTask(null);
@@ -825,65 +818,6 @@ function App() {
   }, [agents, runs, role, theme, project, board, tab, viewerEnabled]);
 
   const navGroups = useMemo(() => allowedGroups(role), [role]);
-  const primaryNav = useMemo(() => primaryItems(navGroups), [navGroups]);
-  const currentTabItem = navGroups.flatMap(group => group.items).find(item => item.id === tab);
-  const mobileTabs = currentTabItem && !primaryNav.some(item => item.id === tab)
-    ? [...primaryNav, currentTabItem] : primaryNav;
-
-  function tabIcon(id: string) {
-    const icons: Record<string, React.ReactNode> = {
-      board: <LayoutDashboard className="ui-icon" aria-hidden="true"/>,
-      conversations: <MessagesSquare className="ui-icon" aria-hidden="true"/>,
-      memories: <Brain className="ui-icon" aria-hidden="true"/>,
-      administration: <Settings2 className="ui-icon" aria-hidden="true"/>,
-      context: <Layers className="ui-icon" aria-hidden="true"/>,
-      studio: <Radio className="ui-icon" aria-hidden="true"/>,
-      operations: <Activity className="ui-icon" aria-hidden="true"/>,
-      goals: <Flag className="ui-icon" aria-hidden="true"/>,
-      taskboard: <SquareKanban className="ui-icon" aria-hidden="true"/>,
-      whiteboard: <StickyNote className="ui-icon" aria-hidden="true"/>,
-      standup: <ClipboardList className="ui-icon" aria-hidden="true"/>,
-      timers: <Timer className="ui-icon" aria-hidden="true"/>,
-      tasks: <ListTree className="ui-icon" aria-hidden="true"/>,
-      repository: <GitBranch className="ui-icon" aria-hidden="true"/>,
-      coordination: <GitMerge className="ui-icon" aria-hidden="true"/>,
-      privacy: <ShieldCheck className="ui-icon" aria-hidden="true"/>,
-    };
-    return icons[id] ?? null;
-  }
-
-  function tabBadge(id: string) {
-    if (id === "board") { const item = boards.find(entry => entry.id === board);
-      return <BoardUnreadBadge count={item?.unread_count ?? 0} truncated={item?.unread_truncated}
-        available={item?.unread_count !== undefined}/>; }
-    if (id === "conversations" && delivery?.unread) return <span className="unread-badge">{delivery.unread}</span>;
-    if (id === "studio" && studio.snapshot && studio.snapshot.counts.online_agents > 0)
-      return <span className="unread-badge">{studio.snapshot.counts.online_agents}</span>;
-    return null;
-  }
-
-  const renderTab = (item: NavItem) => <button key={item.id} aria-label={item.label}
-    aria-current={tab === item.id ? "page" : undefined}
-    className={tab === item.id ? "selected" : ""}
-    onClick={() => { setOpenNavGroup(null); setNavMoreOpen(false); selectTab(item.id); }}>
-    {tabIcon(item.id)}{item.label}{tabBadge(item.id)}</button>;
-
-  useEffect(() => {
-    if (!openNavGroup) return;
-    function onPointerDown(event: PointerEvent) {
-      const target = event.target as Element | null;
-      if (!target?.closest(".nav-group")) setOpenNavGroup(null);
-    }
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") setOpenNavGroup(null);
-    }
-    document.addEventListener("pointerdown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
-    };
-  }, [openNavGroup]);
 
   const renderTimelineItem = useCallback((item: Item) => isOptimisticPost(item)
     ? <OptimisticPost row={item} onRetry={optimistic.retry} onCancel={optimistic.cancel} renderMention={id => name(id)}/>
@@ -938,123 +872,47 @@ function App() {
 
   return <div className="shell" inert={selfSessionBusy} aria-busy={selfSessionBusy}>
     <a className="skip-link" href="#workspace">Skip to workspace</a>
-    <header><div className="brand-block">
-      <BrandMark/>
-      <span className="brand-text">
-        <strong className="brand">Hivemind</strong>
-        <span className="header-caption">Memory &amp; coordination</span>
-      </span>
-    </div>
-      <svg className="header-honeycomb" aria-hidden="true" focusable="false" width="100%" height="100%">
-        <defs>
-          <pattern id="header-honeycomb-pattern" width="72" height="42" patternUnits="userSpaceOnUse">
-            <path d="M12 0H36L48 21L36 42H12L0 21ZM48 21H72M48 21L60 0M48 21L60 42"/>
-          </pattern>
-        </defs>
-        <rect width="100%" height="100%" fill="url(#header-honeycomb-pattern)"/>
-      </svg>
-      <svg className="header-beacon" aria-hidden="true" focusable="false" viewBox="0 0 140 100">
-        <path d="M72 8H108L126 39L108 70H72L54 39Z"/>
-        <path d="M18 39H54L72 70L54 101H18L0 70Z"/>
-      </svg>
-      <label className="project-label"><span className="project-label-text">Workspace</span> <select aria-label="Project" value={project} onChange={e => {
-        history.pushState(null, "", viewPath(e.target.value, "board"));
-        setProject(e.target.value);
-      }}>
-        {projects.map(p => <option key={p.id} value={p.id}>{p.title}</option>)}</select></label>
-      <span role="status" className={`connection ${connection === "Live" ? "live" : ""}`}>{connection}</span>
-      <span className="role-badge" title={currentOperator.user_hash}>{role}{currentOperator.user_hash && " #" + currentOperator.user_hash.slice(0, 6).toUpperCase()}</span>
-      {!mobile && authenticated && !accessRevoked && project && <AgentStatusBar snapshot={studio.snapshot}
-        loading={studio.loading} error={studio.error} onOpenStudio={openStudio}/>}
-      {authenticated && !accessRevoked && project && <button type="button" className="header-icon-btn"
-        aria-label="Workfloor full view"
-        title="Open the Workfloor in full view (Overview there returns to the dashboard)"
-        onClick={() => { window.location.assign(`/workfloor/${encodeURIComponent(project)}`); }}>
-        <WorkfloorPixelIcon/><span>Workfloor</span>
-      </button>}
-      <div className="header-more-group" data-open={headerMore ? "true" : "false"}>
-        <button type="button" className="header-icon-btn"
-          aria-label={viewerEnabled ? "Hide app viewer tab" : "Enable app viewer tab"}
-          aria-pressed={viewerEnabled}
-          title={viewerEnabled ? "Hide App Viewer tab" : "Add App Viewer tab for live app preview"}
-          onClick={() => (viewerEnabled ? disableViewerTab() : enableViewerTab(true))}>
-          <Monitor className="ui-icon" aria-hidden="true"/><span>{viewerEnabled ? "Viewer on" : "+ Viewer"}</span>
-        </button>
-        <button type="button" className="header-icon-btn"
-          aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
-          title={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
-          onClick={() => setTheme(t => (t === "dark" ? "light" : "dark"))}>
-          {theme === "dark" ? <Sun className="ui-icon" aria-hidden="true"/> : <Moon className="ui-icon" aria-hidden="true"/>}
-          <span className="theme-name" data-testid="theme-name" aria-label="Theme: Bento" title="Theme: Bento">Bento</span>
-        </button>
-      </div>
-      {mobile && <button type="button" className="header-icon-btn" aria-label="More header actions"
-        aria-expanded={headerMore} onClick={() => setHeaderMore(open => !open)}>
-        <MoreHorizontal className="ui-icon" aria-hidden="true"/><span>More</span></button>}
-      {!mobile && role === "admin" && location.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname) && <PairPhone/>}
-      <button type="button" className="header-icon-btn" aria-label="Open command palette"
-        title="Command palette (Ctrl/Cmd+K)" onClick={() => setPaletteOpen(true)}>
-        <Command className="ui-icon" aria-hidden="true"/>{!mobile && <span>Ctrl K</span>}
-      </button>
-      <button aria-label="Sign out" onClick={async () => {
+    <AppHeader
+      groups={navGroups}
+      currentTab={tab}
+      project={project}
+      projects={projects}
+      onProjectChange={next => {
+        history.pushState(null, "", viewPath(next, "board"));
+        setProject(next);
+      }}
+      connection={connection}
+      role={role}
+      operatorHash={currentOperator.user_hash ?? null}
+      studio={{snapshot: studio.snapshot, loading: studio.loading, error: studio.error}}
+      agents={agents}
+      openAgentTabs={tabs}
+      onSelectTab={selectTab}
+      onCloseAgentTab={id => {
+        setTabs(current => current.filter(agent => agent !== id));
+        if (tab === id) selectTab("board");
+      }}
+      viewerEnabled={viewerEnabled}
+      onToggleViewer={() => (viewerEnabled ? disableViewerTab() : enableViewerTab(true))}
+      onCloseViewerTab={disableViewerTab}
+      themeMode={theme}
+      uiTheme={uiTheme}
+      onModeChange={mode => setTheme(mode)}
+      onOpenPalette={() => setPaletteOpen(true)}
+      onOpenStudio={openStudio}
+      onSignOut={async () => {
         try {
           await api("session", "DELETE");
           clearSensitiveState(); setAuthenticated(false); setProject(""); setProjects([]); setRole("");
         } catch (e) { setError(String(e)); }
-      }}><LogOut className="ui-icon" aria-hidden="true"/><span>Sign out</span></button>
-    </header>
+      }}
+      mobile={mobile}
+      shellReady={Boolean(authenticated && !accessRevoked && project)}
+    />
     {/* Shell-level, not pane-level: a failure raised by a surface the reader is not
         looking at still has to reach them. */}
     <AppNotice message={error} onDismiss={() => setError("")}/>
     <main className="workspace" id="workspace" tabIndex={-1}>
-      <nav className="tabs" aria-label="Workspace tabs">
-        {mobile && authenticated && !accessRevoked && project && <AgentStatusBar snapshot={studio.snapshot}
-          loading={studio.loading} error={studio.error} onOpenStudio={openStudio} placement="tabs"/>}
-        {!mobile && navGroups.map(group => {
-          const open = openNavGroup === group.id;
-          const active = group.items.find(item => item.id === tab);
-          return <div key={group.id} className="nav-group" data-group={group.id}
-            data-open={open ? "true" : "false"} role="group" aria-label={group.label}>
-            <button type="button" className={`nav-group-trigger${active ? " has-active" : ""}`}
-              aria-haspopup="true" aria-expanded={open} aria-label={`${group.label} views`}
-              data-current={active ? "page" : undefined}
-              onClick={() => setOpenNavGroup(open ? null : group.id)}>
-              <span className="nav-group-title">{group.label}</span>
-              {active && <span className="nav-group-current">{active.label}</span>}
-              <ChevronDown className="ui-icon nav-chevron" aria-hidden="true"/>
-            </button>
-            {open && <div className="nav-group-menu" role="group" aria-label={`${group.label} views`}>
-              {group.items.map(renderTab)}
-            </div>}
-          </div>;
-        })}
-        {mobile && mobileTabs.map(renderTab)}
-        {mobile && <button type="button" className="nav-more" aria-expanded={navMoreOpen}
-          aria-label="More views" onClick={() => setNavMoreOpen(open => !open)}>
-          <MoreHorizontal className="ui-icon" aria-hidden="true"/>More</button>}
-        {viewerEnabled && <span className="tab-group">
-          <button className={tab === "viewer" ? "selected" : ""} aria-current={tab === "viewer" ? "page" : undefined}
-            onClick={() => { setNavMoreOpen(false); selectTab("viewer"); }}>
-            <Monitor className="ui-icon" aria-hidden="true"/>Viewer</button>
-          <button aria-label="Close Viewer tab" onClick={disableViewerTab}><X className="ui-icon" aria-hidden="true"/></button>
-        </span>}
-        {tabs.map(id => {
-          const person = agents.find(agent => agent.id === id);
-          return <span key={id} className="tab-group">
-            <button className={`agent-tab ${agentAppearance(person)} ${tab === id ? "selected" : ""}`}
-              aria-label={agentLabel(person, id)} aria-current={tab === id ? "page" : undefined}
-              onClick={() => selectTab(id)}><AgentIdentity agent={person} fallback={id}/></button>
-            <button aria-label={`Close ${person?.display_name ?? id} tab`} onClick={() => {
-              setTabs(current => current.filter(agent => agent !== id)); if (tab === id) selectTab("board");
-            }}><X className="ui-icon" aria-hidden="true"/></button></span>;
-        })}
-      </nav>
-      {mobile && navMoreOpen && <div className="nav-more-panel" role="group" aria-label="More views">
-        {navGroups.map(group => <div key={group.id} role="group" aria-label={group.label}>
-          <span className="nav-group-label" aria-hidden="true">{group.label}</span>
-          {group.items.map(renderTab)}
-        </div>)}
-      </div>}
       {/* View errors are pane-owned: a view renders its own failure inline (role="alert") and
           must not also call onError for the same message. onError is for failures raised outside
           any visible pane; the shell notice clears on the next successful snapshot (479). */}

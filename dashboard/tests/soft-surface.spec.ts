@@ -35,10 +35,10 @@ test("surfaces stay soft: rounded, lifted, and pastel rather than boxed", async 
   expect(radii.panel).toBe(18);
   expect(radii.control).toBe(12);
 
-  // Tabs are pills, not rectangles.
-  const tabRadius = await page.locator(".tabs button").first()
+  // Header controls are rounded, not rectangles.
+  const chipRadius = await page.getByTestId("selected-destination")
     .evaluate(el => parseFloat(getComputedStyle(el).borderTopLeftRadius));
-  expect(tabRadius).toBeGreaterThanOrEqual(100);
+  expect(chipRadius).toBeGreaterThanOrEqual(7);
 
   // The composer is a card with a real radius and a shadow, not a hairline box.
   const composer = await page.locator(".composer").first().evaluate(el => {

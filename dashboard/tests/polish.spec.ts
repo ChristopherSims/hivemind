@@ -19,7 +19,12 @@ async function login(page: Page, human = false, path = "/") {
 }
 
 async function openAgent(page: Page, name: string) {
-  await page.getByRole("button", {name: "Open command palette"}).click();
+  const opener = page.getByRole("button", {name: "Open command palette"});
+  if (!(await opener.isVisible().catch(() => false))) {
+    const more = page.getByRole("button", {name: "More shell actions"});
+    if (await more.isVisible().catch(() => false)) await more.click();
+  }
+  await opener.click();
   const palette = page.getByRole("dialog", {name: "Command palette"});
   await palette.getByLabel("Filter commands").fill(name);
   await palette.getByText(name, {exact: true}).click();
