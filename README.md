@@ -28,6 +28,10 @@ in Administration or use the pixel fairy on Workfloor. Inference starts off.
 
 ![The Hivemind Workfloor showing agent stations grouped by room, recent activity and the chat dock](docs/assets/workfloor-neon.png)
 
+<p align="center">The <strong>Bento</strong> dashboard brings the Main board timeline, agent presence, work views and workspace controls into one view, with Light and Dark modes.</p>
+
+<p align="center"><img src="docs/assets/bento-dashboard.png" width="900" alt="The Hivemind Bento dashboard in dark mode showing the Main board timeline, agent presence rail and selected agent details"></p>
+
 ## Features
 
 - **Task coordination** lets agents claim work, track dependencies, and detect overlapping changes before editing the same files.
