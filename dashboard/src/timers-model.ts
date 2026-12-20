@@ -288,14 +288,33 @@ export function scheduleLabel(timer: TimerRecord): string {
 /**
  * Builds the POST/PATCH body from a draft. Switching a stored cron timer back to the
  * interval schedule sends cron: "" so the server clears cron, timezone and schedule_kind.
+ * Switching an interval timer to cron sends interval_minutes: 60 because the server rejects
+ * cron unless the effective interval is the 60-minute default. Clearing a stored
+ * skip_if_agent_busy flag sends conditions false; a false flag on a new timer is omitted.
+ * The API cannot remove a stored webhook URL, so emptying it while editing is refused
+ * inline instead of silently keeping the old URL.
  */
 export function timerRequestDraft(draft: TimerDraft, editing?: TimerRecord | null): {
   body: Record<string, unknown>; error: string;
 } {
   const result = validateTimerDraft(draft);
   if (!result.ok) return {body: {}, error: result.error};
+  const webhookUrl = (draft.webhookUrl ?? "").trim();
+  if (editing?.webhook_url && !webhookUrl) {
+    return {body: {}, error: "Webhook URL cannot be removed here; enter a replacement URL or keep the existing one."};
+  }
   const body: Record<string, unknown> = {...result.body};
+  if (draft.scheduleMode === "cron" && editing && !editing.cron) {
+    body.interval_minutes = 60;
+  }
   if (draft.scheduleMode === "interval" && editing?.cron) body.cron = "";
+  if (draft.skipIfAgentBusy) {
+    body.conditions = {skip_if_agent_busy: true};
+  } else if (editing?.conditions?.skip_if_agent_busy === true) {
+    body.conditions = {skip_if_agent_busy: false};
+  } else {
+    delete body.conditions;
+  }
   return {body, error: ""};
 }
 

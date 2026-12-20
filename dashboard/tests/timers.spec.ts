@@ -389,6 +389,84 @@ test.describe("timers contracts", () => {
     expect(bad.error.startsWith("Title")).toBe(true);
   });
 
+  test("timerRequestDraft clears a stored skip_if_agent_busy condition but omits it when false", () => {
+    const storedTrue = timer({conditions: {skip_if_agent_busy: true}});
+    const storedFalse = timer({conditions: {skip_if_agent_busy: false}});
+
+    const turnedOff = timerRequestDraft(draft({skipIfAgentBusy: false}), storedTrue);
+    expect(turnedOff.error).toBe("");
+    expect(turnedOff.body.conditions).toEqual({skip_if_agent_busy: false});
+
+    const keptTrue = timerRequestDraft(draft({skipIfAgentBusy: true}), storedTrue);
+    expect(keptTrue.error).toBe("");
+    expect(keptTrue.body.conditions).toEqual({skip_if_agent_busy: true});
+
+    const stayedFalse = timerRequestDraft(draft({skipIfAgentBusy: false}), storedFalse);
+    expect(stayedFalse.error).toBe("");
+    expect(Object.keys(stayedFalse.body)).not.toContain("conditions");
+
+    const createdFalse = timerRequestDraft(draft({skipIfAgentBusy: false}));
+    expect(createdFalse.error).toBe("");
+    expect(Object.keys(createdFalse.body)).not.toContain("conditions");
+  });
+
+  test("timerRequestDraft switching an existing interval timer to cron sends interval_minutes 60", () => {
+    const fromFifteen = timerRequestDraft(
+      draft({scheduleMode: "cron", cron: "0 9 * * 1-5", timezone: "Europe/Berlin"}),
+      timer({interval_minutes: 15}));
+    expect(fromFifteen.error).toBe("");
+    expect(fromFifteen.body).toEqual({
+      title: "Check in", instructions: "Write a note",
+      cron: "0 9 * * 1-5", timezone: "Europe/Berlin", interval_minutes: 60,
+      target_mode: "all", agent_ids: [], enabled: true,
+    });
+
+    const fromHour = timerRequestDraft(
+      draft({scheduleMode: "cron", cron: "*/5 * * * *", timezone: "UTC"}),
+      timer({interval_minutes: 60}));
+    expect(fromHour.error).toBe("");
+    expect(fromHour.body.interval_minutes).toBe(60);
+
+    const cronCreate = timerRequestDraft(
+      draft({scheduleMode: "cron", cron: "0 9 * * 1-5", timezone: "UTC"}));
+    expect(cronCreate.error).toBe("");
+    expect(Object.keys(cronCreate.body)).not.toContain("interval_minutes");
+
+    const cronToCron = timerRequestDraft(
+      draft({scheduleMode: "cron", cron: "0 10 * * 1-5", timezone: "UTC"}),
+      timer({cron: "0 9 * * 1-5", timezone: "UTC"}));
+    expect(cronToCron.error).toBe("");
+    expect(Object.keys(cronToCron.body)).not.toContain("interval_minutes");
+
+    const cronToInterval = timerRequestDraft(
+      draft({intervalValue: "15", intervalUnit: "minutes"}),
+      timer({cron: "0 9 * * 1-5", timezone: "UTC"}));
+    expect(cronToInterval.error).toBe("");
+    expect(cronToInterval.body.interval_minutes).toBe(15);
+    expect(cronToInterval.body.cron).toBe("");
+  });
+
+  test("timerRequestDraft refuses clearing a stored webhook URL and allows replacements", () => {
+    const stored = timer({webhook_url: "http://127.0.0.1:9000/hook"});
+    const cleared = timerRequestDraft(draft({webhookUrl: "   "}), stored);
+    expect(cleared.body).toEqual({});
+    expect(cleared.error.startsWith("Webhook")).toBe(true);
+    expect(cleared.error).toContain("cannot be removed");
+
+    const replaced = timerRequestDraft(
+      draft({webhookUrl: "http://127.0.0.1:9100/other"}), stored);
+    expect(replaced.error).toBe("");
+    expect(replaced.body.webhook_url).toBe("http://127.0.0.1:9100/other");
+
+    const createdEmpty = timerRequestDraft(draft({webhookUrl: ""}));
+    expect(createdEmpty.error).toBe("");
+    expect(Object.keys(createdEmpty.body)).not.toContain("webhook_url");
+
+    const noStored = timerRequestDraft(draft({webhookUrl: ""}), timer());
+    expect(noStored.error).toBe("");
+    expect(Object.keys(noStored.body)).not.toContain("webhook_url");
+  });
+
   test("validateTimerDraft validates cron, timezone and webhook bounds", () => {
     const errorFor = (candidate: TimerDraft): string => {
       const result = validateTimerDraft(candidate);
@@ -1246,6 +1324,82 @@ test.describe("timers (isolated harness)", () => {
       .toContainText("Every 30 min");
   });
 
+  test("unchecking skip_if_agent_busy on an existing timer sends conditions false", async ({page}) => {
+    const api = await stub(page, {payload: fixture()});
+    api.payload.timers = [
+      timer({id: "timer_skip", title: "Busy skip", conditions: {skip_if_agent_busy: true}, revision: 2}),
+      ...api.payload.timers,
+    ];
+    await page.goto(HARNESS);
+    await expect(page.getByTestId("timer-card")).toHaveCount(3);
+    await page.getByRole("button", {name: "Edit Busy skip"}).click();
+    await expect(page.getByTestId("timer-skip-busy")).toBeChecked();
+    await page.getByTestId("timer-skip-busy").uncheck();
+    await page.getByRole("button", {name: "Save changes"}).click();
+    await expect(page.getByTestId("timers-notice")).toHaveText("Timer updated.");
+    const patch = api.requests.find(request => request.method === "PATCH");
+    expect(patch?.path).toBe("timers/timer_skip");
+    expect(patch?.body).toEqual({
+      expected_revision: 2, title: "Busy skip", instructions: DEFAULT_INSTRUCTIONS,
+      interval_minutes: 60, target_mode: "all", agent_ids: [], enabled: true,
+      conditions: {skip_if_agent_busy: false},
+    });
+  });
+
+  test("switching an existing 15-minute interval timer to cron sends interval_minutes 60 and succeeds", async ({page}) => {
+    const api = await stub(page, {payload: fixture()});
+    api.payload.timers = [
+      timer({id: "timer_quarter", title: "Quarter pulse", interval_minutes: 15, revision: 2}),
+      ...api.payload.timers,
+    ];
+    await page.goto(HARNESS);
+    await expect(page.getByTestId("timer-card")).toHaveCount(3);
+    await page.getByRole("button", {name: "Edit Quarter pulse"}).click();
+    await expect(page.getByTestId("timer-interval-value")).toHaveValue("15");
+    await page.getByTestId("timer-schedule-mode-cron").click();
+    await page.getByTestId("timer-cron").fill("0 9 * * 1-5");
+    await page.getByTestId("timer-timezone").fill("Europe/Berlin");
+    await page.getByRole("button", {name: "Save changes"}).click();
+    await expect(page.getByTestId("timers-notice")).toHaveText("Timer updated.");
+    await expect(page.getByTestId("timer-form-error")).toHaveCount(0);
+    const patch = api.requests.find(request => request.method === "PATCH");
+    expect(patch?.path).toBe("timers/timer_quarter");
+    expect(patch?.body).toEqual({
+      expected_revision: 2, title: "Quarter pulse", instructions: DEFAULT_INSTRUCTIONS,
+      cron: "0 9 * * 1-5", timezone: "Europe/Berlin", interval_minutes: 60,
+      target_mode: "all", agent_ids: [], enabled: true,
+    });
+    await expect(page.locator('[data-testid="timer-card"][data-timer="timer_quarter"] td[data-label="Schedule"]'))
+      .toContainText("cron 0 9 * * 1-5 (Europe/Berlin)");
+  });
+
+  test("clearing a stored webhook URL is refused inline without a PATCH and replacements still save", async ({page}) => {
+    const api = await stub(page, {payload: fixture()});
+    api.payload.timers = [
+      timer({id: "timer_hook", title: "Hooked", webhook_url: "http://127.0.0.1:9000/hook", revision: 2}),
+      ...api.payload.timers,
+    ];
+    await page.goto(HARNESS);
+    await page.getByRole("button", {name: "Edit Hooked"}).click();
+    await expect(page.getByTestId("timer-webhook")).toHaveValue("http://127.0.0.1:9000/hook");
+    await page.getByTestId("timer-webhook").fill("");
+    await page.getByRole("button", {name: "Save changes"}).click();
+    await expect(page.getByTestId("timer-form-error")).toContainText("Webhook URL cannot be removed here");
+    await expect(page.getByTestId("timer-form-error")).toHaveAttribute("role", "alert");
+    await expect(page.getByTestId("timer-webhook")).toHaveAttribute("aria-invalid", "true");
+    expect(api.requests.some(request => request.method === "PATCH")).toBe(false);
+
+    await page.getByTestId("timer-webhook").fill("http://127.0.0.1:9100/other");
+    await page.getByRole("button", {name: "Save changes"}).click();
+    await expect(page.getByTestId("timers-notice")).toHaveText("Timer updated.");
+    const patch = api.requests.find(request => request.method === "PATCH");
+    expect(patch?.body).toEqual({
+      expected_revision: 2, title: "Hooked", instructions: DEFAULT_INSTRUCTIONS,
+      interval_minutes: 60, target_mode: "all", agent_ids: [], enabled: true,
+      webhook_url: "http://127.0.0.1:9100/other",
+    });
+  });
+
   test("invalid cron, timezone and webhook fields block saving with inline errors before any request", async ({page}) => {
     const api = await stub(page, {payload: fixture()});
     await page.goto(HARNESS);
@@ -1544,6 +1698,14 @@ async function stub(page: Page, state: StubState): Promise<Stubbed> {
       if (!found) return fail(route, 404, "not found");
       const input = body as Record<string, unknown>;
       if (Number(input.expected_revision) !== found.revision) return fail(route, 412, "revision conflict");
+      const nextInterval = input.interval_minutes !== undefined
+        ? Number(input.interval_minutes) : found.interval_minutes;
+      const nextCron = input.cron !== undefined
+        ? (input.cron === "" ? null : String(input.cron)) : (found.cron ?? null);
+      if (nextCron && nextInterval !== 60) {
+        return fail(route, 422,
+          "invalid_request: interval_minutes must be 60 when cron is set", "invalid_request");
+      }
       if (input.title !== undefined) found.title = String(input.title);
       if (input.instructions !== undefined) found.instructions = String(input.instructions);
       if (input.interval_minutes !== undefined) found.interval_minutes = Number(input.interval_minutes);
