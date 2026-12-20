@@ -1,4 +1,5 @@
 """Opt-in independent review routing. Operator checks, never producer-reported passes."""
+import json
 from dataclasses import dataclass
 import time
 
@@ -7,7 +8,16 @@ from pydantic import Field
 
 from . import models as m
 from .storage import Problem, uid
-from .verification import ReviewDecision, ReviewerAssignment, TrustedCheck
+from .verification import VERIFICATION_KIND, ReviewDecision, ReviewerAssignment, TrustedCheck
+
+MAX_EXCLUDED_REVIEWERS = 128
+MAX_REVIEWS_PER_REVIEWER_PER_TICK = 16
+# Default per-tick workload cap per reviewer. Existing callers that omit the new
+# fields keep the same single-review-per-verification semantics unless more than
+# two pending reviews would be decided by the same reviewer in one tick.
+DEFAULT_MAX_REVIEWS_PER_REVIEWER_PER_TICK = 2
+REVIEWER_STATS_SCAN_LIMIT = 1000
+DECISION_BUCKETS = ("verified", "rejected", "needs_corrections", "pending")
 
 
 @dataclass(frozen=True)
@@ -17,6 +27,24 @@ class ReviewPolicy:
     checks: tuple[str, ...] = ()
     operator_principal_id: str | None = None
     interval_seconds: float = 30
+    excluded_reviewer_agent_ids: tuple[str, ...] = ()
+    max_reviews_per_reviewer_per_tick: int = DEFAULT_MAX_REVIEWS_PER_REVIEWER_PER_TICK
+
+    def __post_init__(self):
+        excluded = self.excluded_reviewer_agent_ids
+        if not isinstance(excluded, tuple):
+            raise ValueError("excluded_reviewer_agent_ids must be a tuple of agent ids")
+        if len(excluded) > MAX_EXCLUDED_REVIEWERS:
+            raise ValueError("excluded_reviewer_agent_ids exceeds the maximum of 128")
+        if len(set(excluded)) != len(excluded):
+            raise ValueError("excluded_reviewer_agent_ids must be unique")
+        for item in excluded:
+            if not isinstance(item, str) or not item or len(item) > 128:
+                raise ValueError("excluded_reviewer_agent_ids must be non-empty strings under 128 characters")
+        cap = self.max_reviews_per_reviewer_per_tick
+        if (not isinstance(cap, int) or isinstance(cap, bool)
+                or not 1 <= cap <= MAX_REVIEWS_PER_REVIEWER_PER_TICK):
+            raise ValueError("max_reviews_per_reviewer_per_tick must be between 1 and 16")
 
 
 class ReviewTick(m.Model):
@@ -57,18 +85,25 @@ class ReviewAutomation:
             return self.service.mutate(principal, "scheduled-review-tick", uid("review_tick"),
                                        body.model_dump(), lambda: self.tick(principal, body))
 
-    def _reviewers(self, project, producer):
+    def _reviewers(self, project, producer, verification=None):
+        excluded = set(self.policy.excluded_reviewer_agent_ids)
+        recused = set()
+        if verification is not None:
+            raw = verification.get("recused_reviewer_agent_ids")
+            if isinstance(raw, list):
+                recused = {item for item in raw if isinstance(item, str)}
         result = []
         for identifier in self.policy.reviewer_principal_ids:
             row = self.store.db.execute("SELECT * FROM principals WHERE id=?", (identifier,)).fetchone()
-            if row and row["role"] == "agent" and row["project"] == project and row["agent"] != producer:
+            if (row and row["role"] == "agent" and row["project"] == project and row["agent"] != producer
+                    and row["agent"] not in excluded and row["agent"] not in recused):
                 result.append(dict(row))
         return sorted(result, key=lambda item: item["agent"])
 
-    def _eligible_reviewers(self, principal, project, producer):
+    def _eligible_reviewers(self, principal, project, producer, verification=None):
         """Reviewer principals with display names, never exposing token hashes."""
         eligible = []
-        for row in self._reviewers(project, producer):
+        for row in self._reviewers(project, producer, verification):
             display_name = row["agent"]
             try:
                 agent = self.store.get(row["agent"], principal, "agent")
@@ -124,7 +159,7 @@ class ReviewAutomation:
             pending = domain.list(principal, request.project_id, task_id=request.task_id,
                                   status="pending")["verifications"][:request.limit]
             prepared = [(original, self._eligible_reviewers(
-                principal, request.project_id, original.get("agent_id"))) for original in pending]
+                principal, request.project_id, original.get("agent_id"), original)) for original in pending]
         deadline = time.monotonic() + self._triage_budget()
         items = []
         for original, eligible in prepared:
@@ -166,16 +201,23 @@ class ReviewAutomation:
         if verifier is None or not self.policy.checks:
             raise Problem("trusted_verifier_unavailable", 503)
         results = []
+        decided_by_reviewer = {}
         for original in domain.list(principal, request.project_id, status="pending")["verifications"][:request.limit]:
-            reviewers = self._reviewers(request.project_id, original["agent_id"])
+            reviewers = self._reviewers(request.project_id, original["agent_id"], original)
             if not reviewers:
                 results.append({"id": original["id"], "state": "waiting_independent_reviewer"})
                 continue
             if original["evidence_unavailable"]:
                 results.append({"id": original["id"], "state": "evidence_unavailable"})
                 continue
-            reviewer = next((item for item in reviewers if item["agent"] == original.get("reviewer_agent_id")),
-                            reviewers[0])
+            cap = self.policy.max_reviews_per_reviewer_per_tick
+            eligible = [item for item in reviewers
+                        if decided_by_reviewer.get(item["agent"], 0) < cap]
+            if not eligible:
+                results.append({"id": original["id"], "state": "waiting_independent_reviewer"})
+                continue
+            reviewer = next((item for item in eligible if item["agent"] == original.get("reviewer_agent_id")),
+                            eligible[0])
             current = original
             if current.get("reviewer_agent_id") != reviewer["agent"]:
                 current = domain.assign_reviewer(principal, current["id"], ReviewerAssignment(
@@ -193,12 +235,56 @@ class ReviewAutomation:
                 expected_revision=current["revision"], decision=decision,
                 reason="Configured independent review and trusted local checks",
                 correction_items=[] if decision != "needs_corrections" else ["Resolve configured check failures"]))
+            decided_by_reviewer[reviewer["agent"]] = decided_by_reviewer.get(reviewer["agent"], 0) + 1
             results.append({"id": current["id"], "state": current["status"],
                             "correction_ids": current["corrections"]["open_ids"]})
         return {"results": results}
 
+    def reviewer_stats(self, principal, project_id):
+        """Read-only per-reviewer workload counts for visible project verifications.
+
+        Every row with a non-null reviewer_agent_id increments ``assigned`` and exactly one
+        decision bucket: ``verified``, ``rejected``, ``needs_corrections``, or ``pending``
+        (all non-decided and unexpected statuses). No score, ranking or model output.
+        """
+        self.service.project_access(principal, project_id)
+        if principal["role"] not in ("admin", "human"):
+            raise Problem("review_operator_required", 403)
+        visible = []
+        with self.store.lock:
+            cursor = self.store.db.execute(
+                "SELECT * FROM resources WHERE kind=? AND project=? AND deleted=0 ORDER BY seq DESC",
+                (VERIFICATION_KIND, project_id))
+            try:
+                for row in cursor:
+                    if not self.store.visible(row, principal):
+                        continue
+                    visible.append(json.loads(row["body"]))
+                    if len(visible) > REVIEWER_STATS_SCAN_LIMIT:
+                        break
+            finally:
+                cursor.close()
+        truncated = len(visible) > REVIEWER_STATS_SCAN_LIMIT
+        reviewers = {}
+        for body in visible[:REVIEWER_STATS_SCAN_LIMIT]:
+            agent_id = body.get("reviewer_agent_id")
+            if not agent_id:
+                continue
+            entry = reviewers.setdefault(agent_id, {
+                "agent_id": agent_id, "assigned": 0,
+                "decisions": {bucket: 0 for bucket in DECISION_BUCKETS}})
+            entry["assigned"] += 1
+            status = body.get("status")
+            bucket = status if status in ("verified", "rejected", "needs_corrections") else "pending"
+            entry["decisions"][bucket] += 1
+        return {"project_id": project_id,
+                "reviewers": [reviewers[key] for key in sorted(reviewers)],
+                "truncated": truncated}
+
 
 def install(app, service, principal, command, envelope, *, policy=None):
+    from .capabilities import replace_routes
+    replace_routes(app, __name__)
     automation = ReviewAutomation(app, service, policy)
     app.state.review_automation = automation
     @app.post("/v1/review-automation:tick")
@@ -220,4 +306,9 @@ def install(app, service, principal, command, envelope, *, policy=None):
         """
         return envelope(automation.preview(p, body))
     review_preview.hivemind_detached_work = True
+
+    @app.get("/v1/projects/{project_id}/reviewer-stats")
+    async def reviewer_stats(project_id: str, p=Depends(principal)):
+        """Read-only workload counts per reviewer for visible project verifications."""
+        return envelope(automation.reviewer_stats(p, project_id))
     return automation

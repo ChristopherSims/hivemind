@@ -52,6 +52,7 @@ TERMINAL_RUN_STATUSES = frozenset({"completed", "failed", "cancelled"})
 MAX_CORRECTION_CYCLES = 5
 MAX_CHECKS = 16
 MAX_EVIDENCE_REFS = 64
+MAX_RECUSED_REVIEWERS = 16
 MAX_ARTIFACT_PATHS = 16
 MAX_ARTIFACT_BYTES = 1048576
 MAX_OUTPUT_BYTES = 65536
@@ -108,6 +109,10 @@ class CorrectionBegin(m.Model):
 class ReviewerAssignment(m.Model):
     expected_revision: int = m.Field(ge=1)
     reviewer_agent_id: m.ID
+
+
+class RecuseRequest(m.Model):
+    expected_revision: int = m.Field(ge=1)
 
 
 class TrustedCheck(m.Model):
@@ -442,6 +447,8 @@ class Verifications:
     def view(self, principal: dict, body: dict) -> dict:
         """Return a read-safe verification. Unavailable evidence is redacted and downgraded."""
         result = dict(body)
+        recused = result.get("recused_reviewer_agent_ids")
+        result["recused_reviewer_agent_ids"] = list(recused) if isinstance(recused, list) else []
         available = self._evidence_available(principal, result.get("evidence_refs", []))
         reported = result.get("reported") or {}
         result["evidence_available"] = available
@@ -529,6 +536,7 @@ class Verifications:
             "evidence_refs": refs,
             "checks": [],
             "reviewer_agent_id": None, "assignment": None, "review": None,
+            "recused_reviewer_agent_ids": [],
             "corrections": {"cycles": 0, "open_ids": [], "resolved_ids": []},
             "correction_history": [],
             "task_snapshot": {
@@ -587,10 +595,39 @@ class Verifications:
             raise Problem("not_found", 404)
         if reviewer["id"] == body["agent_id"]:
             raise Problem("reviewer_must_differ_from_producer", 422)
+        recused = body.get("recused_reviewer_agent_ids")
+        if isinstance(recused, list) and reviewer["id"] in recused:
+            raise Problem("reviewer_recused", 409)
         updated = {**body, "reviewer_agent_id": reviewer["id"],
                    "assignment": {"assigned_by_principal_id": principal["id"],
                                   "assigned_by_agent_id": principal.get("agent"), "assigned_at": now()}}
         return self._save(VERIFICATION_KIND, updated, request.expected_revision)
+
+    def recuse(self, principal: dict, verification_id: str, request: RecuseRequest) -> dict:
+        body = self.store.get(verification_id, principal, VERIFICATION_KIND)
+        reviewer = body.get("reviewer_agent_id")
+        if principal["role"] != "admin":
+            if not reviewer or principal.get("agent") != reviewer:
+                raise Problem("forbidden", 403)
+        if not reviewer:
+            raise Problem("reviewer_not_assigned", 409)
+        if body["status"] not in OPEN_STATUSES:
+            raise Problem("verification_decided", 409)
+        if body["revision"] != request.expected_revision:
+            raise Problem("revision_conflict", 412)
+        existing = body.get("recused_reviewer_agent_ids")
+        recused = []
+        for item in existing if isinstance(existing, list) else []:
+            if isinstance(item, str) and item and item not in recused and len(recused) < MAX_RECUSED_REVIEWERS:
+                recused.append(item)
+        if reviewer not in recused:
+            if len(recused) >= MAX_RECUSED_REVIEWERS:
+                raise Problem("recusal_limit_reached", 422)
+            recused.append(reviewer)
+        updated = {**body, "recused_reviewer_agent_ids": recused,
+                   "reviewer_agent_id": None, "assignment": None}
+        saved = self._save(VERIFICATION_KIND, updated, request.expected_revision)
+        return self.view(principal, saved)
 
     def record_check(self, principal: dict, verification_id: str, request: TrustedCheck,
                      verifier: TrustedVerifier | None = None) -> dict:
@@ -841,6 +878,12 @@ def install(app, service=None, principal=None, command=None, envelope=None, *, v
                                   idempotency_key: str | None = Header(None)):
         return _viewed(command(p, "verification-assign:" + verification_id, idempotency_key, body,
                                lambda: domain.assign_reviewer(p, verification_id, body)), domain.view, p)
+
+    @app.post("/v1/verifications/{verification_id}:recuse")
+    async def verification_recuse(verification_id: str, body: RecuseRequest, p=Depends(principal),
+                                  idempotency_key: str | None = Header(None)):
+        return command(p, "verification-recuse:" + verification_id, idempotency_key, body,
+                       lambda: domain.recuse(p, verification_id, body))
 
     @app.post("/v1/verifications/{verification_id}:check")
     async def verification_check(verification_id: str, body: TrustedCheck, p=Depends(principal),
