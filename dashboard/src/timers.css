@@ -196,6 +196,14 @@
 .timer-rowopen { display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
   width: 100%; padding: 0; border: 0; background: transparent; color: var(--tm-ink);
   font: inherit; text-align: left; cursor: pointer; }
+.timer-titlecell { display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
+  min-width: 0; max-width: 100%; }
+.timer-digestbtn { display: inline-flex; align-items: center; justify-content: center;
+  min-height: 24px; padding: 0 8px; border: 1px solid var(--tm-line-strong); border-radius: 7px;
+  background: var(--tm-tile-2); color: var(--tm-ink-2); font: inherit;
+  font-size: var(--text-xs); font-weight: 650; white-space: nowrap; cursor: pointer; }
+.timer-digestbtn:hover:not(:disabled) { border-color: var(--tm-ink-2); color: var(--tm-ink);
+  background: var(--tm-tile); }
 .timer-card-title { font-size: var(--text-md); line-height: 1.25; font-weight: 720; color: var(--tm-ink);
   text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 2px;
   overflow-wrap: anywhere; }
@@ -250,6 +258,39 @@
 .timer-fire-time { font-variant-numeric: tabular-nums; color: var(--tm-muted); white-space: nowrap; }
 .timer-fire-status { color: var(--tm-ink-2); }
 .timer-fire-skipped { color: var(--warning); }
+.timer-webhook-badge { display: inline-block; max-width: 100%; padding: 2px 7px;
+  border: 1px solid var(--tm-line-strong); border-radius: 999px; background: var(--tm-tile-2);
+  font-size: var(--text-xs); font-weight: 700; line-height: 1.35; color: var(--tm-ink-2);
+  overflow-wrap: anywhere; }
+.timer-webhook-badge.is-sent { border-color: var(--tm-teal-line); background: var(--tm-teal-soft);
+  color: var(--tm-teal-ink); }
+.timer-webhook-badge.is-failed { border-color: var(--danger-border);
+  background: var(--danger-surface); color: var(--danger); }
+.timer-webhook-badge.is-attempted { border-color: var(--tm-orange-line);
+  background: var(--tm-orange-soft); color: var(--tm-orange-ink); }
+
+/* Fire digest panel (read-only, fetched on demand) */
+.timer-digest-panel { padding-bottom: 14px; }
+.timer-digest-fires { list-style: none; margin: 8px 0 0; padding: 0; display: flex;
+  flex-direction: column; gap: 8px; min-width: 0; }
+.timer-digest-fire { min-width: 0; padding: 8px 9px; border: 1px solid var(--tm-line);
+  border-radius: 10px; background: var(--tm-tile-2); }
+.timer-digest-firehead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px;
+  min-width: 0; }
+.timer-digest-status { font-size: var(--text-xs); font-weight: 600; line-height: 1.4;
+  color: var(--tm-ink-2); overflow-wrap: anywhere; }
+.timer-digest-tasks { list-style: none; margin: 6px 0 0; padding: 0; display: flex;
+  flex-direction: column; gap: 4px; min-width: 0; }
+.timer-digest-task { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px;
+  min-width: 0; padding: 4px 7px; border: 1px solid var(--tm-line); border-radius: 7px;
+  background: var(--tm-tile); font-size: var(--text-xs); font-weight: 600; line-height: 1.4;
+  color: var(--tm-ink-2); overflow-wrap: anywhere; }
+.timer-digest-taskid { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas,
+  "Liberation Mono", monospace; color: var(--tm-ink); overflow-wrap: anywhere; min-width: 0; }
+.timer-digest-taskstatus { padding: 1px 6px; border: 1px solid var(--tm-line-strong);
+  border-radius: 6px; background: var(--tm-tile-2); color: var(--tm-ink-2); }
+.timer-digest-exec { padding: 1px 6px; border: 1px solid var(--tm-teal-line); border-radius: 6px;
+  background: var(--tm-teal-soft); color: var(--tm-teal-ink); }
 
 /* Docked create/edit rail */
 .timer-form { display: flex; flex-direction: column; gap: 9px; padding: 13px 14px 14px;
@@ -266,7 +307,7 @@
   color: var(--tm-ink-2); overflow-wrap: anywhere; }
 .timer-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .timer-flabel { font-size: var(--text-xs); font-weight: 600; letter-spacing: 0.01em;
-  color: var(--tm-ink-2); }
+  color: var(--tm-ink-2); overflow-wrap: anywhere; }
 .timers-view .timer-form select,
 .timers-view .timer-form input[type="text"],
 .timers-view .timer-form input[type="number"],
@@ -288,13 +329,23 @@
 .timer-preset-description { margin: 0; padding: 6px 8px; border: 1px solid var(--tm-teal-line);
   border-radius: 8px; background: var(--tm-teal-soft); color: var(--tm-teal-ink);
   font-size: var(--text-xs); font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.timer-schedmode { display: inline-flex; flex: none; align-self: flex-start;
+  border: 1px solid var(--tm-line-strong); border-radius: 10px; overflow: hidden;
+  background: var(--tm-tile); max-width: 100%; }
+.timer-schedbtn { min-height: 32px; padding: 0 12px; border: 0; background: transparent;
+  color: var(--tm-ink-2); font: inherit; font-size: var(--text-xs); font-weight: 650;
+  white-space: nowrap; cursor: pointer; }
+.timer-schedbtn + .timer-schedbtn { border-left: 1px solid var(--tm-line); }
+.timer-schedbtn:hover:not(:disabled) { background: var(--tm-tile-2); color: var(--tm-ink); }
+.timer-schedbtn.is-on { background: var(--tm-ink); color: var(--tm-tile-strong); }
 .timer-schedule-fields { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .timer-schedule-every { flex: none; font-size: var(--text-sm); font-weight: 600;
   color: var(--tm-ink-2); }
 .timers-view .timer-form .timer-schedule-fields input[type="number"] { width: 72px; flex: none;
   height: 34px; padding: 0 7px; }
 .timers-view .timer-form .timer-schedule-fields select { flex: 1 1 auto; min-width: 0; }
-.timer-fhint { margin: 2px 0 0; font-size: var(--text-xs); line-height: 1.4; color: var(--tm-muted); }
+.timer-fhint { margin: 2px 0 0; font-size: var(--text-xs); line-height: 1.4; color: var(--tm-muted);
+  overflow-wrap: anywhere; }
 .timer-toggle { display: inline-flex; align-items: center; gap: 7px; min-height: 30px;
   font-size: var(--text-sm); font-weight: 600; color: var(--tm-ink); cursor: pointer; }
 .timer-toggle input { width: 15px; height: 15px; margin: 0; flex: none;
@@ -357,6 +408,7 @@
   color: var(--tm-ink); overflow-wrap: anywhere; }
 .timer-dsub { display: block; margin-top: 2px; font-size: var(--text-xs); font-weight: 500;
   line-height: 1.35; color: var(--tm-muted); overflow-wrap: anywhere; }
+.timer-dwebhook { overflow-wrap: anywhere; }
 .timer-dsec { margin: 12px 0 6px; font-size: var(--text-xs); font-weight: 700; letter-spacing: 0.08em;
   text-transform: uppercase; color: var(--tm-muted); }
 .timer-dcode { margin: 0; padding: 9px 10px; border: 1px solid var(--tm-line); border-radius: 9px;

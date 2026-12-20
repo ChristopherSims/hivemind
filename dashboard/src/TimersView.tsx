@@ -18,12 +18,12 @@ import {
 import {api, ApiError} from "./api";
 import {ConfirmDialog} from "./ConfirmDialog";
 import {
-  MAX_INSTRUCTIONS, MAX_TITLE, asTimersPayload,
-  filterTimers, fireStatusLabel, fireTimeLabel, formatInterval, instructionPreview,
-  intervalToDraft, lastFireLabel, nextFireAbsolute, ownerLabel,
-  relativeFireLabel, sortTimers, targetLabel, timerFromPayloadForEdit, timerStats,
-  validateTimerDraft,
-  type TimerDraft, type TimerFilter, type TimerFire, type TimerRecord,
+  MAX_CRON, MAX_INSTRUCTIONS, MAX_TIMEZONE, MAX_TITLE, MAX_WEBHOOK_URL, asTimerDigestPayload,
+  asTimersPayload, filterTimers, fireStatusLabel, fireTimeLabel, instructionPreview,
+  intervalToDraft, lastFireLabel, nextFireAbsolute, ownerLabel, relativeFireLabel, scheduleLabel,
+  sortTimers, targetLabel, timerFromPayloadForEdit, timerRequestDraft, timerStats,
+  webhookResultLabel,
+  type TimerDigestPayload, type TimerDraft, type TimerFilter, type TimerFire, type TimerRecord,
   type TimerSortDir, type TimerSortKey, type TimerStatusFilter, type TimersPayload,
 } from "./timers-model";
 import "./timers.css";
@@ -43,11 +43,27 @@ function emptyDraft(): TimerDraft {
   return {
     title: "", instructions: "", intervalValue: "1", intervalUnit: "hours",
     targetMode: "all", agentIds: [], enabled: true,
+    scheduleMode: "interval", cron: "", timezone: "UTC", skipIfAgentBusy: false, webhookUrl: "",
   };
 }
 
 function errorMessage(cause: unknown) {
   return cause instanceof ApiError ? cause.message : String(cause);
+}
+
+/** Strips the "422: " status prefix ApiError adds so server messages render cleanly inline. */
+function serverMessage(cause: unknown): string {
+  if (!(cause instanceof ApiError)) return String(cause);
+  const prefix = `${cause.status}: `;
+  return cause.message.startsWith(prefix) ? cause.message.slice(prefix.length) : cause.message;
+}
+
+function webhookBadgeClass(result?: {status?: string} | null): string {
+  const status = result && typeof result.status === "string" ? result.status : "";
+  if (status === "sent") return "timer-webhook-badge is-sent";
+  if (status === "failed") return "timer-webhook-badge is-failed";
+  if (status === "attempted") return "timer-webhook-badge is-attempted";
+  return "timer-webhook-badge";
 }
 
 function agentInitials(name: string): string {
@@ -69,11 +85,13 @@ type FireResponse = {
   tasks?: unknown[] | null;
 };
 
-function invalidFieldFor(formError: string): "title" | "instructions" | "interval" | "targets" | "" {
+function invalidFieldFor(formError: string): "title" | "instructions" | "interval" | "targets" | "schedule" | "webhook" | "" {
   if (formError.startsWith("Title")) return "title";
   if (formError.startsWith("Instructions")) return "instructions";
   if (formError.startsWith("Interval")) return "interval";
   if (formError.startsWith("Pick at least")) return "targets";
+  if (formError.startsWith("Cron") || formError.startsWith("Timezone")) return "schedule";
+  if (formError.startsWith("Webhook")) return "webhook";
   return "";
 }
 
@@ -110,7 +128,12 @@ export function TimersView({project, role, refreshVersion = 0, permissionKey = "
   const [sortKey, setSortKey] = useState<TimerSortKey | null>(null);
   const [sortDir, setSortDir] = useState<TimerSortDir>("asc");
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [digestTimerId, setDigestTimerId] = useState<string | null>(null);
+  const [digest, setDigest] = useState<TimerDigestPayload | null>(null);
+  const [digestLoading, setDigestLoading] = useState(false);
+  const [digestError, setDigestError] = useState("");
   const generation = useRef(0);
+  const digestTicket = useRef(0);
   const mounted = useRef(true);
   const lastProject = useRef("");
   const abortRef = useRef<AbortController | null>(null);
@@ -182,6 +205,11 @@ export function TimersView({project, role, refreshVersion = 0, permissionKey = "
       setSortDir("asc");
       drawerOpenerRef.current = null;
       setSelectedId(null);
+      digestTicket.current += 1;
+      setDigestTimerId(null);
+      setDigest(null);
+      setDigestLoading(false);
+      setDigestError("");
     }
     setError("");
     abortRef.current?.abort();
@@ -212,6 +240,18 @@ export function TimersView({project, role, refreshVersion = 0, permissionKey = "
     ? (payload?.timers.find(timer => timer.id === editing.id) ?? null)
     : null;
   const invalidField = invalidFieldFor(formError);
+  const digestTitle = digest ? (timerTitles.get(digest.timer_id) ?? digestTimerId ?? "") : "";
+  const sortedDigestFires = useMemo(() => {
+    if (!digest) return [];
+    return [...digest.fires].sort((a, b) => {
+      const left = Date.parse(a.fired_at);
+      const right = Date.parse(b.fired_at);
+      const leftMs = Number.isFinite(left) ? left : Number.NEGATIVE_INFINITY;
+      const rightMs = Number.isFinite(right) ? right : Number.NEGATIVE_INFINITY;
+      if (leftMs === rightMs) return 0;
+      return rightMs > leftMs ? 1 : -1;
+    });
+  }, [digest]);
 
   function closeDrawer(restoreFocus = true) {
     const opener = drawerOpenerRef.current;
@@ -244,9 +284,56 @@ export function TimersView({project, role, refreshVersion = 0, permissionKey = "
     }
   }, [payload, selectedId]);
 
+  useEffect(() => {
+    if (!digestTimerId || !payload) return;
+    if (!payload.timers.some(timer => timer.id === digestTimerId)) {
+      digestTicket.current += 1;
+      setDigestTimerId(null);
+      setDigest(null);
+      setDigestLoading(false);
+      setDigestError("");
+    }
+  }, [payload, digestTimerId]);
+
   function openDrawer(timer: TimerRecord, opener: HTMLElement | null) {
     drawerOpenerRef.current = opener;
     setSelectedId(timer.id);
+  }
+
+  async function loadDigest(timer: TimerRecord) {
+    const ticket = ++digestTicket.current;
+    setDigestTimerId(timer.id);
+    setDigest(null);
+    setDigestError("");
+    setDigestLoading(true);
+    try {
+      const data = await api<unknown>(
+        `projects/${encodeURIComponent(project)}/timers/${encodeURIComponent(timer.id)}/digest?limit=20`,
+        "GET");
+      if (!mounted.current || ticket !== digestTicket.current) return;
+      const next = asTimerDigestPayload(data);
+      if (!next) {
+        setDigest(null);
+        setDigestError("The digest response was not understood.");
+        return;
+      }
+      setDigest(next);
+    } catch (cause) {
+      if (!mounted.current || ticket !== digestTicket.current) return;
+      if (cause instanceof DOMException && cause.name === "AbortError") return;
+      setDigest(null);
+      setDigestError(serverMessage(cause));
+    } finally {
+      if (mounted.current && ticket === digestTicket.current) setDigestLoading(false);
+    }
+  }
+
+  function closeDigest() {
+    digestTicket.current += 1;
+    setDigestTimerId(null);
+    setDigest(null);
+    setDigestLoading(false);
+    setDigestError("");
   }
 
   function choosePreset(id: string) {
@@ -264,6 +351,7 @@ export function TimersView({project, role, refreshVersion = 0, permissionKey = "
       instructions: preset.instructions,
       intervalValue: String(interval.value),
       intervalUnit: interval.unit,
+      scheduleMode: "interval",
     }));
     setFormError("");
   }
@@ -313,8 +401,8 @@ export function TimersView({project, role, refreshVersion = 0, permissionKey = "
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     if (busy) return;
-    const result = validateTimerDraft(draft);
-    if (!result.ok) {
+    const result = timerRequestDraft(draft, editingTimer);
+    if (result.error) {
       setFormError(result.error);
       return;
     }
@@ -338,6 +426,9 @@ export function TimersView({project, role, refreshVersion = 0, permissionKey = "
       if (cause instanceof ApiError && cause.status === 412) {
         await load();
         setError("The timer changed elsewhere. Reloaded the latest state.");
+      } else if (cause instanceof ApiError && cause.status === 422
+        && (cause.code === "invalid_request" || cause.code === "invalid_webhook_url")) {
+        setFormError(serverMessage(cause));
       } else {
         setError(noteFailure(cause));
       }
@@ -501,29 +592,84 @@ export function TimersView({project, role, refreshVersion = 0, permissionKey = "
       </div>
       <div className="timer-field">
         <span className="timer-flabel" id="timer-schedule-label">Schedule</span>
-        <div className="timer-schedule-fields" role="group" aria-labelledby="timer-schedule-label">
-          <span className="timer-schedule-every">Every</span>
-          <input type="number" data-testid="timer-interval-value" aria-label="Interval value"
-            min={1} step={1} inputMode="numeric" value={draft.intervalValue} disabled={busy}
-            aria-invalid={invalidField === "interval" ? true : undefined}
-            onChange={event => { setFormError(""); setDraft(current => ({...current, intervalValue: event.target.value})); }}/>
-          <select data-testid="timer-interval-unit" aria-label="Interval unit" value={draft.intervalUnit}
-            disabled={busy}
-            onChange={event => { setFormError(""); setDraft(current => ({
-              ...current, intervalUnit: event.target.value === "minutes" ? "minutes" : "hours",
-            })); }}>
-            <option value="minutes">minutes</option>
-            <option value="hours">hours</option>
-          </select>
+        <div className="timer-schedmode" role="radiogroup" aria-labelledby="timer-schedule-label">
+          <button type="button" role="radio" aria-checked={draft.scheduleMode === "interval"}
+            className={draft.scheduleMode === "interval" ? "timer-schedbtn is-on" : "timer-schedbtn"}
+            data-testid="timer-schedule-mode-interval" disabled={busy}
+            onClick={() => { setFormError(""); setDraft(current => ({...current, scheduleMode: "interval"})); }}>
+            Interval</button>
+          <button type="button" role="radio" aria-checked={draft.scheduleMode === "cron"}
+            className={draft.scheduleMode === "cron" ? "timer-schedbtn is-on" : "timer-schedbtn"}
+            data-testid="timer-schedule-mode-cron" disabled={busy}
+            onClick={() => { setFormError(""); setDraft(current => ({...current, scheduleMode: "cron"})); }}>
+            Cron</button>
         </div>
-        <p className="timer-fhint">Interval value is a whole number; server bounds are 1 to 43200 minutes.</p>
+        {draft.scheduleMode === "cron" ? <>
+          <div className="timer-field">
+            <label className="timer-flabel" htmlFor="timer-cron">Cron expression (5 fields)</label>
+            <input id="timer-cron" type="text" data-testid="timer-cron" aria-label="Cron expression"
+              maxLength={MAX_CRON} autoComplete="off" spellCheck={false}
+              value={draft.cron} disabled={busy} placeholder="0 9 * * 1-5"
+              aria-invalid={invalidField === "schedule" && formError.startsWith("Cron") ? true : undefined}
+              onChange={event => { setFormError(""); setDraft(current => ({...current, cron: event.target.value})); }}/>
+            <p className="timer-fhint">Five whitespace-separated fields: minute hour day-of-month month
+              day-of-week. Example: 0 9 * * 1-5 runs at 09:00 on weekdays.</p>
+          </div>
+          <div className="timer-field">
+            <label className="timer-flabel" htmlFor="timer-timezone">
+              IANA timezone; UTC works everywhere, non-UTC needs tzdata on Windows</label>
+            <input id="timer-timezone" type="text" data-testid="timer-timezone"
+              aria-label="IANA timezone; UTC works everywhere, non-UTC needs tzdata on Windows"
+              maxLength={MAX_TIMEZONE} autoComplete="off" spellCheck={false}
+              value={draft.timezone} disabled={busy} placeholder="UTC"
+              aria-invalid={invalidField === "schedule" && formError.startsWith("Timezone") ? true : undefined}
+              onChange={event => { setFormError(""); setDraft(current => ({...current, timezone: event.target.value})); }}/>
+            <p className="timer-fhint">Defaults to UTC. The server validates the zone name.</p>
+          </div>
+        </> : <>
+          <div className="timer-schedule-fields" role="group" aria-label="Interval schedule">
+            <span className="timer-schedule-every">Every</span>
+            <input type="number" data-testid="timer-interval-value" aria-label="Interval value"
+              min={1} step={1} inputMode="numeric" value={draft.intervalValue} disabled={busy}
+              aria-invalid={invalidField === "interval" ? true : undefined}
+              onChange={event => { setFormError(""); setDraft(current => ({...current, intervalValue: event.target.value})); }}/>
+            <select data-testid="timer-interval-unit" aria-label="Interval unit" value={draft.intervalUnit}
+              disabled={busy}
+              onChange={event => { setFormError(""); setDraft(current => ({
+                ...current, intervalUnit: event.target.value === "minutes" ? "minutes" : "hours",
+              })); }}>
+              <option value="minutes">minutes</option>
+              <option value="hours">hours</option>
+            </select>
+          </div>
+          <p className="timer-fhint">Interval value is a whole number; server bounds are 1 to 43200 minutes.</p>
+        </>}
       </div>
+      <label className="timer-toggle" htmlFor="timer-skip-busy">
+        <input id="timer-skip-busy" type="checkbox" data-testid="timer-skip-busy"
+          checked={draft.skipIfAgentBusy} disabled={busy}
+          onChange={event => { setFormError(""); setDraft(current => ({
+            ...current, skipIfAgentBusy: event.target.checked,
+          })); }}/>
+        <span>Skip agents with an active execution</span>
+      </label>
       <label className="timer-toggle" htmlFor="timer-enabled">
         <input id="timer-enabled" type="checkbox" data-testid="timer-enabled" checked={draft.enabled}
           disabled={busy}
           onChange={event => setDraft(current => ({...current, enabled: event.target.checked}))}/>
         <span>Enabled</span>
       </label>
+      <div className="timer-field">
+        <label className="timer-flabel" htmlFor="timer-webhook">Webhook URL (optional)</label>
+        <input id="timer-webhook" type="text" data-testid="timer-webhook" aria-label="Webhook URL (optional)"
+          maxLength={MAX_WEBHOOK_URL} autoComplete="off" spellCheck={false}
+          value={draft.webhookUrl} disabled={busy} placeholder="http://127.0.0.1:9000/hook"
+          aria-invalid={invalidField === "webhook" ? true : undefined}
+          onChange={event => { setFormError(""); setDraft(current => ({...current, webhookUrl: event.target.value})); }}/>
+        <p className="timer-fhint" data-testid="timer-webhook-hint">
+          {"Loopback http://127.0.0.1:<port>/... works by default; remote https URLs work only when the operator allowlisted the URL prefix. Delivery is attempted once after the fire commits."}
+        </p>
+      </div>
       <div className="timer-field">
         <span className="timer-flabel" id="timer-targets-label">Target agents</span>
         <div className="timer-targets" role="group" aria-label="Target agents">
@@ -573,13 +719,18 @@ export function TimersView({project, role, refreshVersion = 0, permissionKey = "
     return <tr key={timer.id} className={selected ? "timer-row is-selected" : "timer-row"}
       data-testid="timer-card" data-timer={timer.id}>
       <td data-label="Title">
-        <button type="button" className="timer-rowopen" aria-haspopup="dialog"
-          aria-controls="timer-drawer" aria-expanded={selected}
-          onClick={event => openDrawer(timer, event.currentTarget)}>
-          <span className="timer-card-title">{timer.title}</span>
-          <span className="timer-card-owner">{ownerLabel(timer.owner)}</span>
-          <span className="timer-rowpreview">{instructionPreview(timer.instructions)}</span>
-        </button>
+        <div className="timer-titlecell">
+          <button type="button" className="timer-rowopen" aria-haspopup="dialog"
+            aria-controls="timer-drawer" aria-expanded={selected}
+            onClick={event => openDrawer(timer, event.currentTarget)}>
+            <span className="timer-card-title">{timer.title}</span>
+            <span className="timer-card-owner">{ownerLabel(timer.owner)}</span>
+            <span className="timer-rowpreview">{instructionPreview(timer.instructions)}</span>
+          </button>
+          <button type="button" className="timer-digestbtn" data-testid="timer-digest"
+            aria-label={`Digest ${timer.title}`} disabled={busy}
+            onClick={() => void loadDigest(timer)}>Digest</button>
+        </div>
       </td>
       <td data-label="Status">
         <span className={`timer-badge chip ${active ? "chip--accent" : "chip--warn"}`}>
@@ -587,7 +738,7 @@ export function TimersView({project, role, refreshVersion = 0, permissionKey = "
         </span>
       </td>
       <td data-label="Schedule">
-        <div className="timer-cell"><span className="timer-cellmain">{formatInterval(timer.interval_minutes)}</span></div>
+        <div className="timer-cell"><span className="timer-cellmain">{scheduleLabel(timer)}</span></div>
       </td>
       <td data-label="Targets">
         <div className="timer-cell"><span className="timer-cellmain">{targetLabel(timer, payload?.agents ?? [])}</span></div>
@@ -663,8 +814,10 @@ export function TimersView({project, role, refreshVersion = 0, permissionKey = "
           <dl className="timer-dgrid">
             <div><dt>Status</dt><dd>{active ? "Active" : "Paused"}</dd></div>
             <div><dt>Owner</dt><dd>{ownerLabel(timer.owner)}</dd></div>
-            <div><dt>Schedule</dt><dd>{formatInterval(timer.interval_minutes)}
-              <span className="timer-dsub">{`Interval ${timer.interval_minutes} min`}</span></dd></div>
+            <div><dt>Schedule</dt><dd>{scheduleLabel(timer)}
+              {timer.cron
+                ? <span className="timer-dsub">{`Timezone ${timer.timezone || "UTC"}`}</span>
+                : <span className="timer-dsub">{`Interval ${timer.interval_minutes} min`}</span>}</dd></div>
             <div><dt>Targets</dt><dd>{targets}
               {timer.target_mode === "agents" && <span className="timer-dsub">Selected agents</span>}</dd></div>
             <div><dt>Next</dt><dd>{nextRel}
@@ -673,6 +826,11 @@ export function TimersView({project, role, refreshVersion = 0, permissionKey = "
             <div><dt>Last fire</dt><dd>{lastFireLabel(timer.last_fire)}
               {timer.last_fire && timer.last_fire.status === "fired"
                 && <span className="timer-dsub">{timer.last_fire.trigger === "manual" ? "Manual fire" : "Scheduled fire"}</span>}</dd></div>
+            {timer.conditions && timer.conditions.skip_if_agent_busy && <div>
+              <dt>Conditions</dt><dd>Skip agents with an active execution</dd></div>}
+            {timer.webhook_url && <div><dt>Webhook</dt>
+              <dd className="timer-dwebhook">{timer.webhook_url}
+                <span className="timer-dsub">Delivery is attempted once after the fire commits.</span></dd></div>}
           </dl>
           <h3 className="timer-dsec">Instructions (markdown)</h3>
           <pre className="timer-dcode">{timer.instructions}</pre>
@@ -884,8 +1042,9 @@ export function TimersView({project, role, refreshVersion = 0, permissionKey = "
           </div>
           <table className="timer-fires-table" aria-labelledby="timer-fires-title">
             <colgroup>
-              <col style={{width: "38%"}}/><col style={{width: "15%"}}/>
-              <col style={{width: "23%"}}/><col style={{width: "24%"}}/>
+              <col style={{width: "34%"}}/><col style={{width: "12%"}}/>
+              <col style={{width: "18%"}}/><col style={{width: "21%"}}/>
+              <col style={{width: "15%"}}/>
             </colgroup>
             <thead>
               <tr>
@@ -893,6 +1052,7 @@ export function TimersView({project, role, refreshVersion = 0, permissionKey = "
                 <th scope="col">Trigger</th>
                 <th scope="col">When</th>
                 <th scope="col">Result</th>
+                <th scope="col">Webhook</th>
               </tr>
             </thead>
             <tbody>
@@ -915,6 +1075,11 @@ export function TimersView({project, role, refreshVersion = 0, permissionKey = "
                         {` · ${skippedTargets} ${skippedTargets === 1 ? "target" : "targets"} unavailable`}</span>}
                     </span>
                   </td>
+                  <td data-label="Webhook">
+                    <span className={webhookBadgeClass(fire.webhook_result)} data-testid="timer-webhook-result">
+                      {webhookResultLabel(fire.webhook_result)}
+                    </span>
+                  </td>
                 </tr>;
               })}
             </tbody>
@@ -922,6 +1087,47 @@ export function TimersView({project, role, refreshVersion = 0, permissionKey = "
           {payload.fires_truncated && <p className="timers-truncated timer-truncnote"
             data-testid="timers-fires-truncated">
             Showing the latest {payload.limits.fires} fires; this project has more.</p>}
+        </section>}
+
+        {digestError && <p className="timers-error timer-alertbar" role="alert"
+          data-testid="timer-digest-error">
+          <TriangleAlert className="timer-ico" aria-hidden="true"/><span>{digestError}</span></p>}
+        {digestLoading && <p className="timer-state-kicker" role="status"
+          data-testid="timer-digest-loading">Loading digest...</p>}
+        {digest && <section className="timer-panel timer-digest-panel" data-testid="timer-digest-panel"
+          aria-labelledby="timer-digest-title">
+          <div className="timer-panel-head">
+            <h3 id="timer-digest-title">{`Fire digest: ${digestTitle}`}</h3>
+            <button type="button" className="timer-btn timer-btn-sm" data-testid="timer-digest-close"
+              onClick={closeDigest}>Close</button>
+          </div>
+          <p className="timer-dnote">Read-only snapshot from GET digest (limit 20, newest fires first).
+            Tasks omit execution status when the server did not record one.</p>
+          {sortedDigestFires.length === 0
+            ? <p className="timer-dnote">No fires recorded for this timer in the digest.</p>
+            : <ol className="timer-digest-fires">
+              {sortedDigestFires.map(fire => <li key={fire.fire_id} className="timer-digest-fire"
+                data-testid="timer-digest-fire" data-fire-id={fire.fire_id}>
+                <div className="timer-digest-firehead">
+                  <span className="timer-fire-trigger">{fire.trigger === "manual" ? "Manual" : "Schedule"}</span>
+                  <span className="timer-digest-status">{`${fire.status} · ${fireTimeLabel(fire.fired_at)}`}</span>
+                </div>
+                {fire.tasks.length === 0
+                  ? <p className="timer-dnote">No tasks recorded for this fire.</p>
+                  : <ul className="timer-digest-tasks">
+                    {fire.tasks.map(task => <li key={task.task_id} className="timer-digest-task"
+                      data-testid="timer-digest-task" data-task-id={task.task_id}>
+                      <span className="timer-digest-taskid">{task.task_id}</span>
+                      <span className="timer-digest-taskstatus">{task.status}</span>
+                      {typeof task.execution_status === "string" && task.execution_status
+                        && <span className="timer-digest-exec" data-testid="timer-digest-execution">
+                          {`execution: ${task.execution_status}`}</span>}
+                    </li>)}
+                  </ul>}
+              </li>)}
+            </ol>}
+          {digest.truncated && <p className="timer-truncnote" data-testid="timer-digest-truncated">
+            Truncated: the server limited the fires or tasks in this digest.</p>}
         </section>}
       </div>
 

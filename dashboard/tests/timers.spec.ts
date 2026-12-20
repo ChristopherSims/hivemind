@@ -2,12 +2,12 @@ import {test, expect, type Page, type Route} from "@playwright/test";
 import {spawn, type ChildProcess} from "node:child_process";
 import {fileURLToPath} from "node:url";
 import {
-  asTimersPayload, draftToMinutes, filterTimers, fireStatusLabel, fireTimeLabel,
+  asTimerDigestPayload, asTimersPayload, draftToMinutes, filterTimers, fireStatusLabel, fireTimeLabel,
   formatInterval, instructionPreview, intervalToDraft, lastFireLabel, nextFireAbsolute,
-  ownerLabel, relativeFireLabel, sortTimers, targetCount, targetLabel, timerFromPayloadForEdit,
-  timerStats, validateTimerDraft,
-  type TimerAgent, type TimerDraft, type TimerFire, type TimerPreset, type TimerRecord,
-  type TimersPayload,
+  ownerLabel, relativeFireLabel, scheduleLabel, sortTimers, targetCount, targetLabel,
+  timerFromPayloadForEdit, timerRequestDraft, timerStats, validateTimerDraft, webhookResultLabel,
+  type TimerAgent, type TimerDigestPayload, type TimerDraft, type TimerFire, type TimerPreset,
+  type TimerRecord, type TimersPayload,
 } from "../src/timers-model";
 
 const DASHBOARD = fileURLToPath(new URL("..", import.meta.url));
@@ -99,6 +99,15 @@ function fixture(over: Partial<TimersPayload> = {}): TimersPayload {
 
 function ids(rows: TimerRecord[]): string[] {
   return rows.map(row => row.id);
+}
+
+function draft(over: Partial<TimerDraft> = {}): TimerDraft {
+  return {
+    title: "Check in", instructions: "Write a note", intervalValue: "24",
+    intervalUnit: "hours", targetMode: "all", agentIds: [], enabled: true,
+    scheduleMode: "interval", cron: "", timezone: "UTC", skipIfAgentBusy: false, webhookUrl: "",
+    ...over,
+  };
 }
 
 /** Formats with the browser's own locale so assertions do not depend on Node ICU. */
@@ -244,19 +253,16 @@ test.describe("timers contracts", () => {
   });
 
   test("validateTimerDraft trims, converts hours and mirrors the server bounds", () => {
-    const base: TimerDraft = {
-      title: "  Check in  ", instructions: "  Write a note  ", intervalValue: "24",
-      intervalUnit: "hours", targetMode: "all", agentIds: [], enabled: true,
-    };
+    const base: TimerDraft = draft({title: "  Check in  ", instructions: "  Write a note  "});
     expect(validateTimerDraft(base)).toEqual({
       ok: true,
       body: {title: "Check in", instructions: "Write a note", interval_minutes: 1440,
         target_mode: "all", agent_ids: [], enabled: true},
     });
-    const selected = validateTimerDraft({
+    const selected = validateTimerDraft(draft({
       title: "Build check-in", instructions: "Post a status.", intervalValue: "30",
       intervalUnit: "minutes", targetMode: "agents", agentIds: ["agent-1"], enabled: false,
-    });
+    }));
     expect(selected).toEqual({
       ok: true,
       body: {title: "Build check-in", instructions: "Post a status.", interval_minutes: 30,
@@ -266,8 +272,8 @@ test.describe("timers contracts", () => {
       expect(Object.keys(selected.body).sort()).toEqual([
         "agent_ids", "enabled", "instructions", "interval_minutes", "target_mode", "title"]);
     }
-    const rejected = (draft: TimerDraft) => {
-      const result = validateTimerDraft(draft);
+    const rejected = (candidate: TimerDraft) => {
+      const result = validateTimerDraft(candidate);
       expect(result.ok).toBe(false);
       if (!result.ok) expect(result.error.length).toBeGreaterThan(0);
     };
@@ -306,12 +312,162 @@ test.describe("timers contracts", () => {
     expect(ninety.draft).toEqual({
       title: "Status check-in", instructions: DEFAULT_INSTRUCTIONS, intervalValue: "90",
       intervalUnit: "minutes", targetMode: "agents", agentIds: ["agent-2"], enabled: true,
+      scheduleMode: "interval", cron: "", timezone: "UTC", skipIfAgentBusy: false, webhookUrl: "",
     });
     const twoHours = timerFromPayloadForEdit(timer({interval_minutes: 120}));
     expect(twoHours.draft.intervalValue).toBe("2");
     expect(twoHours.draft.intervalUnit).toBe("hours");
     expect(twoHours.draft.targetMode).toBe("all");
     expect(twoHours.draft.agentIds).toEqual([]);
+  });
+
+  test("scheduleLabel shows cron with timezone and interval otherwise", () => {
+    expect(scheduleLabel(timer())).toBe("Every hour");
+    expect(scheduleLabel(timer({interval_minutes: 90}))).toBe("Every 90 min");
+    expect(scheduleLabel(timer({cron: "0 9 * * 1-5", timezone: "America/New_York"})))
+      .toBe("cron 0 9 * * 1-5 (America/New_York)");
+    expect(scheduleLabel(timer({cron: "0 9 * * *", timezone: null})))
+      .toBe("cron 0 9 * * * (UTC)");
+  });
+
+  test("timerRequestDraft builds interval and cron bodies without extra keys", () => {
+    const interval = timerRequestDraft(draft());
+    expect(interval.error).toBe("");
+    expect(interval.body).toEqual({
+      title: "Check in", instructions: "Write a note", interval_minutes: 1440,
+      target_mode: "all", agent_ids: [], enabled: true,
+    });
+    expect(Object.keys(interval.body).sort()).toEqual([
+      "agent_ids", "enabled", "instructions", "interval_minutes", "target_mode", "title"]);
+    expect(Object.keys(interval.body)).not.toContain("cron");
+    expect(Object.keys(interval.body)).not.toContain("timezone");
+    expect(Object.keys(interval.body)).not.toContain("conditions");
+    expect(Object.keys(interval.body)).not.toContain("webhook_url");
+
+    const cron = timerRequestDraft(draft({
+      scheduleMode: "cron", cron: " 0 9 * * 1-5 ", timezone: " Europe/Berlin ",
+      skipIfAgentBusy: true, webhookUrl: " http://127.0.0.1:9000/hook ",
+    }));
+    expect(cron.error).toBe("");
+    expect(cron.body).toEqual({
+      title: "Check in", instructions: "Write a note", cron: "0 9 * * 1-5",
+      timezone: "Europe/Berlin", target_mode: "all", agent_ids: [], enabled: true,
+      conditions: {skip_if_agent_busy: true},
+      webhook_url: "http://127.0.0.1:9000/hook",
+    });
+    expect(Object.keys(cron.body)).not.toContain("interval_minutes");
+
+    const cronDefaults = timerRequestDraft(draft({scheduleMode: "cron", cron: "*/5 * * * *", timezone: " UTC "}));
+    expect(cronDefaults.error).toBe("");
+    expect(cronDefaults.body.timezone).toBe("UTC");
+    expect(Object.keys(cronDefaults.body)).not.toContain("conditions");
+    expect(Object.keys(cronDefaults.body)).not.toContain("webhook_url");
+    const blankZone = timerRequestDraft(draft({scheduleMode: "cron", cron: "*/5 * * * *", timezone: "   "}));
+    expect(blankZone.body).toEqual({});
+    expect(blankZone.error.startsWith("Timezone ")).toBe(true);
+
+    const editingCron = timer({cron: "0 9 * * 1-5", timezone: "UTC"});
+    const backToInterval = timerRequestDraft(
+      draft({intervalValue: "30", intervalUnit: "minutes"}), editingCron);
+    expect(backToInterval.error).toBe("");
+    expect(backToInterval.body).toEqual({
+      title: "Check in", instructions: "Write a note", interval_minutes: 30,
+      target_mode: "all", agent_ids: [], enabled: true, cron: "",
+    });
+    expect(Object.keys(backToInterval.body)).not.toContain("timezone");
+
+    const editingInterval = timer();
+    const keepInterval = timerRequestDraft(draft({intervalValue: "30", intervalUnit: "minutes"}), editingInterval);
+    expect(Object.keys(keepInterval.body)).not.toContain("cron");
+
+    const unchecked = timerRequestDraft(draft({skipIfAgentBusy: false, webhookUrl: "   "}));
+    expect(Object.keys(unchecked.body)).not.toContain("conditions");
+    expect(Object.keys(unchecked.body)).not.toContain("webhook_url");
+
+    const bad = timerRequestDraft(draft({title: ""}));
+    expect(bad.body).toEqual({});
+    expect(bad.error.startsWith("Title")).toBe(true);
+  });
+
+  test("validateTimerDraft validates cron, timezone and webhook bounds", () => {
+    const errorFor = (candidate: TimerDraft): string => {
+      const result = validateTimerDraft(candidate);
+      expect(result.ok).toBe(false);
+      return result.ok ? "" : result.error;
+    };
+    const cronDraft = (over: Partial<TimerDraft> = {}) =>
+      draft({scheduleMode: "cron", cron: "0 9 * * 1-5", timezone: "UTC", ...over});
+
+    expect(errorFor(cronDraft({cron: ""})).startsWith("Cron ")).toBe(true);
+    expect(errorFor(cronDraft({cron: "0 9 * *"})).startsWith("Cron ")).toBe(true);
+    expect(errorFor(cronDraft({cron: "0 9 * * 1-5 6"})).startsWith("Cron ")).toBe(true);
+    expect(errorFor(cronDraft({cron: `0 9 * * ${"1".repeat(130)}`})).startsWith("Cron ")).toBe(true);
+    expect(errorFor(cronDraft({cron: "x".repeat(129)})).startsWith("Cron ")).toBe(true);
+    expect(validateTimerDraft(cronDraft({cron: "  " + "0 9 * * 1-5" + "  "})).ok).toBe(true);
+
+    expect(errorFor(cronDraft({timezone: ""})).startsWith("Timezone ")).toBe(true);
+    expect(errorFor(cronDraft({timezone: "America/New York"})).startsWith("Timezone ")).toBe(true);
+    expect(errorFor(cronDraft({timezone: "9UTC"})).startsWith("Timezone ")).toBe(true);
+    expect(errorFor(cronDraft({timezone: "x".repeat(65)})).startsWith("Timezone ")).toBe(true);
+    for (const zone of ["UTC", "America/New_York", "Etc/GMT+5", "Asia/Kolkata", "Europe/Berlin"]) {
+      expect(validateTimerDraft(cronDraft({timezone: zone})).ok).toBe(true);
+    }
+
+    expect(errorFor(draft({webhookUrl: "ftp://127.0.0.1:9000/hook"})).startsWith("Webhook ")).toBe(true);
+    expect(errorFor(draft({webhookUrl: "http://127.0.0.1:9000/a b"})).startsWith("Webhook ")).toBe(true);
+    expect(errorFor(draft({webhookUrl: "http://127.0.0.1:9000/hook?x=1"})).startsWith("Webhook ")).toBe(true);
+    expect(errorFor(draft({webhookUrl: "http://127.0.0.1:9000/hook#frag"})).startsWith("Webhook ")).toBe(true);
+    expect(errorFor(draft({webhookUrl: "http://127.0.0.1:9000/" + "x".repeat(2030)})).startsWith("Webhook "))
+      .toBe(true);
+    expect(validateTimerDraft(draft({webhookUrl: "http://127.0.0.1:9000/hook"})).ok).toBe(true);
+    expect(validateTimerDraft(draft({webhookUrl: "https://example.com/hook"})).ok).toBe(true);
+    expect(validateTimerDraft(draft({webhookUrl: "   "})).ok).toBe(true);
+  });
+
+  test("webhookResultLabel reports delivery outcomes honestly", () => {
+    expect(webhookResultLabel(undefined)).toBe("not recorded");
+    expect(webhookResultLabel(null)).toBe("not recorded");
+    expect(webhookResultLabel({})).toBe("not recorded");
+    expect(webhookResultLabel({status: "sent", http_status: 200})).toBe("delivered (HTTP 200)");
+    expect(webhookResultLabel({status: "sent", http_status: null})).toBe("delivered");
+    expect(webhookResultLabel({status: "failed", http_status: 500})).toBe("failed (HTTP 500)");
+    expect(webhookResultLabel({status: "failed"})).toBe("failed");
+    expect(webhookResultLabel({status: "attempted", http_status: null})).toBe("attempted; outcome unknown");
+    expect(webhookResultLabel({status: "other"})).toBe("other");
+  });
+
+  test("asTimerDigestPayload accepts the digest shape and rejects malformed payloads", () => {
+    const valid: TimerDigestPayload = {
+      timer_id: "timer_1",
+      fires: [
+        {fire_id: "fire_2", fired_at: iso(SERVER_TIME - 100), trigger: "manual", status: "fired",
+          tasks: [{task_id: "task-2", status: "queued", execution_status: "running"}]},
+        {fire_id: "fire_1", fired_at: iso(SERVER_TIME - 300), trigger: "schedule", status: "skipped",
+          tasks: [{task_id: "task-1", status: "missing"}]},
+      ],
+      truncated: true,
+    };
+    expect(asTimerDigestPayload(valid)).toEqual(valid);
+    expect(asTimerDigestPayload({timer_id: "timer_1", fires: [], truncated: false}))
+      .toEqual({timer_id: "timer_1", fires: [], truncated: false});
+
+    const reject = (raw: unknown) => expect(asTimerDigestPayload(raw)).toBeNull();
+    reject(null);
+    reject(undefined);
+    reject([]);
+    reject("nope");
+    reject({fires: [], truncated: false});
+    reject({timer_id: 1, fires: [], truncated: false});
+    reject({timer_id: "timer_1", fires: {}, truncated: false});
+    reject({timer_id: "timer_1", fires: []});
+    reject({timer_id: "timer_1", fires: [], truncated: "true"});
+    reject({timer_id: "timer_1", fires: [{fire_id: "f"}], truncated: false});
+    reject({timer_id: "timer_1", fires: [{fire_id: "f", fired_at: iso(SERVER_TIME), trigger: "manual",
+      status: "fired", tasks: "none"}], truncated: false});
+    reject({timer_id: "timer_1", fires: [{fire_id: "f", fired_at: iso(SERVER_TIME), trigger: "manual",
+      status: "fired", tasks: [{task_id: "t"}]}], truncated: false});
+    reject({timer_id: "timer_1", fires: [{fire_id: "f", fired_at: iso(SERVER_TIME), trigger: "manual",
+      status: "fired", tasks: [{task_id: "t", status: "queued", execution_status: 7}]}], truncated: false});
   });
 });
 
@@ -981,17 +1137,335 @@ test.describe("timers (isolated harness)", () => {
     await expect(page.locator('[data-testid="timer-card"][data-timer="timer_2"]')
       .getByTestId("timer-next-absolute")).toHaveCount(0);
   });
+
+  test("cron creation sends cron and timezone, omits interval_minutes, and renders in the ledger", async ({page}) => {
+    const errors: string[] = [];
+    page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
+    page.on("pageerror", error => errors.push(String(error)));
+    const api = await stub(page, {payload: fixture()});
+    await page.goto(HARNESS);
+    await expect(page.getByTestId("timer-card")).toHaveCount(2);
+    await expect(page.getByTestId("timer-schedule-mode-interval")).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByTestId("timer-schedule-mode-cron")).toHaveAttribute("aria-checked", "false");
+    await page.getByTestId("timer-schedule-mode-cron").click();
+    await expect(page.getByTestId("timer-schedule-mode-cron")).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByTestId("timer-cron")).toBeVisible();
+    await expect(page.getByTestId("timer-timezone")).toHaveValue("UTC");
+    await expect(page.getByTestId("timer-interval-value")).toHaveCount(0);
+
+    await page.getByTestId("timer-title").fill("Weekday standup");
+    await page.getByTestId("timer-instructions").fill("Post a standup.");
+    await page.getByTestId("timer-cron").fill("0 9 * * 1-5");
+    await page.getByTestId("timer-timezone").fill("Europe/Berlin");
+    await page.getByTestId("timer-skip-busy").check();
+    await page.getByTestId("timer-webhook").fill("http://127.0.0.1:9000/hook");
+    await page.getByRole("button", {name: "Save timer"}).click();
+    await expect(page.getByTestId("timers-notice")).toHaveText("Timer saved.");
+
+    const post = api.requests.find(request => request.method === "POST");
+    expect(post?.path).toBe("projects/proj-1/timers");
+    expect(post?.body).toEqual({
+      title: "Weekday standup", instructions: "Post a standup.",
+      cron: "0 9 * * 1-5", timezone: "Europe/Berlin",
+      target_mode: "all", agent_ids: [], enabled: true,
+      conditions: {skip_if_agent_busy: true},
+      webhook_url: "http://127.0.0.1:9000/hook",
+    });
+    expect(Object.keys(post?.body as object)).not.toContain("interval_minutes");
+    const row = page.locator('[data-testid="timer-card"]').first();
+    await expect(row.locator(".timer-card-title")).toHaveText("Weekday standup");
+    await expect(row.locator('td[data-label="Schedule"]')).toContainText("cron 0 9 * * 1-5 (Europe/Berlin)");
+    expect(errors).toEqual([]);
+  });
+
+  test("interval creation keeps the request body free of cron, timezone, conditions and webhook keys", async ({page}) => {
+    const api = await stub(page, {payload: fixture()});
+    await page.goto(HARNESS);
+    await page.getByTestId("timer-title").fill("Plain interval");
+    await page.getByTestId("timer-instructions").fill("Say hello.");
+    await page.getByTestId("timer-interval-value").fill("15");
+    await page.getByTestId("timer-interval-unit").selectOption("minutes");
+    await page.getByRole("button", {name: "Save timer"}).click();
+    await expect(page.getByTestId("timers-notice")).toHaveText("Timer saved.");
+    const post = api.requests.find(request => request.method === "POST");
+    expect(post?.body).toEqual({
+      title: "Plain interval", instructions: "Say hello.", interval_minutes: 15,
+      target_mode: "all", agent_ids: [], enabled: true,
+    });
+    const keys = Object.keys(post?.body as Record<string, unknown>);
+    expect(keys).not.toContain("cron");
+    expect(keys).not.toContain("timezone");
+    expect(keys).not.toContain("conditions");
+    expect(keys).not.toContain("webhook_url");
+  });
+
+  test("editing a cron timer prefill shows schedule details and switching to interval sends cron empty", async ({page}) => {
+    const api = await stub(page, {payload: fixture()});
+    const cronTimer = timer({
+      id: "timer_cron", title: "Weekday standup", cron: "0 9 * * 1-5", timezone: "Europe/Berlin",
+      schedule_kind: "cron", conditions: {skip_if_agent_busy: true},
+      webhook_url: "http://127.0.0.1:9000/hook", revision: 2,
+    });
+    api.payload.timers = [cronTimer, ...api.payload.timers];
+    await page.goto(HARNESS);
+    const row = page.locator('[data-testid="timer-card"][data-timer="timer_cron"]');
+    await expect(row.locator('td[data-label="Schedule"]')).toContainText("cron 0 9 * * 1-5 (Europe/Berlin)");
+    await row.locator(".timer-rowopen").click();
+    const drawer = page.getByRole("dialog", {name: "Weekday standup"});
+    await expect(drawer).toBeVisible();
+    await expect(drawer.locator(".timer-dgrid")).toContainText("cron 0 9 * * 1-5 (Europe/Berlin)");
+    await expect(drawer.locator(".timer-dgrid")).toContainText("Europe/Berlin");
+    await expect(drawer.locator(".timer-dgrid")).toContainText("Skip agents with an active execution");
+    await expect(drawer.locator(".timer-dgrid")).toContainText("http://127.0.0.1:9000/hook");
+    await page.getByTestId("timer-drawer-close").click();
+
+    await page.getByRole("button", {name: "Edit Weekday standup"}).click();
+    await expect(page.getByTestId("timer-schedule-mode-cron")).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByTestId("timer-cron")).toHaveValue("0 9 * * 1-5");
+    await expect(page.getByTestId("timer-timezone")).toHaveValue("Europe/Berlin");
+    await expect(page.getByTestId("timer-skip-busy")).toBeChecked();
+    await expect(page.getByTestId("timer-webhook")).toHaveValue("http://127.0.0.1:9000/hook");
+
+    await page.getByTestId("timer-schedule-mode-interval").click();
+    await expect(page.getByTestId("timer-interval-value")).toBeVisible();
+    await expect(page.getByTestId("timer-cron")).toHaveCount(0);
+    await page.getByTestId("timer-interval-value").fill("30");
+    await page.getByTestId("timer-interval-unit").selectOption("minutes");
+    await page.getByRole("button", {name: "Save changes"}).click();
+    await expect(page.getByTestId("timers-notice")).toHaveText("Timer updated.");
+    const patch = api.requests.find(request => request.method === "PATCH");
+    expect(patch?.path).toBe("timers/timer_cron");
+    expect(patch?.body).toEqual({
+      expected_revision: 2, title: "Weekday standup", instructions: DEFAULT_INSTRUCTIONS,
+      interval_minutes: 30, cron: "", target_mode: "all", agent_ids: [], enabled: true,
+      conditions: {skip_if_agent_busy: true},
+      webhook_url: "http://127.0.0.1:9000/hook",
+    });
+    expect(Object.keys(patch?.body as object)).not.toContain("timezone");
+    await expect(page.locator('[data-testid="timer-card"][data-timer="timer_cron"] td[data-label="Schedule"]'))
+      .toContainText("Every 30 min");
+  });
+
+  test("invalid cron, timezone and webhook fields block saving with inline errors before any request", async ({page}) => {
+    const api = await stub(page, {payload: fixture()});
+    await page.goto(HARNESS);
+    await page.getByTestId("timer-title").fill("Bad schedule");
+    await page.getByTestId("timer-instructions").fill("Do the thing.");
+    await page.getByTestId("timer-schedule-mode-cron").click();
+
+    await page.getByTestId("timer-cron").fill("0 9 * *");
+    await page.getByRole("button", {name: "Save timer"}).click();
+    await expect(page.getByTestId("timer-form-error")).toContainText("Cron must be 5 whitespace-separated fields");
+    await expect(page.getByTestId("timer-cron")).toHaveAttribute("aria-invalid", "true");
+
+    await page.getByTestId("timer-cron").fill("0 9 * * 1-5");
+    await page.getByTestId("timer-timezone").fill("America/New York");
+    await page.getByRole("button", {name: "Save timer"}).click();
+    await expect(page.getByTestId("timer-form-error")).toContainText("Timezone");
+    await expect(page.getByTestId("timer-timezone")).toHaveAttribute("aria-invalid", "true");
+
+    await page.getByTestId("timer-timezone").fill("UTC");
+    await page.getByTestId("timer-webhook").fill("ftp://127.0.0.1:9000/hook");
+    await page.getByRole("button", {name: "Save timer"}).click();
+    await expect(page.getByTestId("timer-form-error")).toContainText("Webhook");
+    await expect(page.getByTestId("timer-webhook")).toHaveAttribute("aria-invalid", "true");
+
+    await page.getByTestId("timer-webhook").fill("http://127.0.0.1:9000/hook?token=1");
+    await page.getByRole("button", {name: "Save timer"}).click();
+    await expect(page.getByTestId("timer-form-error")).toContainText("Webhook");
+    expect(api.requests.some(request => request.method !== "GET")).toBe(false);
+  });
+
+  test("webhook helper text and busy skip label are visible in the form", async ({page}) => {
+    await stub(page, {payload: fixture()});
+    await page.goto(HARNESS);
+    await expect(page.getByLabel("Webhook URL (optional)")).toBeVisible();
+    await expect(page.getByTestId("timer-webhook-hint")).toHaveText(
+      "Loopback http://127.0.0.1:<port>/... works by default; remote https URLs work only when the "
+      + "operator allowlisted the URL prefix. Delivery is attempted once after the fire commits.");
+    await expect(page.getByLabel("Skip agents with an active execution")).toBeVisible();
+    await page.getByTestId("timer-schedule-mode-cron").click();
+    await expect(page.getByLabel("IANA timezone; UTC works everywhere, non-UTC needs tzdata on Windows"))
+      .toBeVisible();
+  });
+
+  test("server 422 invalid_request and invalid_webhook_url render inline in the form", async ({page}) => {
+    const api = await stub(page, {payload: fixture()});
+    await page.goto(HARNESS);
+    await page.getByTestId("timer-title").fill("Remote hook");
+    await page.getByTestId("timer-instructions").fill("Do the thing.");
+    await page.getByTestId("timer-webhook").fill("https://example.com/hook");
+    api.nextError = {status: 422, code: "invalid_webhook_url",
+      message: "invalid_webhook_url: remote URL is not allowlisted"};
+    await page.getByRole("button", {name: "Save timer"}).click();
+    await expect(page.getByTestId("timer-form-error"))
+      .toHaveText("invalid_webhook_url: remote URL is not allowlisted");
+    await expect(page.getByTestId("timer-form-error")).toHaveAttribute("role", "alert");
+    await expect(page.getByTestId("timer-title")).toHaveValue("Remote hook");
+    await expect(page.getByTestId("timer-card")).toHaveCount(2);
+
+    await page.getByTestId("timer-schedule-mode-cron").click();
+    await page.getByTestId("timer-cron").fill("0 9 * * 1-5");
+    await page.getByTestId("timer-timezone").fill("Mars/Olympus");
+    api.nextError = {status: 422, code: "invalid_request",
+      message: "invalid_request: invalid cron expression or timezone"};
+    await page.getByRole("button", {name: "Save timer"}).click();
+    await expect(page.getByTestId("timer-form-error"))
+      .toHaveText("invalid_request: invalid cron expression or timezone");
+    await expect(page.getByTestId("timer-card")).toHaveCount(2);
+    expect(api.requests.filter(request => request.method === "POST").length).toBe(2);
+  });
+
+  test("fires ledger shows honest webhook_result badges", async ({page}) => {
+    const payload = fixture();
+    payload.fires = [
+      fire({id: "fire_sent", webhook_result: {status: "sent", http_status: 200}}),
+      fire({id: "fire_failed", webhook_result: {status: "failed", http_status: 500}}),
+      fire({id: "fire_attempted", webhook_result: {status: "attempted", http_status: null}}),
+      fire({id: "fire_none"}),
+    ];
+    await stub(page, {payload});
+    await page.goto(HARNESS);
+    await expect(page.getByRole("columnheader", {name: "Webhook"})).toBeVisible();
+    await expect(page.getByTestId("timer-webhook-result")).toHaveCount(4);
+    await expect(page.locator('[data-testid="timer-fire"][data-fire="fire_sent"] [data-testid="timer-webhook-result"]'))
+      .toHaveText("delivered (HTTP 200)");
+    await expect(page.locator('[data-testid="timer-fire"][data-fire="fire_failed"] [data-testid="timer-webhook-result"]'))
+      .toHaveText("failed (HTTP 500)");
+    await expect(page.locator('[data-testid="timer-fire"][data-fire="fire_attempted"] [data-testid="timer-webhook-result"]'))
+      .toHaveText("attempted; outcome unknown");
+    await expect(page.locator('[data-testid="timer-fire"][data-fire="fire_none"] [data-testid="timer-webhook-result"]'))
+      .toHaveText("not recorded");
+  });
+
+  test("digest button fetches limit 20 and renders newest-first fires, tasks and truncation", async ({page}) => {
+    const digest: TimerDigestPayload = {
+      timer_id: "timer_1",
+      fires: [
+        {fire_id: "fire_old", fired_at: iso(SERVER_TIME - 900), trigger: "schedule", status: "fired",
+          tasks: [{task_id: "task-old", status: "completed"}]},
+        {fire_id: "fire_new", fired_at: iso(SERVER_TIME - 100), trigger: "manual", status: "fired",
+          tasks: [
+            {task_id: "task-1", status: "queued", execution_status: "running"},
+            {task_id: "task-2", status: "missing"},
+          ]},
+      ],
+      truncated: true,
+    };
+    const api = await stub(page, {payload: fixture(), digest});
+    await page.goto(HARNESS);
+    await expect(page.getByTestId("timer-card")).toHaveCount(2);
+    const row = page.locator('[data-testid="timer-card"][data-timer="timer_1"]');
+    await row.getByTestId("timer-digest").click();
+    const panel = page.getByTestId("timer-digest-panel");
+    await expect(panel).toBeVisible();
+    await expect(panel).toContainText("Status check-in");
+    const digestRequest = api.requests.find(request => request.path.endsWith("/digest"));
+    expect(digestRequest?.method).toBe("GET");
+    expect(digestRequest?.path).toBe("projects/proj-1/timers/timer_1/digest");
+    expect(digestRequest?.search).toBe("?limit=20");
+    expect(digestRequest?.key).toBeNull();
+    const fireIds = await panel.locator('[data-testid="timer-digest-fire"]')
+      .evaluateAll(nodes => nodes.map(node => node.getAttribute("data-fire-id")));
+    expect(fireIds).toEqual(["fire_new", "fire_old"]);
+    const newFire = panel.locator('[data-testid="timer-digest-fire"][data-fire-id="fire_new"]');
+    const tasks = newFire.locator('[data-testid="timer-digest-task"]');
+    await expect(tasks).toHaveCount(2);
+    await expect(tasks.nth(0)).toContainText("task-1");
+    await expect(tasks.nth(0)).toContainText("queued");
+    await expect(tasks.nth(0)).toContainText("running");
+    await expect(tasks.nth(1)).toContainText("task-2");
+    await expect(tasks.nth(1)).toContainText("missing");
+    await expect(tasks.nth(1)).not.toContainText("execution");
+    await expect(page.getByTestId("timer-digest-truncated")).toContainText("Truncated");
+    await expect(page.getByTestId("timers-error")).toHaveCount(0);
+    // Read-only and no polling: exactly one digest GET and no mutations.
+    expect(api.requests.some(request => request.method !== "GET")).toBe(false);
+    const countBefore = api.requests.length;
+    await page.waitForTimeout(250);
+    expect(api.requests.length).toBe(countBefore);
+  });
+
+  test("digest errors render inline and unexpected routes fail", async ({page}) => {
+    const api = await stub(page, {payload: fixture(), digestFail: {status: 500, message: "boom"}});
+    await page.goto(HARNESS);
+    const row = page.locator('[data-testid="timer-card"][data-timer="timer_1"]');
+    await row.getByTestId("timer-digest").click();
+    await expect(page.getByTestId("timer-digest-error")).toHaveText("boom");
+    await expect(page.getByTestId("timer-digest-error")).toHaveAttribute("role", "alert");
+    await expect(page.getByTestId("timer-digest-panel")).toHaveCount(0);
+    expect(api.requests.filter(request => request.path.endsWith("/digest")).length).toBe(1);
+    const unexpected = await page.evaluate(async () => {
+      const response = await fetch("/v1/projects/proj-1/not-a-timer-route");
+      return response.status;
+    });
+    expect(unexpected).toBe(404);
+  });
+
+  test("phone and desktop widths stay overflow free with cron, webhook badges and digest open", async ({page}) => {
+    for (const width of [390, 1280]) {
+      const errors: string[] = [];
+      page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
+      page.on("pageerror", error => errors.push(String(error)));
+      await page.setViewportSize({width, height: 844});
+      await page.unroute("**/v1/**");
+      const payload = fixture();
+      payload.timers = [
+        timer({id: "timer_cron", title: "Weekday standup with a very long title ".repeat(2),
+          cron: "0 9 * * 1-5", timezone: "America/New_York", schedule_kind: "cron",
+          conditions: {skip_if_agent_busy: true},
+          webhook_url: "http://127.0.0.1:9000/hooks/a-very-long-webhook-path/segment/segment"}),
+        ...payload.timers,
+      ];
+      payload.fires = [fire({id: "fire_hook", webhook_result: {status: "failed", http_status: 500}})];
+      const digest: TimerDigestPayload = {
+        timer_id: "timer_cron",
+        fires: [{fire_id: "fire_hook", fired_at: iso(SERVER_TIME - 300), trigger: "schedule",
+          status: "fired", tasks: [{task_id: "task-with-a-long-id-1234567890", status: "queued",
+            execution_status: "running"}]}],
+        truncated: true,
+      };
+      await stub(page, {payload, digest});
+      await page.goto(HARNESS);
+      await expect(page.getByTestId("timer-card")).toHaveCount(3);
+      await page.getByTestId("timer-schedule-mode-cron").click();
+      await page.getByTestId("timer-cron").fill("0 9 * * 1-5");
+      await page.getByTestId("timer-timezone").fill("America/New_York");
+      await page.getByTestId("timer-webhook").fill("http://127.0.0.1:9000/hooks/test");
+      await expect(page.getByTestId("timer-webhook-hint")).toBeVisible();
+      const cronRow = page.locator('[data-testid="timer-card"][data-timer="timer_cron"]');
+      await cronRow.getByTestId("timer-digest").click();
+      await expect(page.getByTestId("timer-digest-panel")).toBeVisible();
+      await expect(page.getByTestId("timer-webhook-result")).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
+        .toBeLessThanOrEqual(0);
+      await cronRow.locator(".timer-rowopen").click();
+      const drawer = page.getByTestId("timer-drawer");
+      await expect(drawer).toBeVisible();
+      const box = await drawer.boundingBox();
+      expect(box!.width).toBeLessThanOrEqual(width + 1);
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(50);
+      expect(errors).toEqual([]);
+    }
+  });
 });
 
-type RequestRecord = {method: string; path: string; body: unknown; key: string | null};
+type RequestRecord = {method: string; path: string; search: string; body: unknown; key: string | null};
 type StubState = {
   payload: TimersPayload;
   requests?: RequestRecord[];
   fail?: boolean;
   /** HTTP status for the next non-GET request (used to exercise 412 conflicts). */
   failNextMutation?: number | null;
+  /** Structured 422-style error for the next non-GET request (cleared after one use). */
+  nextError?: {status: number; code: string; message: string} | null;
   /** Override the next manual fire's outcome; cleared after one use. */
   nextFire?: {status: "fired" | "skipped"; reason: string | null; task_count?: number} | null;
+  /** Digest payload served for GET projects/{project}/timers/{id}/digest. */
+  digest?: TimerDigestPayload | null;
+  /** Fail the next digest read with this status/message. */
+  digestFail?: {status: number; message: string} | null;
 };
 type Stubbed = StubState & {requests: RequestRecord[]};
 
@@ -1004,10 +1478,27 @@ async function stub(page: Page, state: StubState): Promise<Stubbed> {
     const method = request.method();
     let body: unknown = null;
     try { body = request.postDataJSON(); } catch { body = null; }
-    self.requests.push({method, path, body, key: request.headers()["idempotency-key"] ?? null});
+    self.requests.push({method, path, search: url.search, body,
+      key: request.headers()["idempotency-key"] ?? null});
     if (self.fail) return fail(route, 500, "boom");
     if (method === "GET" && /^projects\/[^/]+\/timers$/.test(path)) {
       return ok(route, self.payload);
+    }
+    const digestMatch = path.match(/^projects\/([^/]+)\/timers\/([^/]+)\/digest$/);
+    if (method === "GET" && digestMatch) {
+      if (self.digestFail) {
+        const failure = self.digestFail;
+        self.digestFail = null;
+        return fail(route, failure.status, failure.message, "digest_failed");
+      }
+      const timerId = decodeURIComponent(digestMatch[2]);
+      const digest = self.digest ?? {timer_id: timerId, fires: [], truncated: false};
+      return ok(route, digest);
+    }
+    if (method !== "GET" && self.nextError) {
+      const failure = self.nextError;
+      self.nextError = null;
+      return fail(route, failure.status, failure.message, failure.code);
     }
     if (method !== "GET" && self.failNextMutation) {
       const status = self.failNextMutation;
@@ -1018,6 +1509,7 @@ async function stub(page: Page, state: StubState): Promise<Stubbed> {
     if (method === "POST" && createMatch) {
       const input = body as Record<string, unknown>;
       const interval = Number(input.interval_minutes ?? 60);
+      const cron = typeof input.cron === "string" && input.cron ? input.cron : null;
       const created: TimerRecord = {
         id: `timer_new_${self.payload.timers.length + 1}`,
         project_id: decodeURIComponent(createMatch[1]),
@@ -1033,6 +1525,15 @@ async function stub(page: Page, state: StubState): Promise<Stubbed> {
         can_manage: true, can_delete: true,
         created_at: iso(self.payload.server_time), updated_at: null, revision: 1,
       };
+      if (cron) {
+        created.cron = cron;
+        created.timezone = typeof input.timezone === "string" && input.timezone ? input.timezone : "UTC";
+        created.schedule_kind = "cron";
+      }
+      if (input.conditions && typeof input.conditions === "object") {
+        created.conditions = input.conditions as {skip_if_agent_busy?: boolean};
+      }
+      if (typeof input.webhook_url === "string") created.webhook_url = input.webhook_url;
       self.payload.timers = [created, ...self.payload.timers];
       return ok(route, created);
     }
@@ -1051,6 +1552,23 @@ async function stub(page: Page, state: StubState): Promise<Stubbed> {
         found.agent_ids = Array.isArray(input.agent_ids) ? input.agent_ids.map(String) : [];
       }
       if (input.enabled !== undefined) found.enabled = Boolean(input.enabled);
+      if (input.cron !== undefined) {
+        if (input.cron === "") {
+          delete found.cron;
+          delete found.timezone;
+          delete found.schedule_kind;
+        } else if (typeof input.cron === "string") {
+          found.cron = input.cron;
+          found.timezone = typeof input.timezone === "string" && input.timezone ? input.timezone : "UTC";
+          found.schedule_kind = "cron";
+        }
+      } else if (typeof input.timezone === "string" && input.timezone && found.cron) {
+        found.timezone = input.timezone;
+      }
+      if (input.conditions && typeof input.conditions === "object") {
+        found.conditions = {...(found.conditions ?? {}), ...(input.conditions as {skip_if_agent_busy?: boolean})};
+      }
+      if (typeof input.webhook_url === "string") found.webhook_url = input.webhook_url;
       found.revision += 1;
       found.updated_at = iso(self.payload.server_time);
       return ok(route, {...found, id: found.id});
@@ -1103,9 +1621,9 @@ async function ok(route: Route, data: unknown) {
   await route.fulfill({status: 200, contentType: "application/json", body: JSON.stringify({data})});
 }
 
-async function fail(route: Route, status: number, message: string) {
+async function fail(route: Route, status: number, message: string, code = "failed") {
   await route.fulfill({status, contentType: "application/json",
-    body: JSON.stringify({error: {code: "failed", message, retryable: false}})});
+    body: JSON.stringify({error: {code, message, retryable: false}})});
 }
 
 async function waitForHarness() {

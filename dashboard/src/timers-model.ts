@@ -19,6 +19,9 @@ export type TimerRecord = {
   last_fire: TimerLastFire | null; last_fired_at: string | null; owner: TimerOwner;
   can_manage: boolean; can_delete: boolean; created_at: string; updated_at?: string | null;
   revision: number;
+  cron?: string | null; timezone?: string | null;
+  conditions?: {skip_if_agent_busy?: boolean} | null;
+  webhook_url?: string | null; schedule_kind?: string;
 };
 export type TimerFireTarget = {task_id: string; agent_id: string; agent_name: string};
 export type TimerFire = {
@@ -26,6 +29,7 @@ export type TimerFire = {
   scheduled_for: string | null; fired_at: string; status: "fired" | "skipped";
   reason: string | null; task_ids: string[]; task_count?: number; targets: TimerFireTarget[];
   skipped_agents: {agent_id: string; reason: string}[]; instructions_sha256: string;
+  webhook_result?: {status: string; http_status?: number | null} | null;
 };
 export type TimerPreset = {
   id: string; label: string; description: string; title: string;
@@ -43,14 +47,21 @@ export type TimersPayload = {
 export type TimerDraft = {
   title: string; instructions: string; intervalValue: string; intervalUnit: "minutes" | "hours";
   targetMode: "all" | "agents"; agentIds: string[]; enabled: boolean;
+  scheduleMode: "interval" | "cron"; cron: string; timezone: string;
+  skipIfAgentBusy: boolean; webhookUrl: string;
 };
 export type TimerWriteBody = {
-  title: string; instructions: string; interval_minutes: number;
+  title: string; instructions: string; interval_minutes?: number;
+  cron?: string; timezone?: string;
   target_mode: "all" | "agents"; agent_ids: string[]; enabled: boolean;
+  conditions?: {skip_if_agent_busy: boolean}; webhook_url?: string;
 };
 export const MAX_TITLE = 200;
 export const MAX_INSTRUCTIONS = 8000;
 export const MAX_INTERVAL_MINUTES = 43200;
+export const MAX_CRON = 128;
+export const MAX_TIMEZONE = 64;
+export const MAX_WEBHOOK_URL = 2048;
 
 /**
  * Returns null unless data is an object with arrays timers/fires/agents/presets,
@@ -190,7 +201,11 @@ export function fireStatusLabel(fire: Pick<TimerFire, "status" | "reason" | "tas
   return `skipped · ${reason}`;
 }
 
-/** Mirrors the server bounds; returns the exact create/PATCH body with no extra keys. */
+/**
+ * Mirrors the server bounds; returns the exact create/PATCH body with no extra keys.
+ * Interval drafts keep the original six-key body; cron drafts carry cron + timezone
+ * instead of interval_minutes; conditions and webhook_url are emitted only when set.
+ */
 export function validateTimerDraft(draft: TimerDraft): {ok: true; body: TimerWriteBody} | {ok: false; error: string} {
   const title = draft.title.trim();
   if (title.length < 1 || title.length > MAX_TITLE) {
@@ -203,24 +218,130 @@ export function validateTimerDraft(draft: TimerDraft): {ok: true; body: TimerWri
   if (instructions.length > MAX_INSTRUCTIONS) {
     return {ok: false, error: `Instructions must be at most ${MAX_INSTRUCTIONS} characters.`};
   }
-  const interval = draftToMinutes(draft.intervalValue, draft.intervalUnit);
-  if (interval === null) {
-    return {ok: false, error: `Interval must be a whole number of minutes between 1 and ${MAX_INTERVAL_MINUTES}.`};
+  let interval: number | null = null;
+  let cron = "";
+  let timezone = "UTC";
+  if (draft.scheduleMode === "cron") {
+    cron = draft.cron.trim();
+    if (cron.length > MAX_CRON) {
+      return {ok: false, error: `Cron must be at most ${MAX_CRON} characters.`};
+    }
+    if (!/^\S+(\s+\S+){4}$/.test(cron)) {
+      return {ok: false, error: "Cron must be 5 whitespace-separated fields."};
+    }
+    timezone = draft.timezone.trim();
+    if (!timezone) {
+      return {ok: false, error: "Timezone is required."};
+    }
+    if (timezone.length > MAX_TIMEZONE) {
+      return {ok: false, error: `Timezone must be at most ${MAX_TIMEZONE} characters.`};
+    }
+    if (!/^[A-Za-z][A-Za-z0-9_+/-]*$/.test(timezone)) {
+      return {ok: false, error: "Timezone must start with a letter and contain only letters, digits, _, +, / or -."};
+    }
+  } else {
+    interval = draftToMinutes(draft.intervalValue, draft.intervalUnit);
+    if (interval === null) {
+      return {ok: false, error: `Interval must be a whole number of minutes between 1 and ${MAX_INTERVAL_MINUTES}.`};
+    }
   }
+  const webhookUrl = (draft.webhookUrl ?? "").trim();
+  if (webhookUrl) {
+    if (webhookUrl.length > MAX_WEBHOOK_URL) {
+      return {ok: false, error: `Webhook URL must be at most ${MAX_WEBHOOK_URL} characters.`};
+    }
+    if (!/^https?:\/\/\S+$/.test(webhookUrl) || webhookUrl.includes("?") || webhookUrl.includes("#")) {
+      return {ok: false,
+        error: "Webhook URL must start with http:// or https:// and contain no spaces, query or fragment."};
+    }
+  }
+  let agentIds: string[] = [];
   if (draft.targetMode === "agents") {
     const ids = [...new Set(draft.agentIds.filter(Boolean))];
     if (ids.length === 0) {
       return {ok: false, error: "Pick at least one target agent."};
     }
-    return {ok: true, body: {
-      title, instructions, interval_minutes: interval, target_mode: "agents",
-      agent_ids: ids, enabled: draft.enabled,
-    }};
+    agentIds = ids;
   }
-  return {ok: true, body: {
-    title, instructions, interval_minutes: interval, target_mode: "all",
-    agent_ids: [], enabled: draft.enabled,
-  }};
+  const body: TimerWriteBody = {
+    title, instructions,
+    target_mode: draft.targetMode === "agents" ? "agents" : "all",
+    agent_ids: agentIds, enabled: Boolean(draft.enabled),
+  };
+  if (draft.scheduleMode === "cron") {
+    body.cron = cron;
+    body.timezone = timezone;
+  } else {
+    body.interval_minutes = interval as number;
+  }
+  if (draft.skipIfAgentBusy) body.conditions = {skip_if_agent_busy: true};
+  if (webhookUrl) body.webhook_url = webhookUrl;
+  return {ok: true, body};
+}
+
+/** Schedule cell label: cron expression with timezone when set, otherwise the interval label. */
+export function scheduleLabel(timer: TimerRecord): string {
+  if (timer.cron) return `cron ${timer.cron} (${timer.timezone || "UTC"})`;
+  return formatInterval(timer.interval_minutes);
+}
+
+/**
+ * Builds the POST/PATCH body from a draft. Switching a stored cron timer back to the
+ * interval schedule sends cron: "" so the server clears cron, timezone and schedule_kind.
+ */
+export function timerRequestDraft(draft: TimerDraft, editing?: TimerRecord | null): {
+  body: Record<string, unknown>; error: string;
+} {
+  const result = validateTimerDraft(draft);
+  if (!result.ok) return {body: {}, error: result.error};
+  const body: Record<string, unknown> = {...result.body};
+  if (draft.scheduleMode === "interval" && editing?.cron) body.cron = "";
+  return {body, error: ""};
+}
+
+/** Honest webhook delivery label from the server's webhook_result; unknown is never success. */
+export function webhookResultLabel(result?: {status?: string; http_status?: number | null} | null): string {
+  if (!result || typeof result.status !== "string") return "not recorded";
+  const status = result.http_status == null ? "" : ` (HTTP ${result.http_status})`;
+  if (result.status === "sent") return `delivered${status}`;
+  if (result.status === "failed") return `failed${status}`;
+  if (result.status === "attempted") return "attempted; outcome unknown";
+  return result.status;
+}
+
+export type TimerDigestTask = {task_id: string; status: string; execution_status?: string};
+export type TimerDigestFire = {fire_id: string; fired_at: string; trigger: string; status: string;
+  tasks: TimerDigestTask[]};
+export type TimerDigestPayload = {timer_id: string; fires: TimerDigestFire[]; truncated: boolean};
+
+/**
+ * Returns null unless the digest payload has string timer_id, array fires (each with
+ * fire_id/fired_at/trigger/status strings and task entries with string task_id/status
+ * and optional string execution_status) and boolean truncated; throws nothing.
+ */
+export function asTimerDigestPayload(raw: unknown): TimerDigestPayload | null {
+  try {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+    const record = raw as Record<string, unknown>;
+    if (typeof record.timer_id !== "string" || !Array.isArray(record.fires)
+      || typeof record.truncated !== "boolean") return null;
+    for (const rawFire of record.fires) {
+      if (!rawFire || typeof rawFire !== "object" || Array.isArray(rawFire)) return null;
+      const fire = rawFire as Record<string, unknown>;
+      if (typeof fire.fire_id !== "string" || typeof fire.fired_at !== "string"
+        || typeof fire.trigger !== "string" || typeof fire.status !== "string"
+        || !Array.isArray(fire.tasks)) return null;
+      for (const rawTask of fire.tasks) {
+        if (!rawTask || typeof rawTask !== "object" || Array.isArray(rawTask)) return null;
+        const task = rawTask as Record<string, unknown>;
+        if (typeof task.task_id !== "string" || typeof task.status !== "string") return null;
+        if (task.execution_status !== undefined && typeof task.execution_status !== "string") return null;
+      }
+    }
+    return record as unknown as TimerDigestPayload;
+  } catch {
+    return null;
+  }
 }
 
 /** Local fire timestamp for the recent fires ledger: "Dec 19, 12:34 AM". */
@@ -362,6 +483,11 @@ export function timerFromPayloadForEdit(timer: TimerRecord): {
       targetMode: timer.target_mode === "agents" ? "agents" : "all",
       agentIds: timer.target_mode === "agents" ? [...(timer.agent_ids ?? [])] : [],
       enabled: Boolean(timer.enabled),
+      scheduleMode: timer.cron ? "cron" : "interval",
+      cron: timer.cron ?? "",
+      timezone: timer.timezone || "UTC",
+      skipIfAgentBusy: timer.conditions?.skip_if_agent_busy === true,
+      webhookUrl: timer.webhook_url ?? "",
     },
   };
 }
