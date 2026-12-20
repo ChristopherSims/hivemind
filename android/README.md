@@ -68,11 +68,15 @@ check the host IP, Wi-Fi isolation, device clock and firewall.
 
 ## App surfaces
 
-The app is a Kotlin + Jetpack Compose client. After pairing it opens three tabs
+The app is a Kotlin + Jetpack Compose client. After pairing it opens four tabs
 (a navigation rail on tablets, a bottom bar on phones) with a project picker:
 
-- **Dashboard** - the server-supplied dashboard in a WebView with the same URL
-  allow-list and public-key pinning as before.
+- **Dashboard** - the main Bento dashboard at `<origin>/projects/<id>/board` in a WebView
+  with the same URL allow-list and public-key pinning as before.
+- **Workfloor** - the standalone headerless Workfloor page at `<origin>/workfloor/<id>`
+  in a WebView, with no Bento shell header stacked under the native app bar. Its
+  Overview link switches the native tab back to Dashboard; Workfloor links in the
+  dashboard switch the native tab to Workfloor.
 - **Chat** - native Workfloor chat feed (3 second polling) with Floor or
   per-agent targeting and an operator composer.
 - **Agents** - one showcase card per agent from `agent-studio`: presence, role,

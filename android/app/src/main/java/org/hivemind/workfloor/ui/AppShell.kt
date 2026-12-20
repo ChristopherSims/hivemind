@@ -68,6 +68,7 @@ import java.io.IOException
 
 enum class AppTab(val label: String) {
     Dashboard("Dashboard"),
+    Workfloor("Workfloor"),
     Chat("Chat"),
     Agents("Agents"),
 }
@@ -80,7 +81,8 @@ fun AppShell(
     store: PairingStore,
     cookieProvider: () -> String?,
     onSessionLost: (String) -> Unit,
-    dashboard: @Composable (projectId: String) -> Unit,
+    dashboard: @Composable (projectId: String, onOpenWorkfloor: () -> Unit) -> Unit,
+    workfloor: @Composable (projectId: String, onOpenOverview: () -> Unit) -> Unit,
     chatPollMillis: Long? = 3000L,
     studioPollMillis: Long? = StudioController.POLL_MS,
 ) {
@@ -284,7 +286,8 @@ fun AppShell(
                         )
                     }
                     when (tab) {
-                        AppTab.Dashboard -> dashboard(projectId)
+                        AppTab.Dashboard -> dashboard(projectId) { tab = AppTab.Workfloor }
+                        AppTab.Workfloor -> workfloor(projectId) { tab = AppTab.Dashboard }
                         AppTab.Chat -> ChatTab(
                             controller = chatController,
                             agents = studioState.agents,
@@ -335,6 +338,7 @@ private fun TabHoneycomb(tab: AppTab, selected: Boolean, iconSize: Dp) {
         val cyan = HivemindCyan.copy(alpha = centerAlpha)
         when (tab) {
             AppTab.Dashboard -> drawDashboardGlyph(center, innerRadius, ink)
+            AppTab.Workfloor -> drawWorkfloorGlyph(center, innerRadius, ink)
             AppTab.Chat -> drawChatGlyph(center, innerRadius, ink, cyan)
             AppTab.Agents -> drawAgentsGlyph(center, innerRadius, ink)
         }
@@ -355,6 +359,17 @@ private fun DrawScope.drawDashboardGlyph(c: Offset, g: Float, ink: Color) {
             size = Size(w, barHeight),
             cornerRadius = CornerRadius(w * 0.35f, w * 0.35f),
         )
+    }
+}
+
+private fun DrawScope.drawWorkfloorGlyph(c: Offset, g: Float, ink: Color) {
+    val dx = g * 0.42f
+    val dy = g * 0.38f
+    val r = g * 0.19f
+    for (x in floatArrayOf(-dx, dx)) {
+        for (y in floatArrayOf(-dy, dy)) {
+            drawCircle(ink, radius = r, center = Offset(c.x + x, c.y + y))
+        }
     }
 }
 

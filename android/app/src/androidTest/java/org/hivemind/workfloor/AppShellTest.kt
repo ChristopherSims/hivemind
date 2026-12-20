@@ -1,5 +1,6 @@
 package org.hivemind.workfloor
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
@@ -42,7 +43,12 @@ class AppShellTest {
                     store = store,
                     cookieProvider = { null },
                     onSessionLost = {},
-                    dashboard = { id -> Text("stub-dashboard:$id") },
+                    dashboard = { id, onOpenWorkfloor ->
+                        Text("stub-dashboard:$id", Modifier.clickable { onOpenWorkfloor() })
+                    },
+                    workfloor = { id, onOpenOverview ->
+                        Text("stub-workfloor:$id", Modifier.clickable { onOpenOverview() })
+                    },
                     chatPollMillis = null,
                     studioPollMillis = null,
                 )
@@ -52,9 +58,27 @@ class AppShellTest {
         compose.waitForIdle()
         compose.onNodeWithText("Alpha").assertExists()
         compose.onNodeWithText("Dashboard").assertExists()
+        compose.onNodeWithText("Workfloor").assertExists()
         compose.onNodeWithText("Chat").assertExists()
         compose.onNodeWithText("Agents").assertExists()
         compose.onNodeWithText("stub-dashboard:p1").assertExists()
+
+        compose.onNodeWithText("stub-dashboard:p1").performClick()
+        compose.waitUntil(4000) {
+            compose.onAllNodesWithText("stub-workfloor:p1").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("stub-workfloor:p1").assertExists()
+        compose.onNodeWithText("stub-workfloor:p1").performClick()
+        compose.waitUntil(4000) {
+            compose.onAllNodesWithText("stub-dashboard:p1").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("stub-dashboard:p1").assertExists()
+
+        compose.onNodeWithTag("tab_workfloor").performClick()
+        compose.waitUntil(4000) {
+            compose.onAllNodesWithText("stub-workfloor:p1").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("stub-workfloor:p1").assertExists()
 
         compose.onNodeWithTag("tab_chat").performClick()
         compose.waitUntil(4000) {
@@ -90,7 +114,8 @@ class AppShellTest {
                     store = store,
                     cookieProvider = { null },
                     onSessionLost = {},
-                    dashboard = { id -> Text("stub-dashboard:$id") },
+                    dashboard = { id, _ -> Text("stub-dashboard:$id") },
+                    workfloor = { id, _ -> Text("stub-workfloor:$id") },
                     chatPollMillis = null,
                     studioPollMillis = null,
                 )
@@ -118,7 +143,8 @@ class AppShellTest {
                     store = TestStore(),
                     cookieProvider = { "hivemind_session=abc" },
                     onSessionLost = { lost = it },
-                    dashboard = { Text("stub") },
+                    dashboard = { _, _ -> Text("stub") },
+                    workfloor = { _, _ -> Text("stub-workfloor") },
                     chatPollMillis = null,
                     studioPollMillis = null,
                 )
@@ -141,7 +167,8 @@ class AppShellTest {
                     store = TestStore(),
                     cookieProvider = { null },
                     onSessionLost = { lost = it },
-                    dashboard = { Text("stub-dashboard:$it") },
+                    dashboard = { id, _ -> Text("stub-dashboard:$id") },
+                    workfloor = { id, _ -> Text("stub-workfloor:$id") },
                     chatPollMillis = null,
                     studioPollMillis = null,
                 )
@@ -166,7 +193,8 @@ class AppShellTest {
                         store = store,
                         cookieProvider = { null },
                         onSessionLost = {},
-                        dashboard = { id -> Text("stub-dashboard:$id") },
+                        dashboard = { id, _ -> Text("stub-dashboard:$id") },
+                        workfloor = { id, _ -> Text("stub-workfloor:$id") },
                         chatPollMillis = null,
                         studioPollMillis = null,
                     )
@@ -191,7 +219,8 @@ class AppShellTest {
                         store = store,
                         cookieProvider = { null },
                         onSessionLost = {},
-                        dashboard = { id -> Text("stub-dashboard:$id") },
+                        dashboard = { id, _ -> Text("stub-dashboard:$id") },
+                        workfloor = { id, _ -> Text("stub-workfloor:$id") },
                         chatPollMillis = null,
                         studioPollMillis = null,
                     )

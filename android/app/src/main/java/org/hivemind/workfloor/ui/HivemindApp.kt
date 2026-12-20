@@ -87,9 +87,10 @@ fun HivemindApp(viewModel: AppViewModel, store: PairingStore) {
                 store = store,
                 cookieProvider = cookieProvider,
                 onSessionLost = { message -> viewModel.showConnect(message) },
-                dashboard = { projectId ->
+                dashboard = { projectId, onOpenWorkfloor ->
+                    val encoded = URLEncoder.encode(projectId, "UTF-8")
                     val url = if (projectId.isNotEmpty()) {
-                        server.origin + "/projects/" + URLEncoder.encode(projectId, "UTF-8") + "/workfloor"
+                        server.origin + "/projects/" + encoded + "/board"
                     } else {
                         server.origin + "/"
                     }
@@ -100,6 +101,42 @@ fun HivemindApp(viewModel: AppViewModel, store: PairingStore) {
                         onLoadFailure = { viewModel.showConnect(AppViewModel.CONNECT_FAILED_MESSAGE) },
                         onBackAtRoot = { viewModel.showConnect(AppViewModel.BACK_MESSAGE) },
                         url = url,
+                        onNavigate = { uri ->
+                            val path = uri.path ?: ""
+                            if (path.startsWith("/workfloor/")) {
+                                onOpenWorkfloor()
+                                true
+                            } else {
+                                false
+                            }
+                        },
+                    )
+                },
+                workfloor = { projectId, onOpenOverview ->
+                    val encoded = URLEncoder.encode(projectId, "UTF-8")
+                    val url = if (projectId.isNotEmpty()) {
+                        server.origin + "/workfloor/" + encoded
+                    } else {
+                        server.origin + "/"
+                    }
+                    DashboardTab(
+                        server = server,
+                        store = store,
+                        onSslFailure = { message -> viewModel.showConnect(message) },
+                        onLoadFailure = { viewModel.showConnect(AppViewModel.CONNECT_FAILED_MESSAGE) },
+                        onBackAtRoot = { viewModel.showConnect(AppViewModel.BACK_MESSAGE) },
+                        url = url,
+                        onNavigate = { uri ->
+                            val path = uri.path ?: ""
+                            val isOverview = projectId.isNotEmpty() &&
+                                (path == "/projects/" + encoded + "/board" || path == "/projects/" + encoded)
+                            if (isOverview) {
+                                onOpenOverview()
+                                true
+                            } else {
+                                false
+                            }
+                        },
                     )
                 },
             )

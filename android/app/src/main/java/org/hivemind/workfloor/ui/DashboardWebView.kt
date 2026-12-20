@@ -51,6 +51,7 @@ class DashboardWebView(
     private val prefs: PairingStore,
     private val onSslFailure: (String) -> Unit,
     private val onLoadFailure: () -> Unit,
+    private val onNavigate: (Uri) -> Boolean = { false },
     private val onFileChooser: (ValueCallback<Array<Uri>>) -> Boolean,
 ) {
     val view: WebView = WebView(context)
@@ -67,8 +68,11 @@ class DashboardWebView(
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
         }
         view.webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
-                !server.allows(request.url.toString())
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                val uri = request.url
+                if (onNavigate(uri)) return true
+                return !server.allows(uri.toString())
+            }
 
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                 if (server.allows(request.url.toString())) return null
@@ -141,6 +145,7 @@ fun DashboardTab(
     onBackAtRoot: () -> Unit,
     modifier: Modifier = Modifier,
     url: String = server.origin + "/",
+    onNavigate: ((Uri) -> Boolean)? = null,
 ) {
     val context = LocalContext.current
     var picker by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
@@ -152,6 +157,7 @@ fun DashboardTab(
     }
     val ssl by rememberUpdatedState(onSslFailure)
     val loadFailure by rememberUpdatedState(onLoadFailure)
+    val navigate by rememberUpdatedState(onNavigate ?: { false })
     val session = remember(server) {
         DashboardWebView(
             context = context,
@@ -159,6 +165,7 @@ fun DashboardTab(
             prefs = store,
             onSslFailure = { ssl(it) },
             onLoadFailure = { loadFailure() },
+            onNavigate = { uri -> navigate(uri) },
             onFileChooser = { result ->
                 if (picker != null) {
                     // Legacy open() returned false for a duplicate request so WebView drops it;
