@@ -9,7 +9,7 @@ def doc(path):
 
 def test_mcp_guide_counts_and_worker_catalog_match_code():
     text = doc("docs/MCP.md")
-    assert "**62 tools**" in text
+    assert "**65 tools**" in text
     main_table = text.split("## 2. Main tool catalog", 1)[1].split("## 3.", 1)[0]
     assert "hivemind_wait_unblocked" in main_table
     worker = text.split("## 4. Worker read-only surface", 1)[1].split("Launch:", 1)[0]

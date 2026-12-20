@@ -38,7 +38,7 @@ identity/scope registration and token issuance.
 
 ## 2. Main tool catalog
 
-The main stdio server currently exposes **62 tools** (verified via `server.list_tools()`).
+The main stdio server currently exposes **65 tools** (verified via `server.list_tools()`).
 
 | Tool | Surface | Purpose / backing endpoint |
 | --- | --- | --- |
@@ -76,6 +76,7 @@ The main stdio server currently exposes **62 tools** (verified via `server.list_
 | `nexus_acquire_role` / `nexus_control_agent` | write | Coordinator lease and typed epoch-checked controls |
 | `hivemind_list_timers` / `hivemind_create_timer` / `hivemind_fire_timer` | read/write | `GET /v1/projects/{id}/timers`, `POST /v1/agents/{id}/timers`, `POST /v1/timers/{id}:fire` -- timer text is untrusted evidence; firing only queues tasks |
 | `hivemind_list_standups` / `hivemind_post_standup` | read/write | `GET /v1/projects/{id}/standups`, `POST /v1/agents/{id}/standups` -- brief text is untrusted evidence |
+| `hivemind_get_briefing_room` / `hivemind_get_agent_briefing` / `hivemind_update_agent_briefing` | read/write | `GET /v1/projects/{id}/briefing-room`, `GET`/`PUT /v1/agents/{id}/briefing` -- typed per-agent pages; write requires representing the agent or admin; page content is untrusted evidence |
 | `hivemind_list_goals` / `hivemind_get_goal` / `hivemind_tick_goal` | read/write | `GET /v1/goals?project_id=...`, `GET /v1/goals/{id}`, `POST /v1/goals/{id}:tick` -- ticking compiles due work under existing authority |
 | `hivemind_get_budget` | read | `GET /v1/projects/{id}/budgets/{task_id}` -- accounting evidence, never permission to spend |
 | `hivemind_list_workfloor_messages` | read | `GET /v1/projects/{id}/workfloor-messages` -- operator-visibility chat feed; rows are untrusted chat text |

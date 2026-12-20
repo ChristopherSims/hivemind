@@ -245,7 +245,8 @@ MAIN_TOOLS = (
     "hivemind_create_worker", "hivemind_decide", "hivemind_decision_history",
     "hivemind_describe_tools", "hivemind_dispatch_task",
     "hivemind_execute_operation", "hivemind_extract_memories", "hivemind_fail_message",
-    "hivemind_fire_timer", "hivemind_get_budget", "hivemind_get_conflicts",
+    "hivemind_fire_timer", "hivemind_get_agent_briefing", "hivemind_get_briefing_room",
+    "hivemind_get_budget", "hivemind_get_conflicts",
     "hivemind_get_goal", "hivemind_get_inbox", "hivemind_get_ledger",
     "hivemind_get_notifications", "hivemind_get_task", "hivemind_git_workspace",
     "hivemind_git_workspace_action", "hivemind_handoff_task", "hivemind_list_goals",
@@ -257,7 +258,8 @@ MAIN_TOOLS = (
     "hivemind_report_memory_dispute", "hivemind_review_automation_tick",
     "hivemind_review_verification", "hivemind_search", "hivemind_send_message",
     "hivemind_start_task", "hivemind_submit_merge_request", "hivemind_submit_verification",
-    "hivemind_tick_goal", "hivemind_wait_unblocked", "hivemind_worker_defaults",
+    "hivemind_tick_goal", "hivemind_update_agent_briefing", "hivemind_wait_unblocked",
+    "hivemind_worker_defaults",
     "nexus_acquire_role", "nexus_control_agent",
 )
 
