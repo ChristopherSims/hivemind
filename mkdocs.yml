@@ -95,6 +95,11 @@ nav:
       - "Local decision models": decisions.md
       - "Governed blocked-task resolution": blocked-task-resolution.md
       - "Objective task verification": task-verification.md
+      - "Governed trigger rules": trigger-rules.md
+      - "Floor supervisor loop": floor-supervisor.md
+      - "Task playbooks": playbooks.md
+      - "Post-task reflection": reflection.md
+      - "Intake triage": intake-triage.md
       - "Durable agent restart journal": agent-recovery.md
       - "Tracked agent conversations": agent-conversations.md
       - "Message delivery and unread accounting": message-delivery.md
@@ -112,6 +117,7 @@ nav:
       - "Event-driven memory maintenance": event-driven-memory.md
       - "Governed memory providers": memory-provider-integration.md
       - "Agent memory automation": agent-memory-automation.md
+      - "Memory steward": memory-steward.md
       - "Retrieval and memory evidence": retrieval-memory-validation.md
       - "Scalable retrieval": scalable-retrieval.md
   - "Git and automation":

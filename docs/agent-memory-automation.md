@@ -58,9 +58,12 @@ Agents cannot verify facts. The existing review queue includes extraction propos
 Initial memory verification/rejection and version approval/rejection now emit private
 `memory_review` notifications to the proposing agent (or its private-scope agent).
 Expiry and review reminders are provided by the opt-in repository-driven lifecycle
-automation (`docs/memory-lifecycle-automation.md`). Dispute-review notifications are not
-included yet (tracked in Phase 7 of the agentic features program, which adds a private
-`memory_dispute_review` notice to the reporting principal).
+automation (`docs/memory-lifecycle-automation.md`). Reviewing a memory dispute now also
+emits a private `memory_dispute_review` notification when the reporting principal is
+attributable to an agent: the reporter is the dispute owner principal (the dispute body
+has no separate reporter field), and principals without an agent (human, admin or
+operator) receive nothing. The notice carries the dispute id and revision, the review
+decision (`confirm` or `resolve`), `state: "available"` and a 24 hour expiry.
 
 `GET /v1/agents/{agent_id}/notifications?project_id={project_id}` returns pending
 authorized mentions and review outcomes. A memory review notice contains only

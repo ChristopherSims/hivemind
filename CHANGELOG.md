@@ -5,6 +5,96 @@ All notable changes to Hivemind. The release version lives in `VERSION` and is r
 protocol version (`0.1.0`, in `/v1` envelopes and `/v1/well-known`) is deliberately separate: it
 describes the request/response contract, not this release.
 
+## [Unreleased]
+
+### Added
+
+- **Governed trigger rules.** New opt-in, disabled-by-default capability
+  (`hivemind/trigger_rules.py`) turning a canonical event (`task.status_changed`,
+  `verification.decided`, `memory_dispute.created`) into one closed-list action
+  (`create_task` or `notify_agent`). Rules carry a strict match filter and no prompts,
+  shell strings, URLs or model calls. Bounded ticks scan visible source rows past a
+  per-rule cursor and fire each `(rule, source resource, revision)` at most once through
+  deterministic firing ids, with a dry-run preview and firing audit reads. Routes:
+  `/v1/projects/{project_id}/trigger-rules` (GET/POST),
+  `/v1/projects/{project_id}/trigger-rules:tick` and `:dry-run`,
+  `/v1/trigger-rules/{rule_id}` (PATCH/DELETE),
+  `/v1/projects/{project_id}/trigger-firings` and `/v1/trigger-firings/{firing_id}`.
+  See `docs/trigger-rules.md`.
+- **Floor supervisor loop.** New opt-in, disabled-by-default capability
+  (`hivemind/floor_supervisor.py`) whose bounded ticks dispatch queued tasks that
+  already carry `scheduling.assigned_agent_id` to live runs through canonical
+  `dispatch_exact`, escalate overdue open conversation requests, and optionally queue
+  standup reminder tasks. It never starts runs and never retries a refused dispatch
+  inside a tick. Routes: `GET /v1/projects/{project_id}/supervisor` and
+  `POST /v1/projects/{project_id}/supervisor:tick`. See `docs/floor-supervisor.md`.
+- **Task playbooks.** New opt-in, disabled-by-default playbook library
+  (`hivemind/playbooks.py`) with draft, approved and archived states, deterministic
+  token-overlap suggestions over approved playbooks, and operator apply that creates an
+  ordinary queued task pinned to the playbook id and revision. Verification proposals
+  create drafts only and require a Python-bound hook. Routes:
+  `/v1/projects/{project_id}/playbooks` (GET/POST), `playbooks:suggest`,
+  `/v1/playbooks/{playbook_id}` (GET/PATCH/DELETE), `:approve`, `:archive`, `:apply`.
+  See `docs/playbooks.md`.
+- **Post-task reflection.** New opt-in, disabled-by-default reflection loop
+  (`hivemind/reflection.py`) that turns one decided verification revision into at most
+  one proposed agent-private memory with pinned task evidence, plus an optional draft
+  playbook through a Python-only `playbook_propose` hook. Admin operator only, no model
+  calls, never verifies or approves. Routes: `GET /v1/projects/{project_id}/reflections`
+  and `POST /v1/projects/{project_id}/reflections:tick`. See `docs/reflection.md`.
+- **Intake triage.** New opt-in, disabled-by-default intake module
+  (`hivemind/intake.py`) that drafts deterministic extractive task text from a visible
+  board post, standup update or taskboard task at an exact revision (writing nothing)
+  and creates an explicit queued task pinned to the source kind, id and revision.
+  Routes: `POST /v1/projects/{project_id}/intake:draft` and
+  `POST /v1/projects/{project_id}/intake:create-task`. See `docs/intake-triage.md`.
+- **Timers v2: cron, busy skip, loopback webhooks and digest.** Timers accept a closed
+  5-field cron expression plus an optional IANA timezone (stdlib `zoneinfo`; UTC always,
+  non-UTC on Windows needs optional `tzdata`), an optional
+  `conditions.skip_if_agent_busy` flag, and an optional loopback plain-HTTP
+  `webhook_url` that receives one best-effort POST per fire guarded by a durable
+  attempted marker (no redirects, proxies or retries). New read-only
+  `GET /v1/projects/{project_id}/timers/{timer_id}/digest` reports recent fires and task
+  statuses, omitting `execution_status` unless a canonical checkpoint carries one. See
+  `docs/timers.md`.
+- **Memory steward and dispute review notices.** New opt-in, disabled-by-default,
+  read-only steward (`hivemind/memory_steward.py`) returning advisory duplicate-wording
+  clusters of visible verified memories by token Jaccard overlap at
+  `GET /v1/projects/{project_id}/memory-steward:suggestions`. Reviewing a memory dispute
+  now emits a private `memory_dispute_review` notification to the reporting agent when
+  the dispute owner principal is attributable to an agent. See `docs/memory-steward.md`
+  and `docs/agent-memory-automation.md`.
+- **Reviewer eligibility, recusal and workload statistics.** Review automation policy
+  adds `excluded_reviewer_agent_ids` and `max_reviews_per_reviewer_per_tick` (default 2,
+  max 16). New `POST /v1/verifications/{verification_id}:recuse` lets an admin or the
+  assigned reviewer record a recusal that blocks reassignment, and
+  `GET /v1/projects/{project_id}/reviewer-stats` returns read-only per-reviewer
+  workload counts. Multi-reviewer quorum is still not implemented. See
+  `docs/task-verification.md`.
+- **Documentation and operation catalog.** Six new guides (trigger rules, floor
+  supervisor, playbooks, reflection, intake triage, memory steward), updated
+  `docs/timers.md`, `docs/task-verification.md`, `docs/agent-memory-automation.md`,
+  `docs/endpoints.md`, `docs/limitations.md` and `docs/agent-capabilities.md`, MkDocs
+  navigation entries, README documentation links, and specific `/v1/tool-context`
+  operation metadata for every new route.
+
+### Changed
+
+- **Timer documentation corrected.** Removed the stale "cron and timezones are out of
+  scope" and "no timer webhooks" statements from `docs/timers.md` and documented the
+  real implemented limits (5-field ASCII cron, AND day-of-month/day-of-week, optional
+  `tzdata` for non-UTC zones on Windows, loopback HTTP only, at-most-once attempted
+  webhooks without retries, bounded digest).
+- **Verification documentation corrected.** Replaced the stale reviewer-eligibility
+  bullet in `docs/task-verification.md` with the implemented exclusion, recusal,
+  per-tick caps and reviewer-stats behavior, keeping quorum as an explicit gap.
+- **Memory automation documentation corrected.** Replaced the "tracked in Phase 7"
+  wording in `docs/agent-memory-automation.md` with the implemented dispute-review
+  notification behavior.
+- **Endpoint reference counts and coverage.** Regenerated `spec/openapi.json` and
+  `spec/schemas` from the implementation and updated `docs/endpoints.md` header counts
+  and route rows to match.
+
 ## [0.1.7] - 2026-12-19
 
 ### Added
@@ -60,6 +150,17 @@ describes the request/response contract, not this release.
 - **Workfloor isolation.** Workfloor remains out of scope for the UI refresh; no Workfloor
   selectors or files were changed, and its legacy tokens are preserved by the Bento
   compatibility block.
+- **Android Dashboard and Workfloor tabs.** The app's Dashboard tab loads the main Bento
+  board (`/projects/<project_id>/board`), while Workfloor is its own tab loading the
+  standalone headerless Workfloor route (`/workfloor/<project_id>`), so the Bento header no
+  longer stacks under the native app bar inside Workfloor. In-WebView navigation between
+  Overview and Workfloor switches the selected native tab to match.
+- **Expanded Example workspace demo.** The seed now adds more agent-to-agent Workfloor
+  messages and direct conversation threads, taskboard cards across all five columns
+  (including issue-labeled cards), extra tasks in queued/running/completed/failed/blocked
+  states, board posts across decision/finding/warning/question/request/answer kinds, demo
+  memories with evidence links and review states, and demo decision-evaluation rows for the
+  Decisions inspector, all demo-marked.
 
 ### Fixed
 

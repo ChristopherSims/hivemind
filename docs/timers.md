@@ -1,9 +1,11 @@
 # Scheduled timers
 
-Interval timers check in on project agents. Operators (admin or human) and
-agents can create a timer for themselves; the background timer tick fires due
-timers and creates one canonical queued task per resolved target agent, assigned
-to that agent. The target agent's own polling worker picks the task up through
+Timers check in on project agents on an interval or a cron schedule. Operators
+(admin or human) and agents can create a timer for themselves; the background
+timer tick fires due timers and creates one canonical queued task per resolved
+target agent, assigned to that agent. A timer can also skip busy agents before
+creating tasks, send a best-effort loopback webhook after a fire, and report a
+fire digest. The target agent's own polling worker picks the task up through
 `POST /v1/projects/{project_id}/tasks:dispatch` and executes it with its own
 credential and runtime. Timers never start runs and never grant authority.
 
@@ -23,11 +25,16 @@ resource kinds.
 | `project_id` | owning project |
 | `title` | 1..200 characters |
 | `instructions` | 1..8000 characters of markdown, sent verbatim as the task description |
-| `interval_minutes` | 1..43200 (30 days), default 60 |
+| `interval_minutes` | 1..43200 (30 days), default 60; must stay at the default 60 when `cron` is set |
 | `anchor_at` | UTC anchor timestamp; defaults to creation time |
 | `target_mode` | `all` or `agents` |
 | `agent_ids` | explicit target agent ids (empty for `all`) |
 | `enabled` | false pauses scheduled fires; manual fire still works |
+| `cron` | optional 5-field cron expression, at most 128 characters; mutually exclusive with a non-default `interval_minutes` |
+| `timezone` | IANA zone name for cron evaluation, at most 64 characters, default `UTC`; requires `cron` |
+| `schedule_kind` | `cron` when `cron` is set (informational) |
+| `conditions` | optional `{skip_if_agent_busy: bool}` object |
+| `webhook_url` | optional loopback URL for a single post-fire POST |
 | `next_fire_at` | next scheduled slot (ISO UTC) |
 | `last_fire` | `{id, fired_at, trigger, status, reason, task_count}` or null |
 | `last_fired_at` | ISO timestamp of the last fire or skip, or null |
@@ -53,33 +60,78 @@ treat those flags as display hints; the server remains the authority.
 | `status` | `fired` or `skipped` |
 | `reason` | null, `no_agents` or `owner_unavailable` |
 | `task_ids`, `targets` | created task ids and `[{task_id, agent_id, agent_name}]` |
-| `skipped_agents` | explicit agent ids that were unavailable at fire time |
+| `skipped_agents` | agents skipped at fire time: explicit ids that were unavailable (`reason: "unavailable"`) or targets busy when `skip_if_agent_busy` is on (`reason: "busy"`) |
 | `instructions_sha256` | canonical digest of the timer instructions used for this fire |
+| `webhook_result` | when a webhook was configured and delivery was attempted: `{status: "attempted", "sent" or "failed", http_status: integer or null}`; absent when no webhook is set |
 
 Fires are immutable. Deleting a timer leaves its existing `timer_fire` rows
 and tasks in place.
 
 ## Schedule semantics
 
-Timers are interval timers, not wall-clock cron expressions.
+Timers support an anchored interval schedule or a wall-clock cron schedule.
 
-- The schedule is anchored at `anchor_at` and repeats every `interval_minutes`.
+- An interval timer's schedule is anchored at `anchor_at` and repeats every
+  `interval_minutes`.
 - The first fire is the first slot strictly after the current time:
   `anchor + (floor((now - anchor) / interval) + 1) * interval` when
   `now >= anchor`, otherwise `anchor` itself.
 - On a scheduled fire the next slot is the first slot strictly after the tick
   time. Slots missed while the service was down are skipped: there is no
-  catch-up burst, so after downtime a timer fires once and moves on.
+  catch-up burst, so after downtime a timer fires once and moves on. This holds
+  for cron timers too; a missed cron slot is not replayed.
 - Manual fire (`POST /v1/timers/{timer_id}:fire`) fires immediately and never
   moves `next_fire_at`.
 - Disabled (paused) timers never fire on schedule; manual fire still works.
-  Re-enabling a timer, or changing `interval_minutes` or `anchor_at`,
-  recomputes `next_fire_at` from the anchor and the current time. Editing
-  title, instructions or targets keeps `next_fire_at`.
+  Re-enabling a timer, or changing `interval_minutes`, `anchor_at`, `cron` or
+  `timezone`, recomputes `next_fire_at` from the schedule and the current time.
+  Editing title, instructions, targets, conditions or `webhook_url` keeps
+  `next_fire_at`.
 - `anchor_at` must be a real UTC timestamp between 1970-01-01T00:00:00Z and
   2099-12-02T00:00:00Z (the upper bound leaves room for one full 30-day
   interval before 2100). Impossible dates and out-of-range values answer 422
   `invalid_request`.
+
+### Cron schedules and timezones
+
+Create or edit a timer with `cron` (at most 128 characters) and optional
+`timezone` (at most 64 characters, default `UTC`) instead of an interval. When
+`cron` is set, `interval_minutes` must stay at its default 60; sending a
+different interval answers 422. `timezone` requires `cron`: sending a timezone
+on an interval timer answers 422, and an explicit null `timezone` is rejected.
+
+Cron syntax is a closed 5-field subset implemented in `hivemind/cron.py` with
+only the Python standard library:
+
+- Fields in order: `minute` (0-59), `hour` (0-23), `day-of-month` (1-31),
+  `month` (1-12), `day-of-week` (0-7, where 7 aliases Sunday 0). Exactly five
+  whitespace-separated fields are required; the expression must be at most 128
+  characters.
+- Each field accepts `*`, `*/n`, a single number `a`, a range `a-b`, a stepped
+  range `a-b/n` (a single value with `/n` runs to the field maximum), and
+  comma-separated lists of those parts. Only ASCII digits `0-9` are accepted;
+  step values must be at least 1 and ranges must stay inside the field bounds.
+- There are no month or weekday names, no seconds field, no `L`, `W` or `#`
+  tokens, and no `@daily`-style aliases.
+- **All five fields are combined with AND.** In particular, when both
+  day-of-month and day-of-week are restricted (neither matches every value), a
+  local date must match both fields. This differs from Vixie cron's OR behavior
+  for that pair and is deliberate.
+- `next_fire` evaluates in the requested IANA zone by converting each candidate
+  UTC minute with `zoneinfo` and searching forward at most 366 days; no match
+  inside that window raises 422.
+- Timezone names are validated before any zone data is loaded: they must match
+  `^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+)*$`, be at most 64 characters, have
+  no surrounding whitespace, and not contain Windows reserved device names
+  (`CON`, `PRN`, `AUX`, `NUL`, `COM1`-`COM9`, `LPT1`-`LPT9`). `UTC` and
+  `Etc/UTC` use the stdlib UTC offset and always work. Other zones load through
+  `zoneinfo`; on Windows that needs the optional `tzdata` package, and when the
+  zone cannot be loaded the request fails closed with 422.
+
+Stored cron timers carry `cron`, `timezone` and `schedule_kind: "cron"`. On
+`PATCH`, sending `cron: ""` clears `cron`, `timezone` and `schedule_kind` and
+returns the timer to its interval schedule; changing `timezone` without an
+existing `cron` answers 422.
 
 ### Background tick
 
@@ -127,6 +179,73 @@ its agent row) is gone at tick time, the tick creates no tasks and no
 `reason: "owner_unavailable"` and `id: null` directly on the timer, and lists
 the timer in the tick report's `skipped`.
 
+### Skip-if-busy condition
+
+`conditions` is an optional strict object on `TimerCreate`/`TimerUpdate` with
+one boolean key, `skip_if_agent_busy` (default false). `PATCH` merges supplied
+condition keys into the stored object.
+
+When `skip_if_agent_busy` is true, a fire computes the busy agents in the
+project before creating tasks: an agent is busy when it has a live task
+execution, meaning a visible non-terminal task (`status` not in `completed`,
+`failed`, `cancelled`) whose `execution` object is present, has no `ended_at`,
+and names the agent in `scheduling.assigned_agent_id` or
+`execution.agent_id`. The scan reads at most the newest 1000 task rows in the
+project. Busy targets are removed from the fire and listed in `skipped_agents`
+with `reason: "busy"`.
+
+If every resolved target is busy, no tasks are created and the fire is still
+recorded with `status: "skipped"` and `reason: "no_agents"`; `skipped_agents`
+shows the busy targets. Busy skips do not defer a task to a later fire.
+
+### Loopback webhooks
+
+A timer may set `webhook_url` (at most 2048 characters). Validation is strict
+(`422 invalid_webhook_url` on failure):
+
+- scheme must be plain `http`;
+- host must be `127.0.0.1`, `localhost` or `::1`;
+- an explicit port in 1..65535 is required;
+- no userinfo (`user:pass@`), no query string and no fragment;
+- no whitespace or control characters.
+
+After a fire commits (scheduled tick or manual `:fire`), the server makes one
+POST to the URL with a compact JSON payload
+`{"timer_id", "fire_id", "status", "task_count", "fired_at"}`, a
+`Content-Type: application/json` header and a 3 second timeout. The HTTP client
+disables environment proxies and rejects redirects (a 3xx is a failure), and
+no redirect target is ever followed.
+
+Delivery is **at most once attempted, not guaranteed success**. Before any
+network send the server persists a durable `webhook_result: {status:
+"attempted", http_status: null}` marker on the fire row with compare-and-swap;
+if that marker cannot be saved the webhook is not sent. After the attempt the
+final `{status: "sent"|"failed", http_status}` is saved (2xx answers count as
+sent). Replays and repeated idempotent calls see the existing `webhook_result`
+and never resend. There are no retries, backoff or delivery queue; a failed
+delivery never changes the fire status or fails the tick. The fire digest and
+fire views include `webhook_result` when delivery was attempted.
+
+### Fire digest
+
+`GET /v1/projects/{project_id}/timers/{timer_id}/digest` returns a read-only
+digest of recent fires for one timer in the path project:
+
+- `limit` defaults to 20 and accepts 1..50.
+- The server reads the newest 200 `timer_fire` rows in the project, filters to
+  this timer and sorts newest first by fire time then id. `truncated` is true
+  when the 200-row scan clipped, when more matching fires exist than `limit`, or
+  when a fire lists more than 50 task ids.
+- Each entry is `{fire_id, fired_at, trigger, status, tasks}`. Each task entry
+  is `{task_id, status}`, or `{task_id, status: "missing"}` when the task id no
+  longer resolves for the caller. `execution_status` is included **only** when
+  the task's canonical execution checkpoint carries a non-empty status string;
+  canonical checkpoints record none, so the field is normally omitted rather
+  than invented.
+- Any principal with project access may read it; a missing timer or one from
+  another project answers `404 not_found`. It accepts no `Idempotency-Key` and
+  writes nothing.
+
 ## Target resolution
 
 - `target_mode: "all"` resolves live agents of the project (non-deleted and
@@ -162,10 +281,11 @@ never widen the caller's or targets' authority.
 | Route | Body | Behavior |
 | --- | --- | --- |
 | `GET /v1/projects/{project_id}/timers` | none | Payload: `project_id`, `timers` (newest first; `limit` default 50, max 200), `fires` (newest first by `fired_at` then id; `fire_limit` default 20, max 100), `agents` (`[{id, display_name, zone}]` sorted by name), `presets`, `limits` (`{timers, fires, targets, instructions, interval_minutes: {min, max}}`), `truncated`, `fires_truncated`, `server_time`, `generated_at`, and `snapshot_cursor` when requested. Read-only, no SQL writes. Scans are bounded to 1000 rows each and report truncation. Optional `snapshot_cursor` (64 hex chars) answers 409 `snapshot_changed` on drift. |
-| `POST /v1/projects/{project_id}/timers` | `TimerCreate`: `title`, `instructions`, `interval_minutes` (default 60), `anchor_at` (optional), `target_mode` (default `all`), `agent_ids` (default `[]`), `enabled` (default true) | Admin or human operator creates a timer. Observers and agents answer 403. Idempotent by `Idempotency-Key`; the response is the timer view with a top-level `id`. |
+| `POST /v1/projects/{project_id}/timers` | `TimerCreate`: `title`, `instructions`, `interval_minutes` (default 60), `anchor_at` (optional), `target_mode` (default `all`), `agent_ids` (default `[]`), `enabled` (default true), optional `cron`, `timezone`, `conditions`, `webhook_url` | Admin or human operator creates a timer. Observers and agents answer 403. Idempotent by `Idempotency-Key`; the response is the timer view with a top-level `id`. |
 | `POST /v1/agents/{agent_id}/timers` | `TimerCreate` | The represented agent creates a timer owned by itself (`owner_agent_id = agent_id`). Requires `represent` authority. Idempotent by `Idempotency-Key`; response is the timer view with a top-level `id`. |
-| `PATCH /v1/timers/{timer_id}` | `TimerUpdate`: required `expected_revision`, plus any of `title`, `instructions`, `interval_minutes`, `anchor_at`, `target_mode`, `agent_ids`, `enabled` | Partial edit. Omitted fields keep stored values; explicit `null` for scalar fields answers 422 `invalid_request`. Switching to `target_mode: "agents"` requires `agent_ids`; switching to `"all"` clears `agent_ids`. Stale revision answers 412 `revision_conflict`. Idempotent by `Idempotency-Key`; response carries a top-level `id`. |
-| `POST /v1/timers/{timer_id}:fire` | `{}` (`TimerFireNow`) | Manual fire now. Creates assigned tasks and a `timer_fire` with `trigger: "manual"`; does not change `next_fire_at` and works while paused. Idempotent by `Idempotency-Key`; response `{id, timer_id, timer, fire, tasks}` where `id` is the fire id and replays return the original fire without creating more tasks. |
+| `PATCH /v1/timers/{timer_id}` | `TimerUpdate`: required `expected_revision`, plus any of `title`, `instructions`, `interval_minutes`, `anchor_at`, `target_mode`, `agent_ids`, `enabled`, `cron`, `timezone`, `conditions`, `webhook_url` | Partial edit. Omitted fields keep stored values; explicit `null` for scalar fields answers 422 `invalid_request`. Switching to `target_mode: "agents"` requires `agent_ids`; switching to `"all"` clears `agent_ids`. `cron: ""` clears `cron`, `timezone` and `schedule_kind` back to the interval schedule; a timezone without stored cron answers 422; `conditions` keys merge into stored conditions. Stale revision answers 412 `revision_conflict`. Idempotent by `Idempotency-Key`; response carries a top-level `id`. |
+| `POST /v1/timers/{timer_id}:fire` | `{}` (`TimerFireNow`) | Manual fire now. Creates assigned tasks and a `timer_fire` with `trigger: "manual"`; does not change `next_fire_at`, works while paused, and applies `conditions` and `webhook_url`. Idempotent by `Idempotency-Key`; response `{id, timer_id, timer, fire, tasks}` where `id` is the fire id and replays return the original fire without creating more tasks or resending a webhook. |
+| `GET /v1/projects/{project_id}/timers/{timer_id}/digest` | none | Read-only digest of recent fires and task statuses for one timer: `{timer_id, fires, truncated}`, `limit` default 20 max 50; see [Fire digest](#fire-digest). Accepts no `Idempotency-Key`. |
 | `DELETE /v1/timers/{timer_id}` | `{expected_revision}` | Canonical tombstone by the timer's owner principal or an administrator; a human operator who does not own the row answers 403. Stale revision 412, second delete 404. Accepts no `Idempotency-Key`; returns `{id, deleted: true}`. |
 
 Errors: `401 authentication_required` (route auth), `403 forbidden`, `404
@@ -175,7 +295,11 @@ snapshot_changed` (stale read cursor), `412 revision_conflict`, `422
 idempotency_key_required` (missing `Idempotency-Key` on create, update or
 manual fire), `422 invalid_request` (bad models, bad or out-of-range anchors,
 missing `agent_ids` for `agents` mode, more than 64 targets, duplicate ids),
-`422 timer_limit` (project already has 200 timers).
+`422 timer_limit` (project already has 200 timers), `422 invalid_webhook_url`
+(non-loopback, https, missing port, query, fragment, credentials or control
+characters), `422` schema errors for cron/timezone (an unknown zone, non-ASCII
+or 5-field-invalid cron, non-UTC zone without usable zone data, timezone
+without cron, or a non-default interval with cron).
 
 Create, update and manual fire require an `Idempotency-Key` header (at most
 128 characters). Their responses carry a top-level `id`, so replaying a cached
@@ -264,7 +388,11 @@ they fire and that tasks stay queued until that agent's worker polls for them.
 - Targets per timer and per fire: 64. In `all` mode the cap applies to the
   sorted list of live non-`demo_ephemeral` agents at fire time; explicit
   `agents` lists are capped by the request model (`agent_ids` max length 64).
-- `interval_minutes`: 1..43200 (30 days).
+- `interval_minutes`: 1..43200 (30 days); must stay at the default 60 when `cron` is set.
+- `cron`: at most 128 characters, exactly five fields, ASCII digits only, no names; `timezone`: at most 64 characters of validated IANA-style ASCII, default `UTC`.
+- `webhook_url`: at most 2048 characters, loopback plain HTTP with explicit port and no query, fragment or credentials.
+- `conditions`: only `skip_if_agent_busy` (boolean); the busy scan reads at most the newest 1000 task rows.
+- Fire digest: `limit` default 20, max 50; reads at most the newest 200 project fires and 50 tasks per fire, reporting `truncated`.
 - `title`: 1..200 characters; trimmed. `instructions`: 1..8000 characters,
   trimmed, normalized to LF newlines.
 - `anchor_at`: 1970-01-01T00:00:00Z .. 2099-12-02T00:00:00Z.
@@ -272,8 +400,8 @@ they fire and that tasks stay queued until that agent's worker polls for them.
   20, max 100; each scan stops at 1000 rows and reports truncation.
 - Background tick: scans up to 1000 timer rows and fires at most 50 due timers
   per tick. The tick limit is per tick, not per timer.
-- Timers and fires are bounded resources; the list routes are the only fire
-  history surface.
+- Timers and fires are bounded resources; the list routes and the fire digest
+  are the only fire history surfaces.
 
 ## Examples
 
@@ -338,19 +466,31 @@ with urllib.request.urlopen(fire) as response:
 
 ## Honest notes and out of scope
 
-- Timers are interval timers only. Wall-clock cron expressions (for example
-  `0 9 * * 1-5`) and timezone schedules are out of scope for this version.
+- Cron support is the closed 5-field subset above: numeric fields only, ASCII
+  digits only, no names, seconds, `L`, `W` or `#` tokens, and day-of-month joins
+  day-of-week with AND rather than Vixie cron's OR. Non-UTC zones rely on stdlib
+  `zoneinfo`; on Windows the optional `tzdata` package is required for them and
+  an unavailable zone fails closed with 422.
 - A fire queues tasks; it never starts runs, runs tools, or guarantees the
   agent acts. The task waits for the target agent's own worker to poll with
   its own credential. If no worker polls, the task stays queued.
-- There is no automatic report collection beyond the agent's own task work:
-  preset instructions ask agents to post standup briefs or write task
-  checkpoints, and those records follow their existing rules. Timers do not
-  aggregate or verify results.
+- There is no automatic report collection beyond the agent's own task work and
+  the bounded fire digest: preset instructions ask agents to post standup
+  briefs or write task checkpoints, and those records follow their existing
+  rules. Timers do not aggregate, score or verify results, and the digest omits
+  `execution_status` unless a canonical checkpoint carries one.
+- Webhooks are loopback plain HTTP only: no HTTPS, remote hosts, query strings,
+  fragments or credentials in the URL, no redirect following, no environment
+  proxies and no retries. Delivery is a single best-effort POST guarded by a
+  durable `attempted` marker (at most once attempted, not guaranteed success).
+- `skip_if_agent_busy` is a bounded heuristic over at most 1000 recent task
+  rows; when every target is busy the fire is recorded as skipped with reason
+  `no_agents` and the busy targets in `skipped_agents`.
 - The example workspace does not seed timers. `all` mode excludes
   `demo_ephemeral` demo personas so timers do not queue tasks for transient
   demo agents.
 - Fires cannot be edited or deleted through the API or the dashboard, and
   tasks created by timers follow the ordinary task lifecycle.
-- Uploaded markdown attachments on timers, push notifications and timer
-  webhooks are not part of this version.
+- Uploaded markdown attachments on timers and push notifications are not part
+  of this version. The dashboard timers view does not edit cron fields,
+  conditions or webhook URLs yet; those are HTTP API surfaces.

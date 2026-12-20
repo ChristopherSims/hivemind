@@ -53,6 +53,22 @@ Unavailable snapshots fail closed for pinned memories. This does not change stor
 memory status/revision; detail/history remain available for review. Without a configured
 snapshot source, repository filtering is not claimed.
 
+## Agentic automation guides
+
+Eight opt-in, deterministic, default-off capabilities extend the same server-side gates:
+[governed trigger rules](trigger-rules.md) turn canonical events into allowlisted tasks
+or notifications; the [floor supervisor](floor-supervisor.md) dispatches assigned queued
+work to live runs and escalates overdue conversations; [task playbooks](playbooks.md)
+are operator-approved templates applied as pinned queued tasks; [post-task
+reflection](reflection.md) proposes agent-private memories from decided verifications;
+[intake triage](intake-triage.md) turns project text into revision-pinned task drafts;
+the [memory steward](memory-steward.md) reads verified memories for advisory duplicate
+clusters; [scheduled timers](timers.md) add cron schedules, busy skips, loopback
+webhooks and a fire digest; and the review policy adds excluded reviewers, recusal,
+per-tick workload caps and reviewer statistics (quorum still not implemented). Each
+policy is disabled unless the operator configures it, and none carries model calls or
+grants authority.
+
 ## Worker composition
 
 The CLI checks the durable journal before loading the selected trusted runtime factory.

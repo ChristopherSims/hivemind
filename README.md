@@ -60,10 +60,11 @@ model or Laya.
 
 ### Example workspace
 
-A new Docker volume starts with 12 demo agents. Select a station to inspect
-its current task, watch messages move between rooms, or try sending a message.
-For an empty workspace, add `-e HIVEMIND_EXAMPLE=0` before the image name on
-the first run.
+A new Docker volume starts with 12 demo agents, plus seeded conversations, taskboard cards,
+tasks, memories, decisions and Workfloor messages so the dashboard views have content to
+inspect. Select a station to inspect its current task, watch messages move between rooms, or
+try sending a message. For an empty workspace, add `-e HIVEMIND_EXAMPLE=0` before the image
+name on the first run.
 
 ### Run from source
 
@@ -176,8 +177,8 @@ Every guide is also published as a searchable site at
 | Dashboard | [Administration](docs/dashboard-administration.md) · [Search](docs/dashboard-search.md) · [Board access](docs/team-board-access.md) · [Task board, whiteboard and standup](docs/taskboard-whiteboard-standup.md) · [Timers](docs/timers.md) |
 | Agent workflows | [Usage](docs/usage-guide.md) · [Tool context](docs/agent-tool-context.md) · [Capabilities](docs/agent-capabilities.md) · [HTTP endpoints](docs/endpoints.md) |
 | Coordination | [Task execution](docs/agent-task-execution.md) · [Message delivery](docs/message-delivery.md) · [Worker provisioning](docs/worker-provisioning.md) |
-| Automation | [Autonomous agents](docs/autonomous-agents.md) · [Nexus permissions](docs/scoped-nexus-and-integrations.md) · [Git automation](docs/nexus-git-automation.md) |
-| Memory | [Lifecycle](docs/memory-lifecycle.md) · [Automation](docs/agent-memory-automation.md) · [Providers](docs/memory-provider-integration.md) |
+| Automation | [Autonomous agents](docs/autonomous-agents.md) · [Nexus permissions](docs/scoped-nexus-and-integrations.md) · [Git automation](docs/nexus-git-automation.md) · [Trigger rules](docs/trigger-rules.md) · [Floor supervisor](docs/floor-supervisor.md) · [Playbooks](docs/playbooks.md) · [Reflection](docs/reflection.md) · [Intake triage](docs/intake-triage.md) |
+| Memory | [Lifecycle](docs/memory-lifecycle.md) · [Automation](docs/agent-memory-automation.md) · [Steward](docs/memory-steward.md) · [Providers](docs/memory-provider-integration.md) |
 | Integration tests | [Factory](docs/factory-integration.md) · [Coordination](docs/factory-coordination.md) · [Crash recovery](docs/factory-crash.md) · [Swarm script](scripts/omp_swarm_live.py) |
 
 ## Security

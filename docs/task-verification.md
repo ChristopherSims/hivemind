@@ -111,6 +111,27 @@ recent verifications per project and is a bounded scan, not a scheduler.
 - The decision is recorded in `review` (`decision`, `reviewer_agent_id`,
   `decided_by_principal_id`, `decided_at`, `reason`, `trust: "independent_review"`).
 
+### Recusal and reviewer workload
+
+- `POST /v1/verifications/{id}:recuse` with `expected_revision` lets an administrator or
+  the currently assigned reviewer agent recuse that reviewer. It appends the agent id to
+  `recused_reviewer_agent_ids` (at most 16, `recusal_limit_reached`), clears
+  `reviewer_agent_id` and `assignment`, and requires an assigned reviewer
+  (`reviewer_not_assigned`) and an open verification (`verification_decided`). A later
+  `:assign-reviewer` for a recused agent answers `409 reviewer_recused`. Every view
+  includes `recused_reviewer_agent_ids` (empty list when none).
+- Review automation policy also carries `excluded_reviewer_agent_ids` (up to 128 unique
+  agent ids that are never selected), and a reviewer cannot receive more than
+  `max_reviews_per_reviewer_per_tick` decisions in one tick (default 2, range 1..16);
+  pending items that only have capped reviewers wait as `waiting_independent_reviewer`.
+- `GET /v1/projects/{id}/reviewer-stats` is an admin or human operator read-only view of
+  per-reviewer workload: for each recorded `reviewer_agent_id`, `assigned` total and
+  counts in `pending`, `verified`, `rejected` and `needs_corrections`, computed from up
+  to 1,000 recent visible verifications with a `truncated` flag. It is counts only, with
+  no score, ranking or model output.
+- Multi-reviewer quorum is still not implemented; `:decide` remains a terminal
+  single-reviewer decision.
+
 ## Trusted local verifier
 
 `TrustedVerifier(workspace_root, checks, *, runner=None, timeout=60, max_output_bytes=65536,
@@ -227,11 +248,27 @@ state.
   is not searchable through the board search surface.
 - Reads and lists are bounded (1,000 recent verifications; a bounded scan per project) and
   there is no pagination or retention workflow for verification history.
-- Reviewer eligibility is limited to project membership plus "not the producer"; per-project
-  eligibility rules, recusal, reputation and multi-reviewer quorum are not implemented.
+- Reviewer eligibility is same-project registered-agent membership plus "not the
+  producer", minus operators' `ReviewPolicy.excluded_reviewer_agent_ids` (a tuple of
+  at most 128 unique non-empty agent ids) and any reviewer recused on the specific
+  verification. `POST /v1/verifications/{id}:recuse` (admin or the currently assigned
+  reviewer agent, with `expected_revision`) appends the reviewer agent id to
+  `recused_reviewer_agent_ids` (at most 16 unique ids, `422 recusal_limit_reached`
+  beyond), clears `reviewer_agent_id` and `assignment`, and blocks reassigning that
+  reviewer (`409 reviewer_recused`); recusal also requires an assigned reviewer
+  (`409 reviewer_not_assigned`) and an open verification (`409 verification_decided`).
+  Review automation enforces a per-tick per-reviewer cap
+  `max_reviews_per_reviewer_per_tick` (default 2, 1..16); reviewers at the cap are
+  treated as ineligible for further decisions in that tick. `GET
+  /v1/projects/{id}/reviewer-stats` (admin or human operator) returns read-only
+  per-reviewer `assigned` totals and `pending`/`verified`/`rejected`/`needs_corrections`
+  counts over up to 1,000 recent visible verifications with a `truncated` flag.
+  Per-project eligibility rules, reputation and multi-reviewer quorum are still not
+  implemented: `:decide` remains a terminal single-reviewer decision.
 - Review automation (`hivemind/review_automation.py`) is opt-in: when enabled through the
-  private integration configuration, its scheduled tick assigns the configured reviewer,
-  records the allowlisted trusted checks and decides pending verifications. Without that
+  private integration configuration, its scheduled tick assigns the configured reviewer
+  (skipping excluded and recused reviewers, honoring the per-tick cap), records the
+  allowlisted trusted checks and decides pending verifications. Without that
   configuration nothing schedules review and a parent process must poll
   `GET /v1/verifications?status=pending` (or open corrections).
 - Fine-grained authorization grants, remote/multi-tenant deployment, SDK, MCP, CLI, and

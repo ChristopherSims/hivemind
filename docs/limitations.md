@@ -91,13 +91,16 @@ sweeping are disabled prerequisites. See [project workspaces](dashboard-search.m
   review/quarantine/resolution, UTC validity/expiry, pinned evidence, and a dashboard review
   workflow. Current authorization/source checks apply to history and cached replies.
   Review/history lists are bounded; selected-source deterministic extractive proposals
-  and agent review outcome notifications are implemented. Optional injected-model jobs,
-  advisory duplicate/contradiction suggestions, and configured repository-drift retrieval
-  filtering are implemented, disabled by default. Human review reminders, authoritative
-  semantic contradiction detection, retention erasure, and automatic fact invalidation
-  remain future work.
+  and agent review outcome notifications are implemented, including a private
+  `memory_dispute_review` notice to the reporting agent when a dispute is reviewed and
+  the dispute owner principal is an agent. Optional injected-model jobs,
+  advisory duplicate/contradiction suggestions, the opt-in read-only memory steward
+  (default-off token-overlap duplicate clusters over verified memories), and configured
+  repository-drift retrieval filtering are implemented, all disabled by default. Human
+  review reminders, authoritative semantic contradiction detection, retention erasure,
+  and automatic fact invalidation remain future work.
   Verification is available to local human/observer roles, not agents.
-  See [memory lifecycle](memory-lifecycle.md).
+  See [memory lifecycle](memory-lifecycle.md), [memory steward](memory-steward.md).
   See [agent automation scope](agent-memory-automation.md).
 - **Control:** existing-owner-first exact/parent-child conflict denial, canonical claims,
   single Nexus lease with fencing, typed target capabilities, replacement reservations,
@@ -107,9 +110,58 @@ sweeping are disabled prerequisites. See [project workspaces](dashboard-search.m
 - **Agent tasks:** opt-in injected execution loop, maintenance, dependency/capability
   scheduling, bounded retries, checkpoints and restart journal. Independent verification
   requires allowlisted trusted checks and a separate reviewer; completion/dependencies
-  remain self-reported. Arbitrary runtime effects/application state are not transactionally
-  preserved. Unknown effects block automatic restart. Runtime controls are cooperative.
+  remain self-reported. Opt-in post-task reflection proposes agent-private memories from
+  decided verifications and the reviewer policy adds exclusion, recusal and per-tick
+  caps (quorum still not implemented). Arbitrary runtime effects/application state are
+  not transactionally preserved. Unknown effects block automatic restart. Runtime
+  controls are cooperative.
   See [integrated agent capabilities](agent-capabilities.md).
+- **Trigger rules:** opt-in and default off (no background tick without configured
+  `project_ids` and operator). A scan observes the latest revision of each source row
+  past a per-rule cursor, so intermediate revisions between ticks can be skipped; scans
+  are bounded (100 source rows per rule, 64 rules, firing budget per tick reported as
+  truncated). Actions are limited to creating a queued task or an agent notification,
+  never models or shell, and a firing row is an audit record, not proof of an external
+  effect.
+- **Floor supervisor:** opt-in and default off. Ticks only dispatch tasks that are
+  already queued with an explicit `scheduling.assigned_agent_id` to an existing live run
+  through `dispatch_exact`; it never starts runs, unassigned backlog stays pull-only,
+  canonical gates can still refuse, and a refused dispatch is not retried inside the
+  same tick. Conversation escalation needs an admin operator and standup reminders are
+  a separate opt-in flag.
+- **Playbooks:** opt-in and default off. Suggestions are deterministic token-overlap
+  ranking (no semantic retrieval or model), playbooks stay drafts until an operator
+  approves them (no auto-approval), and verification proposals only occur when a Python
+  host binds the `playbook_propose` hook; JSON configuration cannot carry callables.
+  Playbook text is untrusted task text.
+- **Reflection:** opt-in and default off, admin operator only. Deterministic with no
+  model calls; writes at most one proposed agent-private memory per verification
+  revision plus an optional draft playbook through the Python hook, never verifies a
+  task or memory and never approves a playbook. Each tick scans up to 200 verifications
+  and caps created records; review follows the ordinary memory review lifecycle.
+- **Intake triage:** opt-in and default off, admin or human operator only. Drafts are
+  extractive text from board posts, standup updates or taskboard tasks with no intent
+  model or model call, and write nothing; task creation is explicit, revision-pinned
+  and bounded. Nothing is auto-created from chat or standups.
+- **Memory steward:** opt-in and default off, read-only, admin or human operator only.
+  Groups visible verified memories by lowercase token Jaccard overlap over at most 500
+  memories per call; advisory clusters only, never merges, disputes, verifies, rejects
+  or invalidates memory, and truncation is implicit in the bounds rather than reported.
+- **Timers v2:** cron is a closed 5-field subset (ASCII digits only, no names, seconds,
+  `L`, `W` or `#`; day-of-month and day-of-week combine with AND rather than Vixie OR).
+  Non-UTC timezones need stdlib `zoneinfo` data and on Windows the optional `tzdata`
+  package, otherwise they fail closed. Webhooks are loopback plain HTTP with an explicit
+  port, no query, fragment or credentials, no redirect following, no environment
+  proxies, no retries and a durable attempted marker (at most once attempted, not
+  guaranteed success). Skip-if-busy reads at most 1000 recent tasks; the digest reads at
+  most the newest 200 fires and 50 tasks per fire and omits `execution_status` unless a
+  checkpoint carries one.
+- **Review policy:** `excluded_reviewer_agent_ids` (at most 128 unique ids), per-
+  verification recusal through `:recuse` (at most 16 recused agents, admin or assigned
+  reviewer), a per-tick per-reviewer decision cap (default 2, max 16) and read-only
+  `reviewer-stats` over up to 1,000 recent verifications. Multi-reviewer quorum and
+  reputation scoring remain unimplemented; `:decide` stays a terminal single-reviewer
+  decision.
 - **Capture:** opt-in runtime hooks and SDK spool, not a continuous filesystem watcher,
   full tool proxy, or private-transcript collector. No hidden reasoning is captured.
   Hook daemons run explicitly. Explicit lifecycle reconciliation and bounded hash-only
