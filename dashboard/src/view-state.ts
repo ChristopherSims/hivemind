@@ -4,7 +4,7 @@ export const PROJECT_VIEWS = [
   "board", "conversations", "memories", "administration",
   "tasks", "coordination", "context", "operations", "privacy", "viewer", "studio",
   "workfloor", "goals", "repository", "taskboard", "whiteboard", "standup", "timers", "automation",
-  "reviews",
+  "reviews", "briefing",
 ] as const;
 
 export function isProjectView(tab: string): boolean {

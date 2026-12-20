@@ -47,6 +47,7 @@ const Workfloor = lazy(() => import("./Workfloor").then(m => ({default: m.Workfl
 const TaskBoardView = lazy(() => import("./TaskBoardView").then(m => ({default: m.TaskBoardView})));
 const WhiteboardView = lazy(() => import("./WhiteboardView").then(m => ({default: m.WhiteboardView})));
 const StandupView = lazy(() => import("./StandupView").then(m => ({default: m.StandupView})));
+const BriefingRoomView = lazy(() => import("./BriefingRoomView").then(m => ({default: m.BriefingRoomView})));
 const TimersView = lazy(() => import("./TimersView").then(m => ({default: m.TimersView})));
 const AutomationView = lazy(() => import("./AutomationView").then(m => ({default: m.AutomationView})));
 const ReviewsView = lazy(() => import("./ReviewsView").then(m => ({default: m.ReviewsView})));
@@ -1051,6 +1052,12 @@ function App() {
               refreshVersion={timelineReload}
               permissionKey={`${authenticated}:${role}:${accessEpoch}:${sessionRestart}`}
               onError={setError} agents={agents}/>
+          </Suspense></ErrorBoundary>
+        : tab === "briefing" ? <ErrorBoundary name="Briefing Room"><Suspense fallback={<p className="muted">Loading briefing room...</p>}>
+            <BriefingRoomView key={project} project={project} role={role}
+              refreshVersion={timelineReload}
+              permissionKey={`${authenticated}:${role}:${accessEpoch}:${sessionRestart}`}
+              onError={setError}/>
           </Suspense></ErrorBoundary>
         : tab === "automation" && ["admin", "human"].includes(role) ? <ErrorBoundary name="Automation"><Suspense fallback={<p className="muted">Loading automation...</p>}>
             <AutomationView key={project} project={project} role={role}

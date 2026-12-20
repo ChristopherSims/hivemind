@@ -13,6 +13,7 @@ const workspaces = [
   {path: "whiteboard", label: "Whiteboard", selector: '[data-testid="whiteboard"]'},
   {path: "standup", label: "Standup", selector: '[data-testid="standup"]'},
   {path: "timers", label: "Timers", selector: '[data-testid="timers"]'},
+  {path: "briefing", label: "Briefing Room", selector: '[data-testid="briefing-room"]'},
 ];
 
 test("a late initial snapshot cannot replace explicit workspace navigation", async ({page}) => {
