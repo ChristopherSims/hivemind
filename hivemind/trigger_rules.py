@@ -44,9 +44,23 @@ class TriggerPolicy:
     max_firings_per_tick: int = 32
 
     def __post_init__(self):
-        if self.max_rules_per_project < 1 or self.max_rules_per_project > MAX_RULES:
+        if not isinstance(self.enabled, bool):
+            raise ValueError("enabled must be a boolean")
+        if self.operator_principal_id is not None and (
+                not isinstance(self.operator_principal_id, str)
+                or not self.operator_principal_id
+                or len(self.operator_principal_id) > 128):
+            raise ValueError("operator_principal_id must be a non-empty string or None")
+        if not isinstance(self.project_ids, tuple) or any(
+                not isinstance(entry, str) or not entry for entry in self.project_ids):
+            raise ValueError("project_ids must be a tuple of non-empty strings")
+        if isinstance(self.max_rules_per_project, bool) or \
+                not isinstance(self.max_rules_per_project, int) or \
+                self.max_rules_per_project < 1 or self.max_rules_per_project > MAX_RULES:
             raise ValueError("max_rules_per_project out of range")
-        if self.max_firings_per_tick < 1 or self.max_firings_per_tick > 64:
+        if isinstance(self.max_firings_per_tick, bool) or \
+                not isinstance(self.max_firings_per_tick, int) or \
+                self.max_firings_per_tick < 1 or self.max_firings_per_tick > 64:
             raise ValueError("max_firings_per_tick out of range")
         if not (isinstance(self.interval_seconds, (int, float))
                 and not isinstance(self.interval_seconds, bool)
@@ -189,6 +203,7 @@ class TriggerRules:
         return {"enabled": True, "rules": [self._view(rule) for rule in rules]}
 
     def create(self, principal, project_id, body: TriggerRuleCreate):
+        self.service.project_access(principal, project_id)
         self._require_enabled()
         self._operator(principal, project_id)
         count = self.store.db.execute(
@@ -207,9 +222,9 @@ class TriggerRules:
         return self._view(saved)
 
     def update(self, principal, rule_id, body: TriggerRuleUpdate):
-        self._require_enabled()
         rule = self.store.get(rule_id, principal, RULE_KIND)
         project_id = rule["project_id"]
+        self._require_enabled()
         self._operator(principal, project_id)
         if body.title is not None:
             if not body.title.strip():
@@ -226,15 +241,15 @@ class TriggerRules:
         return self._view(saved)
 
     def delete(self, principal, rule_id, expected_revision):
-        self._require_enabled()
         rule = self.store.get(rule_id, principal, RULE_KIND)
         project_id = rule["project_id"]
+        self._require_enabled()
         self._operator(principal, project_id)
         row = self.store.raw(rule_id)
         if principal["role"] != "admin" and row["owner"] != principal["id"]:
             raise Problem("forbidden", 403)
         self.store.delete(rule_id, principal, expected_revision)
-        return {"id": rule_id, "deleted": True}
+        return {"rule_id": rule_id, "deleted": True}
 
     def _matches(self, rule, body):
         match = rule.get("match") or {}
@@ -294,12 +309,13 @@ class TriggerRules:
             "error_code": error_code, "fired_at": now(),
         }
         self.store.save(FIRING_KIND, project_id, principal["id"], firing,
-                        history=False, index=False)
+                        private=row["private_agent"], history=False, index=False)
         return {"rule_id": rule["id"], "firing_id": firing_id, "outcome": outcome,
                 "result_id": result_id, "source_kind": source_kind, "source_id": row["id"],
                 "source_revision": row["revision"], "action": action["type"]}
 
     def scan(self, principal, project_id, *, apply: bool, limit: int = 8):
+        self.service.project_access(principal, project_id)
         self._require_enabled()
         self._operator(principal, project_id)
         rules = [rule for rule in self.store.list(RULE_KIND, project_id, principal, 200)
@@ -319,12 +335,15 @@ class TriggerRules:
             kind = WATCHED[rule["event"]]
             start = cursors.get(rule["id"], rule.get("created_seq", snapshot_seq))
             rows = self.store.db.execute(
-                "SELECT id, revision, seq, body FROM resources WHERE project=? AND kind=? "
+                "SELECT * FROM resources WHERE project=? AND kind=? "
                 "AND deleted=0 AND seq>? AND seq<=? ORDER BY seq LIMIT ?",
                 (project_id, kind, start, snapshot_seq, MAX_CURSOR_SCAN)).fetchall()
             scanned_to = start
             exhausted = False
             for row in rows:
+                if not self.store.visible(row, principal):
+                    scanned_to = max(scanned_to, row["seq"])
+                    continue
                 body = json.loads(row["body"])
                 if self._matches(rule, body):
                     firing_id = digest(["trigger-firing", rule["id"], kind, row["id"], row["revision"]])
@@ -380,10 +399,31 @@ class TriggerRules:
     def tick(self, principal, project_id, body: TriggerTick):
         return self.scan(principal, project_id, apply=True, limit=body.limit)
 
+    def _source_visible(self, principal, firing):
+        source_kind = firing.get("source_kind")
+        source_id = firing.get("source_id")
+        if not isinstance(source_id, str):
+            return False
+        try:
+            row = self.store.raw(source_id)
+        except Problem:
+            return False
+        if row["kind"] != source_kind:
+            return False
+        return self.store.visible(row, principal)
+
     def firings(self, principal, project_id, limit=50):
         self.service.project_access(principal, project_id)
-        return {"firings": self.store.list(FIRING_KIND, project_id, principal,
-                                           max(1, min(int(limit), 200)))}
+        bound = max(1, min(int(limit), 200))
+        rows = self.store.list(FIRING_KIND, project_id, principal, 1000)
+        visible = [item for item in rows if self._source_visible(principal, item)]
+        return {"firings": visible[:bound]}
+
+    def firing(self, principal, firing_id):
+        firing = self.store.get(firing_id, principal, FIRING_KIND)
+        if not self._source_visible(principal, firing):
+            raise Problem("not_found", 404)
+        return firing
 
 
 class TriggerRunner:
@@ -391,6 +431,7 @@ class TriggerRunner:
 
     def __init__(self, service, policy: TriggerPolicy):
         self.service = service
+        self.store = service.store
         self.policy = policy
         self.domain = TriggerRules(service, policy)
         self._next = 0.0
@@ -407,18 +448,24 @@ class TriggerRunner:
         self._next = moment + self.policy.interval_seconds
         reports = []
         for project in self.policy.project_ids:
-            row = self.service.store.db.execute(
-                "SELECT * FROM principals WHERE id=?",
-                (self.policy.operator_principal_id,)).fetchone()
+            with self.store.lock:
+                row = self.store.db.execute(
+                    "SELECT * FROM principals WHERE id=?",
+                    (self.policy.operator_principal_id,)).fetchone()
             if row is None:
                 raise Problem("configured_operator_unavailable", 403)
             principal = dict(row)
             body = TriggerTick(limit=8)
-            report = self.service.mutate(
-                principal, "trigger-tick:" + project, uid("trigger_tick"),
-                {"project_id": project, **body.model_dump()},
-                lambda project=project, principal=principal, body=body:
-                    self.domain.tick(principal, project, body))
+            try:
+                report = self.service.mutate(
+                    principal, "trigger-tick:" + project, uid("trigger_tick"),
+                    {"project_id": project, **body.model_dump()},
+                    lambda project=project, principal=principal, body=body:
+                        self.domain.tick(principal, project, body))
+            except Problem as error:
+                reports.append({"project_id": project, "error": error.code,
+                                "status": error.status})
+                continue
             reports.append(report)
         self.last_report = reports
         return reports
@@ -470,6 +517,6 @@ def install(app, service, principal, command, envelope, *, policy=None, **option
 
     @app.get("/v1/trigger-firings/{firing_id}")
     def trigger_firing_get(firing_id: str, p=Depends(principal)):
-        return envelope(service.store.get(firing_id, p, FIRING_KIND))
+        return envelope(domain.firing(p, firing_id))
 
     return {"endpoints": ["POST /v1/projects/{project_id}/trigger-rules"]}

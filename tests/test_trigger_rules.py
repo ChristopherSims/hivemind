@@ -198,7 +198,7 @@ def test_rule_limit_and_delete_authority(rules):
     stale = rules.call("DELETE", f"trigger-rules/{first['id']}?expected_revision=99", status=412)
     assert stale["error"]["code"] == "revision_conflict"
     deleted = rules.call("DELETE", f"trigger-rules/{first['id']}?expected_revision=1")
-    assert deleted == {"id": first["id"], "deleted": True}
+    assert deleted == {"rule_id": first["id"], "deleted": True}
     remaining = rules.call("GET", rules_url(rules))["rules"]
     assert [item["id"] for item in remaining] == [second["id"]]
 
@@ -282,3 +282,197 @@ def test_integration_config_parses_strict_policy(tmp_path):
     path.write_text(json.dumps({"trigger_rules": {"policy": {"enabled": True, "extra": 1}}}))
     with pytest.raises(ValueError):
         integration_options(path)
+
+
+def test_delete_idempotency_replay_returns_cached_receipt(rules):
+    rule = create_rule(rules)
+    key = uid("key")
+    first = rules.call("DELETE", f"trigger-rules/{rule['id']}?expected_revision=1", key=key)
+    assert first == {"rule_id": rule["id"], "deleted": True}
+    replay = rules.call("DELETE", f"trigger-rules/{rule['id']}?expected_revision=1", key=key)
+    assert replay == first
+    rules.call("DELETE", f"trigger-rules/{rule['id']}?expected_revision=1", status=404)
+
+
+def test_non_member_gets_404_when_enabled_and_disabled(world):
+    rules = enable(world, max_rules_per_project=2)
+    rule = create_rule(rules)
+    store = rules.app.state.store
+    with store.transaction():
+        store.db.execute("INSERT INTO projects(id, title) VALUES(?,?)",
+                         ("project_other", "Other"))
+    outsider = rules.credential(role="agent", project="project_other")
+    create_rule(rules, token=outsider, status=404)
+    rules.call("POST", f"{rules_url(rules)}:tick", {}, token=outsider, status=404)
+    rules.call("POST", f"{rules_url(rules)}:dry-run", {}, token=outsider, status=404)
+    rules.call("GET", rules_url(rules), token=outsider, status=404)
+    rules.call("PATCH", f"trigger-rules/{rule['id']}",
+               {"expected_revision": 1, "title": "Nope"}, token=outsider, status=404)
+    rules.call("DELETE", f"trigger-rules/{rule['id']}?expected_revision=1",
+               token=outsider, status=404)
+    install_capability(rules, tr, policy=tr.TriggerPolicy())
+    create_rule(rules, token=outsider, status=404)
+    rules.call("POST", f"{rules_url(rules)}:tick", {}, token=outsider, status=404)
+    rules.call("POST", f"{rules_url(rules)}:dry-run", {}, token=outsider, status=404)
+    rules.call("GET", rules_url(rules), token=outsider, status=404)
+    rules.call("PATCH", f"trigger-rules/{rule['id']}",
+               {"expected_revision": 1, "title": "Nope"}, token=outsider, status=404)
+    rules.call("DELETE", f"trigger-rules/{rule['id']}?expected_revision=1",
+               token=outsider, status=404)
+    create_rule(rules, status=409)
+    rules.call("POST", f"{rules_url(rules)}:tick", {}, status=409)
+    rules.call("POST", f"{rules_url(rules)}:dry-run", {}, status=409)
+    rules.call("PATCH", f"trigger-rules/{rule['id']}",
+               {"expected_revision": 1, "title": "Member"}, status=409)
+    rules.call("DELETE", f"trigger-rules/{rule['id']}?expected_revision=1", status=409)
+    assert rules.call("GET", rules_url(rules)) == {"enabled": False, "rules": []}
+
+
+def test_observer_and_agent_denials(rules):
+    rule = create_rule(rules)
+    observer = rules.credential(role="observer")
+    create_rule(rules, token=observer, status=403)
+    rules.call("POST", f"{rules_url(rules)}:tick", {}, token=observer, status=403)
+    rules.call("POST", f"{rules_url(rules)}:dry-run", {}, token=observer, status=403)
+    # Observer is a member read role: listing rules is allowed, like other project reads.
+    listed = rules.call("GET", rules_url(rules), token=observer)
+    assert [item["id"] for item in listed["rules"]] == [rule["id"]]
+    agent = rules.agent("Worker")
+    token = rules.credential(agent)
+    rules.call("PATCH", f"trigger-rules/{rule['id']}",
+               {"expected_revision": 1, "title": "Nope"}, token=token, status=403)
+    rules.call("POST", f"{rules_url(rules)}:dry-run", {}, token=token, status=403)
+    rules.call("POST", f"{rules_url(rules)}:tick", {}, token=token, status=403)
+
+
+def test_private_source_firing_is_hidden_from_other_agents(rules):
+    owner = rules.agent("SourceOwner")
+    other = rules.agent("Other")
+    other_token = rules.credential(other)
+    create_rule(rules, event="memory_dispute.created", match={},
+                action={"type": "notify_agent", "agent_id": owner["id"],
+                        "message": "A private dispute was filed."})
+    store = rules.app.state.store
+    dispute = {"id": uid("memory_dispute"), "project_id": rules.project, "status": "reported"}
+    with store.transaction():
+        store.save("memory_dispute", rules.project, "principal_owner", dispute,
+                   private=owner["id"])
+    result = tick(rules)
+    assert len(result["fired"]) == 1
+    firing_id = result["fired"][0]["firing_id"]
+    assert store.raw(firing_id)["private_agent"] == owner["id"]
+    admin_listing = rules.call("GET", f"projects/{rules.project}/trigger-firings?limit=10")
+    assert [item["id"] for item in admin_listing["firings"]] == [firing_id]
+    rules.call("GET", f"trigger-firings/{firing_id}")
+    other_listing = rules.call("GET", f"projects/{rules.project}/trigger-firings?limit=10",
+                               token=other_token)
+    assert other_listing["firings"] == []
+    rules.call("GET", f"trigger-firings/{firing_id}", token=other_token, status=404)
+
+
+def test_scan_skips_private_sources_not_visible_to_operator(world):
+    operator_agent = world.agent("Operator")
+    operator_token = world.credential(operator_agent)
+    store = world.app.state.store
+    principal_id = store.db.execute(
+        "SELECT id FROM principals WHERE agent=? ORDER BY rowid DESC LIMIT 1",
+        (operator_agent["id"],)).fetchone()["id"]
+    policy = tr.TriggerPolicy(enabled=True, operator_principal_id=principal_id,
+                              project_ids=(world.project,))
+    install_capability(world, tr, policy=policy)
+    create_rule(world)
+    private_owner = world.agent("Secret")
+    hidden = world.call("POST", "tasks", {"project_id": world.project, "title": "Hidden"})
+    visible = world.call("POST", "tasks", {"project_id": world.project, "title": "Visible"})
+    complete(world, hidden)
+    complete(world, visible)
+    with store.transaction():
+        store.db.execute("UPDATE resources SET private_agent=? WHERE id=?",
+                         (private_owner["id"], hidden["id"]))
+    result = world.call("POST", f"{rules_url(world)}:tick", {}, token=operator_token)
+    assert [item["source_id"] for item in result["fired"]] == [visible["id"]]
+
+
+def test_firing_hidden_after_source_becomes_private(rules):
+    owner = rules.agent("Owner")
+    plain = rules.agent("Plain")
+    plain_token = rules.credential(plain)
+    create_rule(rules)
+    task = rules.call("POST", "tasks", {"project_id": rules.project, "title": "Original"})
+    complete(rules, task)
+    fired = tick(rules)["fired"][0]
+    listing = rules.call("GET", f"projects/{rules.project}/trigger-firings?limit=10",
+                         token=plain_token)
+    assert [item["id"] for item in listing["firings"]] == [fired["firing_id"]]
+    rules.call("GET", f"trigger-firings/{fired['firing_id']}", token=plain_token)
+    store = rules.app.state.store
+    with store.transaction():
+        store.db.execute("UPDATE resources SET private_agent=? WHERE id=?",
+                         (owner["id"], task["id"]))
+    listing = rules.call("GET", f"projects/{rules.project}/trigger-firings?limit=10",
+                         token=plain_token)
+    assert listing["firings"] == []
+    rules.call("GET", f"trigger-firings/{fired['firing_id']}", token=plain_token, status=404)
+    admin_listing = rules.call("GET", f"projects/{rules.project}/trigger-firings?limit=10")
+    assert [item["id"] for item in admin_listing["firings"]] == [fired["firing_id"]]
+
+
+def test_background_runner_contains_project_errors(world):
+    rules = enable(world, interval_seconds=0.0)
+    create_rule(rules)
+    task = rules.call("POST", "tasks", {"project_id": rules.project, "title": "Original"})
+    complete(rules, task)
+    policy = tr.TriggerPolicy(enabled=True,
+                              operator_principal_id=admin_principal_id(world),
+                              project_ids=("project_missing", world.project),
+                              interval_seconds=0.0)
+    install_capability(world, tr, policy=policy)
+    report = world.app.state.trigger_rules.scheduled_tick()
+    assert row_count(world, "trigger_firing") == 1
+    errors = [item for item in report if item.get("project_id") == "project_missing"]
+    assert len(errors) == 1 and errors[0]["error"] == "not_found"
+    successes = [item for item in report if item.get("project_id") == world.project]
+    assert len(successes) == 1 and len(successes[0]["fired"]) == 1
+
+
+def test_background_runner_missing_operator_principal_raises(world):
+    install_capability(world, tr, policy=tr.TriggerPolicy(
+        enabled=True, operator_principal_id="principal_missing",
+        project_ids=(world.project,)))
+    with pytest.raises(tr.Problem) as error:
+        world.app.state.trigger_rules.scheduled_tick()
+    assert error.value.code == "configured_operator_unavailable"
+
+
+def test_policy_rejects_malformed_types():
+    for kwargs in ({"enabled": "true"}, {"enabled": 1},
+                   {"operator_principal_id": 123}, {"operator_principal_id": ""},
+                   {"operator_principal_id": "x" * 129},
+                   {"project_ids": ["proj"]}, {"project_ids": ("ok", 1)},
+                   {"project_ids": ("",)}, {"max_rules_per_project": True},
+                   {"max_firings_per_tick": False}):
+        with pytest.raises(ValueError):
+            tr.TriggerPolicy(**kwargs)
+    policy = tr.TriggerPolicy(enabled=True, operator_principal_id=None, project_ids=("proj",))
+    assert policy.enabled is True
+
+
+def test_integration_config_rejects_malformed_policy(tmp_path):
+    from hivemind.model_wiring import integration_options
+    path = tmp_path / "integration.json"
+    bad_policies = [
+        {"enabled": "false"},
+        {"enabled": 1},
+        {"enabled": True, "operator_principal_id": ""},
+        {"enabled": True, "operator_principal_id": 12},
+        {"enabled": True, "operator_principal_id": "x" * 129},
+        {"enabled": True, "project_ids": ["ok", 2]},
+        {"enabled": True, "project_ids": "proj"},
+    ]
+    for policy in bad_policies:
+        path.write_text(json.dumps({"trigger_rules": {"policy": policy}}))
+        with pytest.raises(ValueError):
+            integration_options(path)
+    path.write_text(json.dumps({"trigger_rules": {"policy": {
+        "enabled": True, "operator_principal_id": None, "project_ids": ["proj"]}}}))
+    assert integration_options(path)["trigger_rules"]["policy"].operator_principal_id is None

@@ -201,6 +201,13 @@ def integration_options(filename):
                    "max_rules_per_project", "max_firings_per_tick"}
         if set(values) - allowed:
             raise ValueError("Invalid trigger rules configuration")
+        if "enabled" in values and type(values["enabled"]) is not bool:
+            raise ValueError("Invalid trigger rules configuration")
+        if "operator_principal_id" in values:
+            operator = values["operator_principal_id"]
+            if operator is not None and (not isinstance(operator, str) or not operator
+                                         or len(operator) > 128):
+                raise ValueError("Invalid trigger rules configuration")
         if "project_ids" in values:
             ids = values["project_ids"]
             if not isinstance(ids, list) or len(ids) > 20 or \
