@@ -658,10 +658,65 @@ test.describe("taskboard (isolated harness)", () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth))
       .toBeLessThanOrEqual(0);
   });
+
+  test("operator triage opens the intake drawer with the card source and creates a task", async ({page}) => {
+    const api = await stub(page, {payload: fixture()});
+    await page.goto(HARNESS);
+    await page.locator('[data-testid="tb-card"][data-task="t1"] .tb-card-main').click();
+    await expect(page.getByTestId("tb-detail")).toBeVisible();
+    const trigger = page.getByTestId("taskboard-triage");
+    await expect(trigger).toBeVisible();
+    await expect(trigger).toHaveText("Triage to task");
+    await trigger.click();
+    await expect(page.getByTestId("intake-title")).toHaveValue("Drafted from card");
+    const draft = api.requests.find(request => request.path === "projects/proj-1/intake:draft");
+    expect(draft).toEqual({
+      method: "POST", path: "projects/proj-1/intake:draft",
+      body: {source: {kind: "taskboard_task", id: "t1", revision: 1}},
+    });
+    await page.getByTestId("intake-submit").click();
+    await expect(page.getByTestId("intake-created")).toContainText("task_intake_1");
+    await expect(page.getByTestId("intake-created")).toContainText("Task queued; nothing was dispatched.");
+    const create = api.requests.find(request => request.path === "projects/proj-1/intake:create-task");
+    expect(create).toEqual({
+      method: "POST", path: "projects/proj-1/intake:create-task",
+      body: {
+        source: {kind: "taskboard_task", id: "t1", revision: 1},
+        expected_source_revision: 1,
+        title: "Drafted from card",
+        description: "Card details",
+        priority: "medium",
+        scope_ids: [],
+        required_capabilities: ["review"],
+      },
+    });
+  });
+
+  test("triage is visible for admin on a card detail", async ({page}) => {
+    await stub(page, {payload: fixture()});
+    await page.goto(HARNESS + "?role=admin");
+    await page.locator('[data-testid="tb-card"][data-task="t1"] .tb-card-main').click();
+    await expect(page.getByTestId("tb-detail")).toBeVisible();
+    await expect(page.getByTestId("taskboard-triage")).toBeVisible();
+  });
+
+  for (const role of ["observer", "agent"]) {
+    test(`triage is hidden for ${role} on a card detail`, async ({page}) => {
+      const api = await stub(page, {payload: fixture()});
+      await page.goto(`${HARNESS}?role=${role}`);
+      await page.locator('[data-testid="tb-card"][data-task="t1"] .tb-card-main').click();
+      await expect(page.getByTestId("tb-detail")).toBeVisible();
+      await expect(page.getByTestId("taskboard-triage")).toHaveCount(0);
+      expect(api.requests.some(request => request.path.includes("intake:"))).toBe(false);
+    });
+  }
 });
 
 type RequestRecord = {method: string; path: string; body: unknown};
-type StubState = {payload: TaskboardPayload; fail?: boolean; failMove?: boolean; failProject?: string; requests?: RequestRecord[]};
+type IntakeFailure = {status: number; code: string; message: string};
+type StubState = {payload: TaskboardPayload; fail?: boolean; failMove?: boolean; failProject?: string;
+  intakeDraftFailure?: IntakeFailure | null; intakeCreateFailure?: IntakeFailure | null;
+  requests?: RequestRecord[]};
 type Stubbed = Omit<StubState, "requests"> & {requests: RequestRecord[]};
 
 async function stub(page: Page, state: StubState): Promise<Stubbed> {
@@ -737,6 +792,28 @@ async function stub(page: Page, state: StubState): Promise<Stubbed> {
       state.payload.counts[item.column] = Math.max(0, (state.payload.counts[item.column] ?? 1) - 1);
       return ok(route, {deleted: true, id});
     }
+    if (request.method() === "POST" && /^projects\/[^/]+\/intake:draft$/.test(path)) {
+      if (state.intakeDraftFailure) {
+        const failure = state.intakeDraftFailure;
+        return fail(route, failure.status, failure.message, failure.code);
+      }
+      const payload = body as {source?: {kind?: string; id?: string; revision?: number}};
+      return ok(route, {
+        source: payload.source,
+        draft: {
+          title: "Drafted from card", description: "Card details",
+          suggested_priority: "medium", required_capabilities: ["review"],
+          note: "Draft only. No task was created.",
+        },
+      });
+    }
+    if (request.method() === "POST" && /^projects\/[^/]+\/intake:create-task$/.test(path)) {
+      if (state.intakeCreateFailure) {
+        const failure = state.intakeCreateFailure;
+        return fail(route, failure.status, failure.message, failure.code);
+      }
+      return ok(route, {id: "task_intake_1"});
+    }
     return fail(route, 404, "not found");
   });
   return {...state, requests};
@@ -747,9 +824,9 @@ async function ok(route: Route, data: unknown) {
     body: JSON.stringify({data})});
 }
 
-async function fail(route: Route, status: number, message: string) {
+async function fail(route: Route, status: number, message: string, code = "failed") {
   await route.fulfill({status, contentType: "application/json",
-    body: JSON.stringify({error: {code: "failed", message, retryable: false}})});
+    body: JSON.stringify({error: {code, message, retryable: false}})});
 }
 
 async function waitForHarness() {

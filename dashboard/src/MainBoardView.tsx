@@ -1,6 +1,8 @@
-import React, {useMemo, useState} from "react";
+import React, {useEffect, useMemo, useState} from "react";
 import {Hexagon, Info, Layers, MessageSquare, Search, Send, X} from "lucide-react";
 import {operatorLabel} from "./api";
+import {IntakeDrawer} from "./IntakeDrawer";
+import type {IntakeSource} from "./intake-model";
 import {agentAppearance} from "./AgentIdentity";
 import {AgentLiveStrip} from "./AgentLiveStrip";
 import {VirtualTimeline} from "./VirtualTimeline";
@@ -211,6 +213,13 @@ export function MainBoardView(props: MainBoardViewProps) {
 
   const [dropping, setDropping] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null | undefined>(undefined);
+  const [intake, setIntake] = useState<{project: string; source: IntakeSource} | null>(null);
+  const canTriage = role === "admin" || role === "human";
+  const activeIntake = intake && intake.project === project ? intake.source : null;
+
+  useEffect(() => {
+    setIntake(null);
+  }, [project, tab]);
 
   const studioSnapshot = studio.snapshot;
   const tabAgent = !isProjectView(tab) ? agents.find(agent => agent.id === tab) : undefined;
@@ -364,6 +373,11 @@ export function MainBoardView(props: MainBoardViewProps) {
           <span className={`visibility ${item.from ? "direct" : ""}`}>{item.from ? "Agent direct message" : "Shared board"}</span>
           <div className="body">{itemBody(item)}</div>
           {item.from ? deliveryNode(item) : threadTriggerButton(item)}
+          {canTriage && !item.from && <button type="button" className="reply-button"
+            data-testid="post-triage" title="Create a proposed task from this post"
+            onClick={() => setIntake({project, source: {
+              kind: "board_post", id: item.id, revision: item.revision,
+            }})}>Triage to task</button>}
           {readControl(item)}
         </div>
       </article>
@@ -742,6 +756,9 @@ export function MainBoardView(props: MainBoardViewProps) {
     </aside>
 
     {renderThread()}
+    {activeIntake && <IntakeDrawer project={project} role={role} source={activeIntake}
+      agents={agents.map(agent => ({id: agent.id, display_name: agent.display_name}))}
+      onClose={() => setIntake(null)}/>}
   </div>;
 }
 

@@ -16,6 +16,8 @@ import {
 } from "lucide-react";
 import {api, ApiError} from "./api";
 import {ConfirmDialog} from "./ConfirmDialog";
+import {IntakeDrawer} from "./IntakeDrawer";
+import type {IntakeSource} from "./intake-model";
 import {TaskBoardDecisionAdvice} from "./TaskBoardDecisionAdvice";
 import {
   PRIORITY_LABEL, PRIORITY_ORDER, asTaskboardPayload, assigneeName, columnTaskCount,
@@ -31,6 +33,7 @@ export type TaskBoardViewProps = {
   role: string;
   refreshVersion?: number;
   permissionKey?: string;
+  agents?: {id: string; display_name: string}[];
   onError?: (message: string) => void;
   onOpenAgent?: (id: string) => void;
 };
@@ -72,7 +75,7 @@ function assigneeInitial(name: string): string {
   return trimmed ? trimmed.slice(0, 1).toUpperCase() : "?";
 }
 
-function TaskDetail({task, board, draft, busy, error, readOnly, project, admin, onChanged, onSave, onDraftChange, onDeleteRequest, onClose, onOpenAgent}: {
+function TaskDetail({task, board, draft, busy, error, readOnly, project, admin, canTriage, onTriage, onChanged, onSave, onDraftChange, onDeleteRequest, onClose, onOpenAgent}: {
   task: TaskboardTask;
   board: TaskboardPayload;
   draft: TaskDraft;
@@ -81,6 +84,8 @@ function TaskDetail({task, board, draft, busy, error, readOnly, project, admin, 
   readOnly: boolean;
   project: string;
   admin: boolean;
+  canTriage: boolean;
+  onTriage: (task: TaskboardTask) => void;
   onChanged: () => void;
   onSave: (task: TaskboardTask, body: TaskPayload) => Promise<boolean>;
   onDraftChange: (patch: Partial<TaskDraft>) => void;
@@ -176,6 +181,10 @@ function TaskDetail({task, board, draft, busy, error, readOnly, project, admin, 
             onClick={onDeleteRequest}><Trash2 className="tb-ico" aria-hidden="true"/>Delete</button>
         </div>}
       </form>
+      {canTriage && <div className="tb-detail-actions">
+        <button type="button" className="tb-btn tb-btn-soft" data-testid="taskboard-triage"
+          title="Create a proposed task from this card" onClick={() => onTriage(task)}>Triage to task</button>
+      </div>}
       <TaskBoardDecisionAdvice project={project} task={task} admin={admin} onChanged={onChanged}/>
       <p className="tb-note tb-revision-note">Revision {task.revision}{task.created_at ? ` · created ${new Date(task.created_at).toLocaleString()}` : ""}</p>
     </div>
@@ -183,7 +192,7 @@ function TaskDetail({task, board, draft, busy, error, readOnly, project, admin, 
 }
 
 export function TaskBoardView({project, role, refreshVersion = 0, permissionKey = "",
-  onOpenAgent}: TaskBoardViewProps) {
+  agents = [], onOpenAgent}: TaskBoardViewProps) {
   const [board, setBoard] = useState<TaskboardPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -200,6 +209,9 @@ export function TaskBoardView({project, role, refreshVersion = 0, permissionKey 
   const [deleteTarget, setDeleteTarget] = useState<TaskboardTask | null>(null);
   const [drafts, setDrafts] = useState<Record<string, TaskDraft>>({});
   const [toast, setToast] = useState("");
+  const [intake, setIntake] = useState<{project: string; source: IntakeSource} | null>(null);
+  const canTriage = role === "admin" || role === "human";
+  const activeIntake = intake && intake.project === project ? intake.source : null;
   const generation = useRef(0);
   const mounted = useRef(true);
   const lastProject = useRef("");
@@ -262,6 +274,7 @@ export function TaskBoardView({project, role, refreshVersion = 0, permissionKey 
       setQuery("");
       setDrafts({});
       setToast("");
+      setIntake(null);
     }
     setError("");
     void load();
@@ -914,9 +927,17 @@ export function TaskBoardView({project, role, refreshVersion = 0, permissionKey 
     {selectedTask && board && <TaskDetail task={selectedTask} board={board}
       draft={draftFor(selectedTask)} onDraftChange={patch => updateDraft(selectedTask, patch)}
       busy={busy} error={error} readOnly={readOnly} project={project}
-      admin={role === "admin"} onChanged={() => { void load(); }} onSave={saveTask}
+      admin={role === "admin"} canTriage={canTriage}
+      onTriage={task => setIntake({project, source: {
+        kind: "taskboard_task", id: task.id, revision: task.revision,
+      }})}
+      onChanged={() => { void load(); }} onSave={saveTask}
       onDeleteRequest={() => setDeleteTarget(selectedTask)}
       onClose={() => setSelectedId(null)} onOpenAgent={onOpenAgent}/>}
+
+    {activeIntake && <IntakeDrawer project={project} role={role} source={activeIntake}
+      agents={agents.length ? agents : (board?.agents ?? [])}
+      onClose={() => setIntake(null)}/>}
 
     <ConfirmDialog open={deleteTarget !== null}
       title={`Delete "${deleteTarget?.title ?? ""}"?`}

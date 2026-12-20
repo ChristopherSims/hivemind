@@ -11,6 +11,8 @@ import React, {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {ClipboardList, Clock, Download, RefreshCw, Search} from "lucide-react";
 import {api, ApiError} from "./api";
 import {ConfirmDialog} from "./ConfirmDialog";
+import {IntakeDrawer} from "./IntakeDrawer";
+import type {IntakeSource} from "./intake-model";
 import {SegmentList} from "./SegmentList";
 import {MarkdownBrief} from "./markdown-brief";
 import {
@@ -28,6 +30,7 @@ export type StandupViewProps = {
   role: string;
   refreshVersion?: number;
   permissionKey?: string;
+  agents?: {id: string; display_name: string}[];
   onError?: (message: string) => void;
 };
 
@@ -48,7 +51,7 @@ function zoneKey(zone?: string | null) {
 const SCHEDULE_ROLES = new Set(["admin", "human"]);
 const INTERVAL_ERROR = "Interval must be a whole number of minutes between 1 and 10080.";
 
-export function StandupView({project, role, refreshVersion = 0, permissionKey = ""}: StandupViewProps) {
+export function StandupView({project, role, refreshVersion = 0, permissionKey = "", agents = []}: StandupViewProps) {
   const [payload, setPayload] = useState<StandupPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -62,6 +65,8 @@ export function StandupView({project, role, refreshVersion = 0, permissionKey = 
   const [lens, setLens] = useState<"period" | "author">("period");
   const [query, setQuery] = useState("");
   const [drawerOpen, setDrawerOpen] = useState(true);
+  const [intake, setIntake] = useState<{project: string; source: IntakeSource} | null>(null);
+  const activeIntake = intake && intake.project === project ? intake.source : null;
   const generation = useRef(0);
   const mounted = useRef(true);
   const lastProject = useRef("");
@@ -111,6 +116,7 @@ export function StandupView({project, role, refreshVersion = 0, permissionKey = 
       setLens("period");
       setQuery("");
       setNotice("");
+      setIntake(null);
       lastSettingsKey.current = "";
     }
     setError("");
@@ -274,6 +280,11 @@ export function StandupView({project, role, refreshVersion = 0, permissionKey = 
       </div>}
       <footer className="standup-foot">
         <span>Read-only brief, written by the agent and kept as a file.</span>
+        {canManage && <button type="button" className="outline-button" data-testid="standup-triage"
+          title="Create a proposed task from this brief"
+          onClick={() => setIntake({project, source: {
+            kind: "standup_update", id: update.id, revision: update.revision,
+          }})}>Draft task</button>}
         {update.demo && <span className="standup-demo">Demo workspace</span>}
       </footer>
     </article>;
@@ -690,5 +701,9 @@ export function StandupView({project, role, refreshVersion = 0, permissionKey = 
         const now = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
         void saveSettings({anchor_at: now}); }}
       onCancel={() => { if (!busy) setConfirmCycle(false); }}/>
+
+    {activeIntake && <IntakeDrawer project={project} role={role} source={activeIntake}
+      agents={agents.length ? agents : (payload?.agents ?? [])}
+      onClose={() => setIntake(null)}/>}
   </section>;
 }

@@ -608,6 +608,55 @@ test.describe("standup (isolated harness)", () => {
     expect(metrics.display).toBe("flex");
     expect([metrics.iconWidth, metrics.iconHeight]).toEqual([20, 20]);
   });
+
+  test("operator triage opens the intake drawer from a brief and creates a task", async ({page}) => {
+    const api = await stub(page, {payload: fixture()});
+    await page.goto(HARNESS);
+    await expect(page.getByTestId("standup-update")).toHaveCount(1);
+    const trigger = page.getByTestId("standup-triage");
+    await expect(trigger).toBeVisible();
+    await expect(trigger).toHaveText("Draft task");
+    await trigger.click();
+    await expect(page.getByTestId("intake-title")).toHaveValue("Drafted from brief");
+    const draft = api.requests.find(request => request.path === "projects/proj-1/intake:draft");
+    expect(draft).toEqual({
+      method: "POST", path: "projects/proj-1/intake:draft",
+      body: {source: {kind: "standup_update", id: "u2", revision: 1}},
+    });
+    await page.getByTestId("intake-submit").click();
+    await expect(page.getByTestId("intake-created")).toContainText("task_intake_1");
+    await expect(page.getByTestId("intake-created")).toContainText("Task queued; nothing was dispatched.");
+    const create = api.requests.find(request => request.path === "projects/proj-1/intake:create-task");
+    expect(create).toEqual({
+      method: "POST", path: "projects/proj-1/intake:create-task",
+      body: {
+        source: {kind: "standup_update", id: "u2", revision: 1},
+        expected_source_revision: 1,
+        title: "Drafted from brief",
+        description: "Brief details",
+        priority: "medium",
+        scope_ids: [],
+        required_capabilities: ["followup"],
+      },
+    });
+  });
+
+  test("triage is visible for admin on a brief", async ({page}) => {
+    await stub(page, {payload: fixture()});
+    await page.goto(HARNESS + "?role=admin");
+    await expect(page.getByTestId("standup-update")).toHaveCount(1);
+    await expect(page.getByTestId("standup-triage")).toBeVisible();
+  });
+
+  for (const role of ["observer", "agent"]) {
+    test(`triage is hidden for ${role} on a brief`, async ({page}) => {
+      const api = await stub(page, {payload: fixture()});
+      await page.goto(`${HARNESS}?role=${role}`);
+      await expect(page.getByTestId("standup-update")).toHaveCount(1);
+      await expect(page.getByTestId("standup-triage")).toHaveCount(0);
+      expect(api.requests.some(request => request.path.includes("intake:"))).toBe(false);
+    });
+  }
 });
 
 type RequestRecord = {method: string; path: string; body: unknown};
@@ -649,6 +698,20 @@ async function stub(page: Page, state: StubState): Promise<Stubbed> {
     }
     if (request.method() === "GET" && /^chat-images\//.test(path)) {
       return route.fulfill({status: 200, contentType: "image/png", body: PNG});
+    }
+    if (request.method() === "POST" && /^projects\/[^/]+\/intake:draft$/.test(path)) {
+      const payload = body as {source?: {kind?: string; id?: string; revision?: number}};
+      return ok(route, {
+        source: payload.source,
+        draft: {
+          title: "Drafted from brief", description: "Brief details",
+          suggested_priority: "medium", required_capabilities: ["followup"],
+          note: "Draft only. No task was created.",
+        },
+      });
+    }
+    if (request.method() === "POST" && /^projects\/[^/]+\/intake:create-task$/.test(path)) {
+      return ok(route, {id: "task_intake_1"});
     }
     return fail(route, 404, "not found");
   });

@@ -1033,7 +1033,7 @@ function App() {
             <TaskBoardView key={project} project={project} role={role}
               refreshVersion={timelineReload}
               permissionKey={`${authenticated}:${role}:${accessEpoch}:${sessionRestart}`}
-              onError={setError} onOpenAgent={openAgent}/>
+              onError={setError} onOpenAgent={openAgent} agents={agents}/>
           </Suspense></ErrorBoundary>
         : tab === "whiteboard" ? <ErrorBoundary name="Whiteboard"><Suspense fallback={<p className="muted">Loading whiteboard...</p>}>
             <WhiteboardView key={project} project={project} role={role}
@@ -1045,7 +1045,7 @@ function App() {
             <StandupView key={project} project={project} role={role}
               refreshVersion={timelineReload}
               permissionKey={`${authenticated}:${role}:${accessEpoch}:${sessionRestart}`}
-              onError={setError}/>
+              onError={setError} agents={agents}/>
           </Suspense></ErrorBoundary>
         : tab === "automation" && ["admin", "human"].includes(role) ? <ErrorBoundary name="Automation"><Suspense fallback={<p className="muted">Loading automation...</p>}>
             <AutomationView key={project} project={project} role={role}
