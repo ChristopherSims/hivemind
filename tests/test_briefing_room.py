@@ -342,3 +342,31 @@ def test_put_is_idempotent_by_key_and_conflicts_on_different_payload(world):
     world.call("PUT", path, _page_body(title="Next", expected_revision=1), token)
     still = world.call("PUT", path, _page_body(), token, key=key)
     assert still == first
+
+
+def test_index_omits_pages_for_deleted_agents_and_sorts_agents_case_insensitively(world):
+    zed, zed_token, _ = _agent_with_page(world, "zed")
+    Ada = world.agent("Ada")
+    world.credential(Ada)
+    _agent_with_page(world, "bram")
+    room = world.call("GET", f"projects/{world.project}/briefing-room")
+    assert [agent["display_name"] for agent in room["agents"]] == ["Ada", "bram", "zed"]
+    assert [page["agent_id"] for page in room["pages"]] == [
+        agent["id"] for agent in room["agents"] if agent["display_name"] != "Ada"]
+    # Delete the idle agent; its page is orphaned and must drop out of the index.
+    revision = world.call("GET", f"agents/{zed['id']}")["revision"]
+    world.call("DELETE", f"agents/{zed['id']}", {"expected_revision": revision})
+    room = world.call("GET", f"projects/{world.project}/briefing-room")
+    assert [agent["display_name"] for agent in room["agents"]] == ["Ada", "bram"]
+    assert zed["id"] not in [page["agent_id"] for page in room["pages"]]
+
+
+def test_page_survives_agent_zone_and_name_updates(world):
+    agent, token, created = _agent_with_page(world, "Ada")
+    world.call("PATCH", f"agents/{agent['id']}",
+               {"display_name": "Ada Lovelace", "zone": "Build", "expected_revision": 1},
+               world.owner)
+    detail = world.call("GET", f"agents/{agent['id']}/briefing", token=token)
+    assert detail["agent"] == {"id": agent["id"], "display_name": "Ada Lovelace", "zone": "Build"}
+    assert detail["page"]["id"] == created["id"]
+    assert detail["page"]["revision"] == 1
