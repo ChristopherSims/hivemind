@@ -818,7 +818,7 @@ test.describe("Briefing Room view", () => {
       ...ROOM,
       pages: [
         {...ROOM.pages[0], updated_at: isoAt(now - 3600)},
-        {...ROOM.pages[1], updated_at: isoAt(now - 600).replace(".000Z", ".500Z")},
+        {...ROOM.pages[1], updated_at: isoAt(now - 620).replace(".000Z", ".500Z")},
       ],
       generated_at: isoAt(now),
     };
