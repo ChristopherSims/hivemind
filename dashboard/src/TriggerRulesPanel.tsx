@@ -3,7 +3,7 @@
  * tick for the opt-in trigger_rules policy. Server payloads are untrusted JSON and
  * are normalized by automation-model; every mutation refreshes from the server.
  */
-import React, {useEffect, useState} from "react";
+import React, {useEffect, useRef, useState} from "react";
 import {Lock, Pencil, Play, Plus, Trash2, TriangleAlert, Zap} from "lucide-react";
 import {api, ApiError} from "./api";
 import {ConfirmDialog} from "./ConfirmDialog";
@@ -19,6 +19,7 @@ import type {AutomationAgent} from "./AutomationView";
 export type TriggerRulesPanelProps = {
   project: string;
   refreshVersion?: number;
+  permissionKey?: string;
   agents: AutomationAgent[];
   onLoaded?: () => void;
 };
@@ -48,7 +49,8 @@ function outcomeTone(outcome: string) {
   return outcome === "applied" ? "on" : outcome === "failed" ? "alert" : "off";
 }
 
-export function TriggerRulesPanel({project, refreshVersion = 0, agents, onLoaded}: TriggerRulesPanelProps) {
+export function TriggerRulesPanel({project, refreshVersion = 0, permissionKey = "",
+  agents, onLoaded}: TriggerRulesPanelProps) {
   const [payload, setPayload] = useState<TriggerRulePayload | null>(null);
   const [firings, setFirings] = useState<TriggerFiring[]>([]);
   const [playbooks, setPlaybooks] = useState<PlaybookOption[]>([]);
@@ -65,30 +67,49 @@ export function TriggerRulesPanel({project, refreshVersion = 0, agents, onLoaded
   const [previewError, setPreviewError] = useState("");
   const [tickReport, setTickReport] = useState<TriggerTickReport | null>(null);
   const [tickError, setTickError] = useState("");
+  const generation = useRef(0);
+  const mounted = useRef(true);
+  const abortRef = useRef<AbortController | null>(null);
 
-  async function loadPlaybooks() {
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      abortRef.current?.abort();
+    };
+  }, []);
+
+  async function loadPlaybooks(signal: AbortSignal | undefined, ticket: number) {
     try {
       const raw = await api<{enabled?: boolean; playbooks?: {id?: unknown; title?: unknown; status?: unknown}[]}>(
-        `projects/${encodeURIComponent(project)}/playbooks?status=approved`);
+        `projects/${encodeURIComponent(project)}/playbooks?status=approved`,
+        "GET", undefined, undefined, undefined, {signal});
+      if (!mounted.current || ticket !== generation.current) return;
       const list = Array.isArray(raw?.playbooks)
         ? raw.playbooks.filter(item => item && typeof item.id === "string"
             && typeof item.title === "string" && item.status === "approved")
             .map(item => ({id: String(item.id), title: String(item.title)}))
         : [];
       setPlaybooks(list);
-    } catch {
+    } catch (cause) {
+      if (!mounted.current || ticket !== generation.current) return;
+      if (cause instanceof DOMException && cause.name === "AbortError") return;
       // The picker is optional: a disabled or failing playbooks policy leaves it empty.
       setPlaybooks([]);
     }
   }
 
-  async function load() {
+  async function load(signal?: AbortSignal) {
+    const ticket = ++generation.current;
     setLoading(true);
     try {
       const [rulesRaw, firingsRaw] = await Promise.all([
-        api<unknown>(`projects/${encodeURIComponent(project)}/trigger-rules`),
-        api<unknown>(`projects/${encodeURIComponent(project)}/trigger-firings?limit=25`),
+        api<unknown>(`projects/${encodeURIComponent(project)}/trigger-rules`,
+          "GET", undefined, undefined, undefined, {signal}),
+        api<unknown>(`projects/${encodeURIComponent(project)}/trigger-firings?limit=25`,
+          "GET", undefined, undefined, undefined, {signal}),
       ]);
+      if (!mounted.current || ticket !== generation.current) return;
       const parsed = asTriggerRulePayload(rulesRaw);
       if (!parsed) {
         setError("The trigger rules response was not understood.");
@@ -100,18 +121,23 @@ export function TriggerRulesPanel({project, refreshVersion = 0, agents, onLoaded
       setError("");
       setLoading(false);
       onLoaded?.();
-      if (parsed.enabled) void loadPlaybooks(); else setPlaybooks([]);
+      if (parsed.enabled) void loadPlaybooks(signal, ticket); else setPlaybooks([]);
     } catch (cause) {
+      if (!mounted.current || ticket !== generation.current) return;
+      if (cause instanceof DOMException && cause.name === "AbortError") return;
       setError(errorMessage(cause));
       setPayload(null); setFirings([]); setLoading(false);
     }
   }
 
   useEffect(() => {
-    void load();
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    void load(controller.signal);
     // Refresh is driven by the shell invalidation, the Refresh button and mutations; no polling.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [project, refreshVersion]);
+  }, [project, permissionKey, refreshVersion]);
 
   function startCreate() {
     setEditing(null); setDraft(emptyRuleDraft()); setFormError(""); setFormOpen(true);
@@ -230,7 +256,7 @@ export function TriggerRulesPanel({project, refreshVersion = 0, agents, onLoaded
           onClick={() => void preview()} disabled={busy}>
           <Zap className="auto-ico" aria-hidden="true"/>Preview</button>
         <span className="auto-muted rules-toolbar-note">
-          Preview and tick only scan; nothing fires until you run a tick.
+          Preview only scans; a tick can fire rules.
         </span>
       </div>
 

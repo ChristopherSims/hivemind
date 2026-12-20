@@ -9,6 +9,8 @@ import React, {useEffect, useRef, useState} from "react";
 import {Lock, RefreshCw} from "lucide-react";
 import {TriggerRulesPanel} from "./TriggerRulesPanel";
 import {SupervisorPanel} from "./SupervisorPanel";
+import {PlaybooksPanel} from "./PlaybooksPanel";
+import {ReflectionPanel} from "./ReflectionPanel";
 import "./automation.css";
 
 export type AutomationAgent = {id: string; display_name: string};
@@ -22,17 +24,20 @@ export type AutomationViewProps = {
   agents: AutomationAgent[];
 };
 
-type AutomationTab = "rules" | "supervisor";
+type AutomationTab = "rules" | "supervisor" | "playbooks" | "reflection";
 
 const TABS: {id: AutomationTab; label: string; hint: string}[] = [
   {id: "rules", label: "Trigger rules", hint: "Canonical events to one allowlisted action"},
   {id: "supervisor", label: "Supervisor", hint: "Bounded dispatch, escalation and reminders"},
+  {id: "playbooks", label: "Playbooks", hint: "Approved templates applied to canonical tasks"},
+  {id: "reflection", label: "Reflection", hint: "Decided verifications become proposed memories"},
 ];
 
 const OPERATOR_ROLES = new Set(["admin", "human"]);
 
-export function AutomationView({project, role, refreshVersion = 0, agents}: AutomationViewProps) {
+export function AutomationView({project, role, refreshVersion = 0, permissionKey = "", agents}: AutomationViewProps) {
   const [tab, setTab] = useState<AutomationTab>("rules");
+  const [visited, setVisited] = useState<Set<AutomationTab>>(() => new Set<AutomationTab>(["rules"]));
   const [reload, setReload] = useState(0);
   const [updatedAt, setUpdatedAt] = useState<number | null>(null);
   const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
@@ -40,6 +45,11 @@ export function AutomationView({project, role, refreshVersion = 0, agents}: Auto
   const version = refreshVersion + reload;
 
   useEffect(() => { setUpdatedAt(null); }, [project]);
+
+  function selectTab(id: AutomationTab) {
+    setTab(id);
+    setVisited(current => current.has(id) ? current : new Set(current).add(id));
+  }
 
   function onTabKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
     if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
@@ -51,7 +61,7 @@ export function AutomationView({project, role, refreshVersion = 0, agents}: Auto
     else if (event.key === "Home") next = 0;
     else if (event.key === "End") next = TABS.length - 1;
     const id = TABS[next].id;
-    setTab(id);
+    selectTab(id);
     requestAnimationFrame(() => tabRefs.current[id]?.focus());
   }
 
@@ -84,7 +94,7 @@ export function AutomationView({project, role, refreshVersion = 0, agents}: Auto
             id={`automation-tab-${item.id}`} data-testid={`automation-tab-${item.id}`}
             ref={node => { tabRefs.current[item.id] = node; }}
             aria-selected={selected} aria-controls={`automation-pane-${item.id}`}
-            tabIndex={selected ? 0 : -1} title={item.hint} onClick={() => setTab(item.id)}>
+            tabIndex={selected ? 0 : -1} title={item.hint} onClick={() => selectTab(item.id)}>
             {item.label}
           </button>;
         })}
@@ -93,14 +103,29 @@ export function AutomationView({project, role, refreshVersion = 0, agents}: Auto
         <section className="auto-pane" role="tabpanel" id="automation-pane-rules"
           data-testid="automation-pane-rules"
           aria-labelledby="automation-tab-rules" hidden={tab !== "rules"}>
-          <TriggerRulesPanel project={project} refreshVersion={version} agents={agents}
+          <TriggerRulesPanel project={project} permissionKey={permissionKey}
+            refreshVersion={version} agents={agents}
             onLoaded={() => setUpdatedAt(Date.now())}/>
         </section>
         <section className="auto-pane" role="tabpanel" id="automation-pane-supervisor"
           data-testid="automation-pane-supervisor"
           aria-labelledby="automation-tab-supervisor" hidden={tab !== "supervisor"}>
-          <SupervisorPanel project={project} refreshVersion={version}
-            onLoaded={() => setUpdatedAt(Date.now())}/>
+          {visited.has("supervisor") && <SupervisorPanel project={project} permissionKey={permissionKey}
+            refreshVersion={version} onLoaded={() => setUpdatedAt(Date.now())}/>}
+        </section>
+        <section className="auto-pane" role="tabpanel" id="automation-pane-playbooks"
+          data-testid="automation-pane-playbooks"
+          aria-labelledby="automation-tab-playbooks" hidden={tab !== "playbooks"}>
+          {visited.has("playbooks") && <PlaybooksPanel project={project} role={role}
+            permissionKey={permissionKey} refreshVersion={version} agents={agents}
+            onLoaded={() => setUpdatedAt(Date.now())}/>}
+        </section>
+        <section className="auto-pane" role="tabpanel" id="automation-pane-reflection"
+          data-testid="automation-pane-reflection"
+          aria-labelledby="automation-tab-reflection" hidden={tab !== "reflection"}>
+          {visited.has("reflection") && <ReflectionPanel project={project} role={role}
+            permissionKey={permissionKey} refreshVersion={version} agents={agents}
+            onLoaded={() => setUpdatedAt(Date.now())}/>}
         </section>
       </div>
     </>}

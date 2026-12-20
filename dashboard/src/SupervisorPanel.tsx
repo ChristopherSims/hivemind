@@ -3,7 +3,7 @@
  * explicit tick. A disabled policy is reported honestly with no tick control; the
  * runner's last report is shown only when the server returns one for this project.
  */
-import React, {useEffect, useState} from "react";
+import React, {useEffect, useRef, useState} from "react";
 import {Lock, Play, TriangleAlert} from "lucide-react";
 import {api, ApiError} from "./api";
 import {
@@ -14,6 +14,7 @@ import {
 export type SupervisorPanelProps = {
   project: string;
   refreshVersion?: number;
+  permissionKey?: string;
   onLoaded?: () => void;
 };
 
@@ -105,7 +106,7 @@ function SupervisorReportView({report, label}: {report: SupervisorTickReport; la
   </div>;
 }
 
-export function SupervisorPanel({project, refreshVersion = 0, onLoaded}: SupervisorPanelProps) {
+export function SupervisorPanel({project, refreshVersion = 0, permissionKey = "", onLoaded}: SupervisorPanelProps) {
   const [status, setStatus] = useState<SupervisorStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -113,11 +114,25 @@ export function SupervisorPanel({project, refreshVersion = 0, onLoaded}: Supervi
   const [notice, setNotice] = useState("");
   const [tickReport, setTickReport] = useState<SupervisorTickReport | null>(null);
   const [tickError, setTickError] = useState("");
+  const generation = useRef(0);
+  const mounted = useRef(true);
+  const abortRef = useRef<AbortController | null>(null);
 
-  async function load() {
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      abortRef.current?.abort();
+    };
+  }, []);
+
+  async function load(signal?: AbortSignal) {
+    const ticket = ++generation.current;
     setLoading(true);
     try {
-      const raw = await api<unknown>(`projects/${encodeURIComponent(project)}/supervisor`);
+      const raw = await api<unknown>(`projects/${encodeURIComponent(project)}/supervisor`,
+        "GET", undefined, undefined, undefined, {signal});
+      if (!mounted.current || ticket !== generation.current) return;
       const parsed = asSupervisorStatus(raw);
       if (!parsed) {
         setError("The supervisor response was not understood.");
@@ -129,16 +144,21 @@ export function SupervisorPanel({project, refreshVersion = 0, onLoaded}: Supervi
       setLoading(false);
       onLoaded?.();
     } catch (cause) {
+      if (!mounted.current || ticket !== generation.current) return;
+      if (cause instanceof DOMException && cause.name === "AbortError") return;
       setError(errorMessage(cause));
       setStatus(null); setLoading(false);
     }
   }
 
   useEffect(() => {
-    void load();
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    void load(controller.signal);
     // Refresh is driven by the shell invalidation, the Refresh button and mutations; no polling.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [project, refreshVersion]);
+  }, [project, permissionKey, refreshVersion]);
 
   async function tick() {
     setBusy(true); setTickError("");
@@ -163,6 +183,7 @@ export function SupervisorPanel({project, refreshVersion = 0, onLoaded}: Supervi
   const last = status?.last_report ?? null;
   const report = tickReport ?? asTickReport(last);
   const lastError = last && "error" in last ? last : null;
+  const lastUnparsed = Boolean(status?.last_report_unparsed);
 
   return <section className="sup-panel" data-testid="supervisor-panel" aria-busy={loading && !status}>
     {error && <p className="auto-alert" role="alert" data-testid="supervisor-error">
@@ -203,7 +224,9 @@ export function SupervisorPanel({project, refreshVersion = 0, onLoaded}: Supervi
           {tickError
             ? <p className="auto-alert" role="alert">
               <TriangleAlert className="auto-ico" aria-hidden="true"/><span>{tickError}</span></p>
-            : <p className="auto-empty">No tick report in this process yet.</p>}
+            : <p className="auto-empty" data-testid="supervisor-last-report-text">
+              {lastUnparsed ? "The last supervisor report was not understood."
+                : "No tick report in this process yet."}</p>}
         </div>}
       {report && <SupervisorReportView report={report}
         label={tickReport ? "Tick report" : "Last scheduled tick report"}/>}
