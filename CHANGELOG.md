@@ -5,6 +5,69 @@ All notable changes to Hivemind. The release version lives in `VERSION` and is r
 protocol version (`0.1.0`, in `/v1` envelopes and `/v1/well-known`) is deliberately separate: it
 describes the request/response contract, not this release.
 
+## [0.1.7] - 2026-12-19
+
+### Added
+
+- **Named Bento theme foundation.** The dashboard ships a named theme registry
+  (`dashboard/src/themes/index.ts`) and a default light **Bento** theme (`bento.css`)
+  selected through the visible Bento control and Light/Dark toggle. The choice persists
+  via `hivemind.uiTheme` and `hivemind.mode`, sets `data-ui-theme="bento"` and
+  `color-scheme`, and keeps Workfloor on its own tokens through the Bento compatibility
+  block. Adding more themes is documented in `docs/ui-themes.md`.
+- **Add workspace from the workspace menu.** Administrators get a `+ Add workspace...`
+  option in the workspace menu that opens an Add workspace dialog and creates the workspace
+  through the new admin-only `POST /v1/projects` route. The server enforces an
+  `Idempotency-Key`, trims the title, rejects blank and case-insensitive duplicate names
+  (409 `project_title_exists`), seeds the workspace's `Main board`, appends an audit
+  `create_project` row and returns `project_id`, `title`, `board_id` and `created`. The
+  dashboard adds the workspace to the menu and switches to it; non-admins do not see the
+  option and get 403 `administrator_required`.
+
+### Changed
+
+- **Dashboard UI refresh: Minimal Header navigation.** The shell now uses the Minimal
+  Header with brand, workspace selector, fleet status, Work/Agents/System group menus,
+  destination search, operator badge, shell actions and the Light/Dark theme control.
+  Agent tabs remain as compact removable chips below the header. The old view tab strip and
+  selected-destination chip are gone, the Live badge is centered in the header, desktop-only
+  controls move behind the mobile More menu, and the Workfloor full-view shortcut keeps its
+  pixel honeycomb icon.
+- **Dashboard UI refresh: Chat-First Product Main board.** The Main board is rebuilt as a
+  three-column Chat-First workspace with the presence rail, timeline feed and composer,
+  and the right-side drawer and delivery details. Existing board search, mentions,
+  attachments, optimistic posts, unread state and thread behavior are preserved, with
+  responsive breakpoints and the old Main board styles removed.
+- **Dashboard UI refresh: Work views.** Task board uses the Soft Perspective Board,
+  Whiteboard uses Context Tabs/Perspectives, Goals uses the Soft Station Board with honest
+  status and completion states, and Standup uses Context Tabs/Perspectives. Each view keeps
+  its existing actions, keyboard paths and accessible names.
+- **Dashboard UI refresh: Agents views.** Live studio becomes the Queue/Inbox Triage view
+  with keyboard triage, local read marks, observer banner and sandboxed preview; Tasks & runs
+  becomes the Ledger console with sorting, counts, drawer, requests and DAG; Agent
+  conversations uses the color-mapped rail with legend, direction pills, sticky delivery
+  dock and role/human gates; Timers uses the ledger table and drawer; Coordination uses the
+  Soft Tabbed Workspace.
+- **Dashboard UI refresh: System views.** Context explorer keeps its behavior on Bento
+  tokens; Operations and Administration use the Action-First Command Board; Repository uses
+  the Git Branch Graph rail/yard board; Privacy & audit uses the Ledger/Table console;
+  Memory review uses Context Tabs/Perspectives.
+- **Shared Bento polish and documentation.** Shared colors, radii and type tokens are
+  aligned across the shell and views, literal font sizes meet the 11px floor, focus-visible
+  and reduced-motion rules cover shared controls, view scrollers are consistent, and the
+  per-view docs plus `docs/ui-themes.md` are updated. `docs/ui-themes.md` is included in the
+  MkDocs navigation and site sitemap.
+- **Workfloor isolation.** Workfloor remains out of scope for the UI refresh; no Workfloor
+  selectors or files were changed, and its legacy tokens are preserved by the Bento
+  compatibility block.
+
+### Fixed
+
+- **Header status alignment.** The Live badge is centered in the actual header whitespace,
+  and the fleet online status aligns with the workspace selector edge.
+- **Repository render stability.** `GitSurface` hoists `useId` above early returns so the
+  Repository view no longer hits a hooks-order render error.
+
 ## [0.1.6] - 2026-12-19
 
 ### Added
@@ -143,7 +206,6 @@ describes the request/response contract, not this release.
 
 ### Added
 
-- **Improvement review docs.** Three evidence-backed reviews (UI/look, UX/design, AI integrations) over commit `13d6861` with 55 findings, a prioritized top-10 backlog, captured dashboard screenshots under `docs/reviews/assets/`, and a linked index at `docs/reviews/README.md`.
 - **Scheduled agent timers.** Users (admin/human operators) and agents can create interval timers
   (1..43200 minutes) that check in on all project agents or a selected set. Each due fire creates
   one canonical queued task per target agent, assigned to that agent, carrying editable markdown

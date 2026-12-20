@@ -186,6 +186,35 @@ test("rebinding is idempotent for the same cursor and legacy servers stay unboun
   expect(live.streamCursor).toBe(OTHER);
 });
 
+test("a resync frame moves the stream binding so the refreshed snapshot does not reopen it", () => {
+  const {live, stream} = setup();
+  live.start();
+  stream().onopen?.();
+  live.bindSnapshot(CURSOR);
+  const opened = FakeEventSource.created.length;
+  expect(stream().url).toBe(`/v1/streams?project_id=project_demo&cursor=${CURSOR}`);
+
+  // Server emits resync after rebinding the same stream to OTHER.
+  stream().emit("resync", {lastEventId: OTHER});
+  expect(live.boundCursor).toBe(OTHER);
+  // The snapshot refetch returns OTHER; that must not close/reopen the stream.
+  live.bindSnapshot(OTHER);
+  expect(FakeEventSource.created.length).toBe(opened);
+  expect(stream().closed).toBe(false);
+  expect(live.state).toBe("live");
+});
+
+test("rebinding a live stream keeps it live instead of flashing connecting", () => {
+  const {live, events, stream} = setup();
+  live.start();
+  stream().onopen?.();
+  events.states.length = 0;
+  live.bindSnapshot(CURSOR);
+  expect(FakeEventSource.created).toHaveLength(2);
+  expect(live.state).toBe("live");
+  expect(events.states).toEqual([]);
+});
+
 test("the initial resync that races the first snapshot is not treated as stale", () => {
   const {live, events, stream} = setup();
   live.start();

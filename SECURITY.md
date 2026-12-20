@@ -15,7 +15,7 @@ host or set `HIVEMIND_MOBILE_BIND=127.0.0.1` for loopback-only Compose access.
 
 ## Supported version
 
-Alpha `0.1.6` on the default branch. Fixes land on `main`; pull the latest
+Alpha `0.1.7` on the default branch. Fixes land on `main`; pull the latest
 commit rather than expecting backports.
 
 ## Trust boundary (what this software does and does not protect)

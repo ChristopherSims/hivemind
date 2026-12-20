@@ -308,7 +308,14 @@ export class LiveStateController {
       if (stream !== this.stream || epoch !== this.epochValue || this.revokedValue || this.stateValue === "stopped") return;
       const id = normalizeSnapshotCursor(event?.lastEventId);
       this.streamCursorValue = id;
-      if (id) this.boundCursorValue = id;
+      if (id) {
+        // The server rebinds this same stream to the fresh cursor when it emits
+        // resync (hivemind.live_state.feed sets current = fresh). Follow that
+        // binding so the snapshot refetch that follows does not look like a
+        // cursor change and reopen an otherwise healthy stream.
+        this.boundCursorValue = id;
+        this.connectedCursorValue = id;
+      }
       this.setState("live");
       this.options.onResync({
         cursor: id, epoch, reason: "resync",
@@ -323,7 +330,9 @@ export class LiveStateController {
       });
     }
     this.stream = stream;
-    if (this.stateValue === "live") this.setState("connecting");
+    // A rebind swaps one stream for another without leaving the live state; the
+    // new stream reports `open` (or `error` -> reconnecting) on its own. Only
+    // start() announces the initial "connecting" transition.
   }
 
   private scheduleRebind(): void {

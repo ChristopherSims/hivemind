@@ -111,6 +111,20 @@ class Content(Model):
         return self
 
 
+class ProjectCreate(Model):
+    """Body for creating one workspace (administrator-only)."""
+
+    title: Annotated[str, Field(min_length=1, max_length=120)]
+
+    @field_validator("title")
+    @classmethod
+    def normalize_title(cls, value):
+        title = value.strip()
+        if not title:
+            raise ValueError("Workspace title cannot be blank")
+        return title
+
+
 class AgentCreate(Model):
     project_id: ID
     display_name: Annotated[str, Field(min_length=1, max_length=120)]

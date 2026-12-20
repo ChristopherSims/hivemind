@@ -84,7 +84,7 @@ import logging
 import sqlite3
 from pathlib import Path
 
-from fastapi import Depends
+from fastapi import Depends, Header
 
 from . import models as m
 from .storage import Problem, now as iso_now, uid
@@ -218,13 +218,13 @@ def _delete_vectors(db, wiped, project_id):
     wiped["vector_chunks"] = cursor.rowcount if cursor.rowcount and cursor.rowcount > 0 else 0
 
 
-def _audit(db, principal, project_id):
+def _audit(db, principal, project_id, operation="delete_project"):
     if not _table_exists(db, "audit"):
         return
     if not {"id", "principal", "operation", "resource", "time"}.issubset(_table_columns(db, "audit")):
         return
     db.execute("INSERT INTO audit(id,principal,operation,resource,time) VALUES(?,?,?,?,?)",
-               (uid("aud"), principal["id"], "delete_project", project_id, iso_now()))
+               (uid("aud"), principal["id"], operation, project_id, iso_now()))
 
 
 def cascade(db, principal, project_id):
@@ -448,10 +448,31 @@ def purge_graph(app, project_id):
 
 
 def install(app, service, principal, command, envelope, **options):
-    """Register the administrator-only ``DELETE /v1/projects/{project_id}`` route."""
+    """Register administrator workspace lifecycle routes: create and delete projects."""
     from .capabilities import replace_routes
     replace_routes(app, __name__)
     store = service.store
+
+    @app.post("/v1/projects")
+    async def project_create(body: m.ProjectCreate, p=Depends(principal),
+                             idempotency_key: str | None = Header(None)):
+        if p["role"] != "admin":
+            raise Problem("administrator_required", 403)
+
+        def create_workspace():
+            existing = store.db.execute(
+                "SELECT id FROM projects WHERE lower(title)=lower(?)", (body.title,)).fetchone()
+            if existing is not None:
+                raise Problem("project_title_exists", 409)
+            project_id = uid("project")
+            store.db.execute("INSERT INTO projects(id,title) VALUES(?,?)", (project_id, body.title))
+            board = store.save("board", project_id, p["id"], {
+                "id": uid("board"), "project_id": project_id, "title": "Main board"})
+            _audit(store.db, p, project_id, "create_project")
+            return {"project_id": project_id, "title": body.title,
+                    "board_id": board["id"], "created": True}
+
+        return command(p, "workspace-create", idempotency_key, body, create_workspace)
 
     @app.delete("/v1/projects/{project_id}")
     async def project_delete(project_id: str, body: ProjectDelete, p=Depends(principal)):

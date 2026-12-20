@@ -1,0 +1,18 @@
+{
+  "additionalProperties": false,
+  "description": "Body for creating one workspace (administrator-only).",
+  "properties": {
+    "title": {
+      "maxLength": 120,
+      "minLength": 1,
+      "title": "Title",
+      "type": "string"
+    }
+  },
+  "required": [
+    "title"
+  ],
+  "title": "ProjectCreate",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

@@ -53,6 +53,17 @@ stays CLI-only and the token is written to a private file. The panel never
 requests, displays or stores a token. A one-time HTTP credential issue for a new
 agent remains a server dependency.
 
+## Adding a workspace
+
+Administrators get a **+ Add workspace...** option at the bottom of the workspace
+menu (desktop header and mobile More menu). Choosing it opens an **Add workspace**
+dialog; entering a name and confirming posts to the admin-only `POST /v1/projects`
+route. The server trims the title, rejects blank names and case-insensitive
+duplicates (409 `project_title_exists`), creates the project plus its `Main board`
+resource, appends an audit `create_project` row and returns the new workspace.
+The dashboard adds it to the workspace menu and switches to it. Non-admin roles do
+not see the option and the API answers 403 `administrator_required`.
+
 ## Deleting a workspace
 
 Administrators get a Danger zone / Delete workspace action backed by

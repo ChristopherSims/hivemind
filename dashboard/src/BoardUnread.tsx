@@ -108,7 +108,11 @@ export function useBoardUnread(options: UseBoardUnreadOptions): UseBoardUnreadRe
   }, [scope]);
 
   useEffect(() => {
-    void load(false);
+    // A refreshVersion bump is a background live-state refresh: keep the current
+    // counts on screen and the Refresh unread button enabled instead of
+    // toggling loading for a ~15ms refetch. Only the first load (no state yet)
+    // announces loading.
+    void load(stateRef.current !== null);
   }, [refreshVersion, load]);
 
   useEffect(() => {

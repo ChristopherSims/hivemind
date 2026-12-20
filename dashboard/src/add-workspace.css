@@ -1,0 +1,51 @@
+.add-workspace-dialog {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-tile);
+  padding: 18px 20px;
+  max-width: 440px;
+  width: calc(100vw - 32px);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-popover);
+}
+.add-workspace-dialog::backdrop { background: var(--overlay); }
+.add-workspace-dialog .aw-form { display: grid; gap: 10px; }
+.add-workspace-dialog .aw-eyebrow {
+  margin: 0;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 1.4px;
+  color: var(--muted);
+}
+.add-workspace-dialog h2 { margin: 0; font-size: 16px; }
+.add-workspace-dialog .aw-copy { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.5; }
+.add-workspace-dialog .aw-field { display: grid; gap: 6px; }
+.add-workspace-dialog .aw-field label { font-size: var(--text-sm); color: var(--muted); }
+.add-workspace-dialog .aw-input {
+  width: 100%;
+  min-height: var(--control-height);
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--raised);
+  color: var(--text);
+  font-size: var(--text-sm);
+}
+.add-workspace-dialog .aw-error {
+  padding: 8px 10px;
+  border: 1px solid var(--danger-border);
+  border-radius: var(--radius-control);
+  background: var(--danger-surface);
+  color: var(--danger);
+  font-size: var(--text-sm);
+}
+.add-workspace-dialog .aw-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+@media (max-width: 800px) {
+  .add-workspace-dialog .aw-actions button { min-height: 44px; }
+}

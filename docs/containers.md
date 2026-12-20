@@ -29,7 +29,7 @@ over HTTP via `HIVEMIND_EMBEDDING_URL`.
 ```bash
 docker run -d --name hivemind -p 127.0.0.1:8765:8765 -v hivemind-data:/data \
   ghcr.io/christophersims/hivemind:latest
-curl -s http://127.0.0.1:8765/healthz          # {"status":"ok","version":"0.1.6"}
+curl -s http://127.0.0.1:8765/healthz          # {"status":"ok","version":"0.1.7"}
 ```
 
 The first start initializes `/data` (store and owner credential) and says so on stderr. Read the

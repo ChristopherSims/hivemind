@@ -414,6 +414,7 @@ function App() {
           ]);
           if (disposed || version !== generation.current) break;
           const {agents: people, boards: accessibleBoards} = snapshot;
+          const previousCursor = workspaceCursor.current;
           workspaceCursor.current = snapshot.snapshot_cursor;
           setAgents(people); setRuns(snapshot.runs); setProjects(accessibleProjects); setDelivery(snapshot.delivery);
           if (firstRefresh && navigationIntent.current === initialNavigationIntent) {
@@ -467,7 +468,10 @@ function App() {
             selectedBoard.current = ""; boardProject.current = ""; setBoard(""); setPosts([]); setMessages([]);
             setThread(null); setDraft(""); setMentions([]); setDraftImages([]); setDraftFiles([]); setDraftClips([]);
           }
-          setTimelineReload(value => value + 1);
+          // Only invalidate timeline/refreshVersion consumers when the visible
+          // snapshot actually moved. The 15s session heartbeat calls refresh()
+          // as well; an unchanged cursor is a silent no-op instead of a reload.
+          if (snapshot.snapshot_cursor !== previousCursor) setTimelineReload(value => value + 1);
           if (!userScrolled.current) requestAnimationFrame(() => timeline.current?.scrollTo(0, timeline.current.scrollHeight));
           else setNewItems(true);
           setError("");
@@ -565,8 +569,11 @@ function App() {
     const changed = oldest.current.key !== key;
     if (changed) {
       oldest.current = {key}; setPosts([]); setMessages([]); setBefore(null); setMessageBefore(null);
+      // A background reload of the same view (SSE resync, heartbeat snapshot
+      // change) keeps the current timeline on screen and must not toggle the
+      // loading/disabled/aria-busy controls. Only a real view change shows loading.
+      setLoadingTimeline(true);
     }
-    setLoadingTimeline(true);
     const agent = !["board", "conversations"].includes(tab) ? tab : undefined;
     const cursor = workspaceCursor.current;
     const params = `?limit=100&query=${encodeURIComponent(searchText)}${cursor ? `&snapshot_cursor=${cursor}` : ""}`;
@@ -892,6 +899,12 @@ function App() {
       onProjectChange={next => {
         history.pushState(null, "", viewPath(next, "board"));
         setProject(next);
+      }}
+      onWorkspaceCreated={created => {
+        setProjects(list => list.some(item => item.id === created.project_id)
+          ? list : [...list, {id: created.project_id, title: created.title}]);
+        history.pushState(null, "", viewPath(created.project_id, "board"));
+        setProject(created.project_id);
       }}
       connection={connection}
       role={role}

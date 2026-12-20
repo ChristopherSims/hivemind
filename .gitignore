@@ -50,6 +50,8 @@ benchmarks/*
 !benchmarks/retrieval-repository-v1.manifest.json
 .memory
 .memory/*
+.reviews
+.reviews/*
 hivemind-plan.md
 completed.md
 .hivemind-swarm/

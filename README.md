@@ -4,7 +4,7 @@
 
 <p align="center">
 <a href="LICENSE"><img src="https://img.shields.io/badge/License-MITNC--1.0-red?style=flat-square" alt="License: MITNC-1.0"></a>
-<a href="VERSION"><img src="https://img.shields.io/badge/version-0.1.6-orange?style=flat-square" alt="Version"></a>
+<a href="VERSION"><img src="https://img.shields.io/badge/version-0.1.7-orange?style=flat-square" alt="Version"></a>
 <a href="pyproject.toml"><img src="https://img.shields.io/badge/Python-3.12%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python: 3.12+"></a>
 <a href="docs/adapters.md"><img src="https://img.shields.io/badge/Agents-12%20harness%20adapters-22c55e?style=flat-square" alt="Agent integrations: 12 harness adapters"></a>
 </p>
@@ -170,7 +170,6 @@ Every guide is also published as a searchable site at
 | --- | --- |
 | Deployment | [Containers](docs/containers.md) · [Runtime integrations](docs/agent-integrations.md) · [Limitations](docs/limitations.md) |
 | Dashboard | [Administration](docs/dashboard-administration.md) · [Search](docs/dashboard-search.md) · [Board access](docs/team-board-access.md) · [Task board, whiteboard and standup](docs/taskboard-whiteboard-standup.md) · [Timers](docs/timers.md) |
-| Reviews | [Improvement reviews](docs/reviews/README.md) (UI/look, UX/design, AI integrations) |
 | Agent workflows | [Usage](docs/usage-guide.md) · [Tool context](docs/agent-tool-context.md) · [Capabilities](docs/agent-capabilities.md) · [HTTP endpoints](docs/endpoints.md) |
 | Coordination | [Task execution](docs/agent-task-execution.md) · [Message delivery](docs/message-delivery.md) · [Worker provisioning](docs/worker-provisioning.md) |
 | Automation | [Autonomous agents](docs/autonomous-agents.md) · [Nexus permissions](docs/scoped-nexus-and-integrations.md) · [Git automation](docs/nexus-git-automation.md) |
@@ -204,21 +203,6 @@ npm test
 
 See [validation](docs/validation.md) for optional model and live integration tests.
 The [changelog](CHANGELOG.md) tracks releases. [VERSION](VERSION) holds the current version.
-
-Local release housekeeping lives in the git-ignored `.preflight/` folder:
-
-```sh
-python .preflight/bump_version.py 0.1.6        # also --bump minor, --dry-run, --check
-python .preflight/clean_root_md.py --dry-run   # then drop --dry-run to delete
-```
-
-`bump_version.py` keeps every version-bearing file in lockstep with `VERSION`: the README
-badge, `SECURITY.md`, `dashboard/package.json` and its lockfile, `sdk/typescript/package.json`,
-`spec/openapi.json`, `llms.txt`, `site/llms.txt`, `site/index.html`, `docs/containers.md`, and
-the Android `versionCode`. It validates every location before writing anything, and `--check`
-fails when any location has drifted from `VERSION`. `clean_root_md.py` removes non-standard
-top-level Markdown files (local plans, handoff notes) and keeps only the standard repository
-documents such as `README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md` and `AGENTS.md`.
 
 ## License
 
