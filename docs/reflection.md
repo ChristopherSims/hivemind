@@ -124,7 +124,9 @@ decided verification (`verified`, `needs_corrections` or `rejected`):
    `playbook_propose` hook is installed, calls
    `hook(principal, project_id, task, verification)` once. A returned non-empty string
    playbook id is recorded on the record. The default playbook hook creates a draft
-   only and never approves it (see [playbooks](playbooks.md)).
+   only and never approves it (see [playbooks](playbooks.md)). The toggle defaults to
+   true; when it is false or no callable hook is wired, no hook is called and the
+   record carries no playbook id.
 8. Writes one `reflection_record` canonical row (`history=False, index=False`) with
    fields `id`, `project_id`, `verification_id`, `verification_revision`, `task_id`,
    `producer_agent_id`, `decision`, `memory_id`, `playbook_id`, `text_sha256`,
@@ -139,23 +141,41 @@ for a later tick.
 
 ## Playbook proposal wiring
 
-Playbook proposals are wired automatically when both the `reflection` and `playbooks`
-capabilities are installed: `capabilities.install` binds `Reflection.playbook_propose` to
-`Playbooks.propose_from_verification` unless the host passes an explicit
-`playbook_propose=` option (explicit options win, and no callable is ever read from JSON
-configuration). `GET /v1/projects/{project_id}/reflections` returns
-`"playbook_proposals": true` when the hook is callable, so clients can show whether
-verified outcomes will produce draft playbooks. With `playbooks` not installed the flag is
-false and reflection still writes its proposed memory.
+Playbook proposals are wired automatically when the `reflection` and `playbooks`
+capabilities are both installed and the playbooks policy is enabled
+(`PlaybookPolicy(enabled=True)`): `capabilities.install` binds
+`Reflection.playbook_propose` to `Playbooks.propose_from_verification` unless the host
+passes an explicit `playbook_propose=` option. An explicit Python hook wins, and no
+callable is ever read from JSON configuration. When the playbooks policy is disabled
+or the playbooks capability is not installed, no hook is wired.
+
+`GET /v1/projects/{project_id}/reflections` returns `"playbook_proposals": true` only
+when the reflection policy's `playbooks` toggle is true and the hook is callable, so
+clients can show whether verified outcomes will produce draft playbooks. Setting
+`ReflectionPolicy(playbooks=False)` leaves the hook unwired in effect for proposals:
+the flag is false and the tick still writes its proposed memory. With `playbooks` not
+installed the flag is false and reflection still writes its proposed memory.
 
 Custom embedding can alternatively pass `playbook_propose=` directly to
-`reflection.install(...)`.
+`reflection.install(...)`; the auto-wiring leaves an explicit hook untouched.
+
+## Dashboard Reflection tab
+
+The dashboard **Automation** destination (`/projects/<id>/automation`, admin and human
+operators) has a **Reflection** tab. It lists records and, for administrators only,
+offers **Run reflection tick** (`POST /reflections:tick` with `{"limit": 8}`). Human
+operators see a view-only note (`Running a reflection tick requires an admin
+operator.`) and no tick button; the tick remains admin-only on the server. When the
+policy is disabled the tab shows its disabled notice; when `playbook_proposals` is
+false it notes that playbook proposals are not wired. Proposed memories are reviewed
+in Memory review, not here. See
+[dashboard automation](dashboard-automation.md).
 
 ## Routes
 
 | Route | Behavior |
 | --- | --- |
-| `GET /v1/projects/{project_id}/reflections` | Any principal with project access reads `{"enabled": true, "playbook_proposals": <boolean>, "records": [...]}` (newest first, `limit` 1..200 default 50). Disabled policy returns `{"enabled": false, "records": []}`. Read-only. |
+| `GET /v1/projects/{project_id}/reflections` | Any principal with project access reads `{"enabled": true, "playbook_proposals": <boolean>, "records": [...]}` (newest first, `limit` 1..200 default 50), where `playbook_proposals` is true only when the policy `playbooks` toggle is true and a callable hook is wired. Disabled policy returns `{"enabled": false, "records": []}`. Read-only. |
 | `POST /v1/projects/{project_id}/reflections:tick` | Admin operator runs one bounded tick from `ReflectionTick`. Requires `Idempotency-Key`. `409 reflection_disabled`, `403 operator_required`, `403 operator_must_be_admin`. |
 
 ## Honest limits

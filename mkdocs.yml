@@ -131,6 +131,7 @@ nav:
       - "Team and board access": team-board-access.md
   - Dashboard:
       - "Live agent studio (Workfloor)": dashboard-live-studio.md
+      - "Dashboard automation and reviews": dashboard-automation.md
       - "Dashboard administration": dashboard-administration.md
       - "Dashboard search and pagination": dashboard-search.md
       - "Chat images": chat-images.md

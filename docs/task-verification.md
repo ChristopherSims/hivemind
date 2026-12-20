@@ -91,16 +91,22 @@ recent verifications per project and is a bounded scan, not a scheduler.
   A reviewer agent cannot assign itself.
 - Assignment is possible while the verification is `pending` or `needs_corrections`, so a
   second reviewer can take over after corrections. Decided verifications cannot be
-  reassigned (`verification_decided`).
+  reassigned (`verification_decided`; this check runs before the other assignment
+  checks). With the default quorum of 1 assigning a different reviewer replaces the
+  single reviewer; with a quorum above 1 assignments accumulate up to
+  `required_reviews` (see [multi-reviewer quorum](#multi-reviewer-quorum)).
 
-`POST /v1/verifications/{id}:decide` with `expected_revision`, `decision`, `reason`, and
-`correction_items` (required for `needs_corrections`).
+`POST /v1/verifications/{id}:decide` with `expected_revision`, `decision`, `reason`,
+`correction_items` (required for `needs_corrections`) and optional `reviewer_agent_id`.
 
 - A decision requires an assigned reviewer (`reviewer_assignment_required`) and the
   caller must be able to represent that reviewer agent (`forbidden`). An administrative
   principal may record the decision, but a principal that represents the producing agent
   cannot (`self_review_forbidden`), and the reviewer agent must still differ from the
-  producer.
+  producer. The voting reviewer is the optional `reviewer_agent_id` when supplied (it
+  must be assigned, else `409 reviewer_not_assigned`), else the caller's own agent when
+  it is assigned, else the single assigned reviewer; when several reviewers are assigned
+  and none is named the request answers `422 reviewer_agent_id_required`.
 - `verified` requires: no open corrections, all pinned evidence currently available, no
   producer-reported failing test, at least one trusted check with exit code 0, and no
   failing trusted check.
@@ -115,17 +121,22 @@ recent verifications per project and is a bounded scan, not a scheduler.
 
 - `POST /v1/verifications/{id}:recuse` with `expected_revision` and optional
   `reviewer_agent_id` lets an administrator or an assigned reviewer agent recuse one
-  reviewer, resolved with the same rules as `:decide` (an explicit id must be assigned,
-  else the caller's own agent when assigned, else the single assigned reviewer; several
-  assigned reviewers with no explicit id answer `422 reviewer_agent_id_required`). It
-  appends the agent id to `recused_reviewer_agent_ids` (at most 16,
-  `recusal_limit_reached`), removes the reviewer from `assigned_reviewer_agent_ids`,
-  moves `reviewer_agent_id` to the next assigned reviewer (null when none remain),
-  clears `assignment` when the primary changes or none remain, withdraws only that
-  reviewer's own `review_votes` entries, and requires an assigned reviewer
-  (`reviewer_not_assigned`) and an open verification (`verification_decided`). A later
-  `:assign-reviewer` for a recused agent answers `409 reviewer_recused`. Every view
-  includes `recused_reviewer_agent_ids` (empty list when none).
+  reviewer. The terminal check runs first: a decided verification answers `409
+  verification_decided` before reviewer resolution. An explicit `reviewer_agent_id`
+  must be assigned (`409 reviewer_not_assigned`) and must be representable by the caller
+  (`403 forbidden` otherwise). Without an explicit id the caller's own agent is used
+  when it is assigned; otherwise a single assigned reviewer may be recused only by an
+  administrator (other roles answer `403 forbidden`); when several reviewers are
+  assigned and none is named an administrator answers `422
+  reviewer_agent_id_required` (other unassigned roles answer `403 forbidden`), and an
+  unassigned verification answers `409 reviewer_not_assigned`. Recusal appends the agent
+  id to `recused_reviewer_agent_ids` (at most 16, `422 recusal_limit_reached`), removes
+  the reviewer from `assigned_reviewer_agent_ids`, moves `reviewer_agent_id` to the next
+  assigned reviewer (null when none remain), clears `assignment` when the primary
+  changes or none remain, and withdraws only that reviewer's own `review_votes`
+  entries. A later `:assign-reviewer` for a recused agent answers `409
+  reviewer_recused`. Every view includes `recused_reviewer_agent_ids` (empty list when
+  none).
 - Review automation policy also carries `excluded_reviewer_agent_ids` (up to 128 unique
   agent ids that are never selected), and a reviewer cannot receive more than
   `max_reviews_per_reviewer_per_tick` decisions in one tick (default 2, range 1..16);
@@ -151,14 +162,17 @@ domain = verification.install(app, policy=VerificationPolicy(quorum=2))
 `quorum` must be a real integer from 1 to 3 (default 1; a boolean or any other value
 raises `ValueError`). With the default policy every decision path is unchanged from the
 single-reviewer flow. The private integration configuration selects the same policy with
-the `verification_review` section (`{"quorum": 2}`), merged into
-`options["verification"]["policy"]` alongside the `verification` verifier section.
+the `verification_review` section (`{"quorum": 2}`, only that strict integer key is
+accepted), merged into `options["verification"]["policy"]` alongside the `verification`
+verifier section.
 
 With `quorum` above 1:
 
 - A submission snapshots `required_reviews` equal to the policy quorum, starts with
   `assigned_reviewer_agent_ids: []` and `review_votes: []`, and keeps `reviewer_agent_id`
-  as the first assigned reviewer (or null).
+  as the first assigned reviewer (or null). `required_reviews` is snapshotted at
+  submission, so a later policy change does not retroactively block or complete an open
+  verification.
 - `:assign-reviewer` appends distinct reviewer agent ids to `assigned_reviewer_agent_ids`
   up to `required_reviews`; re-assigning an existing reviewer is idempotent and a further
   distinct reviewer answers `409 reviewer_quorum_full`. The other assignment rules
@@ -173,32 +187,44 @@ With `quorum` above 1:
 - Every vote is recorded in `review_votes` with exactly `reviewer_agent_id`, `decision`,
   `reason`, `decided_by_principal_id`, `decided_at` and `trust` (`independent_review`).
   A reviewer may replace their own vote while the verification is open and is never
-  counted twice.
+  counted twice; stored votes are bounded to the newest 8 entries.
 - `rejected` and `needs_corrections` remain terminal on a single vote from any assigned
   reviewer.
 - `verified` finalizes only when at least `required_reviews` distinct reviewer agents
   voted `verified`; the stored `review` then carries `quorum` (the requirement) and
-  `votes` (the count of distinct verified votes). Before that the verification stays
-  `pending`, `review` stays null and the view reports `quorum_remaining` (0 for terminal
-  statuses, otherwise `required_reviews` minus the number of distinct verified votes).
-  Producer self-review, evidence availability, reported failures, trusted-check gates
-  and correction checks apply to every vote exactly as for the single-reviewer flow.
+  `votes` (the count of distinct verified votes). Before that the request returns the
+  saved pending verification view with the new vote and status still `pending`. On a
+  fresh submission `review` is null, and it is not replaced while the quorum is open;
+  after a correction cycle resolves, the previous `review` dict from the
+  `needs_corrections` decision may remain until a new decision replaces it. The view
+  reports `quorum_remaining` (0 for terminal statuses, otherwise `required_reviews`
+  minus the number of distinct verified votes). Producer self-review, evidence
+  availability, reported failures, trusted-check gates and correction checks apply to
+  every vote exactly as for the single-reviewer flow; in particular a `verified` vote
+  while pinned evidence is unavailable answers `422 evidence_unavailable`.
 - Recording a trusted check (`:check`), amending a pending submission (`:update`) or
   resolving a correction (`POST /v1/corrections/{id}:resolve`) clears `review_votes`
   because the underlying checks or evidence changed; existing reviewer assignments are
   kept.
 - `:recuse` with a quorum verification removes the recusing reviewer from
   `assigned_reviewer_agent_ids` and drops only that reviewer's own `review_votes`
-  entries; other reviewers' votes remain.
+  entries; other reviewers' votes remain. Recusal error ordering and resolution rules are
+  described under [recusal and reviewer workload](#recusal-and-reviewer-workload).
 
 Every verification view includes `assigned_reviewer_agent_ids`, `required_reviews`,
 `review_votes` and `quorum_remaining`. Review automation with a quorum policy assigns
-every needed distinct reviewer first, records the configured trusted checks once, then
-votes as each distinct reviewer principal; when fewer than `required_reviews` eligible
-reviewers (after exclusion, recusal and the per-tick per-reviewer cap) exist it reports
-`state: "waiting_review_quorum"` with `eligible` and `required` and writes nothing, while
-decided quorum results include `votes` and `required`. Preview items include
-`required_reviews` when it is above 1.
+every needed distinct reviewer first, records the configured trusted checks once (which
+clears any prior votes), then votes as each distinct reviewer principal; when fewer than
+`required_reviews` eligible reviewers (after producer exclusion, exclusions, recusal and
+the per-tick per-reviewer cap) exist it reports `state: "waiting_review_quorum"` with
+`eligible` and `required` and writes nothing, while decided quorum results include
+`votes` and `required`. The single-reviewer flow uses
+`waiting_independent_reviewer` when no eligible reviewer is available and
+`evidence_unavailable` when pinned evidence cannot be read; the quorum flow reports
+`evidence_unavailable` before attempting assignment or voting. Preview items include
+`required_reviews` when it is above 1. The automated tick is operator-configured server
+side; the dashboard preview and tick buttons require an admin or human operator (see
+[dashboard automation](dashboard-automation.md)).
 
 ## Trusted local verifier
 
@@ -296,6 +322,18 @@ current authorization and evidence state, so a retry cannot bypass a deletion or
 change. Updates carry `expected_revision` and return `revision_conflict` (412) on stale
 state.
 
+## Dashboard Reviews destination
+
+The dashboard exposes verification management at `/projects/<id>/reviews` (Agents
+group, admin/human/observer). Observers are read-only and do not see reviewer stats or
+auto-review controls. Human operators can assign reviewers, run the read-only preview
+and tick and read reviewer workload stats; recusal and review decisions require an
+administrator or the assigned reviewer agent's own credentials, so the page hides
+those controls for humans and says so. Administrators get all controls. The page shows
+quorum labels, per-reviewer votes, recused reviewers, evidence warnings and action
+errors inline without revoking the session. See
+[dashboard automation](dashboard-automation.md).
+
 ## Limitations
 
 - No task, claim, control, or memory is changed by any verification route. There is no
@@ -328,7 +366,8 @@ state.
   only that reviewer's own `review_votes` entries, and blocks reassigning that
   reviewer (`409 reviewer_recused`); recusal also requires an assigned reviewer
   (`409 reviewer_not_assigned`, or `422 reviewer_agent_id_required` when several are
-  assigned and none is named) and an open verification (`409 verification_decided`).
+  assigned and none is named by an administrator; other unassigned roles answer `403
+  forbidden`) and checks openness first (`409 verification_decided`).
   Review automation enforces a per-tick per-reviewer cap
   `max_reviews_per_reviewer_per_tick` (default 2, 1..16); reviewers at the cap are
   treated as ineligible for further decisions in that tick. `GET
@@ -347,8 +386,9 @@ state.
   records the allowlisted trusted checks once and decides pending verifications. Without
   that configuration nothing schedules review and a parent process must poll
   `GET /v1/verifications?status=pending` (or open corrections).
-- Fine-grained authorization grants, remote/multi-tenant deployment, SDK, MCP, CLI, and
-  dashboard surfaces are not part of this milestone.
+- Fine-grained authorization grants, remote/multi-tenant deployment, SDK, MCP and CLI
+  surfaces are not part of this module. The dashboard Reviews destination is the human
+  surface for the HTTP routes (see [dashboard automation](dashboard-automation.md)).
 
 ## Host integration
 
@@ -371,6 +411,7 @@ on `app.state.verification`, stores the verifier on `app.state.trusted_verifier`
 Follow-ups the host owns:
 
 - Add a discovery capability such as `tasks.verification` to `GET /.well-known/hivemind`.
-- Add SDK/MCP/dashboard surfaces if they are wanted; this milestone adds HTTP routes only.
+- SDK, MCP and CLI surfaces are not part of this milestone; the dashboard Reviews
+  destination consumes the HTTP routes.
 - Wire a scheduler if pending verifications and open corrections should be driven
   automatically; the API exposes the pending queue and open correction ids for that.

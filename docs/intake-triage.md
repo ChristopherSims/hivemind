@@ -118,6 +118,34 @@ The created resource is an ordinary canonical task:
 The task never starts a run. Dispatch and claims remain governed by the canonical
 scheduler and the operator's own authority.
 
+## Dashboard intake actions
+
+The dashboard has no intake destination; operator actions open the shared intake drawer
+from three existing surfaces:
+
+- **Main board**: `Triage to task` on shared board posts (not agent direct messages),
+  sending source kind `board_post`.
+- **Standup**: `Draft task` on each brief, sending source kind `standup_update`.
+- **Task board**: `Triage to task` in the card detail, sending source kind
+  `taskboard_task`.
+
+The button and drawer are rendered for admin and human operators only; other roles do
+not see the action and the drawer renders nothing for them. Opening the drawer calls
+`POST /v1/projects/{id}/intake:draft` with the exact source kind, id and revision.
+That draft call writes nothing and the drawer shows the server draft note prefilled
+into editable title, description, priority, required capabilities and an optional
+assignee select. Submitting calls `POST /v1/projects/{id}/intake:create-task` with
+`source`, `expected_source_revision` equal to the pinned source revision, the edited
+title, description, priority and capabilities, an optional `assigned_agent_id`, and
+`scope_ids: []` (the drawer has no scope picker, so UI-created tasks carry no scopes).
+
+If the source changed after opening, the server answers `409 stale_source` and the
+drawer shows `The source changed. Close this drawer, refresh the source, then reopen
+triage.` After success the drawer shows the created task id and `Task queued; nothing
+was dispatched.` Nothing is created or dispatched automatically, and the source
+surface never changes. A disabled policy surfaces its server error inline. See
+[dashboard automation](dashboard-automation.md).
+
 ## Route summary
 
 | Route | Body | Behavior |
@@ -134,7 +162,8 @@ Errors: `409 intake_disabled`, `403 forbidden`, `404 not_found`,
 - **Extractive only.** The draft title is the first text line and the description is
   clipped source text. There is no intent classification, summarization, priority
   inference, capability inference or model call.
-- **Operator only.** Agents, observers and other roles answer `403 forbidden`.
+- **Operator only.** Agents, observers and other roles answer `403 forbidden`; the
+  dashboard action and drawer render only for admin and human operators.
 - **Nothing is created automatically.** Drafts write nothing; tasks exist only after
   an explicit `intake:create-task` request with matching source revision.
 - **Pinned revisions.** A source edited after drafting answers `409 stale_source`; the
@@ -143,5 +172,6 @@ Errors: `409 intake_disabled`, `403 forbidden`, `404 not_found`,
   supported. Workfloor chat, messages, artifacts and arbitrary URLs are not sources.
 - **Bounded draft text.** Description preview is truncated to 4000 characters while
   create-task accepts up to 65,536 characters of operator-supplied description; scope
-  and capability lists are each capped at 32.
+  and capability lists are each capped at 32. The dashboard drawer sends `scope_ids: []`
+  because it has no scope picker; callers that need scopes use the HTTP route directly.
 - **Opt-in and default off.**

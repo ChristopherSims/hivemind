@@ -93,9 +93,12 @@ sweeping are disabled prerequisites. See [project workspaces](dashboard-search.m
   Review/history lists are bounded; selected-source deterministic extractive proposals
   and agent review outcome notifications are implemented, including a private
   `memory_dispute_review` notice to the reporting agent when a dispute is reviewed and
-  the dispute owner principal is an agent. Optional injected-model jobs,
+  the dispute owner principal is an agent. These agent notifications stay in the agent
+  inbox API/SDK; there is no operator notification inbox UI for them. Optional injected-model jobs,
   advisory duplicate/contradiction suggestions, the opt-in read-only memory steward
-  (default-off token-overlap duplicate clusters over verified memories), and configured
+  (default-off token-overlap duplicate clusters over verified memories, with a Duplicates
+  perspective in Memory review for admin and human operators only; the tab is hidden for
+  observers, who get 403 from the endpoint), and configured
   repository-drift retrieval filtering are implemented, all disabled by default. Human
   review reminders, authoritative semantic contradiction detection, retention erasure,
   and automatic fact invalidation remain future work.
@@ -124,6 +127,14 @@ sweeping are disabled prerequisites. See [project workspaces](dashboard-search.m
   truncated). Actions are limited to creating a queued task or an agent notification,
   never models or shell, and a firing row is an audit record, not proof of an external
   effect.
+- **Dashboard placement:** Automation (trigger rules, supervisor, playbooks, reflection
+  tabs) is admin/human only in the Agents group; Reviews (verification queue, quorum
+  votes, recusal, stats, auto-review preview/tick) is admin/human/observer with the role
+  limits above; Timers v2 extends the Timers view; Duplicates extends Memory review;
+  intake triage actions are inline on shared board posts, standup briefs and taskboard
+  cards. The new pages are harness-tested with policies at their default off and make
+  no model calls or shell commands; no operator inbox UI exists for agent dispute or
+  review notifications. See [dashboard automation](dashboard-automation.md).
 - **Floor supervisor:** opt-in and default off. Ticks only dispatch tasks that are
   already queued with an explicit `scheduling.assigned_agent_id` to an existing live run
   through `dispatch_exact`; it never starts runs, unassigned backlog stays pull-only,
@@ -132,22 +143,33 @@ sweeping are disabled prerequisites. See [project workspaces](dashboard-search.m
   a separate opt-in flag.
 - **Playbooks:** opt-in and default off. Suggestions are deterministic token-overlap
   ranking (no semantic retrieval or model), playbooks stay drafts until an operator
-  approves them (no auto-approval), and verification proposals only occur when a Python
-  host binds the `playbook_propose` hook; JSON configuration cannot carry callables.
-  Playbook text is untrusted task text.
-- **Reflection:** opt-in and default off, admin operator only. Deterministic with no
-  model calls; writes at most one proposed agent-private memory per verification
-  revision plus an optional draft playbook through the Python hook, never verifies a
-  task or memory and never approves a playbook. Each tick scans up to 200 verifications
-  and caps created records; review follows the ordinary memory review lifecycle.
+  approves them (no auto-approval), and verification proposals are wired automatically
+  when both reflection and playbooks are installed with `PlaybookPolicy(enabled=True)`
+  and the reflection `playbooks` toggle is true; an explicit Python `playbook_propose`
+  hook wins and JSON configuration cannot carry callables. Playbook text is untrusted
+  task text. Apply lives only in the Automation Playbooks panel (no quick-apply from
+  task cards), and that edit form cannot clear `summary` or `suggested_runtime` because
+  blank optional fields are omitted from the PATCH; replace the text or keep it.
+- **Reflection:** opt-in and default off, admin operator only on the tick. Deterministic
+  with no model calls; writes at most one proposed agent-private memory per verification
+  revision plus an optional draft playbook when a callable hook is wired, never verifies
+  a task or memory and never approves a playbook. Each tick scans up to 200 verifications
+  and caps created records; review follows the ordinary memory review lifecycle. The
+  dashboard Automation Reflection tab is admin/human with a view-only note for humans
+  and an admin-only tick button; records are also readable by project members through
+  the API.
 - **Intake triage:** opt-in and default off, admin or human operator only. Drafts are
   extractive text from board posts, standup updates or taskboard tasks with no intent
   model or model call, and write nothing; task creation is explicit, revision-pinned
-  and bounded. Nothing is auto-created from chat or standups.
+  and bounded. Nothing is auto-created from chat or standups. Dashboard triage actions
+  are inline on shared board posts, standup briefs and taskboard card detail for
+  admin/human operators only; the drawer has no scope picker and sends `scope_ids: []`.
 - **Memory steward:** opt-in and default off, read-only, admin or human operator only.
   Groups visible verified memories by lowercase token Jaccard overlap over at most 500
   memories per call; advisory clusters only, never merges, disputes, verifies, rejects
   or invalidates memory, and truncation is implicit in the bounds rather than reported.
+  The Memory review Duplicates perspective is hidden for observers (403 from the API)
+  and offers 0.3/0.5/0.7/1.0 thresholds with a 0.5 default.
 - **Timers v2:** cron is a closed 5-field subset (ASCII digits only, no names, seconds,
   `L`, `W` or `#`; day-of-month and day-of-week combine with AND rather than Vixie OR).
   Non-UTC timezones need stdlib `zoneinfo` data and on Windows the optional `tzdata`
@@ -160,7 +182,14 @@ sweeping are disabled prerequisites. See [project workspaces](dashboard-search.m
   multicast and special-purpose ranges as well as private/loopback/link-local, optional
   HMAC-SHA256 signature, no redirect following or environment proxies). The DNS gate
   still leaves a residual DNS-rebinding window between check and connect. Delivery is
-  at most once attempted with a durable attempted marker, not guaranteed success.
+  at most once attempted with a durable attempted marker, not guaranteed success and
+  with no retries or backoff. A stored `webhook_url` cannot be cleared through `PATCH`
+  (explicit `null` answers 422 `invalid_request`, an empty string answers 422
+  `invalid_webhook_url`), and the dashboard refuses to empty a stored URL and asks for
+  a replacement. The signing secret is read once at install, so rotating it requires
+  restarting the service or reinstalling the integration configuration. The dashboard
+  Timers view edits cron, timezone, skip-if-busy, webhook URL, shows webhook_result
+  badges and a read-only fire digest.
   Skip-if-busy reads at most 1000 recent tasks; the digest reads at
   most the newest 200 fires and 50 tasks per fire and omits `execution_status` unless a
   checkpoint carries one.
@@ -173,7 +202,12 @@ sweeping are disabled prerequisites. See [project workspaces](dashboard-search.m
   per-reviewer `review_votes`: `verified` needs `quorum` distinct reviewer votes while
   `rejected` and `needs_corrections` stay single-vote terminal decisions. Review
   automation assigns all required reviewers and reports `waiting_review_quorum` when the
-  eligible pool is short; reputation scoring remains unimplemented.
+  eligible pool is short; reputation scoring remains unimplemented. The dashboard
+  Reviews destination is admin/human/observer: observers are read-only with no stats,
+  human operators can assign, preview, tick and read stats but recusal and decisions
+  require an administrator or the assigned reviewer's own credentials (the UI shows a
+  note and hides those controls for humans), and action 403s stay inline without
+  revoking the session.
 - **Capture:** opt-in runtime hooks and SDK spool, not a continuous filesystem watcher,
   full tool proxy, or private-transcript collector. No hidden reasoning is captured.
   Hook daemons run explicitly. Explicit lifecycle reconciliation and bounded hash-only

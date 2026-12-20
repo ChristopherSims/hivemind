@@ -2,7 +2,9 @@
 
 All eight workstreams are installed or composed in the local reference. Existing
 identity, visibility, revision, claim, and control checks remain in force. Authorization
-enhancements remain deferred. No dashboard features or paid agent/model sessions were added.
+enhancements remain deferred. No paid agent/model sessions were added. Dashboard
+placement for the later opt-in automation capabilities is documented in
+[dashboard automation](dashboard-automation.md).
 
 | Capability | Integration | Details |
 | --- | --- | --- |
@@ -64,15 +66,21 @@ reflection](reflection.md) proposes agent-private memories from decided verifica
 [intake triage](intake-triage.md) turns project text into revision-pinned task drafts;
 the [memory steward](memory-steward.md) reads verified memories for advisory duplicate
 clusters; and the review policy adds excluded reviewers, recusal, per-tick workload
-caps and reviewer statistics (quorum still not implemented). Each of these capabilities
+caps, read-only reviewer statistics and opt-in multi-reviewer quorum (1..3, default
+single reviewer) with per-reviewer votes. Each of these capabilities
 and policies is disabled unless the operator configures it, and none carries model
-calls or grants authority.
+calls or grants authority. Their dashboard homes are listed in
+[dashboard automation](dashboard-automation.md): the Automation destination (rules,
+supervisor, playbooks, reflection), the Reviews destination (queue, quorum, recusal,
+stats, auto-review), Memory review Duplicates and inline intake triage actions.
 
 Separately, [scheduled timers](timers.md) is always installed with no policy gate.
 The timers v2 additions (cron schedules, busy skips, loopback webhooks and a fire
-digest) extend that always-installed module and are available without an opt-in
-policy, still bounded by the existing timer authorization, validation and retry
-limits.
+digest) extend that always-installed module without an opt-in policy and are still
+bounded by the existing timer authorization, validation and retry limits; allowlisted
+remote HTTPS webhooks additionally require the private `timers.webhook` operator
+policy. The Timers dashboard view edits these fields and shows webhook results and a
+read-only fire digest.
 
 ## Worker composition
 
@@ -102,7 +110,9 @@ The worker is inert unless `enabled=True`. See the CLI example in [worker docs](
   deduplication by stable IDs. The journal is not a transaction around their side effects.
 - Task completion and dependency satisfaction are self-reported. Verification is a
   separate verdict; a passing reported test alone never verifies a task. Reviewer
-  assignment and correction handling remain explicit, not an automatic reviewer loop.
+  assignment and correction handling remain explicit, not an automatic reviewer loop;
+  the operator-configured review automation tick is opt-in and the dashboard Reviews
+  destination surfaces the queue and results.
 - There is no OS sandbox, forced process cancellation, exactly-once execution, automatic
   cross-agent handoff, or real Factory/Oh my Pi lifecycle driver. Local injected adapters
   and a trusted child-process file adapter were tested.

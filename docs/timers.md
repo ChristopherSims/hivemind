@@ -204,19 +204,23 @@ shows the busy targets. Busy skips do not defer a task to a later fire.
 A timer may set `webhook_url` (at most 2048 characters). Loopback plain HTTP
 is always allowed without an operator policy; remote HTTPS is allowed only
 when the operator enables a private webhook policy and the URL matches an
-allowlisted prefix. Validation is strict (`422 invalid_webhook_url` on
-failure):
+allowlisted prefix. A stored `webhook_url` cannot be cleared: on `PATCH`, an
+explicit `null` answers `422 invalid_request` and an empty string answers `422
+invalid_webhook_url`. Replace the URL to change it, or delete the timer; the
+dashboard refuses to empty a stored URL and asks for a replacement (see
+[Dashboard Timers view](#dashboard-timers-view)). Validation is strict (`422
+invalid_webhook_url` on failure):
 
 - scheme must be `http` for loopback hosts and `https` for remote hosts;
 - loopback hosts are `127.0.0.1`, `localhost` and `::1`, and require an
   explicit port in 1..65535; loopback plain HTTP validation is unchanged;
-- remote URLs and remote allowlist entries must use a plain lowercase DNS
-  hostname: 1..253 characters total, at least two labels, each label 1..63
-  characters from `a-z`, `0-9` and `-`, no leading or trailing hyphen, no
-  trailing dot and a final label that is not all digits. IP literals,
-  numeric-only host forms such as `2130706433`, `127.1` or `0177.0.0.1`,
-  wildcards (`*`), underscores (`_`), consecutive dots and non-ASCII hosts
-  are rejected;
+- remote URLs and remote allowlist entries are lowercased before validation and
+  matching, so uppercase letters are accepted and matched case-insensitively. The
+  lowercased hostname must be a plain DNS name: 1..253 characters total, at least two
+  labels, each label 1..63 characters from `a-z`, `0-9` and `-`, no leading or trailing
+  hyphen, no trailing dot and a final label that is not all digits. IP literals,
+  numeric-only host forms such as `2130706433`, `127.1` or `0177.0.0.1`, wildcards
+  (`*`), underscores (`_`), consecutive dots and non-ASCII hosts are rejected;
 - remote URLs and remote allowlist entries must use plain printable ASCII
   paths without percent-escapes (`%`), backslashes (`\`), `?` or `#`. Path
   segments equal to `.` or `..` are rejected; the only allowed path
@@ -377,7 +381,7 @@ never widen the caller's or targets' authority.
 | `GET /v1/projects/{project_id}/timers` | none | Payload: `project_id`, `timers` (newest first; `limit` default 50, max 200), `fires` (newest first by `fired_at` then id; `fire_limit` default 20, max 100), `agents` (`[{id, display_name, zone}]` sorted by name), `presets`, `limits` (`{timers, fires, targets, instructions, interval_minutes: {min, max}}`), `truncated`, `fires_truncated`, `server_time`, `generated_at`, and `snapshot_cursor` when requested. Read-only, no SQL writes. Scans are bounded to 1000 rows each and report truncation. Optional `snapshot_cursor` (64 hex chars) answers 409 `snapshot_changed` on drift. |
 | `POST /v1/projects/{project_id}/timers` | `TimerCreate`: `title`, `instructions`, `interval_minutes` (default 60), `anchor_at` (optional), `target_mode` (default `all`), `agent_ids` (default `[]`), `enabled` (default true), optional `cron`, `timezone`, `conditions`, `webhook_url` | Admin or human operator creates a timer. Observers and agents answer 403. Idempotent by `Idempotency-Key`; the response is the timer view with a top-level `id`. |
 | `POST /v1/agents/{agent_id}/timers` | `TimerCreate` | The represented agent creates a timer owned by itself (`owner_agent_id = agent_id`). Requires `represent` authority. Idempotent by `Idempotency-Key`; response is the timer view with a top-level `id`. |
-| `PATCH /v1/timers/{timer_id}` | `TimerUpdate`: required `expected_revision`, plus any of `title`, `instructions`, `interval_minutes`, `anchor_at`, `target_mode`, `agent_ids`, `enabled`, `cron`, `timezone`, `conditions`, `webhook_url` | Partial edit. Omitted fields keep stored values; explicit `null` for scalar fields answers 422 `invalid_request`. Switching to `target_mode: "agents"` requires `agent_ids`; switching to `"all"` clears `agent_ids`. `cron: ""` clears `cron`, `timezone` and `schedule_kind` back to the interval schedule; a timezone without stored cron answers 422; `conditions` keys merge into stored conditions. Stale revision answers 412 `revision_conflict`. Idempotent by `Idempotency-Key`; response carries a top-level `id`. |
+| `PATCH /v1/timers/{timer_id}` | `TimerUpdate`: required `expected_revision`, plus any of `title`, `instructions`, `interval_minutes`, `anchor_at`, `target_mode`, `agent_ids`, `enabled`, `cron`, `timezone`, `conditions`, `webhook_url` | Partial edit. Omitted fields keep stored values; explicit `null` for scalar fields answers 422 `invalid_request`, and an explicit empty `webhook_url` answers 422 `invalid_webhook_url`, so a stored webhook URL cannot be cleared. Switching to `target_mode: "agents"` requires `agent_ids`; switching to `"all"` clears `agent_ids`. `cron: ""` clears `cron`, `timezone` and `schedule_kind` back to the interval schedule; a timezone without stored cron answers 422; `conditions` keys merge into stored conditions. Stale revision answers 412 `revision_conflict`. Idempotent by `Idempotency-Key`; response carries a top-level `id`. |
 | `POST /v1/timers/{timer_id}:fire` | `{}` (`TimerFireNow`) | Manual fire now. Creates assigned tasks and a `timer_fire` with `trigger: "manual"`; does not change `next_fire_at`, works while paused, and applies `conditions` and `webhook_url`. Idempotent by `Idempotency-Key`; response is `{id, timer_id, timer, fire, tasks}` plus a top-level `webhook` descriptor `{url, payload, fire_id}` when `webhook_url` is configured. `id` is the fire id; replays return the original fire without creating more tasks or resending a webhook. |
 | `GET /v1/projects/{project_id}/timers/{timer_id}/digest` | none | Read-only digest of recent fires and task statuses for one timer: `{timer_id, fires, truncated}`, `limit` default 20 max 50; see [Fire digest](#fire-digest). Accepts no `Idempotency-Key`. |
 | `DELETE /v1/timers/{timer_id}` | `{expected_revision}` | Canonical tombstone by the timer's owner principal or an administrator; a human operator who does not own the row answers 403. Stale revision 412, second delete 404. Accepts no `Idempotency-Key`; returns `{id, deleted: true}`. |
@@ -442,10 +446,24 @@ they fire and that tasks stay queued until that agent's worker polls for them.
   the docked right rail with the form (`data-testid="timer-form"`): `Preset`
   select (`Custom instructions` plus the four server presets), title with the
   neutral placeholder `Name this timer` (no preset title is shown as a
-  placeholder), markdown instructions textarea, schedule row `Every [number]
-  [minutes|hours]` (the unit switches to hours when a preset interval is
-  divisible by 60), an `Enabled` checkbox and target buttons `All agents` /
-  `Selected agents` with per-agent toggle chips when selected. Client
+  placeholder), markdown instructions textarea, schedule mode radio group
+  `Interval` / `Cron`, and the schedule fields for the selected mode. Interval
+  mode has `Every [number] [minutes|hours]` (the unit switches to hours when a
+  preset interval is divisible by 60). Cron mode has a 5-field cron expression
+  input (helper text names the five fields and the example `0 9 * * 1-5`) and an
+  IANA timezone input defaulting to `UTC` labelled that UTC works everywhere and
+  non-UTC needs tzdata on Windows. Switching an interval timer to cron sends
+  `interval_minutes: 60`; switching a stored cron timer back to interval sends
+  `cron: ""` to clear cron and timezone. Below the schedule is the
+  `Skip agents with an active execution` checkbox (`conditions.skip_if_agent_busy`)
+  with the helper explaining busy targets are skipped for that fire, an `Enabled`
+  checkbox, and an optional `Webhook URL` input with helper text: loopback
+  `http://127.0.0.1:<port>/...` works by default, remote https URLs work only when
+  the operator allowlisted the URL prefix, and delivery is attempted once after
+  the fire commits. Emptying a stored webhook URL while editing is refused
+  inline (`Webhook URL cannot be removed here; enter a replacement URL or keep
+  the existing one.`) because the API cannot clear it. Target buttons `All agents`
+  / `Selected agents` with per-agent toggle chips appear when selected. Client
   validation mirrors the server bounds before submitting. Edit prefills the
   form and saves with `expected_revision` (`Save changes`) with a `Cancel edit`
   button.
@@ -464,10 +482,22 @@ they fire and that tasks stay queued until that agent's worker polls for them.
   absolute time.
 - Recent fires (`data-testid="timer-fires"`): a ledger of timer title (or
   `Removed timer` when the timer is hidden or deleted), trigger (`Schedule` or
-  `Manual`), local fire time and result
-  (`fired · N tasks`, `skipped · no agents`, `skipped · owner unavailable`),
-  plus a count of unavailable targets when present. Truncation hints appear
-  when `truncated` or `fires_truncated` is set.
+  `Manual`), local fire time, result
+  (`fired · N tasks`, `skipped · no agents`, `skipped · owner unavailable`), a
+  count of unavailable targets when present, and a `Webhook` column badge from
+  `webhook_result` (`delivered (HTTP 200)`, `failed (HTTP 500)`,
+  `attempted; outcome unknown`, or `not recorded` when no result is present;
+  unknown is never shown as success). Truncation hints appear when `truncated`
+  or `fires_truncated` is set.
+- Fire digest (`data-testid="timer-digest-panel"`): the `Digest` button on each
+  ledger row opens a read-only panel below the fires table from
+  `GET /v1/projects/{id}/timers/{timer_id}/digest?limit=20`, newest fires first:
+  trigger, status, fire time and per-fire task ids and statuses
+  (`execution_status` appears only when a checkpoint carries one). The panel is
+  labelled read-only, has a Close button, shows
+  `Truncated: the server limited the fires or tasks in this digest.` when
+  `truncated` is set, and does not include webhook results. Opening it writes
+  nothing.
 - Empty state (`data-testid="timers-empty"`): `No timers yet.` with the
   behavior note; it sits beside the docked editor rail for admin/human roles.
 - Observer and agent roles see a read-only notice instead of the editor rail
@@ -477,6 +507,10 @@ they fire and that tasks stay queued until that agent's worker polls for them.
   changes and after every mutation. A 412 conflict reloads the latest state
   and reports that the timer changed elsewhere. In-flight loads are aborted on
   re-run.
+- Known UI limit: a stored webhook URL cannot be cleared from the form or the API
+  (enter a replacement URL or delete the timer). The form checks the 5-field cron
+  layout and timezone pattern client side; the server remains the authority for
+  cron fields, bounds and zone data.
 
 ## Limits
 
@@ -487,7 +521,7 @@ they fire and that tasks stay queued until that agent's worker polls for them.
   model (`agent_ids` max length 64).
 - `interval_minutes`: 1..43200 (30 days); must stay at the default 60 when `cron` is set.
 - `cron`: at most 128 characters, exactly five fields, ASCII digits only, no names; `timezone`: at most 64 characters of validated IANA-style ASCII, default `UTC`.
-- `webhook_url`: at most 2048 characters, loopback plain HTTP with explicit port and no query, fragment or credentials; or remote HTTPS matching an enabled operator allowlist prefix (max 16 entries, plain ASCII DNS hostname, plain ASCII path without percent-escapes/backslashes/`.`/`..` segments, port 1..65535 with omitted port equal to 443, public-DNS gate, optional HMAC signature).
+- `webhook_url`: at most 2048 characters, loopback plain HTTP with explicit port and no query, fragment or credentials; or remote HTTPS matching an enabled operator allowlist prefix (max 16 entries, case-insensitive DNS hostname validated after lowercasing, plain ASCII path without percent-escapes/backslashes/`.`/`..` segments, port 1..65535 with omitted port equal to 443, public-DNS gate, optional HMAC signature); a stored URL cannot be cleared via `PATCH`.
 - `conditions`: only `skip_if_agent_busy` (boolean); the busy scan reads at most the newest 1000 task rows.
 - Fire digest: `limit` default 20, max 50; reads at most the newest 200 project fires and 50 tasks per fire, reporting `truncated`.
 - `title`: 1..200 characters; trimmed. `instructions`: 1..8000 characters,
@@ -592,5 +626,8 @@ with urllib.request.urlopen(fire) as response:
 - Fires cannot be edited or deleted through the API or the dashboard, and
   tasks created by timers follow the ordinary task lifecycle.
 - Uploaded markdown attachments on timers and push notifications are not part
-  of this version. The dashboard timers view does not edit cron fields,
-  conditions or webhook URLs yet; those are HTTP API surfaces.
+  of this version.
+- A stored `webhook_url` cannot be cleared through `PATCH` (explicit `null`
+  answers 422 `invalid_request`, an empty string answers 422
+  `invalid_webhook_url`); the dashboard refuses to empty a stored URL and asks
+  for a replacement. Delete the timer if the webhook is no longer wanted.

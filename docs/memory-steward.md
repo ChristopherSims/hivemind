@@ -94,6 +94,28 @@ Clusters are sorted by their first memory id and capped at `limit`.
 
 There is no embedding, semantic model, synonym expansion, stemming or LLM call.
 
+## Memory review Duplicates perspective
+
+The dashboard **Memory review** view (`/projects/<id>/memories`) includes a sixth
+perspective, **Duplicates**, for admin and human operators. Observers and other roles
+do not see the tab; an observer's suggestions call answers `403 forbidden` before the
+disabled policy shape is disclosed. See
+[dashboard automation](dashboard-automation.md).
+
+- Selecting the tab calls `GET /v1/projects/{id}/memory-steward:suggestions` with
+  `threshold` and `limit=20`. The threshold select offers 30%, 50%, 70% and 100%
+  shared wording (`0.3`, `0.5`, `0.7`, `1.0`) and defaults to `0.5`; the API accepts a
+  continuous `0.1..1.0` range.
+- The pane labels the view advisory only (`Advisory only. No memory was changed,
+  merged or verified.`). Clusters show member titles and ids plus shared tokens.
+  **Open memory** switches to the memories perspective and sets the memory filter to
+  that id; **Refresh** reloads suggestions.
+- A disabled policy shows `Memory steward is disabled. Enable the memory_steward
+  policy in the integration configuration.`; no matches shows `No duplicate wording
+  candidates met this threshold. Nothing was changed.`
+- There are no mutation controls on the tab: it never merges, disputes, verifies,
+  rejects or edits memory. Operators act through the ordinary memory lifecycle routes.
+
 ## Dispute-review notifications
 
 Independently of the steward policy, reviewing a memory dispute now notifies a
@@ -125,7 +147,8 @@ freshness recheck.
   disputes, verifies, rejects, edits or invalidates anything. It writes no canonical
   rows.
 - **Operator read-only.** Admin or human operators only; other roles answer 403 before
-  the disabled shape is disclosed.
+  the disabled shape is disclosed. The dashboard Duplicates perspective is hidden for
+  observers, who also get 403 from the suggestions endpoint.
 - **Coarse token matching.** Exact lowercase `[a-z0-9]{4,}` token overlap with a fixed
   Jaccard threshold; no stemming, synonyms, embeddings or language handling beyond
   ASCII tokens. Similar wording is a hint for human review, not evidence of duplication.

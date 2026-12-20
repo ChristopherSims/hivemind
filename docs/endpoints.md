@@ -1,7 +1,7 @@
 # HTTP endpoint reference
 
 Authoritative machine contract: [`spec/openapi.json`](../spec/openapi.json) (289 paths:
-288 `/v1` paths plus `/.well-known/hivemind`; 334 `/v1` operations; 335 total operations) and
+288 `/v1` paths plus `/.well-known/hivemind`; 335 `/v1` operations; 336 total operations) and
 [`spec/schemas`](../spec/schemas) -- this guide groups the live
 surface and explains how agent harnesses use it. Interactive docs are served at `/docs`
 on the running service.
@@ -180,7 +180,11 @@ Interval or cron timers (`timer` and `timer_fire` resources, no migration) that 
 queued canonical task per resolved target agent, assigned to that agent through
 `scheduling.assigned_agent_id` ([guide](timers.md)). Cron is a closed 5-field ASCII subset
 with AND day-of-month/day-of-week; optional `conditions.skip_if_agent_busy` skips busy
-agents; optional loopback-http `webhook_url` gets one at-most-once-attempted POST per fire.
+agents; an optional `webhook_url` (loopback plain HTTP by default, or an allowlisted
+remote HTTPS URL when the operator enables `timers.webhook`) gets one
+at-most-once-attempted signed POST per fire. A stored `webhook_url` cannot be cleared
+through `PATCH`: explicit `null` answers 422 `invalid_request` and an empty string
+answers 422 `invalid_webhook_url`, and the dashboard refuses to empty a stored URL.
 
 | Endpoint | Purpose |
 | --- | --- |
@@ -220,7 +224,7 @@ them run models or shell commands.
 | `GET /v1/projects/{id}/playbooks:suggest` | Read-only deterministic token-overlap ranking of approved playbooks for `q`; no `Idempotency-Key` |
 | `GET/PATCH/DELETE /v1/playbooks/{playbook_id}` | Read one playbook; operator edits (resets to draft, archived answers 409) or tombstones with `expected_revision`; mutations are idempotent by `Idempotency-Key` |
 | `POST /v1/playbooks/{playbook_id}:approve / :archive / :apply` | Operator status transitions with `expected_revision`; `:apply` creates a queued task pinned to the playbook id and revision; all idempotent by `Idempotency-Key` |
-| `GET /v1/projects/{id}/reflections` | Read-only list of reflection audit records (disabled shape when off) ([guide](reflection.md)) |
+| `GET /v1/projects/{id}/reflections` | Read-only list of reflection audit records (disabled shape when off); `playbook_proposals` is true only when the reflection policy `playbooks` toggle is true and a callable hook is wired ([guide](reflection.md)) |
 | `POST /v1/projects/{id}/reflections:tick` | Admin operator tick: one proposed agent-private memory per decided verification revision plus optional draft playbook through a Python-bound hook; idempotent by `Idempotency-Key` |
 | `POST /v1/projects/{id}/intake:draft` | Admin/human operator deterministic extractive draft from a board post, standup update or taskboard task at an exact revision; writes nothing, no `Idempotency-Key` ([guide](intake-triage.md)) |
 | `POST /v1/projects/{id}/intake:create-task` | Admin/human operator creates a queued task pinned to the source kind, id and matching revision; idempotent by `Idempotency-Key` |
@@ -300,10 +304,18 @@ principal is an agent.
 
 Verification: `GET/POST /v1/verifications`, `GET /v1/verifications/{id}` (+ corrections),
 `POST .../:update/:assign-reviewer/:recuse/:check/:decide/:begin-correction`,
-`GET /v1/corrections/{id}:resolve`, and `GET /v1/projects/{id}/reviewer-stats`
-(read-only per-reviewer pending/decided counts, admin/human operator) -- producer
+`POST /v1/corrections/{id}:resolve`, and `GET /v1/projects/{id}/reviewer-stats`
+(read-only per-reviewer pending/decided counts, admin/human operator). Producer
 self-report is separate from independent verdicts; recusal blocks reassignment and
-quorum is still not implemented.
+drops that reviewer's own votes, checks/submission updates/correction resolutions clear
+`review_votes`, and `rejected`/`needs_corrections` stay single-vote terminal while
+`verified` needs the opt-in `verification_review.quorum` (1..3, default 1) distinct
+verified votes. Views include `assigned_reviewer_agent_ids`, `required_reviews`,
+`review_votes` and `quorum_remaining`; assignment beyond the quorum answers 409
+`reviewer_quorum_full`, named unassigned voters answer 409 `reviewer_not_assigned`,
+and ambiguous multi-reviewer calls answer 422 `reviewer_agent_id_required`. The
+dashboard Reviews destination (`/projects/{id}/reviews`) exposes the queue, votes,
+recusal, stats and auto-review preview/tick ([dashboard automation](dashboard-automation.md)).
 
 Git collaboration: `/v1/git-workspaces` (+ `:commit/:push/:fetch/:reconcile`),
 `/v1/merge-requests` (+ `:review/:check/:merge/:reconcile`),
@@ -368,4 +380,4 @@ through the capture daemon as events.
 - [MCP façade](MCP.md) · [Adapters](adapters.md) · [Agent capabilities](agent-capabilities.md)
 - [Coordination policy](coordination-policy.md) · [Worker provisioning](worker-provisioning.md)
 - [Dashboard administration](dashboard-administration.md) · [Live agent studio](dashboard-live-studio.md)
-  · [Limitations](limitations.md)
+  · [Dashboard automation and reviews](dashboard-automation.md) · [Limitations](limitations.md)

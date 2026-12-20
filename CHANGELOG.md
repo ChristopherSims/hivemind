@@ -32,28 +32,34 @@ describes the request/response contract, not this release.
   (`hivemind/playbooks.py`) with draft, approved and archived states, deterministic
   token-overlap suggestions over approved playbooks, and operator apply that creates an
   ordinary queued task pinned to the playbook id and revision. Verification proposals
-  create drafts only and require a Python-bound hook. Routes:
+  create drafts only; the callable hook is auto-wired when both playbooks and
+  reflection are installed with the playbooks policy enabled (explicit Python hooks
+  win). Routes:
   `/v1/projects/{project_id}/playbooks` (GET/POST), `playbooks:suggest`,
   `/v1/playbooks/{playbook_id}` (GET/PATCH/DELETE), `:approve`, `:archive`, `:apply`.
   See `docs/playbooks.md`.
 - **Post-task reflection.** New opt-in, disabled-by-default reflection loop
   (`hivemind/reflection.py`) that turns one decided verification revision into at most
   one proposed agent-private memory with pinned task evidence, plus an optional draft
-  playbook through a Python-only `playbook_propose` hook. Admin operator only, no model
+  playbook through the Python-only `playbook_propose` hook when enabled (auto-wired
+  with playbooks). Admin operator only on the tick, no model
   calls, never verifies or approves. Routes: `GET /v1/projects/{project_id}/reflections`
-  and `POST /v1/projects/{project_id}/reflections:tick`. See `docs/reflection.md`.
+  (reports policy-gated `playbook_proposals`) and
+  `POST /v1/projects/{project_id}/reflections:tick`. See `docs/reflection.md`.
 - **Intake triage.** New opt-in, disabled-by-default intake module
   (`hivemind/intake.py`) that drafts deterministic extractive task text from a visible
   board post, standup update or taskboard task at an exact revision (writing nothing)
   and creates an explicit queued task pinned to the source kind, id and revision.
   Routes: `POST /v1/projects/{project_id}/intake:draft` and
   `POST /v1/projects/{project_id}/intake:create-task`. See `docs/intake-triage.md`.
-- **Timers v2: cron, busy skip, loopback webhooks and digest.** Timers accept a closed
+- **Timers v2: cron, busy skip, webhooks and digest.** Timers accept a closed
   5-field cron expression plus an optional IANA timezone (stdlib `zoneinfo`; UTC always,
   non-UTC on Windows needs optional `tzdata`), an optional
-  `conditions.skip_if_agent_busy` flag, and an optional loopback plain-HTTP
-  `webhook_url` that receives one best-effort POST per fire guarded by a durable
-  attempted marker (no redirects, proxies or retries). New read-only
+  `conditions.skip_if_agent_busy` flag, and an optional `webhook_url` that receives one
+  best-effort POST per fire guarded by a durable attempted marker (no redirects,
+  proxies or retries). Loopback plain HTTP works by default; allowlisted remote HTTPS
+  requires the private `timers.webhook` policy (public-DNS gate, optional HMAC
+  signature). New read-only
   `GET /v1/projects/{project_id}/timers/{timer_id}/digest` reports recent fires and task
   statuses, omitting `execution_status` unless a canonical checkpoint carries one. See
   `docs/timers.md`.
@@ -69,31 +75,107 @@ describes the request/response contract, not this release.
   max 16). New `POST /v1/verifications/{verification_id}:recuse` lets an admin or the
   assigned reviewer record a recusal that blocks reassignment, and
   `GET /v1/projects/{project_id}/reviewer-stats` returns read-only per-reviewer
-  workload counts. Multi-reviewer quorum is still not implemented. See
-  `docs/task-verification.md`.
-- **Documentation and operation catalog.** Six new guides (trigger rules, floor
-  supervisor, playbooks, reflection, intake triage, memory steward), updated
-  `docs/timers.md`, `docs/task-verification.md`, `docs/agent-memory-automation.md`,
-  `docs/endpoints.md`, `docs/limitations.md` and `docs/agent-capabilities.md`, MkDocs
-  navigation entries, README documentation links, and specific `/v1/tool-context`
-  operation metadata for every new route.
+  workload counts. See `docs/task-verification.md`.
+- **Multi-reviewer quorum.** Opt-in `VerificationPolicy(quorum=1..3)` (or the
+  `verification_review.quorum` integration config) snapshots `required_reviews` at
+  submission and records per-reviewer `review_votes`. `verified` needs the quorum of
+  distinct verified votes while `rejected` and `needs_corrections` stay single-vote
+  terminal decisions; views include `assigned_reviewer_agent_ids`, `review_votes` and
+  `quorum_remaining`; assignment beyond the quorum answers 409 `reviewer_quorum_full`,
+  ambiguous multi-reviewer calls answer 422 `reviewer_agent_id_required`, recusal drops
+  only the recused reviewer's own votes, and trusted check recording, pending
+  submission updates and correction resolutions clear votes. Review automation assigns
+  all required reviewers and reports `waiting_review_quorum` when the eligible pool is
+  short. See `docs/task-verification.md`.
+- **Allowlisted remote timer webhooks.** The private `timers.webhook` integration
+  policy enables remote HTTPS webhook URLs matching up to 16 allowlisted base prefixes
+  (case-insensitive DNS hostnames, plain ASCII paths, explicit port or 443) with a
+  public-DNS gate on every resolved address, no redirects, ignored proxies and an
+  optional HMAC-SHA256 `X-Hivemind-Signature` header from a private secret file read at
+  install. Loopback plain HTTP stays the default; delivery remains at most once
+  attempted with no retries. See `docs/timers.md`.
+- **Reflection playbook proposal auto-wiring.** `capabilities.install` now binds
+  `Reflection.playbook_propose` to `Playbooks.propose_from_verification` when both
+  capabilities are installed and `PlaybookPolicy(enabled=True)`, unless an explicit
+  Python hook is supplied (explicit wins; JSON cannot carry callables).
+  `GET /v1/projects/{project_id}/reflections` reports `playbook_proposals` true only
+  when the reflection policy's `playbooks` toggle is true and a callable hook is wired.
+  See `docs/reflection.md` and `docs/playbooks.md`.
+- **Automation destination.** New admin/human dashboard destination in the Agents group
+  (`/projects/<id>/automation`) with four tabs and honest per-tab disabled-policy
+  notices: Trigger rules (create/edit/pause/delete, dry-run, tick, recent firings),
+  Supervisor (status, policy, last report, tick), Playbooks (lifecycle, suggest,
+  apply with a repeat-submit guard, no clearing of summary/suggested runtime) and
+  Reflection (records; admin-only tick, human view-only note). See
+  `docs/dashboard-automation.md`.
+- **Reviews destination.** New admin/human/observer dashboard destination
+  (`/projects/<id>/reviews`) for the verification queue and detail with quorum labels,
+  per-reviewer votes, recused reviewers, evidence warnings, assignment, recusal,
+  decision recording, auto-review preview/tick and read-only reviewer workload stats.
+  Observers are read-only without stats; human operators can assign, preview, tick and
+  see stats but recusal and decisions require an admin operator or the assigned
+  reviewer's own credentials (the UI shows a note and hides those controls). Action
+  403s stay inline without revoking the session. See `docs/dashboard-automation.md`.
+- **Timers v2 dashboard controls.** The Timers editor now supports Interval/Cron
+  schedule mode, cron expression and IANA timezone, skip-if-busy, and optional webhook
+  URL with allowlist/one-attempt helper text; the fires ledger shows `webhook_result`
+  badges and each row opens a read-only fire digest panel with truncation notice. A
+  stored webhook URL cannot be cleared from the UI or via PATCH (empty is 422
+  `invalid_webhook_url`, null is 422 `invalid_request`). See `docs/timers.md`.
+- **Memory review Duplicates perspective.** New sixth Memory review perspective for
+  admin/human operators (observer tab hidden and API 403) over the memory steward
+  suggestions: advisory wording-overlap clusters with 0.3/0.5/0.7/1.0 thresholds
+  (default 0.5), shared tokens, empty/disabled states and an Open memory jump; no
+  mutations. See `docs/memory-steward.md`.
+- **Intake triage actions.** Operator-only inline intake action on shared board posts,
+  standup briefs and taskboard card detail opens the shared drawer: the draft POST
+  writes nothing and create-task pins `expected_source_revision`, shows the
+  `stale_source` recovery message, sends `scope_ids: []` and never creates or
+  dispatches automatically. See `docs/intake-triage.md`.
+- **Documentation and operation catalog.** New guides for trigger rules, floor
+  supervisor, playbooks, reflection, intake triage, memory steward and
+  `docs/dashboard-automation.md` (where Automation, Reviews, Timers v2, Memory review
+  Duplicates and intake actions live), updated `docs/timers.md`,
+  `docs/task-verification.md`, `docs/agent-memory-automation.md`, `docs/endpoints.md`,
+  `docs/limitations.md` and `docs/agent-capabilities.md`, MkDocs navigation entries,
+  README documentation links, and specific `/v1/tool-context` operation metadata for
+  every new route and for playbook proposal/timer metadata.
 
 ### Changed
 
-- **Timer documentation corrected.** Removed the stale "cron and timezones are out of
-  scope" and "no timer webhooks" statements from `docs/timers.md` and documented the
-  real implemented limits (5-field ASCII cron, AND day-of-month/day-of-week, optional
-  `tzdata` for non-UTC zones on Windows, loopback HTTP only, at-most-once attempted
-  webhooks without retries, bounded digest).
-- **Verification documentation corrected.** Replaced the stale reviewer-eligibility
-  bullet in `docs/task-verification.md` with the implemented exclusion, recusal,
-  per-tick caps and reviewer-stats behavior, keeping quorum as an explicit gap.
+- **Dashboard automation documentation added.** `docs/dashboard-automation.md` records
+  the Automation and Reviews destinations, role gates, disabled-policy notices, Timers
+  v2 UI controls, Memory review Duplicates and intake triage actions; linked from the
+  MkDocs Dashboard navigation and the README documentation table.
+- **Timer documentation corrected.** Replaced stale statements about cron, timezones,
+  webhooks and remote hosts: documented the closed 5-field cron subset, optional
+  `tzdata`, skip-if-busy, bounded digest, allowlisted remote HTTPS webhooks with
+  case-insensitive DNS hostnames, public-DNS gate and HMAC signing, at-most-once
+  delivery without retries, and the rule that a stored `webhook_url` cannot be cleared
+  through `PATCH` (empty answers 422 `invalid_webhook_url`, null answers 422
+  `invalid_request`). The dashboard Timers view section now covers cron/timezone,
+  skip-if-busy, webhook helper text and badges, the digest panel and the UI's refusal
+  to empty a stored URL.
+- **Verification documentation corrected.** `docs/task-verification.md` now documents the
+  implemented exclusion, recusal, per-tick caps, reviewer-stats, multi-reviewer quorum
+  semantics (`required_reviews` snapshot, `reviewer_quorum_full`,
+  `reviewer_agent_id_required`, `reviewer_not_assigned`, vote clears on check/update/
+  correction resolution, pending vote responses and `quorum_remaining`, evidence-
+  unavailable votes, automation `waiting_review_quorum`), the Reviews destination and
+  human role limits; stale "quorum not implemented" wording was removed from
+  `docs/endpoints.md`, `docs/agent-capabilities.md` and this changelog.
+- **Playbook and reflection wiring documentation corrected.** Auto-wiring of
+  `Reflection.playbook_propose` when both capabilities are installed with
+  `PlaybookPolicy(enabled=True)`, explicit-hook precedence, the policy-gated
+  `playbook_proposals` flag and the Playbooks/Reflection Automation tabs replace the
+  obsolete "proposals need Python wiring" caveats.
 - **Memory automation documentation corrected.** Replaced the "tracked in Phase 7"
   wording in `docs/agent-memory-automation.md` with the implemented dispute-review
   notification behavior.
 - **Endpoint reference counts and coverage.** Regenerated `spec/openapi.json` and
-  `spec/schemas` from the implementation and updated `docs/endpoints.md` header counts
-  and route rows to match.
+  `spec/schemas` from the implementation in earlier phases and corrected the
+  `docs/endpoints.md` header counts to match (289 paths; 335 `/v1` operations; 336
+  total operations) plus verification/timers/reflection route notes.
 
 ## [0.1.7] - 2026-12-19
 

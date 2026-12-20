@@ -96,6 +96,34 @@ Errors: `409 playbooks_disabled`, `403 forbidden`, `404 not_found`,
 `422 agent_unavailable`, `422 invalid_request`, `422 idempotency_key_required`,
 `409 idempotency_conflict`.
 
+## Automation Playbooks tab
+
+The dashboard **Automation** destination has a **Playbooks** tab for admin and human
+operators (`/projects/<id>/automation`). It lists playbooks with `All`, `Draft`,
+`Approved` and `Archived` filters, shows a read-only detail view, and drives create,
+edit, approve, archive, delete, suggest and apply through the routes above. The
+command palette entry and role gate are described in
+[dashboard automation](dashboard-automation.md).
+
+- When `PlaybookPolicy.enabled` is false the tab shows the disabled notice and no
+  action controls.
+- Creating or editing a playbook always saves it as `draft`; the edit form warns that
+  saving resets an approved playbook to draft and the notice after save says
+  `Saved as draft; approve again to apply.` Archived playbooks hide edit and archive
+  actions.
+- The suggestions form calls `playbooks:suggest` with the query and lists approved
+  matches only.
+- **Apply** is shown on approved rows. The apply form takes an optional title override
+  and optional assignee and creates the pinned queued task (same body as the route).
+  After a successful apply the form shows the created task and disables its submit
+  button while that result is displayed (repeat-submit guard); closing and reopening
+  the form starts a fresh apply. The notice says
+  `Queued task created; nothing was dispatched.`
+- Clearing **Summary** or **Suggested runtime** on an existing playbook is not
+  supported from the panel. Blank optional fields are omitted from the update request
+  so the stored text remains unchanged; the edit form states this and asks for
+  replacement text or leaving the values unchanged. Replacing the text works.
+
 ## Applying a playbook
 
 `POST /v1/playbooks/{playbook_id}:apply` requires `expected_revision` equal to the
@@ -157,6 +185,19 @@ deterministic draft hook used by the reflection loop:
 - It stores a `proposal` block `{task_id, task_revision, verification_id}` and never
   approves the draft. A human operator must review and approve it.
 
+## Wiring to reflection
+
+When both the `reflection` and `playbooks` capabilities are installed and the
+playbooks policy is enabled (`PlaybookPolicy(enabled=True)`), `capabilities.install`
+wires `Reflection.playbook_propose` to `Playbooks.propose_from_verification` unless
+the host passed an explicit Python `playbook_propose` hook (an explicit hook wins).
+No callable is ever read from JSON integration configuration. The reflection policy's
+`playbooks` toggle defaults to true and must stay true for verified outcomes to
+propose drafts; `GET /v1/projects/{id}/reflections` reports `playbook_proposals` true
+only when that toggle is true and a callable hook is wired. With playbooks disabled or
+not installed the flag is false and reflection still writes its proposed memory (see
+[post-task reflection](reflection.md)).
+
 ## Trigger rule `playbook_id`
 
 A `create_task` trigger action may set `playbook_id` instead of explicit title and
@@ -171,10 +212,17 @@ and revision like `:apply`.
 - **No semantic retrieval.** Suggestions are token overlap over approved playbooks.
 - **No auto-approval.** Creation and verification proposals always land as drafts;
   only an operator `:approve` makes a playbook usable.
-- **Proposals need Python wiring.** The `playbook_propose` hook is a callable and can
-  only be bound from Python host wiring (see [reflection](reflection.md)). JSON
-  integration configuration cannot carry callables, so reflection proposals stay off
-  unless the host binds the hook.
+- **Drafts only from proposals.** Verification proposals create `draft` playbooks
+  only and never approve themselves. The `playbook_propose` hook is a callable:
+  capabilities wire `Reflection` to `Playbooks.propose_from_verification` automatically
+  when both are installed and `PlaybookPolicy(enabled=True)`, unless the host binds an
+  explicit hook. JSON integration configuration cannot carry callables; with playbooks
+  disabled, not installed or the reflection `playbooks` toggle false, the
+  `playbook_proposals` flag is false and no draft is created.
+- **No clearing from the panel.** The Automation Playbooks edit form cannot clear
+  `summary` or `suggested_runtime` because blank optional fields are omitted from the
+  PATCH; replace the text or keep the stored value. Playbook apply lives in that panel
+  only (there is no quick-apply from task cards).
 - **Playbook text is untrusted.** Instructions and checks are task text; they grant no
   permissions and cannot verify work.
 - **Bounded lists.** Lists return at most 200 stored playbooks; suggestions scan the
