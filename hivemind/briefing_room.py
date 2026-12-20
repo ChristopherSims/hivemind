@@ -28,11 +28,11 @@ import time
 from typing import Annotated, Literal, Union
 from urllib.parse import urlparse
 
-from fastapi import Depends, Request
+from fastapi import Depends, Header, Request
 from pydantic import Field, field_validator
 
 from .models import ID, Model
-from .storage import Problem
+from .storage import Problem, now
 
 PAGE_KIND = "briefing_page"
 PAGE_PREFIX = "briefing_page_"
@@ -302,6 +302,38 @@ def _page_summary(body, agent):
     return view
 
 
+def _split_attachments(store, principal, project_id, page_id, segments):
+    """Return the segments to claim (new uploads) or raise 422 *_unavailable.
+
+    Acceptable references: a kind-matched, non-deleted row in this project that
+    is either (a) unattached and owned by the calling principal (claimed on this
+    write) or (b) already attached to this exact page (kept across an edit,
+    whichever principal uploaded it originally).
+    """
+    new_segments = []
+    for segment in segments:
+        kind = segment["kind"]
+        field, _kind, resource_kind = ATTACHMENT_BLOCKS[kind]
+        attachment_id = segment[field]
+        code = f"{kind}_unavailable"
+        try:
+            row = store.raw(attachment_id)
+            body = json.loads(row["body"])
+        except (Problem, TypeError, ValueError):
+            raise Problem(code, 422) from None
+        if row["kind"] != resource_kind or row["project"] != project_id or row["deleted"]:
+            raise Problem(code, 422)
+        attached = body.get("attached_to")
+        if attached:
+            if attached != {"kind": PAGE_KIND, "id": page_id}:
+                raise Problem(code, 422)
+            continue
+        if row["owner"] != principal["id"]:
+            raise Problem(code, 422)
+        new_segments.append(segment)
+    return new_segments
+
+
 def _room_payload(store, principal, project_id, at_epoch):
     agents = _agent_list(store, principal, project_id)
     known = {agent["id"]: agent for agent in agents}
@@ -361,8 +393,64 @@ def install(app, service, principal, command, envelope, **options):
             service.project_access(p, agent["project_id"])
             return envelope(_detail_payload(store, agent))
 
-    # PUT route appended in Task 2.
+    @app.put("/v1/agents/{agent_id}/briefing")
+    async def agent_briefing_update(agent_id: str, body: BriefingPageUpdate,
+                                    p=Depends(principal),
+                                    idempotency_key: str | None = Header(None)):
+        """Agent creates or replaces its own briefing page; idempotent by Idempotency-Key."""
+        def update():
+            service.represent(p, agent_id)
+            agent = store.get(agent_id, p, "agent")
+            project_id = agent["project_id"]
+            service.project_access(p, project_id)
+            page_id = page_id_for(agent_id)
+            row = _page_row(store, agent_id)
+            if row is not None:
+                if body.expected_revision is None:
+                    raise Problem("expected_revision_required", 422)
+                if body.expected_revision != row["revision"]:
+                    raise Problem("revision_conflict", 412)
+            elif body.expected_revision is not None:
+                raise Problem("revision_conflict", 412)
+            existing = json.loads(row["body"]) if row else {}
+            blocks = [block.model_dump(exclude_none=True) for block in body.blocks]
+            segments = _attachment_segments(blocks)
+            new_segments = _split_attachments(store, p, project_id, page_id, segments)
+            author = {"kind": "agent", "agent_id": agent_id}
+            if p.get("role") == "admin" and p.get("agent") != agent_id:
+                author = {"kind": "operator"}
+                if p.get("user_hash"):
+                    author["user_hash"] = p["user_hash"]
+                if p.get("instance_hash"):
+                    author["instance_hash"] = p["instance_hash"]
+            at = now()
+            record = {
+                "id": page_id,
+                "project_id": project_id,
+                "agent_id": agent_id,
+                "title": body.title,
+                "summary": body.summary,
+                "blocks": blocks,
+                "author": author,
+                "created_at": existing.get("created_at") or at,
+                "updated_at": at,
+            }
+            if segments:
+                record["content"] = {
+                    "media_type": ATTACHMENT_CONTENT_TYPE,
+                    "segments": [dict(segment) for segment in segments],
+                }
+            saved = store.save(PAGE_KIND, project_id,
+                               row["owner"] if row else p["id"], record,
+                               expected=row["revision"] if row else None)
+            if new_segments:
+                service.claim_images(p, project_id, {"segments": new_segments},
+                                     PAGE_KIND, saved["id"])
+            attachments = _resolved_attachments(store, page_id, segments)
+            return _page_view(saved, _agent_view(agent), attachments)
+        return command(p, "briefing:" + agent_id, idempotency_key, body, update)
 
     return {"endpoints": ["GET /v1/projects/{project_id}/briefing-room",
-                          "GET /v1/agents/{agent_id}/briefing"],
+                          "GET /v1/agents/{agent_id}/briefing",
+                          "PUT /v1/agents/{agent_id}/briefing"],
             "models": [BriefingPageUpdate]}
