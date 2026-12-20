@@ -231,7 +231,6 @@ export function AppHeader({
               {projectSelect}
             </label>
           </div>
-          <div className="ws-live">{connectionBadge}</div>
           {fleetLine}
         </div>}
 
@@ -263,6 +262,8 @@ export function AppHeader({
             </div>;
           })}
         </nav>
+
+        {!mobile && <div className="hdr-live">{connectionBadge}</div>}
 
         <div className="hdr-right">
           {!mobile && operatorNode}

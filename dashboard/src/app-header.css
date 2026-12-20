@@ -14,6 +14,7 @@
 }
 
 .app-header .app-hdr-row {
+  position: relative;
   display: flex;
   align-items: stretch;
   gap: 8px;
@@ -40,12 +41,15 @@
 
 /* Workspace + fleet meta */
 .app-header .ws-meta {
-  display: flex; flex-direction: column; justify-content: center; gap: 1px;
+  display: flex; flex-direction: column; justify-content: center; gap: 2px;
   padding-left: 10px; border-left: 1px solid var(--border);
   flex: 0 1 auto; min-width: 0; line-height: 1;
 }
 .app-header .ws-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.app-header .ws-live { display: flex; justify-content: center; min-width: 0; }
+.app-header .hdr-live {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  display: flex; z-index: 1; pointer-events: none;
+}
 .app-header .project-label { margin-left: 0; display: inline-flex; align-items: center; min-width: 0; }
 .app-header .project-label-text {
   position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
