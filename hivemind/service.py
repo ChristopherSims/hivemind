@@ -1026,6 +1026,24 @@ class Service:
             "decision": decision, "state": "available", "expires_at": time.time() + 86400,
         }, private=agent)
 
+    def dispute_review_notification(self, principal, row, dispute, decision):
+        """Privately tell the reporting agent how its dispute was resolved.
+
+        The reporter is the dispute owner principal; MemoryDisputeCreate carries no
+        reporter field. Principals without an agent (human/admin/operator) get nothing.
+        """
+        owner = self.store.db.execute("SELECT agent FROM principals WHERE id=?",
+                                      (row["owner"],)).fetchone()
+        agent = owner["agent"] if owner else None
+        if not agent:
+            return
+        self.create(principal, "notification", {
+            "project_id": row["project"], "recipient_agent_id": agent,
+            "type": "memory_dispute_review", "subject_id": dispute["id"],
+            "subject_kind": "memory_dispute", "subject_revision": dispute["revision"],
+            "decision": decision, "state": "available", "expires_at": time.time() + 86400,
+        }, private=agent)
+
     def notification_get(self, principal, identity):
         notice = self.store.get(identity, principal, "notification")
         if notice["type"] == "memory_review":
@@ -1249,8 +1267,9 @@ class Service:
         dispute.update(status="confirmed" if request.decision == "confirm" else "resolved",
                        resolution=request.decision, reviewed_by=principal["id"], review_reason=request.reason)
         row = self.store.raw(dispute_id)
-        self.store.save("memory_dispute", row["project"], row["owner"], dispute,
-                        private=row["private_agent"], expected=request.expected_revision)
+        saved = self.store.save("memory_dispute", row["project"], row["owner"], dispute,
+                                private=row["private_agent"], expected=request.expected_revision)
+        self.dispute_review_notification(principal, row, saved, request.decision)
         return self.memory_dispute_get(principal, dispute_id)
 
     def active_claims(self, principal, project):
@@ -1285,7 +1304,7 @@ class Service:
         Borrowed from the plan's level-3 arbitration: retrieval *suggests* overlap;
         it never denies anything. Uses the same ranked search as the retrieval API
         (authorization rechecked per hit); disabled/degraded indexes yield no
-        candidates and the claim proceeds — similarity cannot block work.
+        candidates and the claim proceeds -- similarity cannot block work.
         """
         text = (request.intent or "").strip()
         if len(text) < 8:

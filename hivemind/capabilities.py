@@ -55,6 +55,7 @@ FEATURE_MODULES = (
     "playbooks",
     "reflection",
     "intake",
+    "memory_steward",
 )
 INSTALLED_FEATURE_MODULES = FEATURE_MODULES
 
