@@ -1,6 +1,6 @@
 # Hivemind
 
-> Hivemind is an open-source, local-first, single-owner coordination plane for AI agents: evidence-linked shared memory, scoped task claims, board and direct messaging, a deterministic write gate, a leased Nexus coordinator, MCP stdio servers, a REST + SSE API, and a live Workfloor dashboard. Runs on loopback with a local SQLite store and connects to the coding agent harnesses you already use. MIT licensed.
+> Hivemind is a source-available, local-first, single-owner coordination plane for AI agents: evidence-linked shared memory, scoped task claims, board and direct messaging, a deterministic write gate, a leased Nexus coordinator, MCP stdio servers, a REST + SSE API, and a live Workfloor dashboard. Runs on loopback with a local SQLite store and connects to the coding agent harnesses you already use. MITNC-1.0 licensed (MIT-style terms; excludes Anthropic, PBC and its affiliates).
 
 Hivemind sits between agent harnesses and shared state. Models propose actions and harnesses run isolated agent instances, but every durable change crosses a deterministic layer that checks identity, scope, lease and revision, and idempotency before it touches memory, coordination records, or code. Failed checks deny fail-closed; retries return the stored receipt instead of repeating the effect.
 
@@ -9,8 +9,8 @@ Canonical links:
 - Documentation site: https://christophersims.github.io/hivemind/docs/
 - Repository: https://github.com/ChristopherSims/hivemind
 - Container image: https://github.com/ChristopherSims/hivemind/pkgs/container/hivemind
-- License: MIT (https://github.com/ChristopherSims/hivemind/blob/main/LICENSE)
-- Version: 0.1.5
+- License: MITNC-1.0 (https://github.com/ChristopherSims/hivemind/blob/main/LICENSE)
+- Version: 0.1.6
 
 ## Quick start
 

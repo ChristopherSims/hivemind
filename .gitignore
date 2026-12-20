@@ -59,6 +59,11 @@ completed.md
 /.hermes/
 # Design mockups are local-only drafts.
 /sketches/
+/mockup/
+/mockups/
+/mockup/*
+# Local release housekeeping scripts (version bump, root markdown cleanup).
+/.preflight/
 
 # Root-level operator notes only; docs/ is tracked by convention.
 /*.md

@@ -1,14 +1,19 @@
 # syntax=docker/dockerfile:1.7
 #
 # One Dockerfile, two images:
-#   docker build -t hivemind:dev .                              # slim: API + dashboard + MCP
-#   docker build --build-arg WITH_EMBEDDINGS=1 -t hivemind:emb . # + google/embeddinggemma-2
-# Optional build args on either image: WITH_EMBEDDINGS=1 as above, WITH_DECISIONS=1 adds the
-# TAMEV CPU decision extras (`--extra decisions`), WITH_LAYA=1 adds embedded Laya
-# (`--extra laya`) with CPU torch.
+#   docker build -t hivemind:dev .                                   # default: API + dashboard + MCP,
+#                                                                    # google/embeddinggemma-2 baked
+#                                                                    # in, embedded Laya (laya extra)
+#   docker build --build-arg WITH_EMBEDDINGS=0 -t hivemind:dev-slim . # no-embeddings alternative:
+#                                                                     # no torch, model or Laya
+# Defaults: WITH_EMBEDDINGS=1 bakes google/embeddinggemma-2 and installs CPU torch. WITH_LAYA
+# defaults to ${WITH_EMBEDDINGS}, so the default image carries `--extra laya` (CPU torch) and
+# `--build-arg WITH_EMBEDDINGS=0` gives a torch-free image unless WITH_LAYA=1 is passed
+# explicitly. WITH_DECISIONS=1 adds the optional TAMEV CPU decision extras (`--extra decisions`).
 #
-# The slim image carries no torch on purpose: the embedding model is 744M parameters and belongs in
-# its own process (`embed` mode), which the API reaches over HTTP via HIVEMIND_EMBEDDING_URL.
+# The embedding model is 744M parameters (1.49 GB of weights). It belongs in its own process
+# (`embed` mode), which the API reaches over HTTP via HIVEMIND_EMBEDDING_URL, or in-process with
+# HIVEMIND_EMBEDDINGS=1; the no-embeddings image carries no torch on purpose.
 ARG PYTHON_VERSION=3.12
 ARG NODE_VERSION=22
 
@@ -26,9 +31,9 @@ RUN npm run build
 FROM ghcr.io/astral-sh/uv:0.12.16 AS uv
 
 FROM python:${PYTHON_VERSION}-slim-bookworm AS deps
-ARG WITH_EMBEDDINGS=0
+ARG WITH_EMBEDDINGS=1
 ARG WITH_DECISIONS=0
-ARG WITH_LAYA=0
+ARG WITH_LAYA=${WITH_EMBEDDINGS}
 ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
     UV_LINK_MODE=copy \
     UV_COMPILE_BYTECODE=1 \
@@ -71,7 +76,7 @@ RUN set -eu; extras="--extra mcp"; \
 
 # --- runtime ----------------------------------------------------------------
 FROM python:${PYTHON_VERSION}-slim-bookworm AS runtime
-ARG WITH_EMBEDDINGS=0
+ARG WITH_EMBEDDINGS=1
 # Local trust is ON by default in the image (and in `hivemind serve` itself): a trusted local
 # peer -- in a container the docker bridge gateway, i.e. the host publishing the port -- may open
 # an admin dashboard session without pasting the owner token. Set HIVEMIND_TRUST_LOCAL=0 (or pass

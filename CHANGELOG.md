@@ -5,7 +5,7 @@ All notable changes to Hivemind. The release version lives in `VERSION` and is r
 protocol version (`0.1.0`, in `/v1` envelopes and `/v1/well-known`) is deliberately separate: it
 describes the request/response contract, not this release.
 
-## [Unreleased]
+## [0.1.6] - 2026-12-19
 
 ### Added
 
@@ -50,10 +50,26 @@ describes the request/response contract, not this release.
 
 ### Changed
 
+- **License changed to MIT + NO CLAUDE License (MITNC-1.0).** Project code is now
+  source-available under MITNC-1.0 (MIT-style terms for everyone except Anthropic, PBC and its
+  affiliates), not OSI open source. `LICENSE` carries the MITNC-1.0 text, `pyproject.toml`
+  declares `LicenseRef-MITNC-1.0` with `license-files = ["LICENSE"]`, npm/Node packages use
+  `"license": "SEE LICENSE IN LICENSE"`, and README, docs, `llms.txt`, the landing site, mkdocs
+  and structured data describe the license accurately. `site/robots.txt` disallows Anthropic
+  crawlers on the self-hosted docs site. Third-party components keep their own notices in
+  `NOTICE`.
+- **Default container image now ships embeddings and embedded Laya.** `docker build .` and the
+  default `hivemind` image tag bake `google/embeddinggemma-2` and install the `laya` extra with
+  CPU torch; the no-embeddings alternative is `--build-arg WITH_EMBEDDINGS=0` and is published as
+  `x.y.z-no-embeddings`. `WITH_LAYA` defaults to `WITH_EMBEDDINGS`, so disabling embeddings also
+  yields a torch-free image. The Compose `embeddings` profile runs `embed` mode from the default
+  image and now passes the `embed` command explicitly. Embedded Laya weights still live outside
+  the image and are mounted read-only.
 - **Versioned container packages.** Container CI reads `VERSION` and tags every published image
-  with the release version (`x.y.z` and `x.y.z-embeddings`) plus `sha-<short>`, branch/PR ref and
-  `latest` on `main`; release tags must match `v$(cat VERSION)` and the image download workflow
-  verifies the same before packaging assets.
+  with the release version (`x.y.z` for the default embeddings + Laya image and
+  `x.y.z-no-embeddings` for the alternative) plus `sha-<short>`, branch/PR ref and `latest` on
+  `main`; release tags must match `v$(cat VERSION)` and the image download workflow verifies the
+  same before packaging assets.
 - **UX honesty and single empty state.** Workfloor comms rows and demo stations carry a `DEMO`
   tag read from the `demo` flag, and an all-demo floor shows one demo banner; Standup and Timers
   copy no longer names API routes; goal cards resolve agent names and hide raw ids and revisions;

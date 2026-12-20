@@ -1,6 +1,6 @@
 Hivemind reference implementation
 
-Copyright (c) 2026 Hivemind contributors — see LICENSE (MIT).
+Copyright (c) 2026 Hivemind contributors -- see LICENSE (MITNC-1.0, SPDX LicenseRef-MITNC-1.0).
 
 Third-party components (pinned in pyproject.toml / uv.lock):
 

@@ -58,7 +58,7 @@ def build_dataset(root, manifest):
     return {"version": manifest["version"], "label_policy": manifest["label_policy"],
             "corpus_scope": "Real repository code; assistant-authored developer questions and judgments. "
                             "Not independent labels, production traffic, board conversations or memory relevance.",
-            "source_license": "Repository MIT license",
+            "source_license": "Repository MITNC-1.0 license",
             "manifest_sha256": hashlib.sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest(),
             "documents": [documents[key] for key in selected], "queries": queries}
 

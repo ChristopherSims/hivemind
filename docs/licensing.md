@@ -1,6 +1,9 @@
 # Dependency and model notes
 
-Project code is MIT. This implementation was written independently; no code was copied
+Project code is source-available under the MIT + NO CLAUDE License (MITNC-1.0, SPDX
+`LicenseRef-MITNC-1.0`). MIT-style terms apply to everyone except Anthropic, PBC and its
+affiliates; because of that exclusion it is not OSI open source. See [LICENSE](../LICENSE)
+for the full terms. This implementation was written independently; no code was copied
 from the prior-art agent-mail/memory repositories in the plan.
 
 Pinned storage dependencies:

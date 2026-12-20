@@ -2,7 +2,7 @@
   "version": "hivemind-repository-retrieval-v1",
   "label_policy": "Frozen assistant-authored judgments over actual source functions, before measuring model results. Grade 2 directly answers, grade 1 supports. Unlisted functions treated as nonrelevant; judgments need independent review. No private data or fabricated document prose.",
   "corpus_scope": "Real repository code; assistant-authored developer questions and judgments. Not independent labels, production traffic, board conversations or memory relevance.",
-  "source_license": "Repository MIT license",
+  "source_license": "Repository MITNC-1.0 license",
   "manifest_sha256": "19bb6877e5c12dd99191fb722e575a19812c11c86fea82f25d46133e5820e0eb",
   "documents": [
     {

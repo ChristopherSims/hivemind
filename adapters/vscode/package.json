@@ -2,6 +2,7 @@
   "name": "hivemind-capture",
   "displayName": "Hivemind Capture",
   "version": "0.2.0",
+  "license": "SEE LICENSE IN LICENSE",
   "publisher": "hivemind",
   "engines": {"vscode": "^1.90.0"},
   "main": "./extension.js",

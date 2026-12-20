@@ -8,9 +8,10 @@ connection.
 
 ## Start the server
 
-Run `docker compose up -d --build` from the repository root. Compose starts mobile
-HTTPS on TCP 8443 and keeps desktop auto-login on 127.0.0.1:8765. No override
-file, certificate installation or server IP setting is needed.
+Run `docker compose up -d` from the repository root to pull and run the prebuilt
+image, or `docker compose up -d --build` to build it locally. Compose starts
+mobile HTTPS on TCP 8443 and keeps desktop auto-login on 127.0.0.1:8765. No
+override file, certificate installation or server IP setting is needed.
 
 Use a trusted private network. The mobile port binds all IPv4 interfaces.
 Restrict access to your LAN in the host firewall and avoid internet forwarding.

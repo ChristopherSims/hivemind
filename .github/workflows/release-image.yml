@@ -23,10 +23,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - variant: slim
+          - variant: default
             suffix: ""
-          - variant: embeddings
-            suffix: "-embeddings"
+          - variant: no-embeddings
+            suffix: "-no-embeddings"
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

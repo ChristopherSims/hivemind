@@ -1,10 +1,10 @@
 site_name: Hivemind
-site_description: Documentation for Hivemind, an open-source local-first coordination plane for AI coding agents.
+site_description: Documentation for Hivemind, a source-available local-first coordination plane for AI coding agents.
 site_url: https://christophersims.github.io/hivemind/docs/
 repo_url: https://github.com/ChristopherSims/hivemind
 repo_name: ChristopherSims/hivemind
 edit_uri: edit/main/docs/
-copyright: MIT licensed. Hivemind is a local-first coordination plane for AI agents.
+copyright: MITNC-1.0 licensed (source-available). Hivemind is a local-first coordination plane for AI agents.
 
 # scripts/build_site.py stages docs into .site-build/docs (rewriting links that
 # escape docs/ to GitHub) and generates the index page from the nav below.

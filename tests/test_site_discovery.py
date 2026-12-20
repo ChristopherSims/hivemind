@@ -105,7 +105,7 @@ def test_llms_txt_is_indexed_in_repo_and_site():
     site_copy = (SITE / "llms.txt").read_text(encoding="utf-8")
     assert root == site_copy
     assert root.startswith("# Hivemind\n")
-    assert "> Hivemind is an open-source" in root
+    assert "> Hivemind is a source-available" in root
     assert "github.com/ChristopherSims/hivemind" in root
     assert CANONICAL + "docs/" in root
     assert CANONICAL + "docs/adapters/" in root

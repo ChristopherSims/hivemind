@@ -1,34 +1,35 @@
 # Container images
 
-For [decision models](decisions.md), keep inference disabled in the base image.
-An embedded TAMEV deployment needs the optional decisions dependencies and a
-read-only weights directory mounted at the configured path. Loopback HTTP refers
-to the container's own network namespace. Do not publish a model port. Restore
-weights separately from workspace backups and test the selected profile before use.
-Build with `docker build --build-arg WITH_DECISIONS=1 -t hivemind:decisions .`
-for the CPU dependencies. Add `--build-arg WITH_LAYA=1` for embedded Laya
-(`--extra laya` with CPU torch), and mount the pinned Laya checkout read-only
-at the configured directory path. Mount the private integration JSON read-only
-and set `HIVEMIND_AGENT_INTEGRATIONS` to its absolute path inside the container.
+For [decision models](decisions.md), decision inference stays disabled until an administrator
+configures a profile. The default container image ships embedded Laya support (`--extra laya`
+with CPU torch); an embedded Laya profile still needs the pinned Laya checkout mounted read-only
+at the configured directory path. An embedded TAMEV deployment needs the optional decisions
+dependencies and a read-only weights directory mounted at the configured path. Loopback HTTP
+refers to the container's own network namespace. Do not publish a model port. Restore weights
+separately from workspace backups and test the selected profile before use. Build with
+`docker build --build-arg WITH_DECISIONS=1 -t hivemind:decisions .` for the CPU TAMEV
+dependencies. Mount the private integration JSON read-only and set
+`HIVEMIND_AGENT_INTEGRATIONS` to its absolute path inside the container.
 
 Two images from one Dockerfile:
 
 | Image | What is inside | Rough size |
 |---|---|---|
-| `hivemind:<version>` | API, dashboard bundle, MCP (stdio + HTTP), `git` | 420 MB on disk |
-| `hivemind:<version>-embeddings` | the same, plus `google/embeddinggemma-2` baked in and torch (CPU) | 4.6 GB on disk, 1.3 GB to pull |
+| `hivemind:<version>` (default) | API, dashboard bundle, MCP (stdio + HTTP), `git`, `google/embeddinggemma-2` baked in, torch (CPU), embedded Laya (`laya` extra) | 4.6 GB on disk, 1.3 GB to pull |
+| `hivemind:<version>-no-embeddings` | API, dashboard bundle, MCP (stdio + HTTP), `git`; no torch, no embedding model, no Laya | 420 MB on disk |
 
-The slim image carries no torch on purpose. The embedding model is 744M parameters (1.49 GB of
-weights); it belongs in
-its own process, and the API reaches it over HTTP. The embeddings image exists for hosts that want
-retrieval without a separate service.
+The default image carries the embedding model (744M parameters, 1.49 GB of weights) and the
+`laya` extra so the API can run the encoder in its own `embed` process or in-process
+(`HIVEMIND_EMBEDDINGS=1`), and so embedded Laya profiles work once the pinned checkout is mounted.
+The `-no-embeddings` alternative carries no torch on purpose; the API reaches a remote encoder
+over HTTP via `HIVEMIND_EMBEDDING_URL`.
 
 ## Run the API and dashboard
 
 ```bash
 docker run -d --name hivemind -p 127.0.0.1:8765:8765 -v hivemind-data:/data \
   ghcr.io/christophersims/hivemind:latest
-curl -s http://127.0.0.1:8765/healthz          # {"status":"ok","version":"0.1.5"}
+curl -s http://127.0.0.1:8765/healthz          # {"status":"ok","version":"0.1.6"}
 ```
 
 The first start initializes `/data` (store and owner credential) and says so on stderr. Read the
@@ -188,7 +189,7 @@ Start the service, then point the API at it. Two containers, one model load:
 ```bash
 docker network create hivemind
 docker run -d --name hivemind-embed --network hivemind \
-  ghcr.io/christophersims/hivemind:latest-embeddings embed
+  ghcr.io/christophersims/hivemind:latest embed
 docker run -d --name hivemind --network hivemind -p 127.0.0.1:8765:8765 \
   -v hivemind-data:/data \
   -e HIVEMIND_EMBEDDING_URL=http://hivemind-embed:8767 \
@@ -211,7 +212,7 @@ it):
 
 ```bash
 docker run -d -p 127.0.0.1:8765:8765 -v hivemind-data:/data -e HIVEMIND_EMBEDDINGS=1 \
-  ghcr.io/christophersims/hivemind:latest-embeddings
+  ghcr.io/christophersims/hivemind:latest
 ```
 
 With no embedding service and no baked model, semantic-only requests return `index_not_ready` and
@@ -247,8 +248,11 @@ holder. Keep it on loopback. Binding `0.0.0.0` inside a container requires
 
 ## Compose
 
-Default Compose also starts [Android HTTPS](../android/README.md) on all IPv4 interfaces at port
-8443. Caddy terminates TLS for the mobile listener, rejects non-private remote addresses,
+Default Compose runs the same prebuilt `hivemind` image as the desktop command plus the
+Caddy sidecar that terminates TLS for [Android HTTPS](../android/README.md), published on all
+IPv4 interfaces at port 8443. `docker compose up -d` pulls the prebuilt image; add `--build`
+to build it locally from the checkout (which also supplies `android/Caddyfile`). Caddy rejects
+non-private remote addresses,
 proxies mobile traffic outside local trust, and refuses anonymous `POST /v1/session`, so a
 phone gets an owner session only by redeeming a one-time pairing code from a local desktop
 admin session. Use **Pair phone** on the desktop for that one-time authorization: the QR and
@@ -262,13 +266,16 @@ installs that pin an IP-specific certificate with `HIVEMIND_LAN_IP`. No certific
 installation or server IP setting is required on Android.
 
 ```bash
-docker compose up -d                          # API + dashboard + mobile HTTPS
-docker compose --profile embeddings up -d     # + the embedding service (builds the model image)
+docker compose up -d                          # API + dashboard + mobile HTTPS (default image)
+docker compose --profile embeddings up -d     # + the separate embed-mode service on 8767
 HIVEMIND_TOKEN=<token> docker compose --profile mcp-http up -d
 ```
 
-The compose file maps `HIVEMIND_EMBEDDING_URL` from your environment, so set
-`HIVEMIND_EMBEDDING_URL=http://embeddings:8767` when the embeddings profile is up.
+The default image includes the embedding model and embedded Laya; the `embeddings` profile runs
+`embed` mode from that same image and the compose file maps `HIVEMIND_EMBEDDING_URL` from your
+environment, so set `HIVEMIND_EMBEDDING_URL=http://embeddings:8767` when the embeddings profile is
+up. Keep embedded Laya weights outside the image: mount the pinned Laya checkout read-only at the
+configured directory path.
 
 ## Agents connecting to a running Hivemind
 
@@ -386,7 +393,7 @@ Use `--role nexus` for anything new. A plain `agent` credential attempting `nexu
 | `HIVEMIND_EXAMPLE` | `1` | Seed the demo example workspace on first boot of an empty volume (entrypoint) and when `scripts/serve_ui.py` starts on a fresh dev store; `0` leaves it empty. Plain `hivemind serve` never seeds |
 | `HIVEMIND_HOST` / `HIVEMIND_PORT` | `0.0.0.0` / `8765` | API bind address and port |
 | `HIVEMIND_EMBEDDING_URL` | unset | URL of the embedding service; turns `--embeddings` on |
-| `HIVEMIND_EMBEDDINGS` | `0` | `1` loads the baked model in-process (embeddings image only) |
+| `HIVEMIND_EMBEDDINGS` | `0` | `1` loads the baked model in-process (default image only; the no-embeddings image has no model) |
 | `HIVEMIND_EMBED_HOST` / `HIVEMIND_EMBED_PORT` | `0.0.0.0` / `8767` | `embed` mode listener |
 | `HIVEMIND_BASE_URL` | `http://127.0.0.1:8765` | URL the MCP server calls |
 | `HIVEMIND_TOKEN` | unset | Owner token for the MCP modes; required unless `HIVEMIND_CONFIG` is set |
@@ -396,26 +403,29 @@ Use `--role nexus` for anything new. A plain `agent` credential attempting `nexu
 | `HIVEMIND_MOBILE_BIND` | `0.0.0.0` (Compose host) | Host address Compose publishes the mobile HTTPS port on; set `127.0.0.1` for local-only access |
 | `HIVEMIND_PAIR_HOST` | unset | Optional host hint shown in **Pair phone**; Compose sets it from `HIVEMIND_LAN_IP`, `COMPUTERNAME` or `HOSTNAME` when available |
 | `HIVEMIND_PAIR_PROXY` | set to `1` by Compose | Lets pairing read the mobile proxy certificate fingerprint for QR pairing |
-| `HF_HOME` | `/opt/hf` | Hugging Face cache; the model is baked here in the embeddings image |
+| `HF_HOME` | `/opt/hf` | Hugging Face cache; the model is baked here in the default image |
 
 ## Build from source
 
 ```bash
-docker build -t hivemind:dev .                                  # slim, ~1 min warm
-docker build --build-arg WITH_EMBEDDINGS=1 -t hivemind:emb .    # + 1.49 GB of weights, ~10 min cold
+docker build -t hivemind:dev .                                      # default: model (1.49 GB) + torch + Laya, ~10 min cold
+docker build --build-arg WITH_EMBEDDINGS=0 -t hivemind:no-emb .     # no-embeddings alternative, ~1 min warm
 docker run --rm -p 127.0.0.1:8765:8765 -v hivemind-dev:/data hivemind:dev
 ```
+
+`WITH_LAYA` defaults to `WITH_EMBEDDINGS`, so the no-embeddings build is torch-free and
+Laya-free; pass `--build-arg WITH_LAYA=1` only if you want Laya without embeddings.
 
 ## Tags and downloads
 
 `latest` tracks `main`; `x.y.z` is the release version from `VERSION` and is applied to every
-published build (`x.y.z-embeddings` for the model image); a release tag `v*` must equal
-`v$(cat VERSION)`. Every build also gets a `sha-<short>` tag plus the branch or PR ref tag. Each
-release carries `hivemind-x.y.z[-embeddings]-image.tar.gz`
-(split into `part.*` files if it exceeds 1.9GB) plus a `.sha256`, for machines that cannot pull
-from GHCR.
+published build (the default image is the embeddings + Laya build, and `x.y.z-no-embeddings` is
+the small alternative); a release tag `v*` must equal `v$(cat VERSION)`. Every build also gets a
+`sha-<short>` tag plus the branch or PR ref tag. Each release carries
+`hivemind-x.y.z[-no-embeddings]-image.tar.gz` (split into `part.*` files if it exceeds 1.9GB)
+plus a `.sha256`, for machines that cannot pull from GHCR.
 
-## Not in the slim image
+## Not in the no-embeddings image
 
-The `embedding` extra and model weights. That is deliberate; use the `-embeddings` image or point
-`HIVEMIND_EMBEDDING_URL` at a running `embed` container.
+The `embedding` and `laya` extras, torch, and the embedding model weights. That is deliberate;
+use the default image or point `HIVEMIND_EMBEDDING_URL` at a running `embed` container.

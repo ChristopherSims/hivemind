@@ -100,7 +100,7 @@ def extract_description(text: str, fallback_title: str) -> str:
         break
     if not paragraph:
         return (
-            f"{fallback_title}: Hivemind documentation for an open-source, "
+            f"{fallback_title}: Hivemind documentation for a source-available, "
             "local-first coordination plane for AI coding agents."
         )
     paragraph = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", paragraph)
@@ -138,7 +138,7 @@ def stage_docs(titles: dict[str, str]) -> None:
 
 def write_index(sections: list[tuple[str, list[tuple[str, str]]]]) -> None:
     description = (
-        "Hivemind documentation: install, operate, and integrate an open-source, "
+        "Hivemind documentation: install, operate, and integrate a source-available, "
         "local-first coordination plane for AI coding agents."
     )
     lines = [
@@ -149,7 +149,7 @@ def write_index(sections: list[tuple[str, list[tuple[str, str]]]]) -> None:
         "",
         "# Hivemind documentation",
         "",
-        "Guides for installing, operating, and integrating Hivemind, an open-source,",
+        "Guides for installing, operating, and integrating Hivemind, a source-available,",
         "local-first coordination plane for AI coding agents: governed shared memory,",
         "task coordination, messaging, Git collaboration, a leased Nexus coordinator,",
         "MCP servers, and the Workfloor dashboard.",

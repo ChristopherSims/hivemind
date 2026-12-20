@@ -44,7 +44,7 @@ Add a directory profile with the full 40 character checkout commit as its pinned
 }
 ```
 
-The server starts a background warm-up thread for embedded Laya profiles and still loads lazily on first use if warm-up has not finished. Cold load took about 12 s on CPU here and each prediction about 0.4-0.5 s; predictions on one model are serialized by a lock. If the first call arrives before warm-up completes and `timeout_ms` is short, it can fall back on timeout; raise `timeout_ms` (up to 10000) or wait after startup. A directory profile cannot also set `port`, and its revision must be a 40 character lowercase hex commit. The `laya` extra is separate from `decisions`; the container build arg is `WITH_LAYA=1`.
+The server starts a background warm-up thread for embedded Laya profiles and still loads lazily on first use if warm-up has not finished. Cold load took about 12 s on CPU here and each prediction about 0.4-0.5 s; predictions on one model are serialized by a lock. If the first call arrives before warm-up completes and `timeout_ms` is short, it can fall back on timeout; raise `timeout_ms` (up to 10000) or wait after startup. A directory profile cannot also set `port`, and its revision must be a 40 character lowercase hex commit. The `laya` extra is separate from `decisions`; the default container image ships it with CPU torch, while the `-no-embeddings` image omits it. `WITH_LAYA` remains a build arg and defaults to `WITH_EMBEDDINGS`, so `--build-arg WITH_EMBEDDINGS=0` produces a torch-free image.
 
 ## Laya or another local Jev-compatible service
 

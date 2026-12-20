@@ -18,19 +18,23 @@ permissions:
 
 jobs:
   build:
-    # Two images from one Dockerfile: the slim API/dashboard/MCP image, and the same image with
-    # google/embeddinggemma-2 baked in for the `embed` mode.
+    # Two images from one Dockerfile: the default image (API, dashboard, MCP with
+    # google/embeddinggemma-2 and embedded Laya baked in) and the no-embeddings alternative
+    # (no torch, no model, no Laya).
     strategy:
       fail-fast: false
       matrix:
         include:
-          - variant: slim
+          - variant: default
             suffix: ""
-            build_args: ""
-          - variant: embeddings
-            suffix: "-embeddings"
             build_args: |
               WITH_EMBEDDINGS=1
+              WITH_LAYA=1
+          - variant: no-embeddings
+            suffix: "-no-embeddings"
+            build_args: |
+              WITH_EMBEDDINGS=0
+              WITH_LAYA=0
     runs-on: ubuntu-latest
     timeout-minutes: 90
     outputs:
@@ -127,7 +131,7 @@ jobs:
           grep -q '"serverInfo"' /tmp/mcp.out
 
       - name: Smoke the baked embedding model
-        if: matrix.variant == 'embeddings'
+        if: matrix.variant == 'default'
         env:
           TAG: ${{ steps.meta.outputs.version }}
           IMAGE: ${{ steps.image.outputs.name }}
@@ -154,6 +158,16 @@ jobs:
           assert abs(norm - 1.0) < 1e-2, norm
           print("embedding ok:", body["model"], body["dim"], round(norm, 6))
           PY
+
+      - name: Smoke embedded Laya is installed in the default image
+        if: matrix.variant == 'default'
+        env:
+          TAG: ${{ steps.meta.outputs.version }}
+          IMAGE: ${{ steps.image.outputs.name }}
+        run: |
+          set -euo pipefail
+          docker run --rm "$IMAGE:$TAG" python -c \
+            "import importlib.metadata as m, torch; assert torch.version.cuda is None; print('laya', m.version('laya'))"
 
       - name: Container logs on failure
         if: failure()

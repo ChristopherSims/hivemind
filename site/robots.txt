@@ -1,4 +1,20 @@
 User-agent: *
 Allow: /
 
+# MITNC-1.0 excludes Anthropic, PBC and its affiliates from crawling or using this site.
+User-agent: ClaudeBot
+Disallow: /
+
+User-agent: Claude-Web
+Disallow: /
+
+User-agent: Claude-User
+Disallow: /
+
+User-agent: Claude-SearchBot
+Disallow: /
+
+User-agent: anthropic-ai
+Disallow: /
+
 Sitemap: https://christophersims.github.io/hivemind/sitemap.xml

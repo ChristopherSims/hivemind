@@ -1,5 +1,8 @@
-# `docker compose up` runs the API, dashboard and mobile HTTPS. Other profiles are opt-in because a
-# stdio server has nothing to do until a client attaches to it, and the model image is large.
+# `docker compose up` runs the API, dashboard and mobile HTTPS from the default image (API,
+# dashboard and MCP with google/embeddinggemma-2 and embedded Laya baked in). Other profiles are
+# opt-in because a stdio server has nothing to do until a client attaches to it, and the
+# `embeddings` profile adds a separate embed-mode service for hosts that keep the model out of
+# the API process.
 name: hivemind
 
 services:
@@ -7,6 +10,9 @@ services:
     image: ${HIVEMIND_IMAGE:-ghcr.io/christophersims/hivemind:latest}
     build:
       context: .
+      args:
+        WITH_EMBEDDINGS: "1"
+        WITH_LAYA: "1"
     ports:
       - "127.0.0.1:8765:8765"
       # Only Caddy listens here. Use HIVEMIND_MOBILE_BIND=127.0.0.1 for local only.
@@ -47,11 +53,15 @@ services:
 
   embeddings:
     profiles: ["embeddings"]
-    image: ${HIVEMIND_EMBEDDING_IMAGE:-hivemind-embeddings:latest}
+    image: ${HIVEMIND_EMBEDDING_IMAGE:-${HIVEMIND_IMAGE:-ghcr.io/christophersims/hivemind:latest}}
     build:
       context: .
       args:
         WITH_EMBEDDINGS: "1"
+        WITH_LAYA: "1"
+    # The default image already bakes the model; this profile only runs it in the separate
+    # `embed` mode on 8767. Without the mode argument the entrypoint would start `serve` on 8765.
+    command: ["embed"]
     # No published port: only the API needs it, and it has no authentication of its own.
     expose:
       - "8767"

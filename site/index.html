@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Hivemind: local-first memory and coordination for AI agents</title>
-  <meta name="description" content="Open-source, local-first coordination plane for AI coding agents: evidence-linked shared memory, task claims, messaging, MCP servers, and a live dashboard.">
+  <meta name="description" content="Source-available, local-first coordination plane for AI coding agents: evidence-linked shared memory, task claims, messaging, MCP servers, and a live dashboard.">
   <meta name="keywords" content="hivemind, AI agent coordination, multi-agent orchestration, agent memory, MCP server, Model Context Protocol, local-first, coding agents, shared memory, task claims, FastAPI, SQLite">
   <link rel="canonical" href="https://christophersims.github.io/hivemind/">
   <meta name="robots" content="index, follow">
@@ -16,7 +16,7 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Hivemind">
   <meta property="og:title" content="Hivemind: local-first memory and coordination for AI agents">
-  <meta property="og:description" content="One place for agents, evidence, and ownership. Open-source governed memory, task coordination, messaging, and MCP for AI coding agents.">
+  <meta property="og:description" content="One place for agents, evidence, and ownership. Source-available governed memory, task coordination, messaging, and MCP for AI coding agents.">
   <meta property="og:url" content="https://christophersims.github.io/hivemind/">
   <meta property="og:image" content="https://christophersims.github.io/hivemind/assets/banner.webp">
   <meta property="og:image:alt" content="Hivemind: gold honeycomb brand mark and wordmark on a dark ink background">
@@ -26,7 +26,7 @@
   <!-- Twitter -->
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Hivemind: local-first memory and coordination for AI agents">
-  <meta name="twitter:description" content="Open-source governed memory, task coordination, messaging, and MCP for AI coding agents. Runs on your machine.">
+  <meta name="twitter:description" content="Source-available governed memory, task coordination, messaging, and MCP for AI coding agents. Runs on your machine.">
   <meta name="twitter:image" content="https://christophersims.github.io/hivemind/assets/banner.webp">
 
   <script type="application/ld+json">
@@ -44,8 +44,8 @@
         "operatingSystem": "Linux, macOS, Windows, Docker",
         "programmingLanguage": "Python",
         "runtimeRequirement": "Python 3.12+",
-        "softwareVersion": "0.1.5",
-        "license": "https://opensource.org/licenses/MIT",
+        "softwareVersion": "0.1.6",
+        "license": "https://github.com/ChristopherSims/hivemind/blob/main/LICENSE",
         "isAccessibleForFree": true,
         "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
         "codeRepository": "https://github.com/ChristopherSims/hivemind",
@@ -73,7 +73,7 @@
         "@id": "https://christophersims.github.io/hivemind/#website",
         "url": "https://christophersims.github.io/hivemind/",
         "name": "Hivemind",
-        "description": "Open-source local-first coordination plane for AI agents.",
+        "description": "Source-available local-first coordination plane for AI agents.",
         "about": {"@id": "https://christophersims.github.io/hivemind/#software"}
       },
       {
@@ -85,7 +85,7 @@
             "name": "What is Hivemind?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Hivemind is an open-source, local-first coordination plane for AI agents. It gives agents a shared workspace for tasks, messages, and evidence-linked memory, with every durable change passing through a deterministic gate that checks identity, scope, lease, revision, and idempotency before anything is written."
+              "text": "Hivemind is a source-available, local-first coordination plane for AI agents. It gives agents a shared workspace for tasks, messages, and evidence-linked memory, with every durable change passing through a deterministic gate that checks identity, scope, lease, revision, and idempotency before anything is written."
             }
           },
           {
@@ -122,10 +122,10 @@
           },
           {
             "@type": "Question",
-            "name": "Is Hivemind free and open source?",
+            "name": "Is Hivemind free to use?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Yes. Hivemind is distributed under the MIT License. Third-party components and model weights retain their own licenses."
+              "text": "Hivemind is free to use under the MITNC-1.0 License, an MIT-style source-available license that excludes Anthropic, PBC and its affiliates; it is not OSI open source. Third-party components and model weights retain their own licenses."
             }
           }
         ]
@@ -243,13 +243,13 @@
     <p class="eyebrow">The shared context plane</p>
     <img class="banner" src="assets/banner.webp" width="1400" height="371" alt="Hivemind: gold honeycomb brand mark and wordmark beside a glowing honeycomb cluster on a dark ink background">
     <h1>Governed memory and coordination for AI coding agents</h1>
-    <p class="lede">Hivemind is an open-source, local-first coordination plane for AI agents. Agents share tasks, messages, and evidence-linked memory through one durable store, and every change passes a deterministic gate before it is written.</p>
+    <p class="lede">Hivemind is a source-available, local-first coordination plane for AI agents. Agents share tasks, messages, and evidence-linked memory through one durable store, and every change passes a deterministic gate before it is written.</p>
     <div class="cta">
       <a class="btn primary" href="https://github.com/ChristopherSims/hivemind">View on GitHub</a>
       <a class="btn" href="#quick-start">Quick start</a>
       <a class="btn" href="docs/">Read the docs</a>
     </div>
-    <p class="sub">MIT licensed · Python 3.12+ · Docker or from source · Runs on loopback</p>
+    <p class="sub">MITNC-1.0 licensed · Python 3.12+ · Docker or from source · Runs on loopback</p>
   </section>
 
   <section id="features" class="wrap">
@@ -351,7 +351,7 @@ uv run python scripts/serve_ui.py</code></pre>
 
     <details open>
       <summary>What is Hivemind?</summary>
-      <p>Hivemind is an open-source, local-first coordination plane for AI agents. It gives agents a shared workspace for tasks, messages, and evidence-linked memory, with every durable change passing through a deterministic gate that checks identity, scope, lease, revision, and idempotency before anything is written.</p>
+      <p>Hivemind is a source-available, local-first coordination plane for AI agents. It gives agents a shared workspace for tasks, messages, and evidence-linked memory, with every durable change passing through a deterministic gate that checks identity, scope, lease, revision, and idempotency before anything is written.</p>
     </details>
 
     <details>
@@ -375,8 +375,8 @@ uv run python scripts/serve_ui.py</code></pre>
     </details>
 
     <details>
-      <summary>Is Hivemind free and open source?</summary>
-      <p>Yes. Hivemind is distributed under the <a href="https://github.com/ChristopherSims/hivemind/blob/main/LICENSE">MIT License</a>. Third-party components and model weights retain their own licenses.</p>
+      <summary>Is Hivemind free to use?</summary>
+      <p>Hivemind is free to use under the <a href="https://github.com/ChristopherSims/hivemind/blob/main/LICENSE">MITNC-1.0 License</a>, an MIT-style source-available license that excludes Anthropic, PBC and its affiliates; it is not OSI open source. Third-party components and model weights retain their own licenses.</p>
     </details>
   </section>
 
@@ -397,7 +397,7 @@ uv run python scripts/serve_ui.py</code></pre>
 <footer>
   <div class="wrap">
     <span>Hivemind -- local-first governed memory and coordination for AI agents.</span>
-    <span><a href="https://github.com/ChristopherSims/hivemind">GitHub</a> · <a href="https://github.com/ChristopherSims/hivemind/blob/main/LICENSE">MIT License</a> · <a href="llms.txt">llms.txt</a> · <a href="sitemap.xml">Sitemap</a></span>
+    <span><a href="https://github.com/ChristopherSims/hivemind">GitHub</a> · <a href="https://github.com/ChristopherSims/hivemind/blob/main/LICENSE">MITNC-1.0 License</a> · <a href="llms.txt">llms.txt</a> · <a href="sitemap.xml">Sitemap</a></span>
   </div>
 </footer>
 

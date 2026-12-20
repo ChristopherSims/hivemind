@@ -30,3 +30,11 @@ def test_the_weights_are_fetched_before_application_code():
     snapshot = text.index("snapshot_download")
     app_copy = text.index("COPY hivemind/ ./hivemind/")
     assert snapshot < app_copy, "the model is fetched after the app copy; rebuilds will be slow"
+
+
+def test_the_default_image_bakes_embeddings_and_laya():
+    """The default build is the embeddings + Laya image; WITH_EMBEDDINGS=0 is the slim path."""
+    text = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    assert "ARG WITH_EMBEDDINGS=1" in text
+    assert "ARG WITH_LAYA=${WITH_EMBEDDINGS}" in text
+    assert text.count("ARG WITH_EMBEDDINGS=1") == 2, "both deps and runtime stages default to embeddings"

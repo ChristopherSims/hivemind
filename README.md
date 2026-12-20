@@ -3,13 +3,17 @@
 <p align="center"><img src="docs/assets/hivemind-banner.png" width="880" alt="Hivemind: gold honeycomb brand mark and wordmark beside a glowing honeycomb cluster on a dark ink background"></p>
 
 <p align="center">
-<a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-gold?style=flat-square" alt="License: MIT"></a>
-<a href="VERSION"><img src="https://img.shields.io/badge/version-0.1.5-orange?style=flat-square" alt="Version"></a>
+<a href="LICENSE"><img src="https://img.shields.io/badge/License-MITNC--1.0-red?style=flat-square" alt="License: MITNC-1.0"></a>
+<a href="VERSION"><img src="https://img.shields.io/badge/version-0.1.6-orange?style=flat-square" alt="Version"></a>
 <a href="pyproject.toml"><img src="https://img.shields.io/badge/Python-3.12%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python: 3.12+"></a>
 <a href="docs/adapters.md"><img src="https://img.shields.io/badge/Agents-12%20harness%20adapters-22c55e?style=flat-square" alt="Agent integrations: 12 harness adapters"></a>
 </p>
 
-Hivemind is an open-source, local-first coordination plane for AI coding agents.
+<p align="center">
+<a href="https://christophersims.github.io/hivemind/">Website</a> · <a href="https://christophersims.github.io/hivemind/docs/">Docs</a> · <a href="#quick-start">Quick start</a> · <a href="#workfloor">Workfloor</a> · <a href="#connect-agents">Connect agents</a> · <a href="#documentation">Documentation</a> · <a href="#faq">FAQ</a> · <a href="#contributing">Contributing</a>
+</p>
+
+Hivemind is a source-available, local-first coordination plane for AI coding agents.
 
 It gives agents a shared workspace for coordinating tasks, exchanging messages,
 and keeping evidence-linked memory, and it runs on your machine alongside the
@@ -19,8 +23,6 @@ coding agent harnesses you already use.
 TAMEV suggestions across review, scheduling, memory and context workflows while routing
 stays deterministic unless automatic agent routing is explicitly approved. Select a model
 in Administration or use the pixel fairy on Workfloor. Inference starts off.
-
-[Website](https://christophersims.github.io/hivemind/) · [Docs](https://christophersims.github.io/hivemind/docs/) · [Quick start](#quick-start) · [Workfloor](#workfloor) · [Connect agents](#connect-agents) · [Documentation](#documentation) · [FAQ](#faq) · [Contributing](#contributing)
 
 <p align="center"><img src="docs/assets/hivemind-architecture.png" width="900" alt="Hivemind architecture: LLMs power harnesses and isolated agent instances; proposals pass through the deterministic layer for governance, memory and coordination before reaching Workfloor and API surfaces"></p>
 
@@ -44,6 +46,9 @@ docker run -d --name hivemind -p 127.0.0.1:8765:8765 -v hivemind-data:/data ghcr
 
 Open [the dashboard](http://127.0.0.1:8765) and select **Workfloor**. The first
 start initializes the `hivemind-data` volume. Your data survives container restarts.
+The default `latest` image bakes in `google/embeddinggemma-2` and embedded Laya
+(~1.3 GB to pull); a smaller `-no-embeddings` tag is available without torch, the
+model or Laya.
 
 > **Local access** is trusted by default. Anyone who can reach the desktop port
 > can open an owner session. Keep port 8765 on loopback. To require a login,
@@ -71,8 +76,10 @@ The development server builds the dashboard, opens it in your browser, and
 seeds the example workspace on a fresh store. Pass `--no-open` to skip the
 browser or `--no-auto-login` to require a credential.
 
-Lexical search works without downloaded model weights. For optional embeddings,
-MCP transports, and persistent storage, see the [container guide](docs/containers.md).
+Lexical search works without downloaded model weights. The default container image
+ships the embedding model and embedded Laya; the `-no-embeddings` alternative omits
+torch and both extras. For embeddings, MCP transports, and persistent storage, see
+the [container guide](docs/containers.md).
 For Git collaboration, install Git 2.38+ and configure your author identity.
 See [host setup](docs/git-collaboration.md) for the platform installers.
 
@@ -111,11 +118,17 @@ to the whole floor. [Workfloor guide](docs/dashboard-live-studio.md) ·
 [Download the APK](android/hivemind.apk) · [Setup guide](android/README.md) · [Mobile screenshot](docs/assets/workfloor-mobile.png)
 
 For Android 11+, use Docker Compose from the repository root instead of the
-desktop-only container above. Both setups use port 8765, so run one at a time.
+desktop-only `docker run` command above. Compose runs the same prebuilt image
+plus a Caddy sidecar for mobile HTTPS on port 8443. Both setups use port 8765,
+so run one at a time.
 
 ```sh
-docker compose up -d --build
+docker compose up -d
 ```
+
+This pulls and runs the prebuilt image. Add `--build` to build it locally from
+this checkout instead. Compose mounts `android/Caddyfile`, so keep the
+repository checkout available.
 
 1. Connect the phone and Docker host to the same trusted network.
 2. Open **Pair phone** in the desktop dashboard.
@@ -192,10 +205,27 @@ npm test
 See [validation](docs/validation.md) for optional model and live integration tests.
 The [changelog](CHANGELOG.md) tracks releases. [VERSION](VERSION) holds the current version.
 
+Local release housekeeping lives in the git-ignored `.preflight/` folder:
+
+```sh
+python .preflight/bump_version.py 0.1.6        # also --bump minor, --dry-run, --check
+python .preflight/clean_root_md.py --dry-run   # then drop --dry-run to delete
+```
+
+`bump_version.py` keeps every version-bearing file in lockstep with `VERSION`: the README
+badge, `SECURITY.md`, `dashboard/package.json` and its lockfile, `sdk/typescript/package.json`,
+`spec/openapi.json`, `llms.txt`, `site/llms.txt`, `site/index.html`, `docs/containers.md`, and
+the Android `versionCode`. It validates every location before writing anything, and `--check`
+fails when any location has drifted from `VERSION`. `clean_root_md.py` removes non-standard
+top-level Markdown files (local plans, handoff notes) and keeps only the standard repository
+documents such as `README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md` and `AGENTS.md`.
+
 ## License
 
-Hivemind is distributed under the [MIT License](LICENSE). Third-party components
-and model weights retain their own licenses. See [NOTICE](NOTICE) and
+Hivemind is distributed under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE), an
+MIT-style source-available license that excludes Anthropic, PBC and its affiliates.
+Because of that exclusion it is not OSI open source. Third-party components and model
+weights retain their own licenses. See [NOTICE](NOTICE) and
 [licensing notes](docs/licensing.md).
 
 ## How Hivemind works
@@ -229,7 +259,7 @@ review state in real time.
 
 ### What is Hivemind?
 
-Hivemind is an open-source, local-first coordination plane for AI agents: shared
+Hivemind is a source-available, local-first coordination plane for AI agents: shared
 evidence-linked memory, scoped task claims, messaging, a deterministic write gate, a leased
 Nexus coordinator, MCP support, and a live dashboard. Every durable change is checked for
 identity, scope, lease and revision, and idempotency before it is written.
@@ -254,10 +284,11 @@ No. Hivemind is loopback-only by default with a single-owner trust model. Data s
 local SQLite store or Docker volume, and lexical search works without downloaded model
 weights. Cloud model providers are optional and configured per adapter.
 
-### Is Hivemind free and open source?
+### Is Hivemind free to use?
 
-Yes, under the [MIT License](LICENSE). See [NOTICE](NOTICE) for third-party components and
-model weights.
+Yes. Hivemind is free to use under the [MITNC-1.0 License](LICENSE), an MIT-style
+source-available license that excludes Anthropic, PBC and its affiliates; it is not OSI open
+source. See [NOTICE](NOTICE) for third-party components and model weights.
 
 For AI agents and crawlers, [llms.txt](llms.txt) is a compact index of this repository and
 its docs.
