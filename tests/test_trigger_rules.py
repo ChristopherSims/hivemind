@@ -271,6 +271,128 @@ def test_background_runner_fails_closed_without_operator(world):
     assert error.value.code == "configured_operator_unavailable"
 
 
+def test_rule_create_task_applies_approved_playbook_and_rejects_draft(rules):
+    from hivemind import playbooks as pb
+    install_capability(rules, pb, policy=pb.PlaybookPolicy(enabled=True))
+    book = rules.call("POST", f"projects/{rules.project}/playbooks", {
+        "title": "Follow up", "instructions": "Do the follow-up.",
+        "acceptance_checks": ["tests pass"]})
+    rejected = create_rule(rules, action={"type": "create_task", "playbook_id": book["id"]},
+                           status=422)
+    assert rejected["error"]["code"] == "playbook_unavailable"
+    rules.call("POST", f"playbooks/{book['id']}:approve", {"expected_revision": 1})
+    rule = create_rule(rules, action={"type": "create_task", "playbook_id": book["id"]})
+    assert rule["action"]["playbook_id"] == book["id"]
+    task = rules.call("POST", "tasks", {"project_id": rules.project, "title": "Done"})
+    complete(rules, task)
+    fired = tick(rules)["fired"][0]
+    assert fired["outcome"] == "applied"
+    created = rules.call("GET", f"tasks/{fired['result_id']}")
+    assert created["playbook"] == {"playbook_id": book["id"], "revision": 2, "title": "Follow up"}
+    assert created["description"].startswith("Do the follow-up.")
+    assert "## Acceptance checks" in created["description"]
+    assert "- tests pass" in created["description"]
+    assert created["trigger"]["rule_id"] == rule["id"]
+
+
+def test_trigger_action_playbook_id_only_on_create_task(rules):
+    missing = create_rule(rules, action={"type": "create_task", "playbook_id": "playbook_missing"},
+                          status=422)
+    assert missing["error"]["code"] == "playbook_unavailable"
+    worker = rules.agent("Worker")
+    invalid = create_rule(rules, action={"type": "notify_agent", "agent_id": worker["id"],
+                                         "message": "hi", "playbook_id": "playbook_missing"},
+                          status=422)
+    assert invalid["error"]["code"] == "invalid_request"
+
+
+def test_rule_rejects_missing_draft_archived_and_cross_project_playbooks(rules):
+    from hivemind import playbooks as pb
+    install_capability(rules, pb, policy=pb.PlaybookPolicy(enabled=True))
+    missing = create_rule(rules, action={"type": "create_task", "playbook_id": "playbook_missing"},
+                          status=422)
+    assert missing["error"]["code"] == "playbook_unavailable"
+    book = rules.call("POST", f"projects/{rules.project}/playbooks", {
+        "title": "Follow up", "instructions": "Do the follow-up."})
+    draft = create_rule(rules, action={"type": "create_task", "playbook_id": book["id"]},
+                        status=422)
+    assert draft["error"]["code"] == "playbook_unavailable"
+    rules.call("POST", f"playbooks/{book['id']}:approve", {"expected_revision": 1})
+    rules.call("POST", f"playbooks/{book['id']}:archive", {"expected_revision": 2})
+    archived = create_rule(rules, action={"type": "create_task", "playbook_id": book["id"]},
+                           status=422)
+    assert archived["error"]["code"] == "playbook_unavailable"
+    store = rules.app.state.store
+    with store.transaction():
+        store.db.execute("INSERT INTO projects(id, title) VALUES(?,?)", ("project_other", "Other"))
+    foreign_book = rules.call("POST", "projects/project_other/playbooks", {
+        "title": "Foreign", "instructions": "Elsewhere."})
+    rules.call("POST", f"playbooks/{foreign_book['id']}:approve", {"expected_revision": 1})
+    foreign = create_rule(rules, action={"type": "create_task",
+                                         "playbook_id": foreign_book["id"]}, status=422)
+    assert foreign["error"]["code"] == "playbook_unavailable"
+
+
+def test_rule_update_rejects_unapproved_playbook(rules):
+    from hivemind import playbooks as pb
+    install_capability(rules, pb, policy=pb.PlaybookPolicy(enabled=True))
+    book = rules.call("POST", f"projects/{rules.project}/playbooks", {
+        "title": "Follow up", "instructions": "Do the follow-up."})
+    rule = create_rule(rules)
+    refused = rules.call("PATCH", f"trigger-rules/{rule['id']}",
+                         {"expected_revision": 1,
+                          "action": {"type": "create_task", "playbook_id": book["id"]}},
+                         status=422)
+    assert refused["error"]["code"] == "playbook_unavailable"
+    rules.call("POST", f"playbooks/{book['id']}:approve", {"expected_revision": 1})
+    updated = rules.call("PATCH", f"trigger-rules/{rule['id']}",
+                         {"expected_revision": 1,
+                          "action": {"type": "create_task", "playbook_id": book["id"]}})
+    assert updated["action"]["playbook_id"] == book["id"]
+
+
+def test_firing_archived_playbook_records_failed_firing(rules):
+    from hivemind import playbooks as pb
+    install_capability(rules, pb, policy=pb.PlaybookPolicy(enabled=True))
+    book = rules.call("POST", f"projects/{rules.project}/playbooks", {
+        "title": "Follow up", "instructions": "Do the follow-up."})
+    rules.call("POST", f"playbooks/{book['id']}:approve", {"expected_revision": 1})
+    create_rule(rules, action={"type": "create_task", "playbook_id": book["id"]})
+    rules.call("POST", f"playbooks/{book['id']}:archive", {"expected_revision": 2})
+    task = rules.call("POST", "tasks", {"project_id": rules.project, "title": "Done"})
+    complete(rules, task)
+    result = tick(rules)
+    assert result["fired"][0]["outcome"] == "failed"
+    detail = rules.call("GET", f"trigger-firings/{result['fired'][0]['firing_id']}")
+    assert detail["error_code"] == "playbook_unavailable"
+    assert row_count(rules, "task") == 1
+
+
+def test_firing_playbook_rule_respects_overrides(world):
+    from hivemind import playbooks as pb
+    enable(world)
+    install_capability(world, pb, policy=pb.PlaybookPolicy(enabled=True))
+    book = world.call("POST", f"projects/{world.project}/playbooks", {
+        "title": "Follow up", "instructions": "Do the follow-up.",
+        "acceptance_checks": ["tests pass"], "required_capabilities": ["backend"]})
+    world.call("POST", f"playbooks/{book['id']}:approve", {"expected_revision": 1})
+    worker = world.agent("FollowUp")
+    create_rule(world, action={"type": "create_task", "playbook_id": book["id"],
+                               "title": "Custom title", "description": "Custom body.",
+                               "assigned_agent_id": worker["id"], "priority": "high"})
+    task = world.call("POST", "tasks", {"project_id": world.project, "title": "Done"})
+    complete(world, task)
+    fired = tick(world)["fired"][0]
+    created = world.call("GET", f"tasks/{fired['result_id']}")
+    assert created["title"] == "Custom title"
+    assert created["description"].startswith("Custom body.")
+    assert "## Acceptance checks" in created["description"]
+    assert created["required_capabilities"] == ["backend"]
+    assert created["scheduling"]["assigned_agent_id"] == worker["id"]
+    assert created["playbook"] == {"playbook_id": book["id"], "revision": 2,
+                                   "title": "Follow up"}
+
+
 def test_integration_config_parses_strict_policy(tmp_path):
     from hivemind.model_wiring import integration_options
     path = tmp_path / "integration.json"

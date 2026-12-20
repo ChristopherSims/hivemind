@@ -80,6 +80,7 @@ class TriggerAction(Model):
     type: Literal["create_task", "notify_agent"]
     title: str | None = Field(default=None, min_length=1, max_length=160)
     description: str | None = Field(default=None, min_length=1, max_length=4000)
+    playbook_id: ID | None = None
     assigned_agent_id: ID | None = None
     priority: Literal["low", "medium", "high", "urgent"] | None = None
     agent_id: ID | None = None
@@ -88,14 +89,15 @@ class TriggerAction(Model):
     @model_validator(mode="after")
     def shape(self):
         if self.type == "create_task":
-            if not self.title or not self.description:
-                raise ValueError("create_task requires title and description")
+            if not self.playbook_id and (not self.title or not self.description):
+                raise ValueError("create_task requires title and description or a playbook_id")
             if self.agent_id is not None or self.message is not None:
                 raise ValueError("create_task accepts no agent_id or message")
         else:
             if not self.agent_id or not self.message:
                 raise ValueError("notify_agent requires agent_id and message")
-            if self.title or self.description or self.assigned_agent_id or self.priority:
+            if self.title or self.description or self.assigned_agent_id or self.priority \
+                    or self.playbook_id:
                 raise ValueError("notify_agent accepts agent_id and message only")
         return self
 
@@ -187,10 +189,40 @@ class TriggerRules:
         view.pop("owner_principal_id", None)
         return view
 
+    def _approved_playbook(self, principal, project_id, playbook_id):
+        """Resolve an approved playbook in this project, or raise playbook_unavailable."""
+        try:
+            row = self.store.raw(playbook_id, "playbook")
+        except Problem:
+            raise Problem("playbook_unavailable", 422) from None
+        if not self.store.visible(row, principal):
+            raise Problem("playbook_unavailable", 422)
+        try:
+            book = json.loads(row["body"])
+        except (TypeError, ValueError):
+            raise Problem("playbook_unavailable", 422) from None
+        if not isinstance(book, dict) or book.get("id") != playbook_id \
+                or book.get("project_id") != project_id or book.get("status") != "approved":
+            raise Problem("playbook_unavailable", 422)
+        if not isinstance(book.get("title"), str) or not book["title"].strip() \
+                or not isinstance(book.get("instructions"), str) \
+                or not book["instructions"].strip():
+            raise Problem("playbook_unavailable", 422)
+        checks = [item for item in (book.get("acceptance_checks") or [])
+                  if isinstance(item, str) and item.strip()]
+        capabilities = [item for item in (book.get("required_capabilities") or [])
+                        if isinstance(item, str) and item.strip()]
+        return {"id": book["id"], "revision": row["revision"], "title": book["title"],
+                "instructions": book["instructions"], "acceptance_checks": checks,
+                "required_capabilities": capabilities}
+
     def _validate_action(self, principal, project_id, action):
-        if action.type == "create_task" and action.assigned_agent_id:
-            if _live_agent(self.store, principal, project_id, action.assigned_agent_id) is None:
-                raise Problem("agent_unavailable", 422)
+        if action.type == "create_task":
+            if action.assigned_agent_id:
+                if _live_agent(self.store, principal, project_id, action.assigned_agent_id) is None:
+                    raise Problem("agent_unavailable", 422)
+            if action.playbook_id:
+                self._approved_playbook(principal, project_id, action.playbook_id)
         if action.type == "notify_agent":
             if _live_agent(self.store, principal, project_id, action.agent_id) is None:
                 raise Problem("agent_unavailable", 422)
@@ -276,16 +308,33 @@ class TriggerRules:
                 agent_id = action.get("assigned_agent_id")
                 if agent_id and _live_agent(self.store, principal, project_id, agent_id) is None:
                     raise Problem("agent_unavailable", 422)
-                task = self.service.create(principal, "task", {
+                title = action.get("title")
+                description = action.get("description")
+                capabilities = []
+                pinned = None
+                if action.get("playbook_id"):
+                    book = self._approved_playbook(principal, project_id, action["playbook_id"])
+                    title = title or book["title"]
+                    description = description or book["instructions"]
+                    if book["acceptance_checks"]:
+                        description += "\n\n## Acceptance checks\n" + "\n".join(
+                            f"- {item}" for item in book["acceptance_checks"])
+                    capabilities = list(book["required_capabilities"])
+                    pinned = {"playbook_id": book["id"], "revision": book["revision"],
+                              "title": book["title"]}
+                body = {
                     "id": uid("task"), "project_id": project_id,
-                    "title": action["title"][:512], "description": action["description"],
-                    "scope_ids": [], "required_capabilities": [], "status": "queued",
+                    "title": (title or "")[:512], "description": (description or "")[:65536],
+                    "scope_ids": [], "required_capabilities": capabilities, "status": "queued",
                     "scheduling": {**scheduling_defaults(), "assigned_agent_id": agent_id},
                     "priority": action.get("priority") or "medium",
                     "trigger": {"rule_id": rule["id"], "firing_id": firing_id,
                                 "source_kind": source_kind, "source_id": row["id"],
                                 "source_revision": row["revision"]},
-                })
+                }
+                if pinned:
+                    body["playbook"] = pinned
+                task = self.service.create(principal, "task", body)
                 result_id = task["id"]
             else:
                 if _live_agent(self.store, principal, project_id, action["agent_id"]) is None:

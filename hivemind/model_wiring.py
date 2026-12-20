@@ -151,7 +151,7 @@ def integration_options(filename):
                       "artifact_contracts", "task_budgets", "activity_stream", "memory_event_bridge",
                       "blocked_tasks", "worker_provisioning", "native_artifact_verifiers",
                       "workfloor_state", "decision_engine", "trigger_rules",
-                      "floor_supervisor"}:
+                      "floor_supervisor", "playbooks"}:
         raise ValueError("Unknown integration configuration section")
     options = {}
     if "native_artifact_verifiers" in config:
@@ -259,6 +259,21 @@ def integration_options(filename):
         except (TypeError, ValueError):
             raise ValueError("Invalid floor supervisor configuration") from None
         options["floor_supervisor"] = {"policy": policy}
+    if "playbooks" in config:
+        from .playbooks import PlaybookPolicy
+        item = config["playbooks"]
+        if not isinstance(item, dict) or set(item) - {"policy"}:
+            raise ValueError("Invalid playbooks configuration")
+        values = item.get("policy", {})
+        if not isinstance(values, dict) or set(values) - {"enabled"}:
+            raise ValueError("Invalid playbooks configuration")
+        if "enabled" in values and type(values["enabled"]) is not bool:
+            raise ValueError("Invalid playbooks configuration")
+        try:
+            policy = PlaybookPolicy(**values)
+        except (TypeError, ValueError):
+            raise ValueError("Invalid playbooks configuration") from None
+        options["playbooks"] = {"policy": policy}
     if "memory_event_bridge" in config:
         from .memory_event_bridge import BridgePolicy
         item = config["memory_event_bridge"]
