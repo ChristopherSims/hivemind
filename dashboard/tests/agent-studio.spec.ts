@@ -2,15 +2,16 @@ import {test, expect, type Page} from "@playwright/test";
 import {spawn, type ChildProcess} from "node:child_process";
 import {fileURLToPath} from "node:url";
 import {
-  activityLine, ageLabel, attributionNote, captureDetail, captureIsTrustworthy, captureNote,
-  filterAgents, filterEdits, isLive, presenceLabel, needsAttention, progressLabel, progressPct,
-  statusBarGroups, statusBarLine, statusBarSummary, unassigned,
+  activityLine, ageLabel, agentTakeaway, attributionNote, captureDetail, captureIsTrustworthy,
+  captureNote, capturePanel, filterAgents, filterEdits, isLive, isObserverRole, presenceLabel,
+  needsAttention, orderQueue, progressLabel, progressPct, queueMark, statusBarGroups, statusBarLine,
+  statusBarSummary, statusLabel, unassigned,
   type StudioAgent, type StudioSnapshot,
 } from "../src/agent-studio";
 import {validatePreviewUrl} from "../src/preview-url";
 
 /*
- * Live agent studio.
+ * Live agent studio (Queue / Inbox Triage).
  *
  * Part 1 covers the pure contracts in-process. Part 2 mounts the studio and the
  * shared live strip in an isolated vite dev server on port 5214, clear of the
@@ -73,12 +74,12 @@ function snapshot(overrides: Partial<StudioSnapshot> = {}): StudioSnapshot {
   const agents = overrides.agents ?? [agent(),
     agent({id: "agent-2", display_name: "Oh my Pi worker", presence: "stale", status: "blocked",
       run_status: "blocked", current_tool: null, tools: [], summary: null, summary_origin: null,
-      current_task: null, recent_edits: [], screenshots: [],
+      current_task: null, tasks: [], recent_edits: [], screenshots: [], recent_activity: null,
       capture_health: {state: "unknown", quarantined_event_count: null, missing_sources: 0,
         reason: null}}),
     agent({id: "agent-3", display_name: "Idle agent", presence: "unknown", run_id: null,
       run_status: null, status: "idle", current_tool: null, tools: [], summary: null,
-      summary_origin: null, current_task: null, recent_edits: [], screenshots: [],
+      summary_origin: null, current_task: null, tasks: [], recent_edits: [], screenshots: [],
       recent_activity: null})];
   return {
     project_id: "proj-1", generated_at: Math.floor(Date.now() / 1000), scope: "authorized_principal",
@@ -156,6 +157,64 @@ test.describe("live studio contracts", () => {
     expect(unassigned(tasks).map(task => task.task_id)).toEqual(["task-2"]);
     expect(filterEdits(snapshot().recent_edits, "created").map(edit => edit.path))
       .toEqual(["src/footer.tsx"]);
+  });
+
+  test("queue order puts measured attention first and keeps server order inside groups", () => {
+    const agents = [
+      agent({id: "idle-a", run_id: null, run_status: null, status: "idle", presence: "unknown"}),
+      agent({id: "live-a"}),
+      agent({id: "blocked-a", status: "blocked", presence: "stale"}),
+      agent({id: "idle-b", run_id: null, run_status: null, status: "idle", presence: "unknown"}),
+      agent({id: "live-b"}),
+    ];
+    expect(orderQueue(agents).map(item => item.id))
+      .toEqual(["blocked-a", "live-a", "live-b", "idle-a", "idle-b"]);
+    expect(orderQueue([])).toEqual([]);
+    // Filtering never reorders away from the attention-first queue contract.
+    expect(orderQueue(filterAgents(agents, "live")).map(item => item.id))
+      .toEqual(["blocked-a", "live-a", "live-b"]);
+  });
+
+  test("queue marks, status labels and capture panels stay honest", () => {
+    expect(queueMark(agent({status: "blocked", presence: "stale"}))).toBe("attention");
+    expect(queueMark(agent())).toBe("working");
+    expect(queueMark(agent({run_id: null, run_status: null, presence: "unknown"}))).toBe("unknown");
+    expect(queueMark(agent({run_id: null, run_status: null, presence: "offline", status: "idle"})))
+      .toBe("idle");
+    expect(statusLabel({effective_role: "nexus", status: "idle"})).toBe("Nexus · idle");
+    expect(statusLabel({effective_role: "worker", status: "running"})).toBe("running");
+    expect(statusLabel({effective_role: "worker", status: ""})).toBe("unknown");
+    // A run with no measurement is unmeasured, not healthy; no run has no tag.
+    expect(capturePanel(agent({capture_health: undefined})))
+      .toEqual({clean: false, label: "Capture unmeasured",
+        detail: "Capture cannot be measured for this run yet."});
+    expect(capturePanel(agent())).toEqual({clean: false, label: "Capture gaps",
+      detail: "1 source sequence gap · 2 quarantined events"});
+    expect(capturePanel(agent({capture_health: {state: "healthy", quarantined_event_count: 0,
+      missing_sources: 0, reason: null}})))
+      .toEqual({clean: false, label: "Capture healthy",
+        detail: "Runtime reports healthy capture for this run."});
+    expect(capturePanel(agent({run_id: null}))).toEqual({clean: true, label: "No capture tag",
+      detail: "Nothing to measure while no run is attached."});
+  });
+
+  test("takeaway and observer helpers never overclaim", () => {
+    const working = agentTakeaway(agent());
+    expect(working).toContain("Presence is online");
+    expect(working).toContain("1 source sequence gap");
+    expect(working).toContain("40% self-reported");
+    expect(working).toContain("None of this is an attestation.");
+    const attention = agentTakeaway(agent({status: "blocked", presence: "stale",
+      run_status: "blocked", current_tool: null, tools: [], summary: null, current_task: null}));
+    expect(attention).toContain("attention item");
+    expect(attention).toContain("status blocked");
+    const idle = agentTakeaway(agent({run_id: null, run_status: null, status: "idle",
+      presence: "unknown", current_tool: null, tools: [], summary: null, current_task: null}));
+    expect(idle).toContain("No run is attached");
+    expect(idle).toContain("None of this is an attestation.");
+    expect(isObserverRole("observer")).toBe(true);
+    expect(isObserverRole("admin")).toBe(false);
+    expect(isObserverRole("human")).toBe(false);
   });
 
   test("preview admission accepts only loopback HTTP and HTTPS", () => {
@@ -270,6 +329,9 @@ async function installFake(page: Page, bodies: Record<string, StudioSnapshot | "
   return requests;
 }
 
+const cardFor = (page: Page, id: string) =>
+  page.locator(`[data-testid="studio-agent"][data-agent="${id}"]`);
+
 test.describe("live studio (isolated harness)", () => {
   test.beforeAll(async () => {
     harness = spawn(process.execPath,
@@ -294,11 +356,13 @@ test.describe("live studio (isolated harness)", () => {
     });
   });
 
-  test("fleet renders live indicators, attribution, assignments, and both feeds", async ({page}) => {
+  test("queue orders attention first and the dossier renders honest evidence", async ({page}) => {
     await installFake(page, {"proj-1": snapshot()});
     await page.goto(HARNESS);
     const studio = page.getByTestId("agent-studio");
     await expect(studio).toHaveAttribute("data-project", "proj-1");
+    await expect(studio).toHaveAttribute("data-role", "admin");
+    await expect(studio).toHaveAttribute("data-observer", "false");
 
     // Header bar: counts working agents, opens a grouped panel, routes a row.
     const bar = page.getByTestId("agent-status-bar");
@@ -324,17 +388,61 @@ test.describe("live studio (isolated harness)", () => {
     // The strip carries capture health beside presence, never merged into it.
     const first = page.getByTestId("agent-live-strip").first();
     await expect(first.getByTestId("agent-live-capture")).toHaveAttribute("data-state", "gaps");
-    const live = page.getByTestId("agent-live-strip").first();
-    await expect(live).toHaveAttribute("data-presence", "online");
-    await expect(live).toContainText("Online");
-    await expect(live.getByTestId("agent-live-tool")).toContainText("apply_patch");
+    await expect(first).toHaveAttribute("data-presence", "online");
+    await expect(first).toContainText("Online");
+    await expect(first.getByTestId("agent-live-tool")).toContainText("apply_patch");
 
+    // Queue: attention first (blocked + stale), then live run, then idle/unknown.
     const cards = page.getByTestId("studio-agent");
     await expect(cards).toHaveCount(3);
-    await expect(cards.first()).toContainText("Running apply_patch");
-    await expect(cards.first()).toContainText("Agent self-report");
-    await expect(cards.nth(1)).toHaveAttribute("data-presence", "stale");
-    await expect(cards.nth(2)).toContainText("Presence unknown");
+    await expect(cards.nth(0)).toHaveAttribute("data-agent", "agent-2");
+    await expect(cards.nth(1)).toHaveAttribute("data-agent", "agent-1");
+    await expect(cards.nth(2)).toHaveAttribute("data-agent", "agent-3");
+    await expect(cards.nth(0)).toHaveAttribute("data-presence", "stale");
+    await expect(cardFor(page, "agent-1")).toContainText("Droid worker");
+    await expect(cardFor(page, "agent-1").getByTestId("studio-agent-line"))
+      .toHaveText("Running apply_patch");
+    await expect(cardFor(page, "agent-2").getByTestId("studio-agent-presence"))
+      .toHaveText("Stale heartbeat");
+    await expect(cardFor(page, "agent-2").getByTestId("studio-agent-line"))
+      .toHaveText("Live run, no reported summary yet");
+    await expect(cardFor(page, "agent-3").getByTestId("studio-agent-presence"))
+      .toHaveText("Presence unknown");
+    await expect(cardFor(page, "agent-3").getByTestId("studio-agent-line"))
+      .toHaveText("No reported activity");
+
+    // Default dossier is the top attention item, not the first server row.
+    const dossier = page.getByTestId("studio-dossier");
+    await expect(dossier.getByTestId("studio-dossier-name")).toHaveText("Oh my Pi worker");
+    await expect(dossier.getByTestId("studio-dossier-status")).toHaveText("blocked");
+    await expect(dossier.getByTestId("studio-dossier-presence")).toHaveText("Stale heartbeat");
+    await expect(dossier.getByTestId("studio-queue-pos")).toHaveText("Queue 1 of 3");
+    await expect(dossier).toContainText("No current task reported for this agent.");
+    await expect(dossier).toContainText("No reported summary.");
+    await expect(dossier).toContainText("No reported tools for this agent.");
+    await expect(dossier.getByTestId("studio-capture-box")).toContainText("Capture unmeasured");
+    await expect(dossier.getByTestId("studio-capture-box"))
+      .toContainText("Capture cannot be measured for this run yet.");
+    await expect(dossier).toContainText("None of this is an attestation.");
+
+    // Selecting Droid worker shows its attributed self-report and real evidence.
+    await cardFor(page, "agent-1").click();
+    await expect(dossier.getByTestId("studio-dossier-name")).toHaveText("Droid worker");
+    await expect(dossier.getByTestId("studio-queue-pos")).toHaveText("Queue 2 of 3");
+    await expect(dossier).toContainText("Build navigation");
+    await expect(dossier).toContainText("40% self-reported");
+    await expect(dossier).toContainText("Agent self-report");
+    await expect(dossier).toContainText("Self-reported by the agent; not proof of work.");
+    await expect(dossier).toContainText("apply_patch");
+    await expect(dossier).toContainText("Patching the header");
+    await expect(dossier).toContainText("src/header.tsx");
+    await expect(dossier).toContainText("1 source sequence gap · 2 quarantined events");
+    await expect(dossier.getByRole("button", {name: "Live run"})).toBeVisible();
+    await expect(dossier.getByRole("button", {name: "Agent view"})).toBeVisible();
+    // Clicking a queue row writes a local read mark, labelled local.
+    await expect(cardFor(page, "agent-1")).toHaveAttribute("data-read", "true");
+    await expect(cardFor(page, "agent-1").getByTestId("studio-agent-read")).toHaveText("Read · local");
+    await expect(dossier.getByTestId("studio-dossier-read")).toHaveText("Read (local)");
 
     await expect(page.getByTestId("studio-feed")).toContainText("Patching the header");
     const edits = page.getByTestId("studio-edit-feed");
@@ -349,12 +457,13 @@ test.describe("live studio (isolated harness)", () => {
     await expect(page.getByTestId("studio-capture-gaps")).toHaveAttribute("data-count", "1");
     await expect(page.getByTestId("studio-capture-unknown")).toHaveAttribute("data-count", "1");
     await expect(page.getByTestId("studio-capture-no-run")).toContainText("1 not running");
-    // Each agent card carries its own capture tag, and a no-run agent has none —
+    // Each agent card carries its own capture tag, and a no-run agent has none --
     // so the tally counted exactly the rows that render an indicator.
-    const cardFor = (id: string) => page.locator(`[data-testid="studio-agent"][data-agent="${id}"]`);
-    await expect(cardFor("agent-1").getByTestId("agent-live-capture")).toHaveAttribute("data-state", "gaps");
-    await expect(cardFor("agent-2").getByTestId("agent-live-capture")).toHaveAttribute("data-state", "unknown");
-    await expect(cardFor("agent-3").getByTestId("agent-live-capture")).toHaveCount(0);
+    await expect(cardFor(page, "agent-1").getByTestId("agent-live-capture"))
+      .toHaveAttribute("data-state", "gaps");
+    await expect(cardFor(page, "agent-2").getByTestId("agent-live-capture"))
+      .toHaveAttribute("data-state", "unknown");
+    await expect(cardFor(page, "agent-3").getByTestId("agent-live-capture")).toHaveCount(0);
   });
 
   test("filters narrow the fleet without hiding unassigned work", async ({page}) => {
@@ -362,6 +471,8 @@ test.describe("live studio (isolated harness)", () => {
     await page.goto(HARNESS);
     await page.getByRole("button", {name: "Live runs"}).click();
     await expect(page.getByTestId("studio-agent")).toHaveCount(2);
+    await expect(page.getByTestId("studio-agent").nth(0)).toHaveAttribute("data-agent", "agent-2");
+    await expect(page.getByTestId("studio-agent").nth(1)).toHaveAttribute("data-agent", "agent-1");
     await page.getByRole("button", {name: "Needs attention"}).click();
     await expect(page.getByTestId("studio-agent")).toHaveCount(1);
     await expect(page.getByTestId("studio-agent")).toContainText("Oh my Pi worker");
@@ -370,8 +481,32 @@ test.describe("live studio (isolated harness)", () => {
     await expect(page.getByTestId("studio-edit-feed")).toContainText("src/header.tsx");
     await page.getByRole("button", {name: "created", exact: true}).click();
     await expect(page.getByTestId("studio-edit-feed")).toContainText("src/footer.tsx");
+    await page.getByRole("button", {name: "deleted", exact: true}).click();
+    await expect(page.getByTestId("studio-no-edits")).toHaveText("No observed file changes.");
+    await page.getByRole("button", {name: "all", exact: true}).click();
+    await expect(page.getByTestId("studio-edit-feed")).toContainText("src/header.tsx");
+    await expect(page.getByTestId("studio-edit-feed")).toContainText("src/footer.tsx");
     await page.getByRole("button", {name: "All agents"}).click();
     await expect(page.getByTestId("studio-agent")).toHaveCount(3);
+  });
+
+  test("an empty filter result offers a clear action", async ({page}) => {
+    const quiet = snapshot({agents: [
+      agent(),
+      agent({id: "agent-3", display_name: "Idle agent", presence: "unknown", run_id: null,
+        run_status: null, status: "idle", current_tool: null, tools: [], summary: null,
+        summary_origin: null, current_task: null, tasks: [], recent_edits: [], screenshots: [],
+        recent_activity: null}),
+    ]});
+    await installFake(page, {"proj-1": quiet});
+    await page.goto(HARNESS);
+    await page.getByRole("button", {name: "Needs attention"}).click();
+    const empty = page.getByTestId("studio-no-agents");
+    await expect(empty).toBeVisible();
+    await expect(empty).toContainText("No agents match this filter.");
+    await expect(page.getByTestId("studio-dossier-empty")).toContainText("No agent selected.");
+    await empty.getByRole("button", {name: "Show all agents"}).click();
+    await expect(page.getByTestId("studio-agent")).toHaveCount(2);
   });
 
   test("the sheet's studio jump is reachable at the top of the list", async ({page}) => {
@@ -396,25 +531,184 @@ test.describe("live studio (isolated harness)", () => {
     await page.goto(HARNESS);
     await page.getByTestId("agent-live-strip").first().getByRole("button", {name: "Live run"}).click();
     await expect(page.getByTestId("harness-opened-run")).toHaveText("run-1");
-    await page.getByTestId("studio-agent").first().getByRole("button", {name: "Agent view"}).click();
+    await cardFor(page, "agent-1").click();
+    const dossier = page.getByTestId("studio-dossier");
+    await expect(dossier.getByTestId("studio-dossier-name")).toHaveText("Droid worker");
+    await dossier.getByRole("button", {name: "Live run"}).click();
+    await expect(page.getByTestId("harness-opened-run")).toHaveText("run-1");
+    await dossier.getByRole("button", {name: "Agent view"}).click();
     await expect(page.getByTestId("harness-opened-agent")).toHaveText("agent-1");
   });
 
-  test("an attached preview stays sandboxed, click-gated, and rejects unsafe URLs", async ({page}) => {
+  test("queue keyboard triage: J/K move, M reads, Enter focuses, P/Esc toggle the drawer", async ({page}) => {
+    await installFake(page, {"proj-1": snapshot()});
+    await page.goto(HARNESS);
+    await expect(page.getByTestId("studio-agent")).toHaveCount(3);
+
+    // Visible state and keyboard hints.
+    const hint = page.locator(".sq-q-hint");
+    await expect(hint).toContainText("J");
+    await expect(hint).toContainText("K");
+    await expect(hint).toContainText("Enter");
+    await expect(hint).toContainText("M");
+    await expect(hint).toContainText("P");
+    const foot = page.locator(".sq-q-foot");
+    await expect(foot).toContainText("Move");
+    await expect(foot).toContainText("Read");
+    await expect(foot).toContainText("Preview");
+    await expect(foot).toContainText("Close");
+    await expect(page.getByTestId("studio-read-note")).toContainText("local to this browser");
+
+    const dossier = page.getByTestId("studio-dossier");
+    await expect(dossier.getByTestId("studio-dossier-name")).toHaveText("Oh my Pi worker");
+    await expect(dossier.getByTestId("studio-queue-pos")).toHaveText("Queue 1 of 3");
+
+    // J moves down the attention-ordered queue and marks the row read locally.
+    await page.keyboard.press("j");
+    await expect(cardFor(page, "agent-1")).toHaveAttribute("aria-selected", "true");
+    await expect(dossier.getByTestId("studio-dossier-name")).toHaveText("Droid worker");
+    await expect(dossier.getByTestId("studio-queue-pos")).toHaveText("Queue 2 of 3");
+    await expect(cardFor(page, "agent-1")).toHaveAttribute("data-read", "true");
+    await expect(cardFor(page, "agent-1").getByTestId("studio-agent-read"))
+      .toHaveText("Read · local");
+    await page.keyboard.press("j");
+    await expect(dossier.getByTestId("studio-dossier-name")).toHaveText("Idle agent");
+    await expect(dossier.getByTestId("studio-queue-pos")).toHaveText("Queue 3 of 3");
+    // Wraps past the end and backward past the start.
+    await page.keyboard.press("j");
+    await expect(dossier.getByTestId("studio-dossier-name")).toHaveText("Oh my Pi worker");
+    await page.keyboard.press("k");
+    await expect(dossier.getByTestId("studio-dossier-name")).toHaveText("Idle agent");
+
+    // M toggles the local read mark on the selected agent.
+    await page.keyboard.press("m");
+    await expect(cardFor(page, "agent-3")).toHaveAttribute("data-read", "false");
+    await expect(cardFor(page, "agent-3").getByTestId("studio-agent-read")).toHaveCount(0);
+    await page.keyboard.press("m");
+    await expect(cardFor(page, "agent-3")).toHaveAttribute("data-read", "true");
+    const stored = await page.evaluate(() =>
+      JSON.parse(window.localStorage.getItem("hivemind.studio.read.v1.proj-1") ?? "{}"));
+    expect(stored).toMatchObject({"agent-1": true, "agent-3": true});
+
+    // P hides and shows the preview drawer; Escape closes it and restores focus.
+    await expect(page.getByTestId("studio-preview")).toBeVisible();
+    await page.keyboard.press("p");
+    await expect(page.getByTestId("studio-preview")).toHaveCount(0);
+    await expect(page.getByTestId("agent-studio")).toHaveAttribute("data-drawer", "closed");
+    const toggle = page.getByTestId("studio-drawer-toggle");
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(toggle).toContainText("Show preview drawer");
+    await page.keyboard.press("p");
+    await expect(page.getByTestId("studio-preview")).toBeVisible();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("studio-preview")).toHaveCount(0);
+    await expect(toggle).toBeFocused();
+
+    // Enter (outside an interactive control) opens the dossier and marks read.
+    await page.locator(".sq-q-list").focus();
+    await page.keyboard.press("Enter");
+    await expect(dossier).toBeFocused();
+    await expect(cardFor(page, "agent-3")).toHaveAttribute("data-read", "true");
+  });
+
+  test("local read marks persist per project in this browser only", async ({page}) => {
+    await installFake(page, {"proj-1": snapshot()});
+    await page.goto(HARNESS);
+    await cardFor(page, "agent-1").click();
+    await expect(cardFor(page, "agent-1").getByTestId("studio-agent-read"))
+      .toHaveText("Read · local");
+    const key = "hivemind.studio.read.v1.proj-1";
+    expect(await page.evaluate(k => window.localStorage.getItem(k), key)).toContain("agent-1");
+    await page.reload();
+    await expect(cardFor(page, "agent-1")).toHaveAttribute("data-read", "true");
+    await expect(cardFor(page, "agent-1").getByTestId("studio-agent-read"))
+      .toHaveText("Read · local");
+    await cardFor(page, "agent-1").click();
+    await expect(page.getByTestId("studio-dossier").getByTestId("studio-dossier-read"))
+      .toHaveText("Read (local)");
+    // Nothing about read marks is sent to the server.
+    const requests: string[] = [];
+    page.on("request", request => {
+      if (request.method() !== "GET") requests.push(request.url());
+    });
+    await cardFor(page, "agent-2").click();
+    await page.keyboard.press("m");
+    expect(requests).toEqual([]);
+  });
+
+  test("empty, loading and error states are honest", async ({page}) => {
+    // Empty snapshot: explicit no-activity copy and empty feed messages.
+    const empty = snapshot({
+      agents: [],
+      assignments: [],
+      recent_activity: [],
+      recent_edits: [],
+      recent_screenshots: [],
+      counts: {agents: 0, online_agents: 0, active_runs: 0, assignments: 0, tasks_by_status: {}},
+      capture_counts: {healthy: 0, gaps: 0, unknown: 0, no_run: 0},
+    });
+    await installFake(page, {"proj-1": empty});
+    await page.goto(HARNESS);
+    await expect(page.getByTestId("studio-empty")).toContainText("No authorized live activity.");
+    await expect(page.getByTestId("studio-no-agents")).toContainText("No agents in this snapshot.");
+    await expect(page.getByTestId("studio-no-activity")).toHaveText("No recent activity events.");
+    await expect(page.getByTestId("studio-no-edits")).toHaveText("No observed file changes.");
+    await expect(page.getByTestId("studio-no-screenshots"))
+      .toHaveText("No run screenshots or files yet.");
+    await expect(page.getByTestId("studio-no-assignments")).toHaveText("No open assignments.");
+    await expect(page.getByTestId("studio-preview")).toHaveCount(0);
+
+    // Error: honest banner with a retry, no invented rows.
+    await page.unroute("**/v1/projects/*/agent-studio*");
+    await installFake(page, {"proj-1": "fail"});
+    await page.getByTestId("studio-refresh").click();
+    const banner = page.getByTestId("studio-error");
+    await expect(banner).toBeVisible();
+    await expect(banner).toContainText("The live studio snapshot could not be refreshed.");
+    await expect(banner.getByRole("button", {name: "Retry"})).toBeVisible();
+    await expect(page.getByTestId("studio-agent")).toHaveCount(0);
+
+    // Loading: explicit pending copy, then the snapshot replaces it.
+    await page.unroute("**/v1/projects/*/agent-studio*");
+    const gate = Promise.withResolvers<void>();
+    await page.route("**/v1/projects/*/agent-studio*", async route => {
+      await gate.promise;
+      await route.fulfill({status: 200, contentType: "application/json",
+        body: JSON.stringify({data: snapshot()})});
+    });
+    await page.goto(HARNESS, {waitUntil: "domcontentloaded"});
+    const loading = page.getByTestId("studio-loading");
+    await expect(loading).toBeVisible();
+    await expect(loading).toContainText("Reading the live studio snapshot");
+    gate.resolve();
+    await expect(page.getByTestId("studio-generated-at")).toBeVisible();
+    await expect(loading).toHaveCount(0);
+  });
+
+  test("an attached preview stays sandboxed, click-gated, and validates inline", async ({page}) => {
     const requests = await installFake(page, {"proj-1": snapshot()});
     await page.goto(HARNESS);
     const preview = page.getByTestId("studio-preview");
     await expect(preview).toBeVisible();
     await expect(page.getByTestId("studio-preview-frame")).toHaveCount(0);
+    await expect(page.getByTestId("studio-preview-error")).toHaveCount(0);
+    await expect(preview).toContainText("No preview attached.");
 
     const url = page.getByLabel("Agent preview URL");
+    await page.getByRole("button", {name: "Attach URL"}).click();
+    await expect(page.getByTestId("studio-preview-error"))
+      .toContainText("Enter a local dev server URL");
     await url.fill("javascript:alert(1)");
     await page.getByRole("button", {name: "Attach URL"}).click();
-    await expect(page.getByTestId("studio-preview-error")).toBeVisible();
+    await expect(page.getByTestId("studio-preview-error"))
+      .toContainText("Only http:// on a loopback host and https://");
     await expect(page.getByRole("button", {name: "Load preview"})).toBeDisabled();
 
     await url.fill("http://localhost:5173");
     await page.getByRole("button", {name: "Attach URL"}).click();
+    await expect(page.getByTestId("studio-preview-error")).toHaveCount(0);
+    await expect(preview).toContainText("Preview configured. Load it explicitly");
     await expect(page.getByTestId("studio-preview-frame")).toHaveCount(0);
     await page.getByRole("button", {name: "Load preview"}).click();
     const frame = page.getByTestId("studio-preview-frame");
@@ -428,15 +722,24 @@ test.describe("live studio (isolated harness)", () => {
   test("preview targets are remembered per project but never sent to the server", async ({page}) => {
     await installFake(page, {"proj-1": snapshot(), "proj-2": snapshot({project_id: "proj-2"})});
     await page.goto(HARNESS);
+    const select = page.getByTestId("studio-preview").locator("select");
+    await select.selectOption("agent-1");
+    await expect(cardFor(page, "agent-1")).toHaveAttribute("aria-selected", "true");
     await page.getByLabel("Agent preview URL").fill("http://127.0.0.1:3000");
     await page.getByRole("button", {name: "Attach URL"}).click();
     await page.getByRole("button", {name: "Load preview"}).click();
     await expect(page.getByTestId("studio-preview-frame")).toBeVisible();
-    const stored = await page.evaluate(() => window.localStorage.getItem("hivemind.studio.preview.v1.proj-1.agent-1"));
+    const stored = await page.evaluate(() =>
+      window.localStorage.getItem("hivemind.studio.preview.v1.proj-1.agent-1"));
     expect(stored).toBe("http://127.0.0.1:3000/");
     await page.reload();
     await expect(page.getByTestId("studio-preview-frame")).toHaveCount(0);
+    await page.getByTestId("studio-preview").locator("select").selectOption("agent-1");
     await expect(page.getByLabel("Agent preview URL")).toHaveValue("http://127.0.0.1:3000/");
+    // A different project never sees this project's stored preview.
+    await page.getByTestId("switch-project").click();
+    await expect(page.getByTestId("agent-studio")).toHaveAttribute("data-project", "proj-2");
+    await expect(page.getByLabel("Agent preview URL")).toHaveValue("");
   });
 
   test("a parent resync refetches; no background polling; a failed read clears evidence", async ({page}) => {
@@ -480,6 +783,44 @@ test.describe("live studio (isolated harness)", () => {
     release!();
     await expect(page.getByTestId("agent-studio")).toHaveAttribute("data-project", "proj-2");
     await expect(page.getByTestId("studio-generated-at")).toBeVisible();
+  });
+
+  test("layout geometry: desktop triage columns, phone stack, no horizontal overflow", async ({page}) => {
+    for (const [width, height] of [[1280, 900], [390, 844]] as const) {
+      await page.setViewportSize({width, height});
+      await page.unroute("**/v1/projects/*/agent-studio*");
+      await installFake(page, {"proj-1": snapshot()});
+      await page.goto(HARNESS);
+      await expect(page.getByTestId("studio-agent")).toHaveCount(3);
+      expect(await page.evaluate(() =>
+        document.documentElement.scrollWidth - document.documentElement.clientWidth))
+        .toBeLessThanOrEqual(0);
+      const queue = await page.locator(".sq-queue").boundingBox();
+      const dossier = await page.getByTestId("studio-dossier").boundingBox();
+      const drawer = await page.getByTestId("studio-preview").boundingBox();
+      expect(queue).not.toBeNull();
+      expect(dossier).not.toBeNull();
+      expect(drawer).not.toBeNull();
+      if (!queue || !dossier || !drawer) continue;
+      if (width === 1280) {
+        expect(queue.x + queue.width).toBeLessThanOrEqual(dossier.x + 1);
+        expect(dossier.x + dossier.width).toBeLessThanOrEqual(drawer.x + 1);
+        expect(queue.width).toBeGreaterThanOrEqual(240);
+        expect(queue.width).toBeLessThanOrEqual(290);
+        expect(drawer.width).toBeGreaterThanOrEqual(280);
+        expect(drawer.width).toBeLessThanOrEqual(330);
+        expect(Math.abs(queue.y - dossier.y)).toBeLessThan(10);
+        expect(Math.abs(drawer.y - dossier.y)).toBeLessThan(10);
+        await expect(page.getByTestId("studio-drawer-toggle")).toContainText("Hide preview drawer");
+      } else {
+        expect(dossier.y).toBeGreaterThanOrEqual(queue.y + queue.height - 1);
+        expect(drawer.y).toBeGreaterThanOrEqual(dossier.y + dossier.height - 1);
+        for (const box of [queue, dossier, drawer]) {
+          expect(box.x).toBeGreaterThanOrEqual(0);
+          expect(box.x + box.width).toBeLessThanOrEqual(390.5);
+        }
+      }
+    }
   });
 
   test("studio badge and header status trigger share the pill primitives", async ({page}) => {

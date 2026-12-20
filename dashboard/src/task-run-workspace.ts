@@ -1,7 +1,7 @@
 // Types and pure logic for the task/run workspace. Nothing here performs I/O;
 // every function is deterministic so the component and the tests share one
 // source of truth. Progress and completion are NEVER inferred from the
-// presence of executions, history, or assignments — only the canonical
+// presence of executions, history, or assignments -- only the canonical
 // task.status (and explicitly labelled agent self-reports) are displayed.
 
 export interface WorkspaceAgent {
@@ -168,11 +168,119 @@ export function filterTasks(tasks: WorkspaceTask[], query: string, status: strin
   });
 }
 
+// ---- ledger sorting and display derivations ---------------------------------
+
+export const TASK_SORT_COLUMNS: ReadonlyArray<{key: TaskSortKey; label: string}> = [
+  {key: "title", label: "Task"},
+  {key: "status", label: "Status"},
+  {key: "priority", label: "Priority"},
+  {key: "assignee", label: "Assignee"},
+  {key: "plan", label: "Plan"},
+  {key: "blockers", label: "Blockers"},
+];
+
+export type TaskSortKey = "title" | "status" | "priority" | "assignee" | "plan" | "blockers";
+
+/** Counts band display order; unknown server statuses follow after these. */
+export const TASK_STATUS_DISPLAY_ORDER = [
+  "completed", "failed", "queued", "running", "paused", "cancelled",
+] as const;
+
+export function orderedStatuses(byStatus: Record<string, number>): string[] {
+  const seen = new Set(Object.keys(byStatus));
+  const ordered: string[] = [];
+  for (const status of TASK_STATUS_DISPLAY_ORDER) {
+    if (seen.delete(status)) ordered.push(status);
+  }
+  return [...ordered, ...[...seen].sort()];
+}
+
+export function assigneeLabel(task: WorkspaceTask, agents: WorkspaceAgent[] | undefined): {
+  label: string;
+  assigned: boolean;
+} {
+  const id = task.scheduling.assigned_agent_id ?? task.execution?.agent_id ?? null;
+  const name = agentName(agents, id);
+  if (name) return {label: name, assigned: true};
+  if (task.status === "completed" || task.status === "failed" || task.status === "cancelled") {
+    return {label: "no current execution", assigned: false};
+  }
+  return {label: "unassigned", assigned: false};
+}
+
+/** Plan title plus optional plan key, or null when the task has no plan. */
+export function planLabel(task: WorkspaceTask, plans: WorkspacePlan[]): string | null {
+  if (!task.plan_id) return null;
+  const title = planTitle(task, plans) ?? "Plan";
+  return task.plan_key ? `${title} · ${task.plan_key}` : title;
+}
+
+export function blockerCount(task: WorkspaceTask): number {
+  return task.blocked?.blocker_count ?? 0;
+}
+
+/** Default direction when a column is first chosen, matching the console. */
+export function initialSortDirection(key: TaskSortKey): 1 | -1 {
+  return key === "priority" || key === "blockers" ? -1 : 1;
+}
+
+export function sortLabel(key: TaskSortKey, direction: number): string {
+  if (key === "status") return "status, " + (direction > 0 ? "failed first" : "completed first");
+  if (key === "title") return "title " + (direction > 0 ? "A to Z" : "Z to A");
+  if (key === "priority") return "priority " + (direction > 0 ? "low to high" : "high to low");
+  if (key === "blockers") return "blockers " + (direction > 0 ? "fewest first" : "most first");
+  return key + (direction > 0 ? " ascending" : " descending");
+}
+
+function statusSort(a: WorkspaceTask, b: WorkspaceTask): number {
+  const rank = (status: string) => {
+    const index = STATUS_ORDER.indexOf(status);
+    return index === -1 ? STATUS_ORDER.length : index;
+  };
+  return (rank(a.status) - rank(b.status))
+    || (b.priority - a.priority)
+    || a.title.localeCompare(b.title);
+}
+
+/**
+ * Ledger sort comparator. Every column falls back to canonical status order so
+ * ties stay deterministic and failed rows remain easy to find.
+ */
+export function sortWorkspaceTasks(
+  tasks: WorkspaceTask[],
+  key: TaskSortKey,
+  direction: number,
+  agents: WorkspaceAgent[] | undefined,
+  plans: WorkspacePlan[],
+): WorkspaceTask[] {
+  const compare = (a: WorkspaceTask, b: WorkspaceTask): number => {
+    switch (key) {
+      case "title":
+        return a.title.localeCompare(b.title) || statusSort(a, b);
+      case "status":
+        return statusSort(a, b);
+      case "priority":
+        return (a.priority - b.priority) || statusSort(a, b);
+      case "assignee":
+        return assigneeLabel(a, agents).label.localeCompare(assigneeLabel(b, agents).label)
+          || statusSort(a, b);
+      case "plan":
+        return (planLabel(a, plans) ?? "").localeCompare(planLabel(b, plans) ?? "")
+          || statusSort(a, b);
+      case "blockers":
+        return (blockerCount(a) - blockerCount(b)) || statusSort(a, b);
+      default:
+        return statusSort(a, b);
+    }
+  };
+  return [...tasks].sort((a, b) => direction * compare(a, b));
+}
+
 /**
  * Visible unresolved dependencies. The server already dropped dependencies
  * the caller may not read, so this never reveals hidden task IDs; a
  * dependency missing from the visible page is treated as unresolved only
- * when it is listed but absent (e.g. on another page) — never guessed.
+ * when it is listed but absent (e.g. on another page) -- never guessed.
  */
 export function unmetDependencies(task: WorkspaceTask, byId: Map<string, WorkspaceTask>): {
   visible: WorkspaceTask[];
@@ -201,7 +309,7 @@ export function planTitle(task: WorkspaceTask, plans: WorkspacePlan[]): string |
 /** Explicit status label; progress is attributed to the self-report, never implied. */
 export function progressLabel(task: WorkspaceTask): string {
   if (task.status === "running" && task.execution && task.execution.progress !== null) {
-    return `Running — ${task.execution.progress}% self-reported`;
+    return `Running -- ${task.execution.progress}% self-reported`;
   }
   return task.status.charAt(0).toUpperCase() + task.status.slice(1);
 }
@@ -224,7 +332,7 @@ export function describeHistoryEntry(entry: HistoryEntry): string {
   if (entry.kind === "attempt") {
     const outcome = typeof entry.outcome === "string" ? entry.outcome : "recorded";
     const summary = typeof entry.summary === "string" ? entry.summary : "";
-    return `Attempt ${outcome}${summary ? ` — ${summary}` : ""}`;
+    return `Attempt ${outcome}${summary ? ` -- ${summary}` : ""}`;
   }
   const progress = typeof entry.progress === "number" ? ` (${entry.progress}% self-reported)` : "";
   const summary = typeof entry.summary === "string" ? entry.summary

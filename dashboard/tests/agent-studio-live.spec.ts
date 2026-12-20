@@ -1,7 +1,7 @@
 import {test, expect, type Page} from "@playwright/test";
 import {readFileSync} from "node:fs";
 import {resolve} from "node:path";
-import {openTab} from "./nav";
+import {expectTabCurrent, openTab} from "./nav";
 
 function fixture() {
   return JSON.parse(readFileSync(resolve("../.hivemind-test/browser.json"), "utf8"));
@@ -12,11 +12,12 @@ async function login(page: Page, token?: string) {
   await page.getByLabel("Local human credential").fill(token ?? fixture().token);
   await page.getByRole("button", {name: "Open workspace"}).click();
   await expect(page.locator("header .connection")).toHaveText("Live");
-  await expect(page.locator(".timeline")).toBeVisible();
+  await expectTabCurrent(page, "Main board");
 }
 
-test("live studio shows fleet indicators, assignments, feeds, and an operator preview", async ({page}) => {
+test("live studio shows queue triage, dossier, feeds, and an operator preview", async ({page}) => {
   const data = fixture();
+  await page.setViewportSize({width: 1280, height: 900});
   await login(page);
   await openTab(page, "Live studio");
   const studio = page.getByTestId("agent-studio");
@@ -45,12 +46,24 @@ test("live studio shows fleet indicators, assignments, feeds, and an operator pr
   await expect(panel).toHaveCount(0);
   await expect(page.getByTestId("agent-studio")).toBeVisible();
 
-  // Every seeded agent gets a live indicator in the studio; presence is heartbeat-derived.
+  // Queue: every seeded agent gets a row; presence is heartbeat-derived.
   const cards = page.getByTestId("studio-agent");
   await expect(cards).toHaveCount(data.agents.length);
-  await expect(cards.locator(".studio-pip")).toHaveCount(data.agents.length);
-  await expect(cards.first().getByTestId("studio-agent-presence"))
-    .toContainText(/Online|Stale heartbeat|Presence unknown|Offline/);
+  for (const agent of data.agents) {
+    const row = page.locator(`[data-testid="studio-agent"][data-agent="${agent.id}"]`);
+    await expect(row).toBeVisible();
+    await expect(row.getByTestId("studio-agent-presence"))
+      .toContainText(/Online|Stale heartbeat|Presence unknown|Offline/);
+  }
+  // Visible keyboard hints and a focused dossier for the selected agent.
+  const hint = page.locator(".sq-q-hint");
+  await expect(hint).toContainText("J");
+  await expect(hint).toContainText("K");
+  await expect(hint).toContainText("Enter");
+  await expect(hint).toContainText("M");
+  const dossier = page.getByTestId("studio-dossier");
+  await expect(dossier).toBeVisible();
+  await expect(dossier.getByTestId("studio-dossier-name")).toBeVisible();
   await expect(page.getByTestId("studio-counts")).toContainText("online");
   // Capture is reported as its own measurement. A fixture run that never sent a
   // capture heartbeat reads "unmeasured", never healthy.
@@ -73,6 +86,21 @@ test("live studio shows fleet indicators, assignments, feeds, and an operator pr
 
   // The studio lists assignments through the canonical workspace, not a copy.
   await expect(studio.getByRole("heading", {name: "Assignments"})).toBeVisible();
+
+  // Desktop geometry: queue, dossier and preview drawer share one row, no overflow.
+  expect(await page.evaluate(() =>
+    document.documentElement.scrollWidth - document.documentElement.clientWidth))
+    .toBeLessThanOrEqual(0);
+  const queueBox = await page.locator(".sq-queue").boundingBox();
+  const dossierBox = await dossier.boundingBox();
+  const drawerBox = await page.getByTestId("studio-preview").boundingBox();
+  expect(queueBox && dossierBox && drawerBox).toBeTruthy();
+  if (queueBox && dossierBox && drawerBox) {
+    expect(queueBox.x + queueBox.width).toBeLessThanOrEqual(dossierBox.x + 1);
+    expect(dossierBox.x + dossierBox.width).toBeLessThanOrEqual(drawerBox.x + 1);
+    expect(Math.abs(queueBox.y - dossierBox.y)).toBeLessThan(10);
+    expect(Math.abs(drawerBox.y - dossierBox.y)).toBeLessThan(10);
+  }
 
   // Operator preview: unsafe URLs rejected, loopback URL loads only after a click.
   const url = page.getByLabel("Agent preview URL");
@@ -149,6 +177,7 @@ test("mobile shows the agent status bar in the tab strip as a bottom sheet", asy
 
 test("the agent-tab live strip opens the studio focused on that agent and the run cockpit", async ({page}) => {
   const data = fixture();
+  await page.setViewportSize({width: 1280, height: 900});
   await login(page);
   const first = data.agents[0];
   await page.getByRole("button", {name: "Open command palette"}).click();
@@ -159,10 +188,12 @@ test("the agent-tab live strip opens the studio focused on that agent and the ru
   await expect(strip).toBeVisible();
   await strip.getByRole("button", {name: "Studio"}).click();
   await expect(page.getByTestId("agent-studio")).toBeVisible();
-  await expect(page.locator(`[data-testid="studio-agent"][data-agent="${first.id}"]`))
-    .toHaveAttribute("data-focused", "true");
-  await page.locator(`[data-testid="studio-agent"][data-agent="${first.id}"]`)
-    .getByRole("button", {name: "Live run"}).click();
+  const focused = page.locator(`[data-testid="studio-agent"][data-agent="${first.id}"]`);
+  await expect(focused).toHaveAttribute("data-focused", "true");
+  await expect(focused).toHaveAttribute("aria-selected", "true");
+  const dossier = page.getByTestId("studio-dossier");
+  await expect(dossier.getByTestId("studio-dossier-name")).toHaveText(first.display_name);
+  await dossier.getByRole("button", {name: "Live run"}).click();
   await expect(page.getByRole("region", {name: "Live run cockpit"})).toBeVisible();
   await page.getByRole("button", {name: "Back"}).click();
   await expect(page.getByTestId("agent-studio")).toBeVisible();

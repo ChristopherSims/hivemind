@@ -1039,7 +1039,8 @@ function App() {
           <TaskRunWorkspace key={project} project={project} role={role} agents={agents}
             refreshVersion={timelineReload} permissionKey={`${authenticated}:${role}:${accessEpoch}:${sessionRestart}`}
             focusTask={focusedTask} onFocusConsumed={() => setFocusedTask(null)}
-            onError={setError} onOpenAgent={openAgent}/>
+            onError={setError} onOpenAgent={openAgent}
+            onOpenRun={runId => setActiveRun(runId)}/>
         </Suspense></ErrorBoundary>
         : tab === "coordination" ? <ErrorBoundary name="Coordination"><Suspense fallback={<p className="muted">Loading coordination...</p>}>
           <ConflictControlConsole key={project} project={project} role={role} agents={agents}

@@ -1,7 +1,7 @@
 import {Decisions} from "./Decisions";
-// Task/run workspace: assignments, dependencies, progress, blockers, and
-// execution history for one project, with explicit operator actions routed
-// through the canonical scheduling / blocked-task endpoints only.
+// Task/run workspace: ledger console of assignments, dependencies, progress,
+// blockers, and execution history for one project, with explicit operator
+// actions routed through the canonical scheduling / blocked-task endpoints only.
 //
 // Refresh is driven ENTIRELY by the parent-owned SSE stream via
 // `refreshVersion`; this component never opens its own stream. Reads are
@@ -11,11 +11,14 @@ import {Decisions} from "./Decisions";
 // change can never let a stale write commit UI state. Protected evidence
 // (detail, checkpoint summaries, history) is cleared before every
 // authoritative reload, on scope/selection loss, and on any authorization or
-// snapshot failure. Mutation payloads are frozen in full on first submit —
-// reason and target included — and a retry replays the exact frozen payload
+// snapshot failure. Mutation payloads are frozen in full on first submit --
+// reason and target included -- and a retry replays the exact frozen payload
 // under the original idempotency key; a changed command is never silently
 // sent. Revision conflicts are surfaced, never retried.
 import React, {useCallback, useEffect, useMemo, useRef, useState} from "react";
+import {
+  ChevronDown, ChevronsUpDown, ChevronUp, Lock, Search, X,
+} from "lucide-react";
 import {api, ApiError} from "./api";
 import {GraphView} from "./GraphView";
 import {NewTaskForm} from "./QuickCreate";
@@ -25,12 +28,16 @@ import {
   HistoryEntry,
   REQUEST_ACTIONS,
   REQUEST_NOTE_MAX,
+  TASK_SORT_COLUMNS,
   TaskHistoryPage,
+  TaskSortKey,
   WorkspaceAgent,
   WorkspacePage,
   WorkspaceTask,
   agentName,
+  assigneeLabel,
   blockedRequestPayload,
+  blockerCount,
   canFileRequest,
   canHandoff,
   canReconcile,
@@ -38,11 +45,14 @@ import {
   filterTasks,
   freezePayload,
   historyEntryKey,
+  initialSortDirection,
   isTerminal,
-  planTitle,
+  orderedStatuses,
+  planLabel,
   progressLabel,
   requestActionLabel,
-  sortTasks,
+  sortLabel,
+  sortWorkspaceTasks,
   unmetDependencies,
 } from "./task-run-workspace";
 import {classifyCreateFailure, failureCopy, mintKey, nextSubmission,
@@ -61,6 +71,8 @@ export interface TaskRunWorkspaceProps {
   permissionKey?: string;
   onError?: (message: string) => void;
   onOpenAgent?: (id: string) => void;
+  /** Opens the live run cockpit for a selected task's current run. */
+  onOpenRun?: (runId: string) => void;
   /**
    * Task to select after the next load. Used by the goal board to open a plan
    * task inside the canonical workspace rather than re-implementing its detail
@@ -92,7 +104,7 @@ interface PendingAction {
 /**
  * File one durable resolution request for the selected task.
  *
- * The server refuses `POST …/blocked-tasks:request` entirely when the operator
+ * The server refuses `POST .../blocked-tasks:request` entirely when the operator
  * policy disables requests, so this renders only when the page says the feature
  * exists (`blocked_requests` is a list, not `null`). A request never raises a
  * budget, releases a hold, or reassigns anything: it records that somebody asked.
@@ -175,7 +187,8 @@ function RequestHelpForm({project, task, disabled, onFiled, onError, prefill}: {
   }
 
   if (!open) return <div className="trw-request-help">
-    <button type="button" disabled={disabled} data-testid={`trw-request-help-${task.id}`}
+    <button type="button" className="trw-btn-line" disabled={disabled}
+      data-testid={`trw-request-help-${task.id}`}
       onClick={() => { setFiled(""); setOpen(true); }}>Request help…</button>
     {filed && <p className="trw-note" role="status" data-testid="trw-request-filed">{filed}</p>}
   </div>;
@@ -202,22 +215,48 @@ function RequestHelpForm({project, task, disabled, onFiled, onError, prefill}: {
     {failure && <p className={`trw-error`} role="alert" data-testid="trw-request-error"
       data-kind={failure.kind}>{failureCopy(failure)}</p>}
     <div className="trw-request-actions">
-      <button type="button" disabled={busy} onClick={() => { setOpen(false); setFailure(null); }}>
-        Cancel</button>
+      <button type="button" className="trw-btn-line" disabled={busy}
+        onClick={() => { setOpen(false); setFailure(null); }}>Cancel</button>
       <button className="primary" disabled={busy}>{busy ? "Filing…" : "File request"}</button>
     </div>
   </form>;
 }
 
+function statusWord(status: string): string {
+  return status.charAt(0).toUpperCase() + status.slice(1);
+}
+
+function requestDot(state: string): string {
+  if (state === "open") return "queued";
+  if (state === "acknowledged") return "running";
+  if (state === "resolved") return "completed";
+  if (state === "declined") return "failed";
+  return "queued";
+}
+
+function metaText(task: WorkspaceTask): string {
+  let text = `${task.id} · rev ${task.revision}`;
+  if (task.scheduling.state) text += ` · ${task.scheduling.state}`;
+  if (task.scheduling.attempts > 0) {
+    text += ` · attempts ${task.scheduling.attempts} / ${task.max_attempts}`;
+  } else if (task.execution_history_count > 0) {
+    text += ` · ${task.execution_history_count} history entries`;
+  }
+  return text;
+}
+
 export function TaskRunWorkspace(props: TaskRunWorkspaceProps) {
   const {project, role, agents, refreshVersion = 0, permissionKey = "", onError, onOpenAgent,
-    focusTask = null, onFocusConsumed} = props;
+    onOpenRun, focusTask = null, onFocusConsumed} = props;
   const [page, setPage] = useState<WorkspacePage | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [layoutMode, setLayoutMode] = useState<"list" | "dag">("list");
+  const [sortKey, setSortKey] = useState<TaskSortKey>("status");
+  const [sortDirection, setSortDirection] = useState<number>(1);
+  const [picked, setPicked] = useState<Set<string>>(() => new Set());
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<Record<string, unknown> | null>(null);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
@@ -244,6 +283,7 @@ export function TaskRunWorkspace(props: TaskRunWorkspaceProps) {
   pendingRef.current = pending;
   // Cursor of the currently displayed authorized page; binds history reads.
   const pageCursorRef = useRef<string | null>(null);
+  const selectAllRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     mounted.current = true;
@@ -309,6 +349,7 @@ export function TaskRunWorkspace(props: TaskRunWorkspaceProps) {
     setPage(null);
     clearProtectedDetail();
     setSelectedId(null);
+    setPicked(new Set());
     setPending(null);
     setActionBusy(false);
     setActionError(null);
@@ -541,12 +582,80 @@ export function TaskRunWorkspace(props: TaskRunWorkspaceProps) {
 
   const tasks = useMemo(() => page?.tasks ?? [], [page]);
   const tasksById = useMemo(() => new Map(tasks.map(task => [task.id, task])), [tasks]);
-  const visible = useMemo(
-    () => sortTasks(filterTasks(tasks, query, statusFilter)),
+  const filtered = useMemo(
+    () => filterTasks(tasks, query, statusFilter),
     [tasks, query, statusFilter]);
+  const visible = useMemo(
+    () => sortWorkspaceTasks(filtered, sortKey, sortDirection, agents, page?.plans ?? []),
+    [filtered, sortKey, sortDirection, agents, page]);
   const selected = selectedId ? tasksById.get(selectedId) ?? null : null;
-  const statuses = useMemo(() => Object.keys(page?.counts.by_status ?? {}).sort(), [page]);
+  const countStatuses = useMemo(() => orderedStatuses(page?.counts.by_status ?? {}), [page]);
+  const filterStatuses = useMemo(() => {
+    const merged: Record<string, number> = {...(page?.counts.by_status ?? {})};
+    for (const task of tasks) {
+      if (task.status && merged[task.status] === undefined) merged[task.status] = 0;
+    }
+    return orderedStatuses(merged);
+  }, [page, tasks]);
   const canOperate = role === "admin" || role === "human";
+  const hasActiveFilters = Boolean(query.trim() || statusFilter);
+  const pickedShown = visible.filter(task => picked.has(task.id));
+  const allShownPicked = visible.length > 0 && pickedShown.length === visible.length;
+  const someShownPicked = pickedShown.length > 0 && !allShownPicked;
+  const firstPicked = visible.find(task => picked.has(task.id))
+    ?? tasks.find(task => picked.has(task.id)) ?? null;
+  const blockedCount = visible.filter(task =>
+    blockerCount(task) > 0 || task.blocked?.readiness === "blocked").length;
+  const escalatedCount = visible.filter(task => task.scheduling.escalated).length;
+  const latestRequests = page?.blocked_requests ?? null;
+
+  useEffect(() => {
+    if (selectAllRef.current) selectAllRef.current.indeterminate = someShownPicked;
+  }, [someShownPicked, allShownPicked]);
+
+  const toggleTask = useCallback((taskId: string) => {
+    void select(taskId === selectedIdRef.current ? null : taskId);
+  }, [select]);
+
+  const toggleSort = useCallback((key: TaskSortKey) => {
+    if (key === sortKey) {
+      setSortDirection(direction => (direction > 0 ? -1 : 1));
+    } else {
+      setSortKey(key);
+      setSortDirection(initialSortDirection(key));
+    }
+  }, [sortKey]);
+
+  const togglePicked = useCallback((taskId: string) => {
+    setPicked(current => {
+      const next = new Set(current);
+      if (next.has(taskId)) next.delete(taskId); else next.add(taskId);
+      return next;
+    });
+  }, []);
+
+  const toggleSelectAll = useCallback(() => {
+    setPicked(current => {
+      const next = new Set(current);
+      if (allShownPicked) {
+        for (const task of visible) next.delete(task.id);
+      } else {
+        for (const task of visible) next.add(task.id);
+      }
+      return next;
+    });
+  }, [allShownPicked, visible]);
+
+  const clearFilters = useCallback(() => {
+    setQuery("");
+    setStatusFilter("");
+  }, []);
+
+  const latestRequestFor = useCallback((taskId: string) => {
+    if (!latestRequests || latestRequests.length === 0) return null;
+    const matching = latestRequests.filter(request => request.task_id === taskId);
+    return matching.length ? matching[matching.length - 1] : null;
+  }, [latestRequests]);
 
   /** Created task: reload the bounded page, then open it through the canonical
    *  selection path so its detail comes from an authorized read, not the POST. */
@@ -558,234 +667,630 @@ export function TaskRunWorkspace(props: TaskRunWorkspaceProps) {
 
   if (loading && !page) {
     return <section className="trw" data-testid="task-run-workspace">
-      <p className="trw-status">Loading task workspace…</p>
+      <div className="trw-statepanel">
+        <p className="trw-state-kicker">Loading</p>
+        <p className="trw-state-title">Loading task workspace…</p>
+        <p className="trw-state-sub">Waiting for the bounded ledger read. Counts, rows and requests stay hidden until it resolves.</p>
+      </div>
     </section>;
   }
   if (error && !page) {
     return <section className="trw" data-testid="task-run-workspace">
-      <p className="trw-error" role="alert">{error}</p>
+      <div className="trw-statepanel trw-state-err">
+        <p className="trw-state-kicker">Load failed</p>
+        <p className="trw-error" role="alert">{error}</p>
+      </div>
     </section>;
   }
   if (!page) return null;
 
+  const edgeCount = visible.reduce((total, task) =>
+    total + task.depends_on.filter(dependency => visible.some(other => other.id === dependency)).length, 0);
+  const selectedDependencies = selected ? unmetDependencies(selected, tasksById) : null;
+  const selectedPlan = selected ? planLabel(selected, page.plans) : null;
+  const selectedAssignee = selected ? assigneeLabel(selected, agents) : null;
+  const selectedRunId = selected?.execution?.run_id ?? null;
+
   return <section className="trw" data-testid="task-run-workspace">
-    <header className="surface-head trw-header">
-      <div className="surface-head-text trw-header-text">
-        <h2>Tasks &amp; runs</h2>
+    <header className="trw-vhead">
+      <div className="trw-vhead-text">
+        <p className="trw-crumb">
+          <span>Agents</span><span className="trw-csep" aria-hidden="true">/</span>
+          <span>Tasks &amp; runs</span><span className="trw-csep" aria-hidden="true">·</span>
+          <span className="trw-cdir">Ledger console</span>
+        </p>
+        <h1>Tasks &amp; runs</h1>
+        <p className="trw-vsub">
+          Canonical task ledger. Counts are derived from the rows below; status is canonical
+          and running progress is self-reported.
+        </p>
       </div>
-      <dl className="trw-counts" data-testid="trw-counts">
-        <div><dt>Total</dt><dd>{page.counts.total}{page.counts.truncated ? "+" : ""}</dd></div>
-        {statuses.map(status => <div key={status}>
-          <dt>{status}</dt><dd>{page.counts.by_status[status]}</dd>
-        </div>)}
-      </dl>
-      {page.counts.truncated && <p className="trw-note">
-        This project exceeds the bounded read; counts are partial. Filters apply only to loaded tasks.</p>}
-      <NewTaskForm project={project} onCreated={id => void openCreatedTask(id)}
-        onError={reportMessage} label="New task"/>
+      <div className="trw-vhead-tools">
+        <NewTaskForm project={project} disabled={!canOperate}
+          onCreated={id => void openCreatedTask(id)}
+          onError={reportMessage} label="New task"/>
+      </div>
     </header>
 
-    <div className="trw-filters">
-      <input type="search" placeholder="Filter by title or ID" value={query}
-        aria-label="Filter tasks" onChange={event => setQuery(event.target.value)}/>
-      <select value={statusFilter} aria-label="Filter by status"
-        onChange={event => setStatusFilter(event.target.value)}>
-        <option value="">All statuses</option>
-        {statuses.map(status => <option key={status} value={status}>{status}</option>)}
-      </select>
-      <div className="trw-view-toggle" role="group" aria-label="Task view mode">
-        <button type="button" className={layoutMode === "list" ? "active" : ""}
-          aria-pressed={layoutMode === "list"} onClick={() => setLayoutMode("list")}>List</button>
-        <button type="button" className={layoutMode === "dag" ? "active" : ""}
-          aria-pressed={layoutMode === "dag"} onClick={() => setLayoutMode("dag")}>DAG</button>
-      </div>
-    </div>
-
     {role === "admin" && <PriorityPreview project={project} disabled={loading || actionBusy}/>}
+
+    {!canOperate && <div className="trw-robar" role="status">
+      <Lock className="ui-icon" aria-hidden="true"/>
+      <p><b>Read-only observer</b> · Operator actions, Request help, request triage and New task
+        are hidden or disabled for this session. Records, filters, sorting, the DAG and the detail
+        drawer stay available.</p>
+    </div>}
+
+    <div className="trw-counts-band">
+      <section className="trw-counts" data-testid="trw-counts" aria-label="Task counts derived from the ledger">
+        <button type="button" className={`trw-count trw-count-total${statusFilter === "" ? " is-on" : ""}`}
+          data-cstatus="" aria-pressed={statusFilter === ""} onClick={() => setStatusFilter("")}>
+          <span className="trw-count-label">Total</span>{" "}
+          <b>{page.counts.total}{page.counts.truncated ? "+" : ""}</b>
+        </button>
+        <span className="trw-cdiv" aria-hidden="true"/>
+        {countStatuses.map(status => <button key={status} type="button"
+          className={`trw-count${statusFilter === status ? " is-on" : ""}`}
+          data-cstatus={status} aria-pressed={statusFilter === status}
+          onClick={() => setStatusFilter(current => current === status ? "" : status)}>
+          <i className={`trw-sdot trw-sdot-${status}`} aria-hidden="true"/>
+          <span className="trw-count-label">{status}</span>{" "}
+          <b>{page.counts.by_status[status]}</b>
+        </button>)}
+      </section>
+      <p className="trw-counts-note">
+        {page.counts.truncated ? "partial bounded read" : "revision-fenced"}
+      </p>
+    </div>
+    {page.counts.truncated && <p className="trw-note">
+      This project exceeds the bounded read; counts are partial. Filters apply only to loaded tasks.</p>}
 
     {error && <p className="trw-error" role="alert" data-testid="trw-read-error">{error}</p>}
     {actionError && !pending &&
       <p className="trw-error" role="alert" data-testid="trw-action-error">{actionError}</p>}
 
-    {layoutMode === "dag" && (
-      <GraphView
-        ariaLabel="Task dependency graph"
-        selectedId={selectedId}
-        onSelect={id => void select(id === selectedId ? null : id)}
-        nodes={visible.map(task => ({
-          id: task.id,
-          label: task.title,
-          subtitle: progressLabel(task),
-          status: task.status,
-        }))}
-        edges={visible.flatMap(task =>
-          task.depends_on.map(depId => ({
-            source: depId,
-            target: task.id,
-            label: "blocks",
-          })),
-        )}
-      />
-    )}
+    <section className="trw-panel trw-ledger" aria-labelledby="trw-ledger-head">
+      <h2 className="trw-sr-only" id="trw-ledger-head">Task ledger</h2>
+      <div className="trw-toolbar">
+        <div className="trw-tsearch">
+          <Search className="ui-icon trw-tsearch-icon" aria-hidden="true"/>
+          <input type="search" placeholder="Filter by title or ID" value={query}
+            aria-label="Filter tasks" autoComplete="off" spellCheck={false}
+            onChange={event => setQuery(event.target.value)}/>
+        </div>
+        <div className="trw-tfield">
+          <label className="trw-tlabel" htmlFor="trw-status-filter">Status</label>
+          <select id="trw-status-filter" value={statusFilter} aria-label="Filter by status"
+            onChange={event => setStatusFilter(event.target.value)}>
+            <option value="">All statuses</option>
+            {filterStatuses.map(status => <option key={status} value={status}>{status}</option>)}
+          </select>
+        </div>
+        <p className="trw-tcount" aria-live="polite">
+          {visible.length} of {tasks.length} {tasks.length === 1 ? "row" : "rows"}
+          {hasActiveFilters ? " · filtered" : ""}
+        </p>
+        {hasActiveFilters && <button type="button" className="trw-linkbtn"
+          onClick={clearFilters}>Clear filters</button>}
+        <div className="trw-view-toggle" role="group" aria-label="Task view mode">
+          <button type="button" className={layoutMode === "list" ? "active" : ""}
+            aria-pressed={layoutMode === "list"} onClick={() => setLayoutMode("list")}>List</button>
+          <button type="button" className={layoutMode === "dag" ? "active" : ""}
+            aria-pressed={layoutMode === "dag"} onClick={() => setLayoutMode("dag")}>DAG</button>
+        </div>
+      </div>
 
-    <div className="trw-body">
-      <ul className="trw-list" data-testid="trw-task-list">
-        {visible.map(task => {
-          const dependencies = unmetDependencies(task, tasksById);
-          const assigned = agentName(agents, task.scheduling.assigned_agent_id
-            ?? task.execution?.agent_id ?? null);
-          return <li key={task.id}>
-            <button type="button"
-              className={`trw-task${task.id === selectedId ? " trw-task--selected" : ""}`}
-              data-testid={`trw-task-${task.id}`}
-              onClick={() => void select(task.id === selectedId ? null : task.id)}>
-              <span className={`trw-badge chip trw-status-${task.status}`}>{progressLabel(task)}</span>
-              <span className="trw-title">{task.title}</span>
-              {task.plan_id && <span className="trw-plan">
-                {planTitle(task, page.plans) ?? "Plan"}{task.plan_key ? ` · ${task.plan_key}` : ""}
-              </span>}
-              {task.priority > 0 && <span className="trw-priority">P{task.priority}</span>}
-              {assigned && <span className="trw-agent">{assigned}</span>}
-              {dependencies.unresolved > 0 && !isTerminal(task.status) &&
-                <span className="trw-deps" data-testid={`trw-deps-${task.id}`}>
-                  Blocked by {dependencies.unresolved} visible {dependencies.unresolved === 1 ? "dependency" : "dependencies"}
-                </span>}
-              {task.blocked && task.blocked.readiness === "blocked" &&
-                <span className="trw-blocked" data-testid={`trw-blocked-${task.id}`}>
-                  {task.blocked.blocker_count} {task.blocked.blocker_count === 1 ? "blocker" : "blockers"}
-                </span>}
-              {task.scheduling.escalated && <span className="trw-escalated">Escalated</span>}
-            </button>
-            {assigned && onOpenAgent && <button type="button" className="trw-agent-link"
-              aria-label={`Open agent ${assigned}`} onClick={() => {
-                const id = task.scheduling.assigned_agent_id ?? task.execution?.agent_id;
-                if (id) onOpenAgent(id);
-              }}>Open agent</button>}
-          </li>;
-        })}
-        {visible.length === 0 && <li className="trw-empty">No tasks match the current filters.</li>}
-      </ul>
-
-      {page.tasks_has_more && <p className="trw-note" data-testid="trw-tasks-truncated">
-        Showing the first {page.task_count} tasks; the project has more. Narrow with filters.</p>}
-
-      {selected && <aside className="trw-detail" data-testid="trw-detail">
-        <header>
-          <h3>{selected.title}</h3>
-          <button type="button" onClick={() => void select(null)} aria-label="Close detail">×</button>
-        </header>
-        <dl className="trw-facts">
-          <div><dt>Status</dt><dd>{selected.status}</dd></div>
-          <div><dt>Revision</dt><dd>{selected.revision}</dd></div>
-          <div><dt>Scheduling</dt><dd>{selected.scheduling.state}</dd></div>
-          <div><dt>Attempts</dt><dd>{selected.scheduling.attempts} / {selected.max_attempts}</dd></div>
-          {selected.required_capabilities.length > 0 && <div>
-            <dt>Capabilities</dt><dd>{selected.required_capabilities.join(", ")}</dd>
+      {layoutMode === "dag" ? (
+        <div className="trw-dag" data-testid="trw-dag">
+          <div className="trw-dag-head">
+            <div>
+              <h2>Task dependency graph</h2>
+              <p className="trw-dag-sub">
+                Nodes are tasks in the current filter; an arrow is a visible dependency that
+                blocks its target. Select a node to inspect facts, blockers and operator actions.
+              </p>
+            </div>
+            <p className="trw-dag-meta">
+              {visible.length} {visible.length === 1 ? "node" : "nodes"} · {edgeCount}{" "}
+              {edgeCount === 1 ? "edge" : "edges"}
+            </p>
+          </div>
+          {visible.length === 0
+            ? <div className="trw-dag-empty">
+                <p>No tasks match the current filters.</p>
+                <button type="button" className="trw-btn-line" onClick={clearFilters}>Clear filters</button>
+              </div>
+            : <>
+                <div className="trw-dag-wide">
+                  <GraphView
+                    ariaLabel="Task dependency graph"
+                    selectedId={selectedId}
+                    onSelect={id => void select(id === selectedId ? null : id)}
+                    nodes={visible.map(task => ({
+                      id: task.id,
+                      label: task.title,
+                      subtitle: progressLabel(task),
+                      status: task.status,
+                    }))}
+                    edges={visible.flatMap(task =>
+                      task.depends_on.map(depId => ({
+                        source: depId,
+                        target: task.id,
+                        label: "blocks",
+                      })),
+                    )}
+                  />
+                </div>
+                <div className="trw-dag-narrow" data-testid="trw-dag-narrow">
+                  <p className="trw-note">
+                    Dependency edges are collapsed at this width. Each task lists its visible blockers.
+                  </p>
+                  <ul className="trw-dag-list">
+                    {visible.map(task => {
+                      const dependencies = unmetDependencies(task, tasksById);
+                      return <li key={task.id}>
+                        <button type="button" className="trw-dag-node"
+                          onClick={() => toggleTask(task.id)}>
+                          <span className="trw-st">
+                            <i className={`trw-sdot trw-sdot-${task.status}`} aria-hidden="true"/>
+                            {progressLabel(task)}
+                          </span>
+                          <span className="trw-dag-node-title">{task.title}</span>
+                          {dependencies.unresolved > 0 && !isTerminal(task.status) &&
+                            <span className="trw-chip trw-chip-block">
+                              Blocked by {dependencies.unresolved} visible{" "}
+                              {dependencies.unresolved === 1 ? "dependency" : "dependencies"}
+                            </span>}
+                        </button>
+                      </li>;
+                    })}
+                  </ul>
+                </div>
+                <ul className="trw-dag-legend">
+                  <li>Arrow: a dependency blocks its target.</li>
+                  <li>Node left edge: canonical status.</li>
+                  <li>Operator actions sit behind the same confirmation dialog as list rows.</li>
+                </ul>
+              </>}
+        </div>
+      ) : <>
+        <div className="trw-ledger-scroll">
+          <table className="trw-ltable" data-testid="trw-task-list" aria-labelledby="trw-ledger-head">
+            <caption className="trw-sr-only">
+              Task ledger. Columns: task, status, priority, assignee, plan and blockers.
+              Sort with the column headers. Select a task title to open the detail drawer.
+            </caption>
+            <thead>
+              <tr>
+                <th className="trw-c-sel" scope="col">
+                  <input ref={selectAllRef} type="checkbox" className="trw-selall"
+                    aria-label="Select all filtered tasks" checked={allShownPicked}
+                    disabled={visible.length === 0} onChange={toggleSelectAll}/>
+                </th>
+                {TASK_SORT_COLUMNS.map(column => {
+                  const active = sortKey === column.key;
+                  const ariaSort = active ? (sortDirection > 0 ? "ascending" : "descending") : "none";
+                  return <th key={column.key} scope="col" className={`trw-c-${column.key}`}
+                    data-col={column.key} aria-sort={ariaSort}>
+                    <button type="button" className="trw-thbtn" data-sort={column.key}
+                      onClick={() => toggleSort(column.key)}>
+                      {column.label}
+                      <span className="trw-sarrow" aria-hidden="true">
+                        {active
+                          ? (sortDirection > 0
+                            ? <ChevronUp className="ui-icon" aria-hidden="true"/>
+                            : <ChevronDown className="ui-icon" aria-hidden="true"/>)
+                          : <ChevronsUpDown className="ui-icon" aria-hidden="true"/>}
+                      </span>
+                    </button>
+                  </th>;
+                })}
+              </tr>
+            </thead>
+            <tbody>
+              {visible.map((task, index) => {
+                const dependencies = unmetDependencies(task, tasksById);
+                const assignee = assigneeLabel(task, agents);
+                const plan = planLabel(task, page.plans);
+                const blockers = blockerCount(task);
+                const request = latestRequestFor(task.id);
+                const isOpen = task.id === selectedId;
+                const pick = picked.has(task.id);
+                const assignedAgentId = task.scheduling.assigned_agent_id
+                  ?? task.execution?.agent_id ?? null;
+                const runningProgress = task.status === "running" && task.execution
+                  && task.execution.progress !== null ? task.execution.progress : null;
+                return <tr key={task.id} data-testid={`trw-task-${task.id}`}
+                  data-row={task.id}
+                  className={`trw-lrow${isOpen ? " is-open" : ""}${pick ? " is-picked" : ""}`}
+                  onClick={event => {
+                    const target = event.target as Element | null;
+                    if (target?.closest("input, button, a, label, select, textarea")) return;
+                    toggleTask(task.id);
+                  }}>
+                  <td className="trw-c-sel">
+                    <input type="checkbox" className="trw-rowsel" checked={pick}
+                      aria-label={`Select ${task.title}`} onChange={() => togglePicked(task.id)}/>
+                  </td>
+                  <td className="trw-c-task" data-label="Task">
+                    <div className="trw-taskcell">
+                      <span className="trw-lineno" aria-hidden="true">
+                        {String(index + 1).padStart(2, "0")}
+                      </span>
+                      <div className="trw-taskmain">
+                        <button type="button" className="trw-task-title"
+                          onClick={() => toggleTask(task.id)}>{task.title}</button>
+                        <p className="trw-taskmeta">{metaText(task)}</p>
+                        {(dependencies.unresolved > 0 && !isTerminal(task.status) || request) &&
+                          <p className="trw-taskdeps">
+                            {dependencies.unresolved > 0 && !isTerminal(task.status) &&
+                              <span className="trw-chip trw-chip-block" data-testid={`trw-deps-${task.id}`}>
+                                Blocked by {dependencies.unresolved} visible{" "}
+                                {dependencies.unresolved === 1 ? "dependency" : "dependencies"}
+                              </span>}
+                            {request && <span className={`trw-chip ${request.state === "open" || request.state === "acknowledged" ? "trw-chip-req" : "trw-chip-muted"}`}>
+                              Request {request.state}{request.action ? ` · ${request.action}` : ""}
+                            </span>}
+                          </p>}
+                      </div>
+                    </div>
+                  </td>
+                  <td className="trw-c-status" data-label="Status">
+                    <div className="trw-cellstatus">
+                      {runningProgress !== null
+                        ? <span className="trw-st-line">
+                            <span className="trw-st">
+                              <i className="trw-sdot trw-sdot-running" aria-hidden="true"/>
+                              <span className="trw-st-word">Running</span>
+                            </span>
+                            <span className="trw-st-rest"> -- {runningProgress}% self-reported</span>
+                          </span>
+                        : <span className="trw-st-line">
+                            <span className="trw-st">
+                              <i className={`trw-sdot trw-sdot-${task.status}`} aria-hidden="true"/>
+                              <span className="trw-st-word">{statusWord(task.status)}</span>
+                            </span>
+                          </span>}
+                      {task.scheduling.escalated &&
+                        <span className="trw-chip trw-chip-warn">Escalated</span>}
+                      {task.blocked?.readiness === "blocked" &&
+                        <span className="trw-st-sub">readiness blocked</span>}
+                      {runningProgress !== null &&
+                        <div className="trw-pbar" aria-hidden="true">
+                          <span style={{width: `${Math.max(0, Math.min(100, runningProgress))}%`}}/>
+                        </div>}
+                    </div>
+                  </td>
+                  <td className="trw-c-priority" data-label="Priority">
+                    {task.priority > 0
+                      ? <span className="trw-pri">P{task.priority}</span>
+                      : <span className="trw-pzero">P0</span>}
+                  </td>
+                  <td className="trw-c-assignee" data-label="Assignee">
+                    {assignee.assigned
+                      ? <span className="trw-assignee">{assignee.label}</span>
+                      : <span className="trw-muted-small">{assignee.label}</span>}
+                    {assignee.assigned && onOpenAgent && assignedAgentId &&
+                      <button type="button" className="trw-agent-link"
+                        aria-label={`Open agent ${assignee.label}`}
+                        onClick={() => onOpenAgent(assignedAgentId)}>Open agent</button>}
+                  </td>
+                  <td className="trw-c-plan" data-label="Plan">
+                    {plan
+                      ? <span className="trw-planname">{plan}</span>
+                      : <span className="trw-muted-small">no plan</span>}
+                  </td>
+                  <td className="trw-c-blockers" data-label="Blockers">
+                    {blockers > 0
+                      ? <span className="trw-chip trw-chip-block"
+                          data-testid={task.blocked?.readiness === "blocked"
+                            ? `trw-blocked-${task.id}` : undefined}>
+                          {blockers} {blockers === 1 ? "blocker" : "blockers"}
+                        </span>
+                      : <span className="trw-muted-small">none</span>}
+                  </td>
+                </tr>;
+              })}
+            </tbody>
+          </table>
+          {visible.length === 0 && <div className="trw-empty">
+            <p className="trw-empty-kicker">0 rows</p>
+            <h3>No tasks match the current filters.</h3>
+            <p className="trw-empty-sub">
+              No task title or ID matches the current query with the selected status. The counts
+              above still describe the whole ledger.
+            </p>
+            <button type="button" className="trw-btn-line" onClick={clearFilters}>Clear filters</button>
           </div>}
-          {selected.execution && <div>
-            <dt>Current run</dt>
-            <dd>{agentName(agents, selected.execution.agent_id) ?? "—"}
-              {selected.execution.progress !== null &&
-                ` — ${selected.execution.progress}% self-reported`}</dd>
-          </div>}
-        </dl>
+        </div>
 
-        {selected.blocked && <section className="trw-blockers" data-testid="trw-blockers">
-          <h4>Readiness: {selected.blocked.readiness}</h4>
-          {selected.blocked.blockers.length > 0
-            ? <ul>{selected.blocked.blockers.map((blocker, index) =>
-                <li key={`${blocker.code ?? "blocker"}-${index}`}>
-                  <code>{blocker.code}</code>{blocker.message ? ` — ${blocker.message}` : ""}
-                </li>)}</ul>
-            : <p>No current blockers.</p>}
-          <p className="trw-note">Explanation only — {selected.blocked.authority?.replace(/_/g, " ")}.</p>
-        </section>}
+        {page.tasks_has_more && <p className="trw-trunc-note" data-testid="trw-tasks-truncated">
+          Showing the first {page.task_count} tasks; the project has more. Narrow with filters.</p>}
 
-        <TaskBudgetPanel project={project} taskId={selected.id} refreshVersion={refreshVersion}
-          permissionKey={permissionKey} onError={onError}/>
+        <footer className="trw-ledger-foot">
+          <div className="trw-lf-row">
+            <p className="trw-lf-summary">
+              {visible.length} of {tasks.length} rows · sort: {sortLabel(sortKey, sortDirection)}
+              {" "}· {blockedCount} blocked · {escalatedCount} escalated
+            </p>
+            {picked.size > 0 && <div className="trw-selbar">
+              <span><b>{picked.size}</b> selected</span>
+              <button type="button" className="trw-btn-mini" disabled={!firstPicked}
+                onClick={() => { if (firstPicked) void select(firstPicked.id); }}>Open first selected</button>
+              <button type="button" className="trw-btn-mini"
+                onClick={() => setPicked(new Set())}>Clear selection</button>
+            </div>}
+          </div>
+          <div className="trw-lf-row">
+            <p className="trw-lf-note">
+              Status is canonical. Running progress is self-reported by the agent, never inferred.
+            </p>
+          </div>
+        </footer>
+      </>}
+    </section>
 
-        <section className="trw-history" data-testid="trw-history">
-          <h4>Execution &amp; attempt history
-            ({historyPage?.total ?? selected.execution_history_count})</h4>
-          {history.length === 0 && <p>No recorded executions or attempts yet.</p>}
-          <ul>
-            {history.map((entry, index) =>
-              <li key={historyEntryKey(entry, index)}>{describeHistoryEntry(entry)}</li>)}
-          </ul>
-          {historyPage?.has_more &&
-            <button type="button" onClick={() => void loadMoreHistory()}
-              data-testid="trw-history-more">Load more history</button>}
-          <p className="trw-note">History entries are agent self-reports and operator actions,
-            not verification.</p>
-        </section>
-
-        {canOperate && (canReconcile(selected, role) || canHandoff(selected, role)) &&
-          <section className="trw-actions" data-testid="trw-actions">
-            <h4>Operator actions</h4>
-            {canReconcile(selected, role) && <>
-              <button type="button" disabled={actionBusy}
-                onClick={() => openReconcile(selected, "requeue")}>Requeue</button>
-              <button type="button" disabled={actionBusy}
-                onClick={() => openReconcile(selected, "reassign")}>Clear assignment</button>
-              <button type="button" disabled={actionBusy}
-                onClick={() => openReconcile(selected, "escalate")}>Escalate</button>
-            </>}
-            {canHandoff(selected, role) &&
-              <button type="button" disabled={actionBusy}
-                onClick={() => openHandoff(selected)}>Hand off…</button>}
-          </section>}
-
-        {canOperate && canFileRequest(page) &&
-          <RequestHelpForm project={project} task={selected} disabled={actionBusy}
-            prefill={requestPrefill && requestPrefill.taskId === selected.id
-              ? {action: requestPrefill.action, note: requestPrefill.note,
-                token: requestPrefill.token}
-              : null}
-            onFiled={() => { void load(); }} onError={reportMessage}/>}
-
-        {(role === "admin" || role === "human") &&
-          <TaskDecisionTools key={selected.id + ":" + selected.revision} project={project}
-            role={role} task={selected} agents={agents}
-            canRequestHelp={canOperate && canFileRequest(page)}
-            canHandoff={canOperate && canHandoff(selected, role)}
-            onUseBlockerDraft={(action, note) => setRequestPrefill(
-              {action, note, token: Date.now(), taskId: selected.id})}
-            onOpenHandoff={() => openHandoff(selected)}
-            onRefresh={() => { void load(); }}/>}
-
-          {role==="admin" && <Decisions project={project} source={{kind:"task",id:selected.id,revision:selected.revision}}/>}
-          <ContractsPanel project={project} taskId={selected.id} canOperate={canOperate}
-          execution={selected.execution
-            ? {id: selected.execution.id, run_id: selected.execution.run_id}
-            : null}
-          dependencies={[...new Set([...selected.depends_on,
-            ...selected.external_dependency_ids])]
-            .map(id => ({id, title: tasksById.get(id)?.title ?? "A dependency outside this page"}))}
-          onError={reportMessage}/>
-      </aside>}
-    </div>
-
-    {page.blocked_requests && page.blocked_requests.length > 0 &&
-      <section className="trw-requests" data-testid="trw-requests">
-        <h3>Blocked-task requests</h3>
-        <ul>
-          {page.blocked_requests.map(request => <li key={request.id}>
-            <span className="trw-title">{tasksById.get(request.task_id)?.title ?? "A visible task"}</span>
-            <span className="trw-badge chip">{request.state}</span>
-            {request.action && <code>{request.action}</code>}
-            {canOperate && (request.state === "open" || request.state === "acknowledged") && <>
-              {request.state === "open" && <button type="button" disabled={actionBusy}
-                data-testid={`trw-ack-${request.id}`}
-                onClick={() => void triageRequest(request, "acknowledge")}>Acknowledge</button>}
-              <button type="button" disabled={actionBusy}
-                data-testid={`trw-resolve-${request.id}`}
-                onClick={() => void triageRequest(request, "resolved")}>Resolve</button>
-              <button type="button" disabled={actionBusy}
-                onClick={() => void triageRequest(request, "declined")}>Decline</button>
-            </>}
-          </li>)}
-        </ul>
+    {page.blocked_requests !== null &&
+      <section className="trw-panel trw-requests-panel" data-testid="trw-requests"
+        aria-labelledby="trw-req-title">
+        <div className="trw-req-head">
+          <h2 id="trw-req-title">Blocked-task requests</h2>
+          <span className="trw-req-count">{page.blocked_requests.length}</span>
+          <span className="trw-req-scope">admin + human triage</span>
+          <p className="trw-req-sub">
+            Durable requests filed by agents on blocked tasks. Acknowledge starts review; Resolve
+            closes the request.
+          </p>
+        </div>
+        {page.blocked_requests.length === 0
+          ? <p className="trw-req-empty">No blocked-task requests in this project.</p>
+          : <div className="trw-req-scroll">
+              <table className="trw-rtable" aria-labelledby="trw-req-title">
+                <caption className="trw-sr-only">
+                  Blocked-task requests: task, state, action code, note and triage controls.
+                </caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Task</th>
+                    <th scope="col">State</th>
+                    <th scope="col">Action</th>
+                    <th scope="col">Note</th>
+                    <th scope="col">Triage</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {page.blocked_requests.map(request => {
+                    const title = tasksById.get(request.task_id)?.title;
+                    const canTriage = canOperate
+                      && (request.state === "open" || request.state === "acknowledged");
+                    return <tr key={request.id} data-reqrow={request.id} tabIndex={-1}>
+                      <td data-label="Task">
+                        {title
+                          ? <button type="button" className="trw-req-task"
+                              onClick={() => toggleTask(request.task_id)}>{title}</button>
+                          : <span className="trw-muted-small">A visible task</span>}
+                      </td>
+                      <td data-label="State">
+                        <span className="trw-rstate">
+                          <i className={`trw-sdot trw-sdot-${requestDot(request.state)}`} aria-hidden="true"/>
+                          {request.state}
+                        </span>
+                      </td>
+                      <td data-label="Action">
+                        {request.action
+                          ? <code className="trw-code">{request.action}</code>
+                          : <span className="trw-muted-small">not reported</span>}
+                      </td>
+                      <td data-label="Note">
+                        {request.note && request.note.trim()
+                          ? request.note
+                          : <span className="trw-muted-small">no note</span>}
+                      </td>
+                      <td data-label="Triage" className="trw-r-ctrl">
+                        <div className="trw-reqbtns">
+                          {canOperate ? <>
+                            {request.state === "open" &&
+                              <button type="button" className="trw-btn-mini trw-btn-mini-primary"
+                                disabled={actionBusy} data-testid={`trw-ack-${request.id}`}
+                                onClick={() => void triageRequest(request, "acknowledge")}>Acknowledge</button>}
+                            {(request.state === "open" || request.state === "acknowledged") && <>
+                              <button type="button" className="trw-btn-mini" disabled={actionBusy}
+                                data-testid={`trw-resolve-${request.id}`}
+                                onClick={() => void triageRequest(request, "resolved")}>Resolve</button>
+                              <button type="button" className="trw-btn-mini" disabled={actionBusy}
+                                data-testid={`trw-decline-${request.id}`}
+                                onClick={() => void triageRequest(request, "declined")}>Decline</button>
+                            </>}
+                            {request.state === "resolved" &&
+                              <span className="trw-muted-small">Closed by operator</span>}
+                            {request.state === "declined" &&
+                              <span className="trw-muted-small">Declined by operator</span>}
+                          </> : <span className="trw-muted-small">Read-only observer: triage hidden</span>}
+                        </div>
+                      </td>
+                    </tr>;
+                  })}
+                </tbody>
+              </table>
+            </div>}
       </section>}
+
+    {selected && <>
+      <div className="trw-scrim" aria-hidden="true"/>
+      <aside className="trw-drawer" data-testid="trw-detail" role="dialog"
+        aria-labelledby="trw-drawer-title" tabIndex={-1}
+        onKeyDown={event => {
+          if (event.key === "Escape" && !pending && !actionBusy) {
+            event.preventDefault();
+            void select(null);
+          }
+        }}>
+        <header className="trw-drawer-head">
+          <div className="trw-drawer-headtext">
+            <p className="trw-drawer-eyebrow">Task detail · ledger row</p>
+            <h3 id="trw-drawer-title">{selected.title}</h3>
+            <p className="trw-drawer-id">
+              {selected.id} · revision {selected.revision} · {progressLabel(selected)}
+            </p>
+          </div>
+          <button type="button" className="trw-iconbtn" aria-label="Close detail"
+            onClick={() => void select(null)}><X className="ui-icon" aria-hidden="true"/></button>
+        </header>
+        <div className="trw-drawer-body">
+          <section className="trw-dsec">
+            <h4>Facts</h4>
+            <dl className="trw-facts">
+              <div><dt>Status</dt><dd>{selected.status}</dd></div>
+              <div><dt>Revision</dt><dd>{selected.revision}</dd></div>
+              <div><dt>Scheduling</dt><dd>{selected.scheduling.state}</dd></div>
+              <div><dt>Attempts</dt><dd>{selected.scheduling.attempts} / {selected.max_attempts}</dd></div>
+              <div><dt>Priority</dt><dd>P{selected.priority}</dd></div>
+              <div><dt>Plan</dt><dd>{selectedPlan ?? "no plan"}</dd></div>
+              <div><dt>Assignee</dt><dd>{selectedAssignee?.label ?? "not reported"}</dd></div>
+              {selected.required_capabilities.length > 0 && <div>
+                <dt>Capabilities</dt><dd>{selected.required_capabilities.join(", ")}</dd>
+              </div>}
+              {selected.execution && <div>
+                <dt>Current run</dt>
+                <dd>
+                  {agentName(agents, selected.execution.agent_id) ?? "not reported"}
+                  {selected.execution.progress !== null &&
+                    ` -- ${selected.execution.progress}% self-reported`}
+                </dd>
+              </div>}
+            </dl>
+            {selected.scheduling.escalated && <div className="trw-escline">
+              <span className="trw-chip trw-chip-warn">Escalated</span>
+              {selected.scheduling.escalation?.reason &&
+                <span className="trw-muted-small">
+                  reason {selected.scheduling.escalation.reason}
+                </span>}
+            </div>}
+            {selected.scheduling.escalated && <p className="trw-note">
+              Escalation is a scheduling fact, not verification.
+              {selected.scheduling.escalation?.detail
+                ? ` Detail: ${selected.scheduling.escalation.detail}.`
+                : ""}
+            </p>}
+            {selectedRunId && onOpenRun && <div className="trw-actrow">
+              <button type="button" className="trw-btn-line" data-testid="trw-open-run"
+                onClick={() => onOpenRun(selectedRunId)}>Open run cockpit</button>
+            </div>}
+          </section>
+
+          <section className="trw-dsec trw-blockers" data-testid="trw-blockers">
+            <h4>Readiness and blockers</h4>
+            <div className="trw-chiprow">
+              {selected.blocked && <span className="trw-chip">
+                Readiness: {selected.blocked.readiness}
+              </span>}
+              {selectedDependencies && selectedDependencies.unresolved > 0 && <span className="trw-chip trw-chip-block">
+                Blocked by {selectedDependencies.unresolved} visible{" "}
+                {selectedDependencies.unresolved === 1 ? "dependency" : "dependencies"}
+              </span>}
+              {blockerCount(selected) > 0 && <span className="trw-chip trw-chip-block">
+                {blockerCount(selected)} {blockerCount(selected) === 1 ? "blocker" : "blockers"}
+              </span>}
+            </div>
+            {selected.blocked
+              ? <>
+                  {selected.blocked.blockers.length > 0
+                    ? <ul className="trw-blocklist">
+                        {selected.blocked.blockers.map((blocker, index) =>
+                          <li key={`${blocker.code ?? "blocker"}-${index}`}>
+                            {blocker.code && <code className="trw-code">{blocker.code}</code>}
+                            {blocker.message ? ` -- ${blocker.message}` : ""}
+                            {blocker.action && <span className="trw-muted-small">
+                              {" "}· suggested action: {blocker.action}
+                            </span>}
+                          </li>)}
+                      </ul>
+                    : <p className="trw-plain">No current blockers.</p>}
+                  {selected.blocked.suggested_actions.length > 0 &&
+                    <p className="trw-note">Suggested actions: {selected.blocked.suggested_actions.join(", ")}.</p>}
+                  {selected.blocked.authority &&
+                    <p className="trw-note">
+                      Explanation only -- {selected.blocked.authority.replace(/_/g, " ")}.
+                    </p>}
+                </>
+              : <p className="trw-plain">No current blockers.</p>}
+          </section>
+
+          <TaskBudgetPanel project={project} taskId={selected.id} refreshVersion={refreshVersion}
+            permissionKey={permissionKey} onError={onError}/>
+
+          <section className="trw-dsec trw-history" data-testid="trw-history">
+            <h3>Execution &amp; attempt history{" "}
+              <span className="trw-hcount">({historyPage?.total ?? selected.execution_history_count})</span>
+            </h3>
+            {history.length === 0 && <p className="trw-plain">No recorded executions or attempts yet.</p>}
+            <ul className="trw-hlist">
+              {history.map((entry, index) =>
+                <li key={historyEntryKey(entry, index)}>{describeHistoryEntry(entry)}</li>)}
+            </ul>
+            {historyPage?.has_more &&
+              <button type="button" className="trw-btn-line" onClick={() => void loadMoreHistory()}
+                data-testid="trw-history-more">Load more history</button>}
+            <p className="trw-note">History entries are agent self-reports and operator actions,
+              not verification.</p>
+          </section>
+
+          {canOperate && (canReconcile(selected, role) || canHandoff(selected, role)) &&
+            <section className="trw-actions trw-dsec" data-testid="trw-actions">
+              <h4>Operator actions</h4>
+              <p className="trw-note">
+                Revision-fenced commands at revision {selected.revision}. Each opens a confirmation
+                dialog; a stale command is rejected and never retried automatically.
+              </p>
+              <div className="trw-actrow">
+                {canReconcile(selected, role) && <>
+                  <button type="button" className="trw-btn-line" disabled={actionBusy}
+                    onClick={() => openReconcile(selected, "requeue")}>Requeue</button>
+                  <button type="button" className="trw-btn-line" disabled={actionBusy}
+                    onClick={() => openReconcile(selected, "reassign")}>Clear assignment</button>
+                  <button type="button" className="trw-btn-line" disabled={actionBusy}
+                    onClick={() => openReconcile(selected, "escalate")}>Escalate</button>
+                </>}
+                {canHandoff(selected, role) &&
+                  <button type="button" className="trw-btn-line" disabled={actionBusy}
+                    onClick={() => openHandoff(selected)}>Hand off…</button>}
+              </div>
+            </section>}
+
+          {canOperate && canFileRequest(page) &&
+            <section className="trw-dsec trw-request-section">
+              <h4>Request help</h4>
+              <RequestHelpForm project={project} task={selected} disabled={actionBusy}
+                prefill={requestPrefill && requestPrefill.taskId === selected.id
+                  ? {action: requestPrefill.action, note: requestPrefill.note,
+                    token: requestPrefill.token}
+                  : null}
+                onFiled={() => { void load(); }} onError={reportMessage}/>
+            </section>}
+
+          {(role === "admin" || role === "human") &&
+            <TaskDecisionTools key={selected.id + ":" + selected.revision} project={project}
+              role={role} task={selected} agents={agents}
+              canRequestHelp={canOperate && canFileRequest(page)}
+              canHandoff={canOperate && canHandoff(selected, role)}
+              onUseBlockerDraft={(action, note) => setRequestPrefill(
+                {action, note, token: Date.now(), taskId: selected.id})}
+              onOpenHandoff={() => openHandoff(selected)}
+              onRefresh={() => { void load(); }}/>}
+
+          {role === "admin" && <Decisions project={project}
+            source={{kind: "task", id: selected.id, revision: selected.revision}}/>}
+          <ContractsPanel project={project} taskId={selected.id} canOperate={canOperate}
+            execution={selected.execution
+              ? {id: selected.execution.id, run_id: selected.execution.run_id}
+              : null}
+            dependencies={[...new Set([...selected.depends_on,
+              ...selected.external_dependency_ids])]
+              .map(id => ({id, title: tasksById.get(id)?.title ?? "A dependency outside this page"}))}
+            onError={reportMessage}/>
+        </div>
+      </aside>
+    </>}
 
     {pending && <div className="trw-dialog" role="dialog" aria-modal="true"
       data-testid="trw-confirm-dialog"
@@ -816,8 +1321,8 @@ function PendingDialog(props: {
   // confirm button replays the exact payload under the original key.
   const frozen = pending.submitted !== null;
   const title = pending.kind === "reconcile"
-    ? `${String(pending.base.action)} “${pending.task.title}”`
-    : `Hand off “${pending.task.title}”`;
+    ? `${String(pending.base.action)} "${pending.task.title}"`
+    : `Hand off "${pending.task.title}"`;
   return <form className="trw-dialog-card" onSubmit={event => {
     event.preventDefault();
     onSubmit(frozen ? null

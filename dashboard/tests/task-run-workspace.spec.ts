@@ -131,6 +131,14 @@ async function installMocks(page: Page, options: {
   const workspaceCalls: string[] = [];
   const mutations: {path: string; body: Record<string, unknown>; key: string | null}[] = [];
   const historyReads: string[] = [];
+  const requestStates = new Map<string, string>();
+  const currentBlockedRequests = () => {
+    if (!options.blockedRequests) return options.blockedRequests ?? null;
+    return options.blockedRequests.map(request => ({
+      ...request,
+      state: requestStates.get(String(request.id)) ?? request.state,
+    }));
+  };
   let detailReads = 0;
   let mutationGate: Promise<void> | null = null;
   let releaseGate: (() => void) | null = null;
@@ -148,7 +156,7 @@ async function installMocks(page: Page, options: {
       ? [mockTask("task-other-1", "Other project task", "queued")]
       : tasks;
     await route.fulfill({json: {data: workspacePage(visible, project, {
-      blocked_requests: options.blockedRequests ?? null})}});
+      blocked_requests: currentBlockedRequests()})}});
   });
   await page.route("**/v1/tasks/*/workspace-history**", async route => {
     const url = new URL(route.request().url());
@@ -250,11 +258,19 @@ async function installMocks(page: Page, options: {
   });
   await page.route("**/v1/blocked-task-requests/*", async route => {
     const url = route.request().url();
+    const body = route.request().postDataJSON() as Record<string, unknown> | null;
+    const match = url.match(/blocked-task-requests\/([^:]+):(acknowledge|resolve)/);
+    if (match) {
+      const [, id, action] = match;
+      if (action === "acknowledge") requestStates.set(id, "acknowledged");
+      else requestStates.set(id, body?.outcome === "declined" ? "declined" : "resolved");
+    }
     if (url.includes(":acknowledge") || url.includes(":resolve")) {
-      mutations.push({path: url, body: route.request().postDataJSON(),
+      mutations.push({path: url, body: body ?? {},
         key: route.request().headers()["idempotency-key"] ?? null});
     }
-    await route.fulfill({json: {data: {id: "req-1", state: "acknowledged"}}});
+    const id = match?.[1] ?? "req-1";
+    await route.fulfill({json: {data: {id, state: requestStates.get(id) ?? "acknowledged"}}});
   });
   // Filing a request. Only reachable when the page reports the feature enabled.
   await page.route("**/v1/projects/*/blocked-tasks:request", async route => {
@@ -788,4 +804,183 @@ test.describe("task run workspace (isolated harness)", () => {
     await expect.poll(() => mocks.mutations().length).toBe(2);
     expect(mocks.mutations()[1].key).not.toBe(mocks.mutations()[0].key);
   });
+
+  test("ledger columns sort deterministically and derived counts filter the rows", async ({page}) => {
+    await installMocks(page);
+    await page.goto(HARNESS);
+    const rows = page.locator(".trw-ltable tbody tr");
+    const rowIds = () => rows.evaluateAll(nodes => nodes.map(node => node.getAttribute("data-row")));
+    // Default canonical status sort: failed first.
+    await expect.poll(rowIds).toEqual([
+      "task-failed-1", "task-run-1", "task-blocked-1", "task-done-1",
+    ]);
+    await expect(page.locator('th[data-col="status"]')).toHaveAttribute("aria-sort", "ascending");
+
+    // Every ledger column is a sortable header button.
+    for (const key of ["title", "status", "priority", "assignee", "plan", "blockers"]) {
+      await expect(page.locator(`.trw-thbtn[data-sort="${key}"]`)).toBeVisible();
+    }
+
+    // Task: A to Z, then Z to A on the second click.
+    await page.locator('.trw-thbtn[data-sort="title"]').click();
+    await expect(page.locator('th[data-col="title"]')).toHaveAttribute("aria-sort", "ascending");
+    await expect.poll(rowIds).toEqual([
+      "task-done-1", "task-run-1", "task-blocked-1", "task-failed-1",
+    ]);
+    await page.locator('.trw-thbtn[data-sort="title"]').click();
+    await expect(page.locator('th[data-col="title"]')).toHaveAttribute("aria-sort", "descending");
+    await expect.poll(rowIds).toEqual([
+      "task-failed-1", "task-blocked-1", "task-run-1", "task-done-1",
+    ]);
+
+    // Priority defaults to high to low; blockers defaults to most first.
+    await page.locator('.trw-thbtn[data-sort="priority"]').click();
+    await expect.poll(async () => (await rowIds())[0]).toBe("task-run-1");
+    await page.locator('.trw-thbtn[data-sort="blockers"]').click();
+    await expect.poll(async () => (await rowIds())[0]).toBe("task-blocked-1");
+    await expect(page.locator('th[data-col="blockers"]')).toHaveAttribute("aria-sort", "descending");
+
+    // Counts band works as a status filter and keeps the canonical selector in sync.
+    await page.locator('.trw-count[data-cstatus="failed"]').click();
+    await expect.poll(rowIds).toEqual(["task-failed-1"]);
+    await expect(page.getByLabel("Filter by status")).toHaveValue("failed");
+    await expect(page.locator('.trw-count[data-cstatus="failed"]')).toHaveAttribute("aria-pressed", "true");
+    await page.locator('.trw-count[data-cstatus=""]').click();
+    await expect.poll(async () => (await rowIds()).length).toBe(4);
+    await expect(page.getByLabel("Filter by status")).toHaveValue("");
+  });
+
+  test("filter controls narrow rows, show the empty state, and clear", async ({page}) => {
+    await installMocks(page);
+    await page.goto(HARNESS);
+    const search = page.getByPlaceholder("Filter by title or ID");
+    await search.fill("migration");
+    await expect(page.getByTestId("trw-task-task-run-1")).toBeVisible();
+    await expect(page.getByTestId("trw-task-task-done-1")).toHaveCount(0);
+    await expect(page.locator(".trw-tcount")).toContainText("filtered");
+
+    await search.fill("zzzz-no-task");
+    await expect(page.getByText("No tasks match the current filters.")).toBeVisible();
+    await expect(page.locator(".trw-counts")).toContainText("Total");
+    await expect(page.locator(".trw-counts")).toContainText("4");
+
+    await search.fill("");
+    await page.getByLabel("Filter by status").selectOption("failed");
+    await expect(page.getByTestId("trw-task-task-failed-1")).toBeVisible();
+    await expect(page.getByTestId("trw-task-task-run-1")).toHaveCount(0);
+    await page.getByRole("button", {name: "Clear filters", exact: true}).first().click();
+    await expect(page.getByTestId("trw-task-task-run-1")).toBeVisible();
+    await expect(search).toHaveValue("");
+    await expect(page.getByLabel("Filter by status")).toHaveValue("");
+  });
+
+  test("row selection opens the overlay drawer with blockers and history", async ({page}) => {
+    await installMocks(page);
+    await page.goto(HARNESS);
+    await page.getByTestId("trw-task-task-blocked-1").click();
+    const drawer = page.getByTestId("trw-detail");
+    await expect(drawer).toBeVisible();
+    await expect(drawer).toContainText("Provision credentials");
+    await expect(drawer).toContainText("Readiness: blocked");
+    await expect(drawer).toContainText("dependency_incomplete");
+    await expect(drawer).toContainText("Blocked by 1 visible dependency");
+    await expect(drawer).toContainText("1 blocker");
+
+    // Overlay geometry: fixed to the right edge and bounded on desktop.
+    await expect(drawer).toHaveCSS("position", "fixed");
+    const box = await drawer.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.width).toBeLessThanOrEqual(460);
+    expect(Math.round(box!.x + box!.width)).toBe(1280);
+
+    // Switching rows while open reloads the drawer's protected content.
+    await page.getByTestId("trw-task-task-done-1").click();
+    await expect(drawer).toContainText("Draft the plan");
+    await expect(page.getByTestId("trw-history").locator("li")).toHaveCount(2);
+    await drawer.getByRole("button", {name: "Close detail"}).click();
+    await expect(page.getByTestId("trw-detail")).toHaveCount(0);
+  });
+
+  test("blocked-task requests table triages through canonical routes", async ({page}) => {
+    const mocks = await installMocks(page, {blockedRequests: [
+      {id: "req-1", task_id: "task-blocked-1", state: "open",
+        action: "dependency_review", note: "Waiting on migration"},
+    ]});
+    await page.goto(HARNESS);
+    const requests = page.getByTestId("trw-requests");
+    await expect(requests).toContainText("Blocked-task requests");
+    await expect(requests).toContainText("Provision credentials");
+    await expect(requests).toContainText("open");
+    await expect(requests).toContainText("dependency_review");
+    await expect(requests).toContainText("Waiting on migration");
+
+    await requests.getByTestId("trw-ack-req-1").click();
+    await expect.poll(() => mocks.mutations().length).toBe(1);
+    await expect(requests).toContainText("acknowledged");
+    await requests.getByTestId("trw-resolve-req-1").click();
+    await expect.poll(() => mocks.mutations().length).toBe(2);
+    await expect(requests).toContainText("resolved");
+    const [ack, resolved] = mocks.mutations();
+    expect(ack.path).toContain("/v1/blocked-task-requests/req-1:acknowledge");
+    expect(resolved.path).toContain("/v1/blocked-task-requests/req-1:resolve");
+    expect(resolved.body).toEqual({outcome: "resolved", note: ""});
+  });
+
+  for (const viewport of [{width: 1280, height: 900}, {width: 390, height: 844}]) {
+    test(`ledger geometry and honest DAG collapse at ${viewport.width}x${viewport.height}`, async ({page}) => {
+      await page.setViewportSize(viewport);
+      await installMocks(page, {blockedRequests: [
+        {id: "req-1", task_id: "task-blocked-1", state: "open",
+          action: "dependency_review", note: "Waiting on migration"},
+      ]});
+      await page.goto(HARNESS);
+      const workspace = page.getByTestId("task-run-workspace");
+      await expect(workspace).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      const fits = await workspace.evaluate(el => el.scrollWidth <= el.clientWidth + 1);
+      expect(fits).toBe(true);
+
+      if (viewport.width > 920) {
+        const headerCells = page.locator(".trw-ltable thead th");
+        await expect(headerCells).toHaveCount(7);
+        expect(await headerCells.first().evaluate(el => getComputedStyle(el).position)).toBe("sticky");
+        const panel = await page.locator(".trw-ledger").boundingBox();
+        const table = await page.getByTestId("trw-task-list").boundingBox();
+        expect(panel && table).toBeTruthy();
+        expect(table!.x).toBeGreaterThanOrEqual(panel!.x);
+        expect(table!.x + table!.width).toBeLessThanOrEqual(panel!.x + panel!.width + 1);
+      } else {
+        await expect(page.locator(".trw-ltable thead")).toBeHidden();
+        const row = page.getByTestId("trw-task-task-run-1");
+        await expect(row).toBeVisible();
+        const box = await row.boundingBox();
+        expect(box).not.toBeNull();
+        expect(box!.x).toBeGreaterThanOrEqual(-1);
+        expect(box!.x + box!.width).toBeLessThanOrEqual(viewport.width + 1);
+      }
+
+      await page.getByRole("button", {name: "DAG", exact: true}).click();
+      await expect(page.getByRole("heading", {name: "Task dependency graph"})).toBeVisible();
+      if (viewport.width <= 760) {
+        await expect(page.getByTestId("trw-dag-narrow")).toBeVisible();
+        await expect(page.getByTestId("trw-dag-narrow"))
+          .toContainText("Dependency edges are collapsed at this width");
+        await expect(page.locator(".trw-dag-wide")).toBeHidden();
+      } else {
+        await expect(page.locator(".trw-dag-wide")).toBeVisible();
+        await expect(page.getByTestId("trw-dag-narrow")).toBeHidden();
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+      await page.getByRole("button", {name: "List", exact: true}).click();
+      await page.getByTestId("trw-task-task-run-1").click();
+      const drawer = page.getByTestId("trw-detail");
+      await expect(drawer).toBeVisible();
+      const drawerBox = await drawer.boundingBox();
+      expect(drawerBox).not.toBeNull();
+      expect(drawerBox!.x).toBeGreaterThanOrEqual(-1);
+      expect(drawerBox!.x + drawerBox!.width).toBeLessThanOrEqual(viewport.width + 1);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    });
+  }
 });

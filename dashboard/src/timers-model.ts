@@ -223,6 +223,129 @@ export function validateTimerDraft(draft: TimerDraft): {ok: true; body: TimerWri
   }};
 }
 
+/** Local fire timestamp for the recent fires ledger: "Dec 19, 12:34 AM". */
+export function fireTimeLabel(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "unknown";
+  return date.toLocaleString([], {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"});
+}
+
+/** Local absolute next-fire timestamp: "Sat, Dec 19, 12:59 AM". */
+export function nextFireAbsolute(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "time unknown";
+  return date.toLocaleString([], {weekday: "short", month: "short", day: "numeric",
+    hour: "2-digit", minute: "2-digit"});
+}
+
+/** Collapsed one-line instruction preview for the ledger title cell. */
+export function instructionPreview(instructions: string, max = 120): string {
+  const compact = String(instructions ?? "").replace(/\s+/g, " ").trim();
+  if (compact.length <= max) return compact;
+  return `${compact.slice(0, Math.max(0, max - 3))}...`;
+}
+
+export type TimerSortKey = "title" | "status" | "schedule" | "targets" | "next" | "last";
+export type TimerSortDir = "asc" | "desc";
+export type TimerStatusFilter = "" | "active" | "paused" | "never";
+export type TimerFilter = {query?: string; status?: TimerStatusFilter; targetId?: string};
+export type TimerStats = {total: number; active: number; paused: number; never: number};
+
+/** Number of agents a timer targets: all live agents, or the listed ids. */
+export function targetCount(timer: Pick<TimerRecord, "target_mode" | "agent_ids">, agents: TimerAgent[]): number {
+  if (timer.target_mode !== "agents") return agents.length;
+  const ids = Array.isArray(timer.agent_ids) ? timer.agent_ids.filter(Boolean) : [];
+  return new Set(ids).size;
+}
+
+/** True when the timer targets the given live agent id (all-target timers hit every agent). */
+export function timerTargetsAgent(
+  timer: Pick<TimerRecord, "target_mode" | "agent_ids">, agentId: string, agents: TimerAgent[],
+): boolean {
+  if (!agentId) return true;
+  if (timer.target_mode !== "agents") {
+    return agents.length === 0 ? false : agents.some(agent => agent.id === agentId);
+  }
+  const ids = Array.isArray(timer.agent_ids) ? timer.agent_ids : [];
+  return ids.includes(agentId);
+}
+
+/** Derived totals for the ledger stats band; counts come only from the payload rows. */
+export function timerStats(timers: TimerRecord[]): TimerStats {
+  let active = 0;
+  let paused = 0;
+  let never = 0;
+  for (const timer of timers) {
+    if (timer.enabled) active += 1; else paused += 1;
+    if (!timer.last_fire) never += 1;
+  }
+  return {total: timers.length, active, paused, never};
+}
+
+/** Filters by free text, status and target agent without inventing any fields. */
+export function filterTimers(
+  timers: TimerRecord[], agents: TimerAgent[], filter: TimerFilter = {},
+): TimerRecord[] {
+  const query = (filter.query ?? "").trim().toLowerCase();
+  const status = filter.status ?? "";
+  const targetId = filter.targetId ?? "";
+  return timers.filter(timer => {
+    if (status === "active" && !timer.enabled) return false;
+    if (status === "paused" && timer.enabled) return false;
+    if (status === "never" && timer.last_fire) return false;
+    if (targetId && !timerTargetsAgent(timer, targetId, agents)) return false;
+    if (query) {
+      const haystack = [
+        timer.title, timer.instructions, targetLabel(timer, agents), formatInterval(timer.interval_minutes),
+      ].join(" ").toLowerCase();
+      if (!haystack.includes(query)) return false;
+    }
+    return true;
+  });
+}
+
+function timerSortValue(timer: TimerRecord, key: TimerSortKey, agents: TimerAgent[]): string | number {
+  if (key === "title") return timer.title.toLowerCase();
+  if (key === "status") return timer.enabled ? 0 : 1;
+  if (key === "schedule") return timer.interval_minutes;
+  if (key === "targets") return targetCount(timer, agents);
+  if (key === "next") {
+    if (!timer.enabled || !timer.next_fire_at) return Number.MAX_SAFE_INTEGER;
+    const fireMs = Date.parse(timer.next_fire_at);
+    return Number.isFinite(fireMs) ? fireMs : Number.MAX_SAFE_INTEGER;
+  }
+  if (key === "last") {
+    if (!timer.last_fire) return 0;
+    const firedMs = Date.parse(timer.last_fire.fired_at);
+    return Number.isFinite(firedMs) ? firedMs : 0;
+  }
+  return 0;
+}
+
+/**
+ * Returns a stable sorted copy: title asc, active before paused, shorter intervals
+ * first, fewer targets first, earliest real next fire first (paused/unknown last),
+ * oldest last fire first (never fired first). Null key keeps payload order.
+ */
+export function sortTimers(
+  timers: TimerRecord[], key: TimerSortKey | null, dir: TimerSortDir, agents: TimerAgent[],
+): TimerRecord[] {
+  if (!key) return timers.slice();
+  const sign = dir === "asc" ? 1 : -1;
+  return timers
+    .map((timer, index) => ({timer, index, value: timerSortValue(timer, key, agents)}))
+    .sort((a, b) => {
+      let order: number;
+      if (typeof a.value === "number" && typeof b.value === "number") {
+        order = a.value - b.value;
+      } else {
+        order = String(a.value).localeCompare(String(b.value));
+      }
+      return order === 0 ? a.index - b.index : order * sign;
+    })
+    .map(entry => entry.timer);
+}
+
 /** Draft + revision for editing an existing timer, preserving its interval unit. */
 export function timerFromPayloadForEdit(timer: TimerRecord): {
   id: string; revision: number; draft: TimerDraft;

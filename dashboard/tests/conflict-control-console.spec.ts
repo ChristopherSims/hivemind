@@ -678,6 +678,164 @@ test.describe("conflict control console (isolated harness)", () => {
       expect(server.holdRequests[0].body).toMatchObject({
         expected_revision: 2, action: "dismiss", reason: "Reviewed; resumed normally"});
     });
+
+  test("perspectives refocus records and the focus detail filters and clears",
+    async ({page}) => {
+      const server = fake({
+        claims: [
+          {id: "c1", run_id: "run-1", task_id: "task-9", mode: "exclusive_owner",
+            state: "active", scope_ids: ["scope-1"], hidden_scope_count: 2,
+            expires_at: 9_999, ownership_epoch: 4, revision: 1},
+          {id: "c2", run_id: "run-2", task_id: null, mode: "exclusive_owner",
+            state: "active", scope_ids: ["scope-1"], hidden_scope_count: 0,
+            expires_at: 9_999, ownership_epoch: 5, revision: 1},
+        ],
+        claim_overlaps: [{kind: "scope_overlap", claim_ids: ["c1", "c2"],
+          run_ids: ["run-1", "run-2"], modes: ["exclusive_owner"]}],
+        conflicts: [{id: "conflict-1", winner_claim_id: "c1", requesting_run_id: "run-2",
+          scope_ids: ["scope-1"], hidden_scope_count: 1, state: "denied",
+          enforcement: "new_claim_denied", revision: 1}],
+        holds: [{id: "hold-1", task_id: "task-blocked-1", action: "manual_hold",
+          state: "manual_hold", reason: "execution_liveness_unknown", revision: 2}],
+        controls: [{id: "ctl-1", action: "pause", state: "queued",
+          reason: "Hold while reviewing claim overlap", target_run_id: "run-2",
+          target_agent_id: "agent-2", revision: 1}],
+        actions: [{id: "hold-1", task_id: "task-blocked-1", action: "manual_hold",
+          state: "manual_hold", reason: "execution_liveness_unknown", revision: 2}],
+        runs: [run(), run({id: "run-2", agent_id: "agent-2"})],
+        agents: [agent(), agent({id: "agent-2", display_name: "Second worker"})],
+        counts: {claims: 2, overlaps: 1, conflicts: 1, holds: 1, actions: 1, controls: 1,
+          runs: 2, pending_controls: 1},
+      });
+      await installFake(page, server);
+      await page.goto(HARNESS);
+
+      await expect(page.getByTestId("perspective-tab-claims")).toHaveAttribute("aria-selected", "true");
+      await expect(page.getByTestId("console-claim")).toHaveCount(2);
+      await expect(page.getByTestId("console-claim-detail")).toContainText("Worker");
+
+      // Selecting another claim record re-focuses the center detail.
+      await page.getByTestId("console-claim").nth(1).click();
+      await expect(page.getByTestId("console-claim-detail")).toContainText("Second worker");
+
+      // Filter narrows the records column and offers an explicit clear action.
+      await page.getByTestId("console-filter").fill("no-such-record-xyz");
+      await expect(page.getByTestId("console-claim")).toHaveCount(0);
+      await expect(page.getByTestId("console-clear-filter")).toBeVisible();
+      await page.getByTestId("console-clear-filter").click();
+      await expect(page.getByTestId("console-claim")).toHaveCount(2);
+
+      await page.getByTestId("perspective-tab-overlaps").click();
+      await expect(page.getByTestId("perspective-tab-overlaps")).toHaveAttribute("aria-selected", "true");
+      await expect(page.getByTestId("console-overlap")).toHaveCount(1);
+      await expect(page.getByTestId("console-claim")).toHaveCount(0);
+      await expect(page.getByTestId("open-claim-c1")).toBeVisible();
+
+      await page.getByTestId("perspective-tab-arbitration").click();
+      await expect(page.getByTestId("console-conflict")).toHaveCount(1);
+      await expect(page.getByTestId("console-focus")).toContainText("denied");
+      await expect(page.getByTestId("console-focus")).toContainText("new_claim_denied");
+
+      await page.getByTestId("perspective-tab-holds").click();
+      await expect(page.getByTestId("console-hold-record")).toHaveCount(1);
+      await expect(page.getByTestId("console-hold-detail")).toContainText("held for operator review");
+      // Hold actions move into the focused detail exactly once while Holds is selected.
+      await expect(page.getByTestId("hold-dismiss")).toHaveCount(1);
+      await expect(page.getByTestId("hold-escalate")).toHaveCount(1);
+
+      await page.getByTestId("perspective-tab-controls").click();
+      await expect(page.getByTestId("console-control-record")).toHaveCount(1);
+      await expect(page.getByTestId("console-control-detail"))
+        .toContainText("Requested (queued for delivery)");
+      await expect(page.getByTestId("console-control")).toHaveCount(1);
+
+      await page.getByTestId("perspective-tab-actions").click();
+      await expect(page.getByTestId("console-action-record")).toHaveCount(1);
+      await expect(page.getByTestId("console-action")).toHaveCount(1);
+      // The right rail remains in view across every perspective.
+      await expect(page.getByTestId("console-rail")).toContainText("Control requests");
+    });
+
+  test("four-column workspace keeps every action pane visible at 1280 and stacks at 390",
+    async ({page}) => {
+      const server = fake({
+        claims: [{id: "c1", run_id: "run-1", task_id: "task-9", mode: "exclusive_owner",
+          state: "active", scope_ids: ["scope-1"], hidden_scope_count: 1,
+          expires_at: 9_999, ownership_epoch: 4, revision: 1}],
+        holds: [{id: "hold-1", task_id: "task-blocked-1", action: "manual_hold",
+          state: "manual_hold", reason: "execution_liveness_unknown", revision: 2}],
+        controls: [{id: "ctl-1", action: "pause", state: "queued",
+          reason: "Hold while reviewing claim overlap", target_run_id: "run-1",
+          target_agent_id: "agent-1", revision: 1}],
+        actions: [{id: "hold-1", task_id: "task-blocked-1", action: "manual_hold",
+          state: "manual_hold", reason: "execution_liveness_unknown", revision: 2}],
+        counts: {claims: 1, overlaps: 0, conflicts: 0, holds: 1, actions: 1, controls: 1,
+          runs: 1, pending_controls: 1},
+      });
+      await installFake(page, server);
+      await page.setViewportSize({width: 1280, height: 900});
+      await page.goto(HARNESS);
+
+      const persp = page.getByTestId("console-persp");
+      const records = page.getByTestId("console-records");
+      const focus = page.getByTestId("console-focus");
+      const rail = page.getByTestId("console-rail");
+      for (const locator of [persp, records, focus, rail]) await expect(locator).toBeVisible();
+
+      const [perspBox, recordsBox, focusBox, railBox] = await Promise.all(
+        [persp, records, focus, rail].map(locator => locator.boundingBox()));
+      expect(perspBox).not.toBeNull();
+      expect(recordsBox).not.toBeNull();
+      expect(focusBox).not.toBeNull();
+      expect(railBox).not.toBeNull();
+      // Left to right: perspective rail, record cards, focus center, right rail.
+      expect(perspBox!.x + perspBox!.width).toBeLessThanOrEqual(recordsBox!.x + 1);
+      expect(recordsBox!.x + recordsBox!.width).toBeLessThanOrEqual(focusBox!.x + 1);
+      expect(focusBox!.x + focusBox!.width).toBeLessThanOrEqual(railBox!.x + 1);
+      expect(railBox!.x + railBox!.width).toBeLessThanOrEqual(1280);
+
+      // Every action pane and its controls are visible at desktop width.
+      for (const id of ["control-pause", "control-resume", "control-steer",
+        "hold-dismiss", "hold-escalate"]) {
+        await expect(page.getByTestId(id)).toBeVisible();
+      }
+      await expect(rail).toContainText("Manual holds");
+      await expect(rail).toContainText("Control requests");
+      await expect(rail).toContainText("Recent coordination actions");
+      const desktopOverflow = await page.getByTestId("conflict-console")
+        .evaluate(el => el.scrollWidth - el.clientWidth);
+      expect(desktopOverflow).toBeLessThanOrEqual(1);
+
+      // Narrow width: the same four regions stack in order without overflowing.
+      await page.setViewportSize({width: 390, height: 844});
+      const [narrowPersp, narrowRecords, narrowFocus, narrowRail] = await Promise.all(
+        [persp, records, focus, rail].map(locator => locator.boundingBox()));
+      expect(narrowPersp!.y + narrowPersp!.height).toBeLessThanOrEqual(narrowRecords!.y + 1);
+      expect(narrowRecords!.y + narrowRecords!.height).toBeLessThanOrEqual(narrowFocus!.y + 1);
+      expect(narrowFocus!.y + narrowFocus!.height).toBeLessThanOrEqual(narrowRail!.y + 1);
+      for (const box of [narrowPersp, narrowRecords, narrowFocus, narrowRail]) {
+        expect(box!.width).toBeLessThanOrEqual(390);
+      }
+      const narrowOverflow = await page.getByTestId("conflict-console")
+        .evaluate(el => el.scrollWidth - el.clientWidth);
+      expect(narrowOverflow).toBeLessThanOrEqual(1);
+    });
+
+  test("observer sessions stay read-only with truthful disabled controls", async ({page}) => {
+    const server = fake({
+      holds: [{id: "hold-1", task_id: "task-9", action: "manual_hold",
+        state: "manual_hold", reason: "execution_liveness_unknown", revision: 2}],
+      counts: {claims: 1, overlaps: 0, conflicts: 0, holds: 1, actions: 0, controls: 0,
+        runs: 1, pending_controls: 0},
+    });
+    await installFake(page, server);
+    await page.goto(`${HARNESS}?role=observer`);
+    await expect(page.getByTestId("harness-scope")).toHaveAttribute("data-role", "observer");
+    await expect(page.getByTestId("console-readonly")).toBeVisible();
+    await expect(page.getByTestId("control-pause")).toBeDisabled();
+    await expect(page.getByTestId("hold-dismiss")).toHaveCount(0);
+    await expect(page.getByTestId("hold-escalate")).toHaveCount(0);
+  });
 });
 
 test("conflict console error and warning use the danger and warning trios", () => {

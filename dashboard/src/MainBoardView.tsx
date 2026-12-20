@@ -5,7 +5,7 @@ import {agentAppearance} from "./AgentIdentity";
 import {AgentLiveStrip} from "./AgentLiveStrip";
 import {VirtualTimeline} from "./VirtualTimeline";
 import {MentionComposer, type MentionSelection} from "./MentionComposer";
-import {ThreadPane} from "./ThreadPane";
+import {ConversationsRailView, ThreadPane} from "./ThreadPane";
 import {OptimisticPost as OptimisticPostRow} from "./OptimisticPost";
 import {isOptimisticPost, type OptimisticPost, type OptimisticPosts} from "./useOptimisticPosts";
 import {AgentMentionPrefill} from "./AgentMentionPrefill";
@@ -450,6 +450,40 @@ export function MainBoardView(props: MainBoardViewProps) {
   }
 
   if (tab !== "board") {
+    if (tab === "conversations") {
+      // Conversation branch: Color-Mapped Rail. Kept in MainBoardView because the
+      // original main.tsx conversation branch moved here when the board was extracted.
+      return <>
+        <ConversationsRailView
+          project={project}
+          role={role}
+          agents={agents}
+          items={visible}
+          delivery={delivery}
+          loading={loadingTimeline}
+          markingRead={markingRead}
+          searchDraft={searchDraft}
+          setSearchDraft={setSearchDraft}
+          searchText={searchText}
+          onSearchSubmit={onSearchSubmit}
+          onClearSearch={onClearSearch}
+          pageCount={pageCount}
+          before={before}
+          messageBefore={messageBefore}
+          onLoadEarlier={onLoadEarlier}
+          timelineRef={timelineRef}
+          onTimelineScroll={onTimelineScroll}
+          newItems={newItems}
+          onJumpLatest={onJumpLatest}
+          onRefreshDelivery={onRefreshDelivery}
+          onMarkDisplayedRead={onMarkDisplayedRead}
+          onRetryDeadLetter={item => onRetryDeadLetter(item as Item)}
+          renderName={renderName}
+          composer={renderComposer()}
+        />
+        {renderThread()}
+      </>;
+    }
     const eyebrow = "AUTHORIZED CONVERSATIONS";
     const title = tab === "conversations" ? "Agents, in conversation."
       : agents.find(agent => agent.id === tab)?.display_name;

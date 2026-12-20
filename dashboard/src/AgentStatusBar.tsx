@@ -101,7 +101,8 @@ export function AgentStatusBar({snapshot, loading = false, error = "", onOpenStu
       <ChevronDown className="ui-icon agent-status-chevron" aria-hidden="true"/>
     </button>;
 
-  const panelNode = open ? <div ref={panel} id="agent-status-panel" className="agent-status-panel"
+  const panelNode = open ? <div ref={panel} id="agent-status-panel"
+    className={`agent-status-panel${placement === "tabs" ? " agent-status-panel--sheet" : ""}`}
     role="dialog" aria-label="Agent status" data-testid="agent-status-panel">
       <header className="agent-status-head">
         <div>

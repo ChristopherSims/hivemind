@@ -81,7 +81,7 @@ export type CaptureState = (typeof CAPTURE_STATES)[number];
 /**
  * What the runtime measured about capture for this run.
  *
- * `unknown` means nothing was measured — an unheartbeated or pre-capture run — and is
+ * `unknown` means nothing was measured -- an unheartbeated or pre-capture run -- and is
  * never folded into `healthy`. `gaps` carries the measured detail so the UI can say
  * *what* is missing instead of only that something is.
  */
@@ -281,7 +281,7 @@ export function filterAgents(agents: readonly StudioAgent[], filter: StudioFilte
  * Trigger label, derived from the panel's own grouping so pill and panel can
  * never disagree: working means live *and not* needing attention. With nothing
  * working the next best measured figure is heartbeat-online agents, and only
- * then the roster size — the pill never claims "0 working".
+ * then the roster size -- the pill never claims "0 working".
  *
  * `online` is the snapshot's measured count; it is omitted (not 0) when the
  * caller has no snapshot, so absence never renders as a measured zero.
@@ -318,6 +318,82 @@ export function statusBarLine(agent: StudioAgent): string {
   if (agent.current_task?.title) return agent.current_task.title;
   if (agent.summary) return agent.summary;
   return presenceLabel(agent);
+}
+
+/**
+ * Attention-first queue order: measured problems first, then live runs, then
+ * everything else; server order is preserved inside each group so the queue
+ * never invents a ranking. Pure so the view and its tests share one order.
+ */
+export function orderQueue(agents: readonly StudioAgent[]): StudioAgent[] {
+  const rank = (agent: StudioAgent) => needsAttention(agent) ? 0 : isLive(agent) ? 1 : 2;
+  return agents
+    .map((agent, index) => ({agent, index}))
+    .sort((a, b) => rank(a.agent) - rank(b.agent) || a.index - b.index)
+    .map(entry => entry.agent);
+}
+
+export type QueueMark = "attention" | "working" | "unknown" | "idle";
+
+/** Marker kind for a queue row; text labels still carry the state. */
+export function queueMark(agent: StudioAgent): QueueMark {
+  if (needsAttention(agent)) return "attention";
+  if (isLive(agent)) return "working";
+  if (agent.presence === "unknown") return "unknown";
+  return "idle";
+}
+
+/** Status line with the nexus role qualifier, mirroring the fleet contract. */
+export function statusLabel(agent: Pick<StudioAgent, "effective_role" | "status">): string {
+  const status = agent.status || "unknown";
+  return agent.effective_role === "nexus" ? `Nexus · ${status}` : status;
+}
+
+export type CapturePanel = {clean: boolean; label: string; detail: string};
+
+/**
+ * Dossier capture box copy. A run with no measurement says it cannot be
+ * measured yet; no run has nothing to measure rather than a healthy default.
+ */
+export function capturePanel(agent: Pick<StudioAgent, "run_id" | "capture_health">): CapturePanel {
+  if (!agent.run_id) {
+    return {clean: true, label: "No capture tag", detail: "Nothing to measure while no run is attached."};
+  }
+  const health = agent.capture_health;
+  const state = health?.state ?? "unknown";
+  const detail = captureDetail(health) ?? (state === "healthy"
+    ? "Runtime reports healthy capture for this run."
+    : "Capture cannot be measured for this run yet.");
+  return {clean: false, label: CAPTURE_LABEL[state], detail};
+}
+
+/** One derived, honest reading of the selected agent; never an attestation. */
+export function agentTakeaway(agent: StudioAgent): string {
+  const parts: string[] = [`Presence is ${presenceLabel(agent).toLowerCase()} from heartbeat recency only.`];
+  if (needsAttention(agent)) {
+    parts.push(`This is an attention item: status ${agent.status || "unknown"}.`);
+  } else if (isLive(agent)) {
+    parts.push(`A live run is attached with status ${agent.run_status || "unknown"}.`);
+  } else if (!agent.run_id) {
+    parts.push("No run is attached, so there is nothing to measure.");
+  } else {
+    parts.push(`The attached run is ${agent.run_status || "in an unknown state"}.`);
+  }
+  const note = captureNote(agent);
+  if (note) parts.push(`${note.label}${note.detail ? `: ${note.detail}` : ""}.`);
+  if (agent.current_task) {
+    const progress = progressLabel(agent.current_task.progress);
+    parts.push(progress === "Progress unknown"
+      ? "Task progress is unknown."
+      : `Task progress is ${progress.toLowerCase()}.`);
+  }
+  parts.push("None of this is an attestation.");
+  return parts.join(" ");
+}
+
+/** Observer sessions are read-only in every view; the studio already only reads. */
+export function isObserverRole(role: string): boolean {
+  return role === "observer";
 }
 
 /** Relative age of a reported timestamp; invalid input is unknown, not now. */
