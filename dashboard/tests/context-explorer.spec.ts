@@ -1,5 +1,7 @@
 import {test, expect, type Page} from "@playwright/test";
 import {spawn, type ChildProcess} from "node:child_process";
+import {readFileSync} from "node:fs";
+import {join} from "node:path";
 import {fileURLToPath} from "node:url";
 import {
   availableModes, buildRequest, clampHops, clampLimit, classifyFailure, degradationNotes,
@@ -148,6 +150,37 @@ test.describe("context explorer contracts", () => {
     expect(classifyFailure({status: 500}).clearEvidence).toBe(false);
     expect(classifyFailure(new Error("boom")).message).toContain("boom");
   });
+
+  test("Bento token regression: no literal colors and every variable resolves", () => {
+    const css = readFileSync(join(DASHBOARD, "src", "context-explorer.css"), "utf8");
+    const markup = readFileSync(join(DASHBOARD, "src", "ContextExplorer.tsx"), "utf8");
+    const tokens = readFileSync(join(DASHBOARD, "src", "tokens.css"), "utf8");
+    const bento = readFileSync(join(DASHBOARD, "src", "themes", "bento.css"), "utf8");
+    const withoutComments = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    // Hard-coded legacy colors would block Bento theming; everything goes through tokens.
+    expect(withoutComments).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+    expect(withoutComments).not.toMatch(/\b(?:rgb|rgba|hsl|hsla)\s*\(/);
+    expect(markup).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+    const used = new Set([...withoutComments.matchAll(/var\((--[a-z0-9-]+)\)/g)]
+      .map(match => match[1]));
+    expect(used.size).toBeGreaterThan(0);
+    const declared = (source: string) =>
+      new Set([...source.matchAll(/(--[a-z0-9-]+)\s*:/g)].map(match => match[1]));
+    const available = new Set([...declared(tokens), ...declared(bento)]);
+    for (const name of used) {
+      expect(available.has(name), `${name} is not defined by tokens.css or bento.css`).toBe(true);
+    }
+    // The Bento theme remaps every semantic color/surface token this view consumes.
+    const bentoDeclared = declared(bento);
+    const semantic = ["--text", "--surface", "--raised", "--border", "--border-strong",
+      "--accent-border", "--accent-surface", "--warning", "--warning-border",
+      "--warning-surface"];
+    for (const name of semantic) {
+      if (used.has(name)) {
+        expect(bentoDeclared.has(name), `${name} is not remapped by bento.css`).toBe(true);
+      }
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -208,6 +241,10 @@ test.describe("context explorer (isolated harness)", () => {
 
     await page.getByTestId("context-explorer-query").fill("quasar lattice");
     expect(server.explores).toEqual([]);
+    // Typing must not re-probe status or fire any other request either.
+    expect(server.statuses).toBe(1);
+    await expect(page.getByTestId("context-explorer-mode").locator("option"))
+      .toHaveText(["lexical"]);
     await page.getByTestId("context-explorer-submit").click();
     await expect(page.getByTestId("context-explorer-result")).toHaveCount(1);
     expect(server.explores).toHaveLength(1);
@@ -225,6 +262,61 @@ test.describe("context explorer (isolated harness)", () => {
     await page.getByTestId("context-explorer-submit").click();
     await expect(page.getByTestId("context-explorer-notice")).toContainText("Enter a query");
     expect(server.explores).toEqual([]);
+  });
+
+  test("status drives offered modes and marks semantic as unavailable", async ({page}) => {
+    const server = fake();
+    await installFake(page, server);
+    await page.route(/\/v1\/projects\/[^/]+\/context-explore:status/, route => {
+      server.statuses += 1;
+      return route.fulfill({json: {data: statusFixture({
+        semantic_available: false, graph_available: true,
+        modes: ["lexical", "semantic", "hybrid"],
+        projections: {vector_pending_jobs: 2, graph_pending_jobs: 0, stale: true, recheck: "x"},
+      })}});
+    });
+    await page.goto(HARNESS);
+    const status = page.getByTestId("context-explorer-status");
+    await expect(status).toContainText("Lexical/canonical search only");
+    await expect(status).toContainText("graph index available");
+    await expect(status).toContainText("indexes catching up");
+    await expect(page.getByTestId("context-explorer-mode").locator("option"))
+      .toHaveText(["lexical", "semantic (unavailable)", "hybrid"]);
+    // Rendering the status probe never runs a search.
+    expect(server.explores).toEqual([]);
+  });
+
+  test("role visibility: decision surfaces render for admin only", async ({page}) => {
+    const server = fake();
+    await installFake(page, server);
+    await page.goto(HARNESS);
+    await expect(page.getByTestId("context-decision-panel")).toHaveCount(1);
+    await expect(page.locator(".decision-trigger")).toHaveCount(1);
+
+    await page.goto(`${HARNESS}?role=observer`);
+    await expect(page.getByTestId("context-explorer-status")).toContainText("Lexical/canonical");
+    await expect(page.getByTestId("context-decision-panel")).toHaveCount(0);
+    await expect(page.locator(".decision-trigger")).toHaveCount(0);
+    // The explorer itself stays usable for non-admin roles.
+    await page.getByTestId("context-explorer-query").fill("quasar");
+    await page.getByTestId("context-explorer-submit").click();
+    await expect(page.getByTestId("context-explorer-result")).toHaveCount(1);
+  });
+
+  test("a non-auth failure keeps existing evidence and shows the notice", async ({page}) => {
+    const server = fake();
+    await installFake(page, server);
+    await page.goto(HARNESS);
+    await page.getByTestId("context-explorer-query").fill("quasar");
+    await page.getByTestId("context-explorer-submit").click();
+    await expect(page.getByTestId("context-explorer-result")).toHaveCount(1);
+
+    server.failStatus = 500;
+    await page.getByTestId("context-explorer-query").fill("quasar again");
+    await page.getByTestId("context-explorer-submit").click();
+    await expect(page.getByTestId("context-explorer-notice")).toBeVisible();
+    await expect(page.getByTestId("context-explorer-result")).toHaveCount(1);
+    await expect(page.getByTestId("harness-error")).toBeVisible();
   });
 
   test("results, graph and degradation notes render as plain text with evidence ids", async ({page}) => {

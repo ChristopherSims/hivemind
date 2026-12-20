@@ -112,7 +112,7 @@ export type OperationsSummary = {
  *
  * Every field is node scope: HTTP volume, request time, cache counters, telemetry
  * queue health, and index backlogs for the whole server process. A project view may
- * show them, but never as a project measurement — the scope label is part of the
+ * show them, but never as a project measurement -- the scope label is part of the
  * contract, not decoration.
  */
 export type OperationsMetrics = SectionAvailability & {
@@ -135,7 +135,7 @@ export type OperationsMetrics = SectionAvailability & {
   mean_request_seconds?: number | null;
 };
 
-/** Cache hit ratio, or `null` when nothing was seen — never a fabricated 0/1. */
+/** Cache hit ratio, or `null` when nothing was seen -- never a fabricated 0/1. */
 export function hitRatio(hits: number | undefined, misses: number | undefined): number | null {
   const h = Number.isFinite(hits) ? hits as number : 0;
   const m = Number.isFinite(misses) ? misses as number : 0;
@@ -145,7 +145,7 @@ export function hitRatio(hits: number | undefined, misses: number | undefined): 
 /** Seconds formatted for a latency figure; `null` stays unknown on screen. */
 export function secondsLabel(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return "Unknown";
-  if (value < 0.001) return `${(value * 1_000_000).toFixed(0)} µs`;
+  if (value < 0.001) return `${(value * 1_000_000).toFixed(0)} us`;
   if (value < 1) return `${(value * 1000).toFixed(1)} ms`;
   return `${value.toFixed(2)} s`;
 }
@@ -224,4 +224,61 @@ export function windowNote(scanned: number | undefined, limit: number | undefine
                            truncated: boolean | undefined): string {
   if (!truncated || scanned === undefined || limit === undefined) return "";
   return `Newest ${scanned} of a ${limit}-row window; older rows are not counted here.`;
+}
+
+/** A count rendered honestly: a missing or non-finite value is unknown, never zero. */
+export function countLabel(value: number | null | undefined): string {
+  return typeof value === "number" && Number.isFinite(value) ? String(value) : "Unknown";
+}
+
+/** Lowercase count for inline prose (telemetry queues, pending index jobs). */
+export function lowerCountLabel(value: number | null | undefined): string {
+  return typeof value === "number" && Number.isFinite(value) ? String(value) : "unknown";
+}
+
+/** Progress of a watermark toward the canonical head, as 0..100; null when not measured. */
+export function watermarkPercent(through: number | null | undefined,
+                                 canonicalHead: number | null | undefined): number | null {
+  if (typeof through !== "number" || !Number.isFinite(through)) return null;
+  if (typeof canonicalHead !== "number" || !Number.isFinite(canonicalHead)) return null;
+  if (canonicalHead <= 0) return through > 0 ? 100 : null;
+  return Math.max(0, Math.min(100, (through / canonicalHead) * 100));
+}
+
+/** Case-insensitive haystack for the runs filter; every visible field is searchable. */
+export function runSearchText(run: OperationsRunSample, agentLabel: string): string {
+  return [
+    run.id,
+    agentLabel,
+    run.status ?? "unknown",
+    PRESENCE_LABELS[run.presence],
+    CAPTURE_LABELS[run.capture_state],
+    sampleTimeLabel(run.last_seen_at),
+  ].join(" ").toLowerCase();
+}
+
+/** Filter the bounded run sample without changing the measured buckets. */
+export function filterRuns(runs: OperationsRunSample[], query: string,
+                           agentLabel: (id: string | null) => string): OperationsRunSample[] {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return runs;
+  return runs.filter(run => runSearchText(run, agentLabel(run.agent_id)).includes(needle));
+}
+
+/** Compact derived lines for the warning strip; unavailable measurements stay unknown. */
+export function derivedSampleLines(
+  summary: Pick<OperationsSummary, "ingestion" | "jobs" | "delivery">,
+): string[] {
+  const vector = summary.ingestion.available ? summary.ingestion.vector : undefined;
+  const vectorLag = vector && vector.available ? `${vector.lag_ingestion_seq} seq` : "unknown";
+  const pending = summary.jobs.available && summary.jobs.project
+    ? String(summary.jobs.project.total.pending) : "unknown";
+  const expired = summary.delivery.available && summary.delivery.states
+    ? String(summary.delivery.states.expired) : "unknown";
+  return [`vector lag ${vectorLag}`, `index pending ${pending}`, `deliveries expired ${expired}`];
+}
+
+/** Honest unknown label: a reason is shown verbatim (underscores to spaces), never hidden. */
+export function unknownLabel(reason?: string): string {
+  return reason ? `Unknown -- ${reason.replace(/_/g, " ")}` : "Unknown -- probe unavailable";
 }

@@ -2,8 +2,9 @@ import {test, expect, type Page} from "@playwright/test";
 import {spawn, type ChildProcess} from "node:child_process";
 import {fileURLToPath} from "node:url";
 import {
-  lagLabel, sampleTimeLabel, summarizeWarnings, warningTitle, windowNote,
-  type OperationsSummary,
+  countLabel, derivedSampleLines, filterRuns, lagLabel, sampleTimeLabel,
+  summarizeWarnings, unknownLabel, warningTitle, watermarkPercent, windowNote,
+  type OperationsRunSample, type OperationsSummary,
 } from "../src/operations-dashboard";
 
 /*
@@ -129,6 +130,61 @@ test.describe("operations dashboard contracts", () => {
     expect(windowNote(6, 1000, false)).toBe("");
     expect(windowNote(undefined, 1000, true)).toBe("");
   });
+
+  test("watermark progress derives from measured seqs and stays null when unmeasured", () => {
+    expect(watermarkPercent(4, 29)).toBeCloseTo(13.79, 1);
+    expect(watermarkPercent(29, 29)).toBe(100);
+    expect(watermarkPercent(40, 0)).toBe(100);
+    expect(watermarkPercent(0, 0)).toBeNull();
+    expect(watermarkPercent(undefined, 29)).toBeNull();
+    expect(watermarkPercent(4, undefined)).toBeNull();
+  });
+
+  test("unknown labels and counts never collapse an unmeasured value to zero", () => {
+    expect(unknownLabel()).toBe("Unknown -- probe unavailable");
+    expect(unknownLabel("section_measurement_failed")).toBe("Unknown -- section measurement failed");
+    expect(countLabel(null)).toBe("Unknown");
+    expect(countLabel(undefined)).toBe("Unknown");
+    expect(countLabel(Number.NaN)).toBe("Unknown");
+    expect(countLabel(0)).toBe("0");
+  });
+
+  test("derived strip lines report real sample values and unknown when unavailable", () => {
+    const lines = derivedSampleLines({
+      ingestion: {available: true,
+        vector: {available: true, through_ingestion_seq: 4, pending_jobs: 6, lag_ingestion_seq: 25}},
+      jobs: {available: true,
+        project: {total: {pending: 6, done: 52, dead: 0, other: 0}, by_kind: {}}},
+      delivery: {available: true,
+        states: {available: 0, leased: 0, retry_wait: 0, dead_letter: 0, expired: 2, acked: 0}},
+    });
+    expect(lines).toEqual(["vector lag 25 seq", "index pending 6", "deliveries expired 2"]);
+    const unknown = derivedSampleLines({
+      ingestion: {available: false},
+      jobs: {available: false},
+      delivery: {available: false},
+    });
+    expect(unknown).toEqual(["vector lag unknown", "index pending unknown", "deliveries expired unknown"]);
+  });
+
+  test("the runs filter matches every visible field and is case-insensitive", () => {
+    const runs: OperationsRunSample[] = [
+      {id: "run-1", agent_id: "agent-1", status: "running", presence: "online",
+       capture_state: "unknown", last_seen_at: 1750000000},
+      {id: "run-2", agent_id: "agent-2", status: "cancelled", presence: "offline",
+       capture_state: "unknown", last_seen_at: 1750000000},
+      {id: "run-3", agent_id: null, status: null, presence: "unknown",
+       capture_state: "gaps", last_seen_at: null},
+    ];
+    const label = (id: string | null) => id === "agent-1" ? "Researcher"
+      : id === "agent-2" ? "Reviewer" : id ?? "Unknown agent";
+    expect(filterRuns(runs, "  RESEARCHER ", label)).toEqual([runs[0]]);
+    expect(filterRuns(runs, "run-2", label)).toEqual([runs[1]]);
+    expect(filterRuns(runs, "cancelled", label)).toEqual([runs[1]]);
+    expect(filterRuns(runs, "measured gaps", label)).toEqual([runs[2]]);
+    expect(filterRuns(runs, "   ", label)).toBe(runs);
+    expect(filterRuns(runs, "no-such-run", label)).toEqual([]);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -181,6 +237,39 @@ test.describe("operations dashboard (isolated harness)", () => {
     await expect(page.getByTestId("operations-run")).toHaveAttribute("data-capture", "unknown");
   });
 
+  test("runs filter narrows the sample and clears back to every row", async ({page}) => {
+    const sample: OperationsRunSample[] = [
+      {id: "run-1", agent_id: "agent-1", status: "running", presence: "online",
+       capture_state: "unknown", last_seen_at: 1750000000},
+      {id: "run-2", agent_id: "agent-2", status: "cancelled", presence: "offline",
+       capture_state: "unknown", last_seen_at: 1750000000},
+      {id: "run-3", agent_id: null, status: null, presence: "unknown",
+       capture_state: "gaps", last_seen_at: null},
+    ];
+    const multi = summary({runs: {...summary().runs, sample, scanned: 3, sample_truncated: false}});
+    await installFake(page, {"proj-1": multi});
+    await page.goto(HARNESS);
+    await expect(page.getByTestId("operations-run")).toHaveCount(3);
+    await expect(page.getByTestId("operations-runs-count")).toHaveText("3 of 3 runs");
+    const filter = page.getByTestId("operations-runs-filter");
+    await filter.fill("reviewer");
+    await expect(page.getByTestId("operations-run")).toHaveCount(1);
+    await expect(page.getByTestId("operations-run")).toHaveAttribute("data-run-id", "run-2");
+    await expect(page.getByTestId("operations-runs-count")).toHaveText("1 of 3 runs");
+    await filter.fill("not-a-run");
+    await expect(page.getByTestId("operations-run")).toHaveCount(0);
+    await expect(page.getByTestId("operations-runs-no-match")).toBeVisible();
+    await expect(page.getByTestId("operations-runs-count")).toHaveText("0 of 3 runs");
+    await page.getByTestId("operations-runs-filter-clear-2").click();
+    await expect(page.getByTestId("operations-run")).toHaveCount(3);
+    await expect(filter).toHaveValue("");
+    await filter.fill("cancelled");
+    await expect(page.getByTestId("operations-runs-count")).toHaveText("1 of 3 runs");
+    await page.getByTestId("operations-runs-filter-clear").click();
+    await expect(page.getByTestId("operations-run")).toHaveCount(3);
+    await expect(page.getByTestId("operations-runs-count")).toHaveText("3 of 3 runs");
+  });
+
   test("an unavailable section renders unknown, never a false healthy", async ({page}) => {
     const broken = summary({
       delivery: {available: false, reason: "section_measurement_failed"},
@@ -192,6 +281,7 @@ test.describe("operations dashboard (isolated harness)", () => {
     const delivery = page.getByTestId("operations-delivery");
     await expect(delivery).toHaveAttribute("data-available", "false");
     await expect(delivery).toContainText("Unknown");
+    await expect(delivery).toContainText("Unknown -- section measurement failed");
     await expect(delivery).not.toContainText("Dead letter");
     const warning = page.getByTestId("operations-warning");
     await expect(warning).toHaveAttribute("data-code", "capture_gaps_reported");
@@ -334,15 +424,170 @@ test.describe("operations dashboard (isolated harness)", () => {
     await expect(warnings.first()).toContainText("Undeliverable messages");
   });
 
-  test("operations header uses the shared surface-head primitive", async ({page}) => {
+  test("command deck keeps Resample dominant with three-column KPI and two-column admin grids", async ({page}) => {
+    await page.setViewportSize({width: 1280, height: 900});
     await installFake(page, {"proj-1": summary()});
     await page.goto(HARNESS);
-    const head = page.locator(".surface-head");
-    await expect(head).toBeVisible();
-    const metrics = await head.locator("h1").evaluate(el => {
-      const cs = getComputedStyle(el);
-      return {fontSize: cs.fontSize, weight: cs.fontWeight, lineHeight: cs.lineHeight};
+    await expect(page.getByTestId("operations-refresh")).toBeVisible();
+    await expect(page.getByTestId("operations-warnings")).toBeVisible();
+    await expect(page.getByTestId("operations-metrics")).toBeVisible();
+    const geometry = await page.evaluate(() => {
+      const deck = document.querySelector(".operations-deck")!.getBoundingClientRect();
+      const button = document.querySelector('[data-testid="operations-refresh"]')! as HTMLElement;
+      const resample = button.getBoundingClientRect();
+      const warn = document.querySelector('[data-testid="operations-warnings"]')!.getBoundingClientRect();
+      const kpi = document.querySelector(".operations-kpi-grid")!;
+      const admin = document.querySelector(".operations-admin-grid")!;
+      const root = document.querySelector(".operations-dashboard")! as HTMLElement;
+      const rootStyle = getComputedStyle(root);
+      return {
+        resampleHeight: resample.height,
+        resampleFontSize: parseFloat(getComputedStyle(button).fontSize),
+        resampleInsideDeck: resample.right <= deck.right + 1 && resample.left >= deck.left - 1,
+        warnBelowDeck: warn.top >= deck.bottom - 1,
+        kpiColumns: getComputedStyle(kpi).gridTemplateColumns.split(" ").filter(Boolean).length,
+        adminColumns: getComputedStyle(admin).gridTemplateColumns.split(" ").filter(Boolean).length,
+        overflowY: rootStyle.overflowY,
+        overflowX: rootStyle.overflowX,
+        horizontalOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      };
     });
-    expect(metrics).toEqual({fontSize: "24px", weight: "600", lineHeight: "30px"});
+    expect(geometry.resampleHeight).toBeGreaterThanOrEqual(46);
+    expect(geometry.resampleFontSize).toBeGreaterThanOrEqual(14);
+    expect(geometry.resampleInsideDeck).toBe(true);
+    expect(geometry.warnBelowDeck).toBe(true);
+    expect(geometry.kpiColumns).toBe(3);
+    expect(geometry.adminColumns).toBe(2);
+    expect(geometry.overflowY).toBe("auto");
+    expect(geometry.overflowX).toBe("hidden");
+    expect(geometry.horizontalOverflow).toBeLessThanOrEqual(0);
+  });
+
+  test("Resample shows a busy state, refetches, and keeps the sample visible", async ({page}) => {
+    let requests = 0;
+    let releaseSecond: (() => void) | null = null;
+    await page.route("**/v1/projects/*/operations-summary", async route => {
+      requests += 1;
+      if (requests === 2) {
+        await new Promise<void>(resolve => { releaseSecond = resolve; });
+      }
+      await route.fulfill({status: 200, contentType: "application/json",
+        body: JSON.stringify({data: summary({generated_at_unix_seconds: 1750000100})})});
+    });
+    await page.goto(HARNESS);
+    const button = page.getByTestId("operations-refresh");
+    await expect(page.getByTestId("operations-ingestion")).toBeVisible();
+    await expect(button).toContainText("Resample");
+    await expect(button).toHaveAttribute("aria-busy", "false");
+    await button.click();
+    await expect(button).toBeDisabled();
+    await expect(button).toHaveAttribute("aria-busy", "true");
+    await expect(button).toContainText("Sampling...");
+    await expect(page.getByTestId("operations-ingestion")).toBeVisible();
+    await expect.poll(() => releaseSecond !== null).toBe(true);
+    releaseSecond!();
+    await expect(button).toContainText("Resample");
+    await expect(button).toBeEnabled();
+    await expect(button).toHaveAttribute("aria-busy", "false");
+    await expect.poll(() => requests).toBe(2);
+    await expect(page.getByTestId("operations-generated-at")).toBeVisible();
+  });
+
+  test("a long run sample scrolls inside the view root without horizontal overflow", async ({page}) => {
+    await page.setViewportSize({width: 1280, height: 900});
+    const sample: OperationsRunSample[] = Array.from({length: 60}, (_, index) => ({
+      id: `run-${String(index + 1).padStart(2, "0")}`,
+      agent_id: index % 2 === 0 ? "agent-1" : "agent-2",
+      status: index % 3 === 0 ? "running" : "cancelled",
+      presence: index % 3 === 0 ? "online" : "offline",
+      capture_state: "unknown",
+      last_seen_at: 1750000000,
+    }));
+    const long = summary({runs: {...summary().runs, sample, scanned: 60, sample_truncated: false}});
+    await installFake(page, {"proj-1": long});
+    await page.goto(HARNESS);
+    await expect(page.getByTestId("operations-run")).toHaveCount(60);
+    await page.evaluate(() => {
+      const main = document.querySelector("main")! as HTMLElement;
+      main.style.display = "flex";
+      main.style.flexDirection = "column";
+      main.style.height = "600px";
+      main.style.overflow = "hidden";
+    });
+    const before = await page.evaluate(() => {
+      const root = document.querySelector(".operations-dashboard")! as HTMLElement;
+      return {scrollHeight: root.scrollHeight, clientHeight: root.clientHeight, scrollTop: root.scrollTop};
+    });
+    expect(before.scrollHeight).toBeGreaterThan(before.clientHeight);
+    expect(before.scrollTop).toBe(0);
+    await page.locator(".operations-dashboard").hover();
+    await page.mouse.wheel(0, 700);
+    await expect.poll(async () => page.getByTestId("operations-dashboard").evaluate(el => el.scrollTop))
+      .toBeGreaterThan(0);
+    const bottom = await page.evaluate(() => {
+      const root = document.querySelector(".operations-dashboard")! as HTMLElement;
+      root.scrollTop = root.scrollHeight;
+      const rows = root.querySelectorAll('[data-testid="operations-run"]');
+      const last = rows[rows.length - 1].getBoundingClientRect();
+      const box = root.getBoundingClientRect();
+      return {
+        lastVisible: last.bottom <= box.bottom + 1 && last.bottom > box.top,
+        horizontalOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      };
+    });
+    expect(bottom.lastVisible).toBe(true);
+    expect(bottom.horizontalOverflow).toBeLessThanOrEqual(0);
+  });
+
+  test("the board stays overflow-free at 390px and stacks run records", async ({page}) => {
+    await page.setViewportSize({width: 390, height: 844});
+    const sample: OperationsRunSample[] = [
+      {id: "run-1", agent_id: "agent-1", status: "running", presence: "online",
+       capture_state: "unknown", last_seen_at: 1750000000},
+      {id: "run-2", agent_id: "agent-2", status: "cancelled", presence: "offline",
+       capture_state: "unknown", last_seen_at: 1750000000},
+    ];
+    const mobile = summary({runs: {...summary().runs, sample, scanned: 2, sample_truncated: false}});
+    await installFake(page, {"proj-1": mobile});
+    await page.goto(HARNESS);
+    await expect(page.getByTestId("operations-refresh")).toBeVisible();
+    await expect(page.getByTestId("operations-run")).toHaveCount(2);
+    const layout = await page.evaluate(() => {
+      const root = document.querySelector(".operations-dashboard")! as HTMLElement;
+      const kpi = document.querySelector(".operations-kpi-grid")!;
+      const row = document.querySelector('[data-testid="operations-run"]')!;
+      const rootStyle = getComputedStyle(root);
+      const button = document.querySelector('[data-testid="operations-refresh"]')!.getBoundingClientRect();
+      return {
+        overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        kpiColumns: getComputedStyle(kpi).gridTemplateColumns.split(" ").filter(Boolean).length,
+        rowDisplay: getComputedStyle(row).display,
+        rootOverflowY: rootStyle.overflowY,
+        buttonRight: button.right,
+        viewport: window.innerWidth,
+      };
+    });
+    expect(layout.overflow).toBeLessThanOrEqual(0);
+    expect(layout.kpiColumns).toBe(1);
+    expect(layout.rowDisplay).toBe("grid");
+    expect(layout.rootOverflowY).toBe("clip");
+    expect(layout.buttonRight).toBeLessThanOrEqual(layout.viewport + 1);
+  });
+
+  test("operations command deck renders a dominant resample action", async ({page}) => {
+    await page.setViewportSize({width: 1280, height: 900});
+    await installFake(page, {"proj-1": summary()});
+    await page.goto(HARNESS);
+    const deck = page.locator(".operations-deck");
+    await expect(deck).toBeVisible();
+    await expect(deck.locator("h1")).toHaveText("Measured health, and what is unknown.");
+    const resample = page.getByTestId("operations-refresh");
+    await expect(resample).toContainText("Resample");
+    const sizes = await resample.evaluate(el => {
+      const cs = getComputedStyle(el);
+      return {height: el.getBoundingClientRect().height, weight: cs.fontWeight};
+    });
+    expect(sizes.height).toBeGreaterThanOrEqual(46);
+    expect(Number(sizes.weight)).toBeGreaterThanOrEqual(700);
   });
 });

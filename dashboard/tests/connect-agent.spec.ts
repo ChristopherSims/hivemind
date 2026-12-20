@@ -37,6 +37,15 @@ test.describe("connect an agent panel", () => {
 
   test("an admin registers an agent and sees the exact credential command", async ({page}) => {
     const posts = await stub(page, "admin");
+    const panel = page.getByTestId("connect-agent");
+    await expect(panel).toBeVisible();
+    await expect(page.getByRole("heading", {name: "Connect an agent"})).toBeVisible();
+    const box = await panel.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.x).toBeGreaterThanOrEqual(0);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(1280);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
+    await expect(page.getByRole("button", {name: "Register agent", exact: true})).toBeDisabled();
     await page.getByLabel("Agent name", {exact: true}).fill("Nova");
     await page.getByLabel("Runtime", {exact: true}).selectOption("generic");
     await page.getByRole("button", {name: "Register agent", exact: true}).click();
@@ -46,11 +55,19 @@ test.describe("connect an agent panel", () => {
     await expect(page.getByTestId("connect-command")).toContainText(
       "hivemind issue-token --project proj-1 --agent agent-new-1 --role agent --out agent-credential.json");
     await expect(page.getByTestId("connect-result")).toContainText("never shown here");
+    const resultBox = await page.getByTestId("connect-result").boundingBox();
+    expect(resultBox).not.toBeNull();
+    expect(resultBox!.y).toBeGreaterThanOrEqual(box!.y);
     expect(await page.locator("body").innerText()).not.toMatch(/agt_|token_hash/);
   });
 
   test("an observer sees no connect panel", async ({page}) => {
     await stub(page, "observer");
+    await expect(page.getByTestId("connect-agent")).toHaveCount(0);
+  });
+
+  test("a human operator sees no connect panel", async ({page}) => {
+    await stub(page, "human");
     await expect(page.getByTestId("connect-agent")).toHaveCount(0);
   });
 });

@@ -92,7 +92,14 @@ test.describe("workspace delete (isolated harness)", () => {
 
     const dialog = await openDialog(page);
     await expect(dialog).toHaveAttribute("aria-modal", "true");
-    await expect(dialog.getByRole("heading", {name: new RegExp(TITLE)})).toBeVisible();
+    const labelledBy = await dialog.getAttribute("aria-labelledby");
+    expect(labelledBy).toBeTruthy();
+    const dialogTitle = dialog.getByRole("heading", {name: new RegExp(TITLE)});
+    await expect(dialogTitle).toBeVisible();
+    await expect(dialogTitle).toHaveAttribute("id", labelledBy!);
+    const dialogBox = await dialog.boundingBox();
+    expect(dialogBox).not.toBeNull();
+    expect(dialogBox!.x).toBeGreaterThanOrEqual(0);
     for (const word of ["agents", "runs", "leases", "posts", "tasks", "memories", "principals",
       "board reads", "mirrors and provider imports", "activity-stream", "message-push", "graph rows"]) {
       await expect(dialog).toContainText(new RegExp(word, "i"));
@@ -259,6 +266,26 @@ test.describe("workspace delete (isolated harness)", () => {
     await expect(section.getByRole("button", {name: "Delete workspace...", exact: true})).toBeDisabled();
     await expect(section).toContainText(/last workspace cannot be deleted/);
     await expect(section).toContainText(/Re-initialize the data directory/);
+  });
+
+  test("a human operator sees the danger zone with the admin guard and cannot open the dialog", async ({page}) => {
+    const {deletes} = await stub(page);
+    await page.goto(`${HARNESS}?role=human`);
+    const section = page.locator(".wf-del");
+    await expect(section).toBeVisible();
+    await expect(section).toContainText("Deleting a workspace requires an administrator credential.");
+    await expect(section.getByRole("heading", {name: "Delete workspace"})).toBeVisible();
+    const trigger = section.getByRole("button", {name: "Delete workspace...", exact: true});
+    await expect(trigger).toBeDisabled();
+    await trigger.click({force: true});
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect(deletes).toHaveLength(0);
+  });
+
+  test("an observer sees no danger zone", async ({page}) => {
+    await stub(page);
+    await page.goto(`${HARNESS}?role=observer`);
+    await expect(page.locator(".wf-del")).toHaveCount(0);
   });
 
   test("the dialog fits a phone viewport without horizontal overflow", async ({page}) => {

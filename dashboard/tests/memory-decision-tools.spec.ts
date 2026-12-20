@@ -27,7 +27,7 @@ type MemoryFixture = {
 
 type RecordedCall = {method: string; path: string; body: Json | null};
 type RecordedEvent = {phase: "start" | "end"; body: Json | null};
-type StubOptions = {failRetentionOn?: string; failVersionStatus?: number};
+type StubOptions = {failRetentionOn?: string; failVersionStatus?: number; failReviewStatus?: number};
 
 function memory(overrides: Partial<MemoryFixture> & {id: string; title: string}): MemoryFixture {
   return {
@@ -179,6 +179,38 @@ async function installStubs(page: Page, options: StubOptions = {}) {
       ]}});
       return;
     }
+    if (/^\/v1\/memories\/[^/]+\/versions$/.test(path) && method === "GET") {
+      calls.push({method, path, body});
+      const memoryId = path.split("/")[3];
+      const target = memories.find(item => item.id === memoryId);
+      const versions: Json[] = [];
+      if (target) {
+        for (let rev = 1; rev <= target.revision; rev += 1) {
+          const current = rev === target.revision;
+          versions.push({...target, revision: rev,
+            status: current ? target.status : "superseded",
+            effective_status: current ? target.effective_status : "superseded",
+            memory_version_id: `${target.memory_version_id}-v${rev}`,
+            content: {media_type: "text/plain",
+              text: current ? target.content.text : `Revision ${rev} of ${target.title}`}});
+        }
+      }
+      await json(route, 200, {data: versions});
+      return;
+    }
+    if (/^\/v1\/memories\/[^/]+:review$/.test(path) && method === "POST") {
+      calls.push({method, path, body});
+      if (options.failReviewStatus) {
+        await json(route, options.failReviewStatus, {error: {
+          code: options.failReviewStatus === 412 ? "revision_conflict" : "failed",
+          message: "changed elsewhere", retryable: false}});
+        return;
+      }
+      const memoryId = path.split("/")[3].replace(":review", "");
+      const target = memories.find(item => item.id === memoryId);
+      await json(route, 200, {data: target ?? {id: memoryId}});
+      return;
+    }
     if (/^\/v1\/memories\/[^/]+\/versions$/.test(path) && method === "POST") {
       calls.push({method, path, body});
       if (options.failVersionStatus) {
@@ -289,7 +321,81 @@ test.describe("memory review decision tools (isolated harness)", () => {
     await expect(page.getByTestId("memory-card-advice")).toHaveCount(0);
     await expect(page.getByTestId("memory-retention-panel")).toHaveCount(0);
     await expect(page.getByTestId("conflict-suggestions")).toHaveCount(0);
+    await expect(page.getByRole("tablist", {name: "Memory review perspectives"})).toBeVisible();
+    await expect(page.getByRole("tab")).toHaveCount(5);
+    await expect(card.getByRole("button", {name: "Verify memory"})).toBeVisible();
+    await expect(page.getByRole("button", {name: "Decisions"})).toHaveCount(0);
     expect(nonGet(calls)).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  test("five perspectives navigate by click and keyboard with derived counts and a sticky panel", async ({page}) => {
+    const {errors} = await openHarness(page);
+    const tablist = page.getByRole("tablist", {name: "Memory review perspectives"});
+    const memoriesTab = tablist.getByRole("tab", {name: "Memories"});
+    await expect(tablist.getByRole("tab")).toHaveCount(5);
+    await expect(memoriesTab).toContainText("8");
+    await expect(tablist.getByRole("tab", {name: "Proposals"})).toContainText("0");
+    await expect(tablist.getByRole("tab", {name: "Contradictions"})).toContainText("0");
+    const historyTab = tablist.getByRole("tab", {name: "History perspective: version history"});
+    await expect(historyTab).toContainText("History");
+    await expect(historyTab).toContainText("?");
+    await expect(tablist.getByRole("tab", {name: "Evidence"})).toContainText("9");
+    await expect(memoriesTab).toHaveAttribute("aria-selected", "true");
+    await expect(memoriesTab).toHaveAttribute("tabindex", "0");
+    await expect(tablist.getByRole("tab", {name: "Proposals"})).toHaveAttribute("tabindex", "-1");
+    await expect(memoriesTab).toHaveAttribute("aria-controls", "pane-memories");
+
+    await memoriesTab.focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(tablist.getByRole("tab", {name: "Proposals"})).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("tabpanel", {name: "Proposals"})).toBeVisible();
+    await expect(page.getByRole("tabpanel", {name: "Proposals"})).toContainText("Proposal comparison");
+    await page.keyboard.press("ArrowRight");
+    await expect(tablist.getByRole("tab", {name: "Contradictions"})).toHaveAttribute("aria-selected", "true");
+    await page.keyboard.press("End");
+    await expect(tablist.getByRole("tab", {name: "Evidence"})).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("tabpanel", {name: "Evidence"})).toBeVisible();
+    await expect(page.getByTestId("memory-evidence-card")).toHaveCount(9);
+    await page.keyboard.press("Home");
+    await expect(memoriesTab).toHaveAttribute("aria-selected", "true");
+
+    await page.locator('[data-memory-id="mem-label"]').getByRole("button", {name: "View version history"}).click();
+    await expect(historyTab).toHaveAttribute("aria-selected", "true");
+    const region = page.getByRole("region", {name: "Memory version history"});
+    await expect(region).toBeVisible();
+    await expect(region).toContainText("Version history");
+    await expect(region).toContainText("revision 1");
+    await expect(region).toContainText("Diff against previous version");
+    await region.getByRole("button", {name: "Close history"}).click();
+    await expect(page.getByRole("region", {name: "Memory version history"})).toHaveCount(0);
+    await expect(page.getByRole("tabpanel", {name: "History perspective: version history"}))
+      .toContainText("Revisions by memory");
+
+    const panel = page.getByRole("complementary", {name: "Persistent review panel"});
+    await expect(panel).toBeVisible();
+    expect(await panel.evaluate(element => getComputedStyle(element).position)).toBe("sticky");
+    const grid = page.locator(".mr-grid");
+    expect(await grid.evaluate(element =>
+      getComputedStyle(element).gridTemplateColumns.split(" ").filter(Boolean).length)).toBe(2);
+    await page.setViewportSize({width: 390, height: 844});
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
+    expect(await grid.evaluate(element =>
+      getComputedStyle(element).gridTemplateColumns.split(" ").filter(Boolean).length)).toBe(1);
+    expect(await panel.evaluate(element => getComputedStyle(element).position)).toBe("static");
+    expect(errors).toEqual([]);
+  });
+
+  test("memory review 412 conflict keeps the error, does not retry and re-enables the decision", async ({page}) => {
+    const {calls, errors} = await openHarness(page, {failReviewStatus: 412}, true);
+    const card = page.locator('[data-memory-id="mem-label"]');
+    await card.getByLabel("Review reason for Deploy uses blue-green").fill("Checked the source");
+    await card.getByRole("button", {name: "Verify memory"}).click();
+    await expect(page.getByRole("alert")).toContainText("Refresh before retrying if this record changed.");
+    const reviews = calls.filter(call => call.path === "/v1/memories/mem-label:review");
+    expect(reviews).toHaveLength(1);
+    expect(reviews[0].body).toEqual({expected_revision: 3, decision: "verify", reason: "Checked the source"});
+    await expect(card.getByRole("button", {name: "Verify memory"})).toBeEnabled();
     expect(errors).toEqual([]);
   });
 

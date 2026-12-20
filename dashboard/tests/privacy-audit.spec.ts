@@ -2,9 +2,12 @@ import {test, expect, Page} from "@playwright/test";
 import {spawn, ChildProcess} from "node:child_process";
 import {fileURLToPath} from "node:url";
 import {
-  confirmationMatches, deletionConfirmation, deletionPath, exportConfirmation,
-  exportPayloadSafe, normalizeAudit, normalizeExports, normalizePermissions,
-  normalizePreview, normalizeRetention, policySummary,
+  auditSearchText, auditSummary, capabilityLabel, capabilitySearchText,
+  confirmationMatches, cycleSort, deletionConfirmation, deletionPath,
+  exportConfirmation, exportPayloadSafe, exportSearchText, exportSummary,
+  filterRows, normalizeAudit, normalizeExports, normalizePermissions,
+  normalizePreview, normalizeRetention, permissionSearchText, permissionSummary,
+  policySummary, retentionSummary, sortRows,
 } from "../src/privacy-audit";
 
 // ---------------------------------------------------------------------------
@@ -126,6 +129,75 @@ test("export payloads are whitelisted and descriptor normalization is minimal", 
   ]});
   expect(Object.keys(list.exports[0]).sort()).toEqual(
     ["created_at", "id", "project_id", "revision", "scope", "state"]);
+});
+
+test("ledger sorting cycles ascending, descending then default order", () => {
+  expect(cycleSort(null, "resource")).toEqual({key: "resource", dir: "asc"});
+  expect(cycleSort({key: "resource", dir: "asc"}, "resource"))
+    .toEqual({key: "resource", dir: "desc"});
+  expect(cycleSort({key: "resource", dir: "desc"}, "resource")).toBeNull();
+  // A new column starts ascending rather than inheriting the old direction.
+  expect(cycleSort({key: "resource", dir: "desc"}, "kind"))
+    .toEqual({key: "kind", dir: "asc"});
+
+  const rows = [
+    {id: "b", n: 2}, {id: "a", n: 2}, {id: "c", n: 1},
+  ];
+  const compare = {n: (a: {n: number}, b: {n: number}) => a.n - b.n};
+  const original = rows.map(row => row.id);
+  expect(sortRows(rows, null, compare).map(row => row.id)).toEqual(original);
+  expect(sortRows(rows, {key: "n", dir: "asc"}, compare).map(row => row.id))
+    .toEqual(["c", "b", "a"]);
+  expect(sortRows(rows, {key: "n", dir: "desc"}, compare).map(row => row.id))
+    .toEqual(["b", "a", "c"]);
+  expect(sortRows(rows, {key: "missing", dir: "asc"}, compare).map(row => row.id))
+    .toEqual(original);
+  // Sorting never mutates the source array used for default order.
+  expect(rows.map(row => row.id)).toEqual(original);
+});
+
+test("ledger filtering and derived summaries count only real payload rows", () => {
+  const permissions = normalizePermissions(PERMISSIONS);
+  const resources = filterRows(permissions.resources, "board_1", permissionSearchText);
+  expect(resources.map(item => item.resource_id)).toEqual(["board_1"]);
+  expect(filterRows(permissions.resources, "  RESTRICTED read  ", permissionSearchText)
+    .map(item => item.resource_id)).toEqual(["mem_1"]);
+  expect(filterRows(permissions.resources, "   ", permissionSearchText)).toHaveLength(3);
+
+  const pSummary = permissionSummary(permissions);
+  expect(pSummary).toMatchObject({
+    resources: 3, boards: 1, boardPosts: 2, teams: 1, agentGrants: 1,
+    projectId: "project-1",
+  });
+
+  const retention = normalizeRetention(RETENTION);
+  const rSummary = retentionSummary(retention);
+  expect(rSummary).toEqual({capabilities: 8, supported: 4, notSupported: 4});
+  expect(capabilityLabel("logical_deletion")).toBe("logical deletion");
+  expect(capabilitySearchText("physical_erasure", retention.capabilities.physical_erasure))
+    .toContain("not supported");
+  expect(filterRows(
+    Object.keys(retention.capabilities),
+    "compaction",
+    name => capabilitySearchText(name, retention.capabilities[name]),
+  )).toEqual(["physical_erasure"]);
+
+  const exportsList = normalizeExports({project_id: "project-1", exports: [
+    {id: "pe_1", created_at: "2026-01-01T00:00:00Z", state: "available"},
+    {id: "pe_2", created_at: "2026-01-02T00:00:00Z", state: "pending"},
+  ]});
+  expect(exportSummary(exportsList)).toEqual({descriptors: 2, available: 1});
+  expect(filterRows(exportsList.exports, "pending", exportSearchText).map(item => item.id))
+    .toEqual(["pe_2"]);
+
+  const audit = normalizeAudit(AUDIT);
+  const aSummary = auditSummary(audit);
+  expect(aSummary.events).toBe(2);
+  expect(aSummary.operations).toEqual(["resource_access.update", "delete"]);
+  expect(aSummary.kinds).toEqual(["board", "memory"]);
+  expect(aSummary.actors).toEqual(["admin", "human"]);
+  expect(filterRows(audit.events, "by human", auditSearchText).map(event => event.id))
+    .toEqual(["aud_2"]);
 });
 
 // ---------------------------------------------------------------------------
@@ -338,6 +410,142 @@ test.describe("privacy & audit screens (isolated harness)", () => {
     await panel.getByRole("button", {name: "Alpha worker"}).click();
     await expect(page.getByTestId("log")).toContainText("open:agent_alpha00001");
     await expect(panel).toContainText("PUT /v1/resources/{resource_id}/access");
+  });
+
+  test("ledgers expose sticky sortable headers, derived summaries and geometry", async ({page}) => {
+    await page.setViewportSize({width: 1280, height: 900});
+    await installMocks(page);
+    await page.goto(HARNESS);
+    const panel = page.getByTestId("pa-permissions");
+    const rows = panel.getByTestId("pa-resource");
+    await expect(rows).toHaveCount(3);
+
+    // Derived summaries come from the real payload rows.
+    const summary = panel.locator(".pa-summary");
+    await expect(summary).toContainText("Resources");
+    await expect(summary).toContainText("Boards");
+    await expect(summary).toContainText("Board posts");
+    await expect(summary).toContainText("Teams");
+    await expect(summary).toContainText("Agent grants");
+    await expect(summary).toContainText("project-1");
+
+    // Sticky headers live inside an independently scrolling ledger wrapper.
+    const scroll = page.getByTestId("pa-permission-scroll");
+    const headStyle = await panel.locator("thead th").first().evaluate(el => {
+      const cs = getComputedStyle(el);
+      return {position: cs.position, top: cs.top};
+    });
+    expect(headStyle).toEqual({position: "sticky", top: "0px"});
+    const scrollStyle = await scroll.evaluate(el => {
+      const cs = getComputedStyle(el);
+      return {overflow: cs.overflow, maxHeight: cs.maxHeight};
+    });
+    expect(scrollStyle.overflow).toBe("auto");
+    expect(scrollStyle.maxHeight).not.toBe("none");
+
+    // Geometry: the ledger stays inside its panel and the viewport has no overflow.
+    const rects = await page.evaluate(() => {
+      const panelEl = document.querySelector('[data-testid="pa-permissions"]') as HTMLElement;
+      const table = document.querySelector('[data-testid="pa-permission-scroll"]') as HTMLElement;
+      const p = panelEl.getBoundingClientRect();
+      const t = table.getBoundingClientRect();
+      return {pLeft: p.left, pRight: p.right, tLeft: t.left, tRight: t.right,
+        overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth};
+    });
+    expect(rects.tLeft).toBeGreaterThanOrEqual(rects.pLeft - 1);
+    expect(rects.tRight).toBeLessThanOrEqual(rects.pRight + 1);
+    expect(rects.overflow).toBeLessThanOrEqual(0);
+
+    // Sorting cycles ascending, descending, then default API order.
+    const kindHeader = panel.locator('th[data-col="kind"]');
+    const kindButton = kindHeader.locator("button");
+    await expect(kindHeader).toHaveAttribute("aria-sort", "none");
+    await kindButton.click();
+    await expect(kindHeader).toHaveAttribute("aria-sort", "ascending");
+    await expect(rows.first()).toContainText("board_1");
+    await kindButton.click();
+    await expect(kindHeader).toHaveAttribute("aria-sort", "descending");
+    await expect(rows.first()).toContainText("mem_1");
+    await kindButton.click();
+    await expect(kindHeader).toHaveAttribute("aria-sort", "none");
+    await expect(rows.first()).toContainText("mem_1");
+
+    // Filtering narrows the ledger and the clear control restores every row.
+    await panel.getByLabel("Filter resource policies").fill("board_1");
+    await expect(rows).toHaveCount(1);
+    await expect(panel.getByRole("button", {name: "Clear filter"})).toBeVisible();
+    await panel.getByRole("button", {name: "Clear filter"}).click();
+    await expect(rows).toHaveCount(3);
+
+    // Phone width stays overflow-free with the ledger scrolling inside its wrapper.
+    await page.setViewportSize({width: 390, height: 844});
+    const mobile = await page.evaluate(() => {
+      const root = document.querySelector(".pa-root") as HTMLElement;
+      return {overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        rootRight: root.getBoundingClientRect().right, width: window.innerWidth};
+    });
+    expect(mobile.overflow).toBeLessThanOrEqual(0);
+    expect(mobile.rootRight).toBeLessThanOrEqual(mobile.width + 1);
+  });
+
+  test("row detail drawer shows resource details and target-bound confirmation inline", async ({page}) => {
+    const calls = await installMocks(page);
+    await page.goto(HARNESS);
+    const panel = page.getByTestId("pa-permissions");
+    const row = panel.locator('tr[data-resource-id="mem_1"]');
+    await expect(row).toHaveCount(1);
+    await row.click();
+    const drawer = page.getByTestId("pa-drawer");
+    await expect(drawer).toBeVisible();
+    await expect(drawer).toHaveAttribute("role", "dialog");
+    await expect(drawer).toContainText("ROW DETAIL · Resource policy");
+    await expect(drawer).toContainText("mem_1");
+    await expect(drawer).toContainText("restricted read · restricted contribute");
+    await expect(row).toHaveAttribute("aria-selected", "true");
+
+    await drawer.getByRole("button", {name: "Review deletion scope"}).click();
+    const preview = drawer.getByTestId("pa-preview");
+    await expect(preview).toContainText("DELETE mem_1");
+    const danger = preview.getByRole("button", {name: "Delete via canonical lifecycle"});
+    await expect(danger).toBeDisabled();
+    await preview.getByLabel("Deletion confirmation").fill("DELETE something-else");
+    await expect(danger).toBeDisabled();
+    await preview.getByLabel("Deletion confirmation").fill("DELETE mem_1");
+    await expect(danger).toBeEnabled();
+    expect(calls.deletes).toHaveLength(0);
+
+    // Escape closes the drawer and drops the unconfirmed preview.
+    await page.keyboard.press("Escape");
+    await expect(drawer).toHaveCount(0);
+    await expect(page.getByTestId("pa-preview")).toHaveCount(0);
+    await expect(row).toHaveAttribute("aria-selected", "false");
+  });
+
+  test("scope changes clear completed statuses so an A to B to A revisit starts clean", async ({page}) => {
+    await installMocks(page);
+    await page.goto(HARNESS);
+    await page.getByRole("tab", {name: "Retention & deletion"}).click();
+    await page.getByLabel("Resource to delete").selectOption("mem_1");
+    await page.getByRole("button", {name: "Review affected scope"}).click();
+    await page.getByLabel("Deletion confirmation").fill("DELETE mem_1");
+    await page.getByRole("button", {name: "Delete via canonical lifecycle"}).click();
+    await expect(page.getByTestId("pa-delete-status")).toContainText("logically deleted");
+
+    await page.getByTestId("switch-project").click();
+    await expect(page.getByTestId("pa-delete-status")).toHaveCount(0);
+    await page.getByTestId("switch-project").click();
+    await expect(page.getByTestId("pa-delete-status")).toHaveCount(0);
+    await expect(page.getByTestId("pa-cap-logical_deletion")).toContainText("supported");
+
+    // Export completion statuses follow the same scope retention rule.
+    await page.getByRole("tab", {name: "Exports"}).click();
+    await page.getByLabel("Export confirmation").fill("EXPORT project-1");
+    await page.getByRole("button", {name: "Create export descriptor"}).click();
+    await expect(page.getByTestId("pa-export-status")).toContainText("re-checks your access");
+    await page.getByTestId("switch-project").click();
+    await expect(page.getByTestId("pa-export-status")).toHaveCount(0);
+    await page.getByTestId("switch-project").click();
+    await expect(page.getByTestId("pa-export-status")).toHaveCount(0);
   });
 
   test("audit history shows whitelisted metadata only", async ({page}) => {

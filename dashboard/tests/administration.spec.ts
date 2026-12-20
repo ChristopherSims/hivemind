@@ -47,6 +47,46 @@ test("operator manages membership, handles stale revisions, and deactivates expl
   await expect(row).toContainText("Inactive");
 });
 
+test("command board keeps metrics, refresh and section tabs above one management panel", async ({page}) => {
+  await page.setViewportSize({width: 1280, height: 900});
+  await login(page);
+  const deck = page.locator(".admin-board-deck");
+  await expect(deck).toBeVisible();
+  await expect(deck).toHaveAttribute("aria-label", "Administration metrics and refresh");
+  const metrics = deck.locator(".admin-board-metric");
+  await expect(metrics).toHaveCount(3);
+  await expect(metrics.nth(0).locator(".admin-board-metric-label")).toHaveText("Teams");
+  await expect(metrics.nth(1).locator(".admin-board-metric-label")).toHaveText("Scoped grants");
+  await expect(metrics.nth(2).locator(".admin-board-metric-label")).toHaveText("Worker incidents");
+  const refresh = page.getByRole("button", {name: "Refresh administration"});
+  await expect(refresh).toBeEnabled();
+  const deckBox = await deck.boundingBox();
+  const refreshBox = await refresh.boundingBox();
+  expect(deckBox).not.toBeNull();
+  expect(refreshBox).not.toBeNull();
+  expect(refreshBox!.height).toBeGreaterThanOrEqual(44);
+  const tabs = page.getByRole("navigation", {name: "Administration sections"});
+  await expect(tabs).toBeVisible();
+  const tabsBox = await tabs.boundingBox();
+  expect(tabsBox!.y).toBeGreaterThanOrEqual(deckBox!.y + deckBox!.height - 1);
+  const panels = page.locator(".admin-board .admin-panel:not(.wf-del)");
+  await expect(panels).toHaveCount(2);
+  const panelBox = await panels.first().boundingBox();
+  expect(panelBox!.y).toBeGreaterThan(tabsBox!.y);
+  await expect(tabs.locator("[aria-pressed=\"true\"]")).toHaveCount(1);
+  await tabs.getByRole("button", {name: "Resource access", exact: true}).click();
+  await expect(tabs.getByRole("button", {name: "Resource access", exact: true})).toHaveAttribute("aria-pressed", "true");
+  await expect(panels).toHaveCount(1);
+  await expect(page.getByRole("heading", {name: "Resource access policy"})).toBeVisible();
+  await page.setViewportSize({width: 390, height: 844});
+  const stackedMetric = await metrics.first().boundingBox();
+  const stackedAction = await deck.locator(".admin-board-action").boundingBox();
+  expect(stackedMetric).not.toBeNull();
+  expect(stackedAction).not.toBeNull();
+  expect(stackedAction!.y).toBeGreaterThanOrEqual(stackedMetric!.y + stackedMetric!.height - 1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
+});
+
 test("resource policies require confirmation and persist exact grants", async ({page, request}) => {
   const data = fixture();
   const board = await call(request, "boards", "POST", {project_id: data.project_id, title: `Policy board ${crypto.randomUUID()}`});
@@ -126,6 +166,8 @@ test("human operators lack worker controls; observers lack administration", asyn
   const data = fixture();
   await login(page, data.human_token);
   await expect(page.getByRole("button", {name: "Worker incidents", exact: true})).toHaveCount(0);
+  await expect(page.getByRole("button", {name: "Credentials", exact: true})).toHaveCount(0);
+  await expect(page.locator(".admin-board-tabs-meta")).toHaveText("4 sections · human role");
   await page.getByRole("button", {name: "Connect an agent", exact: true}).click();
   await expect(page.getByTestId("connect-agent")).toHaveCount(0);
   await page.getByRole("button", {name: "Sign out"}).click();

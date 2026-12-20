@@ -1,7 +1,8 @@
 import {test, expect, Page, APIRequestContext} from "@playwright/test";
 import {readFileSync} from "node:fs";
 import {resolve} from "node:path";
-import {localInputToUtc, utcToLocalInput, memoryEmptyCopy} from "../src/memory-review-model";
+import {localInputToUtc, utcToLocalInput, memoryEmptyCopy, perspectiveCounts,
+  perspectiveCountLabel, perspectiveCountText, MEMORY_PERSPECTIVES} from "../src/memory-review-model";
 import {openTab} from "./nav";
 
 function fixture() { return JSON.parse(readFileSync(resolve("../.hivemind-test/browser.json"), "utf8")); }
@@ -38,6 +39,85 @@ test("review dates convert between the local picker and UTC and empty copy is ho
   expect(localInputToUtc("not-a-date")).toBeNull();
   expect(memoryEmptyCopy("all", 0)).toBe("No memories have been recorded yet.");
   expect(memoryEmptyCopy("disputed", 3)).toBe("No memories match this status.");
+});
+
+test("perspective counts derive from loaded records and keep sparse values unknown", () => {
+  const empty = perspectiveCounts({loaded: false, memories: [], proposals: [],
+    disputes: [], versionsByMemory: {}});
+  expect(empty).toEqual({memories: null, proposals: null, contradictions: null, history: null, evidence: null});
+  expect(perspectiveCountText(null)).toBe("?");
+  expect(perspectiveCountLabel("History", null)).toBe("History: count unknown");
+  expect(MEMORY_PERSPECTIVES.map(item => item.name))
+    .toEqual(["Memories", "Proposals", "Contradictions", "History", "Evidence"]);
+
+  const counts = perspectiveCounts({
+    loaded: true,
+    memories: [
+      {id: "m1", evidence_refs: [{kind: "board_post"}, {kind: "artifact"}]},
+      {id: "m2", evidence_refs: [{kind: "board_post"}]},
+    ],
+    proposals: [{status: "proposed"}, {status: "approved"}],
+    disputes: [{status: "reported"}, {status: "confirmed"}, {status: "resolved"}],
+    versionsByMemory: {m1: [{}, {}], m2: [{}]},
+  });
+  expect(counts).toEqual({memories: 2, proposals: 1, contradictions: 2, history: 3, evidence: 3});
+  expect(perspectiveCountText(counts.history)).toBe("3");
+  expect(perspectiveCountLabel("Memories", 2)).toBe("Memories: 2");
+
+  const sparse = perspectiveCounts({
+    loaded: true,
+    memories: [{id: "m1", evidence_refs: [{}]}, {id: "m2"}],
+    proposals: [{}],
+    disputes: [{status: "reported"}],
+    versionsByMemory: {m1: [{}]},
+  });
+  expect(sparse).toEqual({memories: 2, proposals: null, contradictions: 1, history: null, evidence: null});
+});
+
+test("five perspective tabs expose derived counts, keyboard navigation and a sticky review panel", async ({page, request}) => {
+  const {memory} = await seed(request, "Browser perspective source", "Tab source content");
+  await login(page);
+  const tablist = page.getByRole("tablist", {name: "Memory review perspectives"});
+  const tabs = tablist.getByRole("tab");
+  await expect(tabs).toHaveCount(5);
+  for (const [index, label] of ["Memories", "Proposals", "Contradictions", "History", "Evidence"].entries()) {
+    await expect(tabs.nth(index)).toContainText(label);
+  }
+  const historyTab = page.getByRole("tab", {name: "History perspective: version history"});
+  await expect(historyTab).toContainText("History");
+  await expect(historyTab).toHaveAttribute("title", "Version history");
+  const memoriesTab = page.getByRole("tab", {name: "Memories"});
+  await expect(memoriesTab).toHaveAttribute("aria-selected", "true");
+  await expect(memoriesTab).toHaveAttribute("tabindex", "0");
+  await expect(page.getByRole("tab", {name: "Proposals"})).toHaveAttribute("tabindex", "-1");
+  await expect(memoriesTab).toHaveAttribute("aria-controls", "pane-memories");
+
+  await memoriesTab.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("tab", {name: "Proposals"})).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tabpanel", {name: "Proposals"})).toBeVisible();
+  await page.keyboard.press("ArrowLeft");
+  await expect(memoriesTab).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("End");
+  await expect(page.getByRole("tab", {name: "Evidence"})).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tabpanel", {name: "Evidence"})).toBeVisible();
+  await page.keyboard.press("Home");
+  await expect(memoriesTab).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("tab", {name: "Contradictions"}).click();
+  await expect(page.getByRole("tabpanel", {name: "Contradictions"})).toBeVisible();
+  await memoriesTab.click();
+  await expect(page.locator(`[data-memory-id="${memory.id}"]`)).toBeVisible();
+
+  const panel = page.getByRole("complementary", {name: "Persistent review panel"});
+  await expect(panel).toBeVisible();
+  expect(await panel.evaluate(element => getComputedStyle(element).position)).toBe("sticky");
+  const grid = page.locator(".mr-grid");
+  expect(await grid.evaluate(element => getComputedStyle(element).gridTemplateColumns.split(" ").filter(Boolean).length)).toBe(2);
+  await page.setViewportSize({width: 390, height: 844});
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
+  expect(await grid.evaluate(element => getComputedStyle(element).gridTemplateColumns.split(" ").filter(Boolean).length)).toBe(1);
+  expect(await panel.evaluate(element => getComputedStyle(element).position)).toBe("static");
+  await page.setViewportSize({width: 1280, height: 900});
 });
 
 test("review reason sits on the card and explains the disabled decision buttons", async ({page, request}) => {

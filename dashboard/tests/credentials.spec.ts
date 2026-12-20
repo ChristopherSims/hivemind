@@ -241,6 +241,7 @@ test.describe("credential management screen (isolated harness)", () => {
     await row.getByRole("button", {name: "Rotate credential"}).click();
     expect(recorder.rotateCalls).toHaveLength(0);
     await expect(row.getByTestId("credential-confirm")).toContainText("shown once");
+    await expect(row.getByTestId("credential-confirm")).toHaveAttribute("role", "alert");
     await row.getByRole("button", {name: "Confirm rotation"}).click();
     await expect.poll(() => recorder.rotateCalls.length).toBe(1);
     expect(recorder.rotateCalls[0].id).toBe(AGENT_ID);
@@ -347,10 +348,41 @@ test.describe("credential management screen (isolated harness)", () => {
     const recorder = await installMocks(page);
     await open(page, "?role=observer");
     await expect(page.getByText("Credential management requires an administrator credential")).toBeVisible();
+    await expect(page.getByRole("button", {name: "Refresh credentials"})).toHaveCount(0);
+    await expect(page.getByTestId("credential-row")).toHaveCount(0);
     expect(recorder.listCalls).toEqual([]);
     await page.getByRole("button", {name: "Switch role"}).click();
     await expect(page.getByTestId("credential-row")).toHaveCount(3);
     expect(recorder.listCalls).toEqual(["proj-1"]);
+  });
+
+  test("credential workspace keeps metrics and cards inside the viewport at desktop and phone widths", async ({page}) => {
+    await installMocks(page);
+    await page.setViewportSize({width: 1280, height: 900});
+    await open(page);
+    const heading = page.getByRole("heading", {name: "Credential rotation & revocation."});
+    const metrics = page.locator(".credential-metrics");
+    const list = page.locator(".credential-list");
+    await expect(heading).toBeVisible();
+    await expect(metrics).toBeVisible();
+    await expect(page.getByTestId("credential-row")).toHaveCount(3);
+    const headingBox = await heading.boundingBox();
+    const metricsBox = await metrics.boundingBox();
+    const listBox = await list.boundingBox();
+    expect(headingBox).not.toBeNull();
+    expect(metricsBox).not.toBeNull();
+    expect(listBox).not.toBeNull();
+    expect(metricsBox!.y).toBeGreaterThanOrEqual(headingBox!.y + headingBox!.height - 1);
+    expect(listBox!.y).toBeGreaterThanOrEqual(metricsBox!.y + metricsBox!.height - 1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
+    await page.setViewportSize({width: 390, height: 844});
+    const row = page.getByTestId("credential-row").first();
+    await expect(row).toBeVisible();
+    const rowBox = await row.boundingBox();
+    expect(rowBox).not.toBeNull();
+    expect(rowBox!.x).toBeGreaterThanOrEqual(0);
+    expect(rowBox!.x + rowBox!.width).toBeLessThanOrEqual(390);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
   });
 
   test("an already-applied revocation reports honestly without signing the shell out", async ({page}) => {

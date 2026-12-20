@@ -335,3 +335,129 @@ export function policySummary(policy: AccessPolicy): string {
   if (policy.revision === null) parts.push("default policy");
   return parts.join(" · ");
 }
+
+// ---------------------------------------------------------------------------
+// Ledger helpers: sorting, filtering and derived summaries. All state comes
+// from the real API payload; summaries only count what the payload contains.
+// ---------------------------------------------------------------------------
+
+export type LedgerSort = {key: string; dir: "asc" | "desc"} | null;
+
+/** Header click cycle: ascending -> descending -> default order. */
+export function cycleSort(current: LedgerSort, key: string): LedgerSort {
+  if (!current || current.key !== key) return {key, dir: "asc"};
+  if (current.dir === "asc") return {key, dir: "desc"};
+  return null;
+}
+
+export function sortRows<T>(
+  rows: T[],
+  sort: LedgerSort,
+  comparators: Record<string, (a: T, b: T) => number>,
+): T[] {
+  if (!sort) return rows.slice();
+  const compare = comparators[sort.key];
+  if (!compare) return rows.slice();
+  const direction = sort.dir === "asc" ? 1 : -1;
+  return rows.slice().sort((a, b) => compare(a, b) * direction);
+}
+
+export function filterRows<T>(rows: T[], query: string, text: (row: T) => string): T[] {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return rows.slice();
+  return rows.filter(row => text(row).toLowerCase().includes(needle));
+}
+
+export type PermissionSummary = {
+  resources: number;
+  boards: number;
+  boardPosts: number;
+  teams: number;
+  agentGrants: number;
+  projectId: string;
+};
+
+export function permissionSummary(review: PermissionsReview): PermissionSummary {
+  const boards = review.resources.filter(item => item.kind === "board").length;
+  const agentIds = new Set<string>();
+  for (const resource of review.resources) {
+    for (const id of resource.policy.reader_agent_ids) agentIds.add(id);
+    for (const id of resource.policy.contributor_agent_ids) agentIds.add(id);
+  }
+  return {
+    resources: review.resources.length,
+    boards,
+    boardPosts: review.resources.length - boards,
+    teams: review.teams.length,
+    agentGrants: agentIds.size,
+    projectId: review.project_id,
+  };
+}
+
+export type RetentionSummary = {
+  capabilities: number;
+  supported: number;
+  notSupported: number;
+};
+
+export function retentionSummary(capabilities: RetentionCapabilities): RetentionSummary {
+  const names = retentionOrder();
+  const total = names.length;
+  const supported = names.filter(name => capabilities.capabilities[name]?.supported === true).length;
+  return {capabilities: total, supported, notSupported: total - supported};
+}
+
+export type ExportSummary = {
+  descriptors: number;
+  available: number;
+};
+
+export function exportSummary(list: ExportList): ExportSummary {
+  return {
+    descriptors: list.exports.length,
+    available: list.exports.filter(item => item.state === "available").length,
+  };
+}
+
+export type AuditSummary = {
+  events: number;
+  operations: string[];
+  kinds: string[];
+  actors: string[];
+};
+
+export function auditSummary(history: AuditHistory): AuditSummary {
+  const operations: string[] = [];
+  const kinds: string[] = [];
+  const actors: string[] = [];
+  for (const event of history.events) {
+    if (!operations.includes(event.operation)) operations.push(event.operation);
+    if (!kinds.includes(event.resource_kind)) kinds.push(event.resource_kind);
+    if (!actors.includes(event.principal_role)) actors.push(event.principal_role);
+  }
+  return {events: history.events.length, operations, kinds, actors};
+}
+
+export function capabilityLabel(name: string): string {
+  return name.replaceAll("_", " ");
+}
+
+// Whitelisted search text for each ledger row. Mirrors what the row shows.
+export function permissionSearchText(resource: PermissionResource): string {
+  return [resource.resource_id, resource.kind, resource.title ?? "",
+    `revision ${resource.revision}`, policySummary(resource.policy)].join(" ");
+}
+
+export function capabilitySearchText(name: string, capability: RetentionCapability): string {
+  return [capabilityLabel(name), capability.supported ? "supported" : "not supported",
+    capability.mechanism ?? "", capability.reason ?? "", capability.semantics ?? ""].join(" ");
+}
+
+export function exportSearchText(item: ExportDescriptor): string {
+  return [item.id, `created ${item.created_at}`, item.state].join(" ");
+}
+
+export function auditSearchText(event: AuditEvent): string {
+  return [event.time, event.operation, event.resource_id, event.resource_kind,
+    `by ${event.principal_role}`].join(" ");
+}
