@@ -1,7 +1,7 @@
 # HTTP endpoint reference
 
 Authoritative machine contract: [`spec/openapi.json`](../spec/openapi.json) (289 paths:
-288 `/v1` paths plus `/.well-known/hivemind`; 335 `/v1` operations; 336 total operations) and
+288 `/v1` paths plus `/.well-known/hivemind`; 334 `/v1` operations; 335 total operations) and
 [`spec/schemas`](../spec/schemas) -- this guide groups the live
 surface and explains how agent harnesses use it. Interactive docs are served at `/docs`
 on the running service.
