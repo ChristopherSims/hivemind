@@ -28,6 +28,8 @@ export type ReportedTest = {
 export type TrustedCheckRow = {
   name?: string;
   ok?: boolean;
+  returncode?: number | null;
+  // Legacy alias kept for backward compatibility; trusted checks store returncode.
   exit_code?: number | null;
 };
 
@@ -161,8 +163,10 @@ function asTrustedCheck(raw: unknown): TrustedCheckRow | null {
   const check: TrustedCheckRow = {};
   if (typeof value.name === "string") check.name = value.name;
   if (typeof value.ok === "boolean") check.ok = value.ok;
-  if (typeof value.exit_code === "number" || value.exit_code === null) {
-    check.exit_code = value.exit_code as number | null;
+  if (typeof value.returncode === "number" || value.returncode === null) {
+    check.returncode = value.returncode as number | null;
+  } else if (typeof value.exit_code === "number" || value.exit_code === null) {
+    check.returncode = value.exit_code as number | null;
   }
   return check;
 }
@@ -301,8 +305,16 @@ export function quorumLabel(row: VerificationRow): string {
   if (required == null) return "Quorum unknown";
   if (required <= 1) return "Single reviewer";
   const count = verifiedVotes(row);
-  if (row.status === "verified") return `${count} of ${required} verified votes`;
-  return `${count} of ${required} verified votes (${Math.max(0, required - count)} remaining)`;
+  const effective = row.effective_status || row.status;
+  if (effective === "verified") return `${count} of ${required} verified votes`;
+  if (effective === "rejected") return `${count} of ${required} verified votes (rejected)`;
+  if (effective === "needs_corrections") return `${count} of ${required} verified votes (needs corrections)`;
+  if (row.evidence_unavailable === true || row.evidence_available === false) {
+    return `${count} of ${required} verified votes (evidence unavailable)`;
+  }
+  const remaining = Math.max(0, required - count);
+  if (remaining === 0) return `${count} of ${required} verified votes (pending review)`;
+  return `${count} of ${required} verified votes (${remaining} remaining)`;
 }
 
 export function verificationStatusLabel(row: VerificationRow): string {

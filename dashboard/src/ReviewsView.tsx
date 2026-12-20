@@ -13,7 +13,8 @@ import {
   assignCandidates, assignedReviewers, buildDecideBody, quorumLabel, requiredReviews,
   tickStateLabel, validateDecideForm, verificationStatusLabel, verificationsPath,
   type ReviewAgent, type ReviewPreviewPayload, type ReviewPreviewTriage, type ReviewTickPayload,
-  type ReviewerStatsPayload, type VerificationDecision, type VerificationFilter, type VerificationRow,
+  type ReviewerStatsPayload, type TrustedCheckRow, type VerificationDecision, type VerificationFilter,
+  type VerificationRow,
 } from "./reviews-model";
 import "./reviews.css";
 
@@ -71,6 +72,11 @@ function agentName(agents: ReviewAgent[], id?: string | null): string {
   return agents.find(agent => agent.id === id)?.display_name ?? id;
 }
 
+function checkReturncode(check: TrustedCheckRow): string {
+  const code = check.returncode ?? check.exit_code;
+  return code == null ? "-" : String(code);
+}
+
 function triageText(triage: ReviewPreviewTriage): string {
   if (triage.unavailable) {
     return `Triage suggestion unavailable: ${triage.reason || "unknown reason"}.`;
@@ -89,6 +95,7 @@ function triageText(triage: ReviewPreviewTriage): string {
 export function ReviewsView({project, role, refreshVersion = 0, permissionKey = "", agents}: ReviewsViewProps) {
   const allowed = VIEW_ROLES.has(role);
   const canOperate = OPERATOR_ROLES.has(role);
+  const canAdmin = role === "admin";
   const [filter, setFilter] = useState<VerificationFilter>("");
   const [rows, setRows] = useState<VerificationRow[]>([]);
   const [loading, setLoading] = useState(false);
@@ -282,7 +289,8 @@ export function ReviewsView({project, role, refreshVersion = 0, permissionKey = 
     setNotice("");
     try {
       const raw = await api<unknown>(`verifications/${encodeURIComponent(detail.id)}:assign-reviewer`, "POST",
-        {expected_revision: detail.revision, reviewer_agent_id: assignAgent});
+        {expected_revision: detail.revision, reviewer_agent_id: assignAgent},
+        undefined, undefined, {skipForbiddenRevocation: true});
       const updated = asVerificationRow(raw, project);
       if (!updated) {
         setActionError("The verification response was not understood.");
@@ -313,7 +321,8 @@ export function ReviewsView({project, role, refreshVersion = 0, permissionKey = 
     setActionError("");
     setNotice("");
     try {
-      const raw = await api<unknown>(`verifications/${encodeURIComponent(detail.id)}:recuse`, "POST", body);
+      const raw = await api<unknown>(`verifications/${encodeURIComponent(detail.id)}:recuse`, "POST", body,
+        undefined, undefined, {skipForbiddenRevocation: true});
       const updated = asVerificationRow(raw, project);
       if (!updated) {
         setActionError("The verification response was not understood.");
@@ -355,7 +364,8 @@ export function ReviewsView({project, role, refreshVersion = 0, permissionKey = 
     });
     setBusy(true);
     try {
-      const raw = await api<unknown>(`verifications/${encodeURIComponent(detail.id)}:decide`, "POST", body);
+      const raw = await api<unknown>(`verifications/${encodeURIComponent(detail.id)}:decide`, "POST", body,
+        undefined, undefined, {skipForbiddenRevocation: true});
       const updated = asVerificationRow(raw, project);
       if (!updated) {
         setActionError("The verification response was not understood.");
@@ -385,7 +395,8 @@ export function ReviewsView({project, role, refreshVersion = 0, permissionKey = 
     setActionError("");
     setNotice("");
     try {
-      const raw = await api<unknown>("review-automation:preview", "POST", {project_id: project, limit: 8});
+      const raw = await api<unknown>("review-automation:preview", "POST", {project_id: project, limit: 8},
+        undefined, undefined, {skipForbiddenRevocation: true});
       const parsed = asReviewPreview(raw);
       if (!parsed) {
         setPreview(null);
@@ -407,7 +418,8 @@ export function ReviewsView({project, role, refreshVersion = 0, permissionKey = 
     setActionError("");
     setNotice("");
     try {
-      const raw = await api<unknown>("review-automation:tick", "POST", {project_id: project, limit: 4});
+      const raw = await api<unknown>("review-automation:tick", "POST", {project_id: project, limit: 4},
+        undefined, undefined, {skipForbiddenRevocation: true});
       const parsed = asReviewTick(raw);
       if (!parsed) {
         setTickReport(null);
@@ -488,11 +500,11 @@ export function ReviewsView({project, role, refreshVersion = 0, permissionKey = 
         <h3>Trusted local checks</h3>
         {checks.length ? <div className="rv-tablewrap">
           <table className="rv-table">
-            <thead><tr><th>Check</th><th>Result</th><th>Exit code</th></tr></thead>
+            <thead><tr><th>Check</th><th>Result</th><th>Return code</th></tr></thead>
             <tbody>{checks.map((check, index) => <tr key={`${check.name ?? "check"}-${index}`}>
               <td>{check.name || "-"}</td>
               <td>{check.ok === true ? "Passed" : check.ok === false ? "Failed" : "Unknown"}</td>
-              <td>{check.exit_code == null ? "-" : String(check.exit_code)}</td>
+              <td data-testid="review-check-returncode">{checkReturncode(check)}</td>
             </tr>)}</tbody>
           </table>
         </div> : <p className="rv-muted">No trusted checks recorded yet.</p>}
@@ -546,6 +558,9 @@ export function ReviewsView({project, role, refreshVersion = 0, permissionKey = 
                 onClick={() => void assignReviewer()}>Assign reviewer</button>
             </div>
           </div>
+          {!canAdmin && <p className="rv-note" data-testid="review-human-limits">Recusal and review decisions require an
+            admin operator or the assigned reviewer's own credentials.</p>}
+          {canAdmin && <>
           <div className="rv-section rv-action">
             <h3>Recuse reviewer</h3>
             {rowAssigned.length === 0
@@ -601,6 +616,7 @@ export function ReviewsView({project, role, refreshVersion = 0, permissionKey = 
                 disabled={busy || rowAssigned.length === 0}>Record decision</button>
             </div>
           </form>
+          </>}
         </>}
     </>;
   }
@@ -696,7 +712,7 @@ export function ReviewsView({project, role, refreshVersion = 0, permissionKey = 
           <button type="button" className="rv-btn" data-testid="review-tick" disabled={busy}
             onClick={() => void runTick()}>Run review tick</button>
         </div>
-        {preview && <div className="rv-preview" data-testid="review-preview">
+        {preview && <div className="rv-preview" data-testid="review-preview-results">
           <p className="rv-advisory" data-testid="review-preview-note">
             <strong>Advisory preview.</strong> {preview.note || "Preview only: no reviewer was assigned, no check was run, no decision was recorded."}
           </p>

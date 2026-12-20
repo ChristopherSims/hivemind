@@ -44,7 +44,7 @@ test.describe("reviews model", () => {
             {reviewer_agent_id: "agt_3", decision: "bogus", reason: "bad"},
           ],
           test_evidence: [{name: "pytest", outcome: "pass", trust: "self_reported", objective: false}],
-          checks: [{name: "unit", ok: true, exit_code: 0}],
+          checks: [{name: "unit", ok: true, returncode: 0}],
           reported: {summary: "Producer says done", completion_claimed: true},
           corrections: {cycles: 1, open_ids: ["cor_1"], resolved_ids: []},
         },
@@ -64,11 +64,32 @@ test.describe("reviews model", () => {
     expect(rows[0].test_evidence).toEqual([
       {name: "pytest", outcome: "pass", trust: "self_reported", objective: false},
     ]);
-    expect(rows[0].checks).toEqual([{name: "unit", ok: true, exit_code: 0}]);
+    expect(rows[0].checks).toEqual([{name: "unit", ok: true, returncode: 0}]);
     expect(rows[0].corrections).toEqual({cycles: 1, open_ids: ["cor_1"], resolved_ids: []});
     expect(asVerificationsPayload(null)).toBeNull();
     expect(asVerificationsPayload({project_id: "proj-1", verifications: "nope"})).toBeNull();
     expect(asVerificationsPayload({verifications: []})).toBeNull();
+  });
+
+  test("asTrustedCheck reads returncode and falls back to legacy exit_code", () => {
+    const parsed = asVerificationsPayload({
+      project_id: "proj-1",
+      verifications: [{
+        id: "ver_1", task_id: "task_1", status: "pending", agent_id: "agt_1", revision: 1,
+        checks: [
+          {name: "real", ok: false, returncode: 2},
+          {name: "legacy", ok: true, exit_code: 0},
+          {name: "missing", ok: false},
+          {name: "null-code", ok: false, returncode: null},
+        ],
+      }],
+    });
+    expect(parsed!.verifications[0].checks).toEqual([
+      {name: "real", ok: false, returncode: 2},
+      {name: "legacy", ok: true, returncode: 0},
+      {name: "missing", ok: false},
+      {name: "null-code", ok: false, returncode: null},
+    ]);
   });
 
   test("asReviewerStatsPayload validates the stats shape and keeps truncation", () => {
@@ -116,12 +137,41 @@ test.describe("reviews model", () => {
     }))).toBe("1 of 2 verified votes (1 remaining)");
     expect(quorumLabel(row({required_reviews: 3}))).toBe("0 of 3 verified votes (3 remaining)");
     expect(quorumLabel(row({
-      status: "verified", required_reviews: 2,
+      status: "verified", effective_status: "verified", required_reviews: 2,
       review_votes: [
         {reviewer_agent_id: "agt_2", decision: "verified", reason: "ok"},
         {reviewer_agent_id: "agt_3", decision: "verified", reason: "ok"},
       ],
     }))).toBe("2 of 2 verified votes");
+  });
+
+  test("quorumLabel is honest for terminal decisions and evidence-downgraded pending rows", () => {
+    expect(quorumLabel(row({
+      status: "rejected", effective_status: "rejected", required_reviews: 2,
+      review_votes: [{reviewer_agent_id: "agt_3", decision: "rejected", reason: "no"}],
+    }))).toBe("0 of 2 verified votes (rejected)");
+    expect(quorumLabel(row({
+      status: "needs_corrections", effective_status: "needs_corrections", required_reviews: 2,
+      review_votes: [
+        {reviewer_agent_id: "agt_2", decision: "verified", reason: "first ok"},
+        {reviewer_agent_id: "agt_3", decision: "needs_corrections", reason: "fix"},
+      ],
+    }))).toBe("1 of 2 verified votes (needs corrections)");
+    expect(quorumLabel(row({
+      status: "verified", effective_status: "pending", required_reviews: 2,
+      evidence_available: false, evidence_unavailable: true,
+      review_votes: [
+        {reviewer_agent_id: "agt_2", decision: "verified", reason: "ok"},
+        {reviewer_agent_id: "agt_3", decision: "verified", reason: "ok"},
+      ],
+    }))).toBe("2 of 2 verified votes (evidence unavailable)");
+    expect(quorumLabel(row({
+      status: "verified", effective_status: "pending", required_reviews: 2,
+      review_votes: [
+        {reviewer_agent_id: "agt_2", decision: "verified", reason: "ok"},
+        {reviewer_agent_id: "agt_3", decision: "verified", reason: "ok"},
+      ],
+    }))).toBe("2 of 2 verified votes (pending review)");
   });
 
   test("verificationStatusLabel never upgrades a self-report to independent verification", () => {
@@ -534,7 +584,7 @@ test.describe("reviews (isolated harness)", () => {
           assigned_reviewer_agent_ids: ["agt_2"], required_reviews: 1, revision: 3,
           reported: {summary: "Producer says tests pass", completion_claimed: true},
           test_evidence: [{name: "pytest", outcome: "pass", trust: "self_reported", objective: false}],
-          checks: [{name: "unit", ok: true, exit_code: 0}],
+          checks: [{name: "unit", ok: true, returncode: 0}],
           review: {decision: "verified", reviewer_agent_id: "agt_2", reason: "Legacy record",
             decided_at: "2026-12-20T11:00:00Z"},
         }),
@@ -543,7 +593,7 @@ test.describe("reviews (isolated harness)", () => {
           effective_status: "verified", independently_verified: true, reviewer_agent_id: "agt_3",
           assigned_reviewer_agent_ids: ["agt_3"], required_reviews: 1, revision: 4,
           reported: {summary: "Producer summary for an independently checked task", completion_claimed: true},
-          checks: [{name: "unit", ok: true, exit_code: 0}],
+          checks: [{name: "unit", ok: true, returncode: 0}],
           review_votes: [{reviewer_agent_id: "agt_3", decision: "verified", reason: "Checks passed",
             decided_at: "2026-12-20T11:10:00Z", trust: "independent_review"}],
         }),
@@ -563,7 +613,8 @@ test.describe("reviews (isolated harness)", () => {
     await expect(page.getByTestId("review-readonly")).toHaveText("Observer: read-only.");
     await expect(page.getByTestId("review-row")).toHaveCount(3);
     for (const id of ["review-assign-select", "review-assign", "review-recuse-select", "review-recuse",
-      "review-decide-form", "review-decide", "review-preview", "review-tick", "reviewer-stats"]) {
+      "review-decide-form", "review-decide", "review-preview", "review-tick", "reviewer-stats",
+      "review-human-limits"]) {
       await expect(page.getByTestId(id)).toHaveCount(0);
     }
 
@@ -576,6 +627,7 @@ test.describe("reviews (isolated harness)", () => {
     await expect(detail).toContainText("Producer-reported test evidence (self-report)");
     await expect(detail).toContainText("Self-reported");
     await expect(detail).toContainText("Passed");
+    await expect(page.getByTestId("review-check-returncode")).toHaveText("0");
     await expect(page.getByTestId("review-votes")).toBeVisible();
 
     await page.locator('[data-testid="review-row"][data-verification="ver_independent"] [data-testid="review-open"]').click();
@@ -711,7 +763,7 @@ test.describe("reviews (isolated harness)", () => {
         effective_status: "pending", revision: 5, required_reviews: 2,
         assigned_reviewer_agent_ids: ["agt_2", "agt_3"], reviewer_agent_id: "agt_2",
         quorum_remaining: 1, evidence_available: true,
-        checks: [{name: "unit", ok: true, exit_code: 0}],
+        checks: [{name: "unit", ok: true, returncode: 0}],
         review_votes: [{reviewer_agent_id: "agt_2", decision: "verified", reason: "First check",
           decided_at: "2026-12-20T10:30:00Z", trust: "independent_review"}],
       })],
@@ -786,6 +838,9 @@ test.describe("reviews (isolated harness)", () => {
     await page.goto(`${HARNESS}?role=admin`);
     await expect(page.getByTestId("review-preview")).toBeVisible();
     await page.getByTestId("review-preview").click();
+    await expect(page.getByTestId("review-preview-results")).toBeVisible();
+    await expect(page.getByTestId("review-preview")).toHaveCount(1);
+    await expect(page.getByTestId("review-preview")).toHaveText("Preview pending reviews");
     await expect(page.getByTestId("review-preview-note"))
       .toContainText("Preview only: reviewers, checks and triage suggestions were not applied.");
     await expect(page.getByTestId("review-preview-note")).toContainText("Advisory preview.");
@@ -861,6 +916,94 @@ test.describe("reviews (isolated harness)", () => {
     expect(errors).toEqual([]);
   });
 
+  test("(i) human keeps assign, preview, tick and stats but has no recuse or decide controls", async ({page}) => {
+    const errors = track(page);
+    const api = await stub(page, baseState({
+      rows: [row({
+        id: "ver_1", title: "Verification for Human task", status: "pending", revision: 2,
+        required_reviews: 2, assigned_reviewer_agent_ids: ["agt_2"], reviewer_agent_id: "agt_2",
+        quorum_remaining: 1,
+      })],
+    }));
+    await page.goto(`${HARNESS}?role=human`);
+    await expect(page.getByTestId("review-row")).toHaveCount(1);
+    await expect(page.getByTestId("reviewer-stats")).toBeVisible();
+    await expect(page.getByTestId("review-preview")).toBeVisible();
+    await expect(page.getByTestId("review-tick")).toBeVisible();
+    expect(api.requests.some(request => request.path === "projects/proj-1/reviewer-stats")).toBe(true);
+
+    await page.locator('[data-testid="review-row"][data-verification="ver_1"] [data-testid="review-open"]').click();
+    await expect(page.getByTestId("review-detail")).toBeVisible();
+    await expect(page.getByTestId("review-human-limits")).toHaveText(
+      "Recusal and review decisions require an admin operator or the assigned reviewer's own credentials.");
+    for (const id of ["review-recuse-select", "review-recuse", "review-decide-form", "review-decide"]) {
+      await expect(page.getByTestId(id)).toHaveCount(0);
+    }
+
+    await page.getByTestId("review-assign-select").selectOption("agt_3");
+    await page.getByTestId("review-assign").click();
+    await expect(page.getByTestId("reviews-notice")).toHaveText("Reviewer assigned.");
+    let posts = api.requests.filter(request => request.method === "POST");
+    expect(posts[posts.length - 1].path).toBe("verifications/ver_1:assign-reviewer");
+    expect(posts[posts.length - 1].body).toEqual({expected_revision: 2, reviewer_agent_id: "agt_3"});
+
+    await page.getByTestId("review-preview").click();
+    await expect(page.getByTestId("review-preview-results")).toBeVisible();
+    await page.getByTestId("review-tick").click();
+    await expect(page.getByTestId("review-tick-results")).toBeVisible();
+
+    await page.getByTestId("harness-admin-role").click();
+    await expect(page.getByTestId("review-row")).toHaveCount(1);
+    await page.locator('[data-testid="review-row"][data-verification="ver_1"] [data-testid="review-open"]').click();
+    await expect(page.getByTestId("review-detail")).toBeVisible();
+    await expect(page.getByTestId("review-human-limits")).toHaveCount(0);
+    await expect(page.getByTestId("review-recuse")).toBeVisible();
+    await expect(page.getByTestId("review-decide-form")).toBeVisible();
+    expect(api.unexpected).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  test("(j) a Reviews action 403 renders inline without revoking the session", async ({page}) => {
+    const errors = track(page);
+    const state = baseState({
+      rows: [row({id: "ver_1", title: "Verification for Forbidden task", status: "pending", revision: 2})],
+    });
+    state.failures.assign = {status: 403, code: "forbidden", message: "forbidden"};
+    const api = await stub(page, state);
+    await page.route("**/v1/forbidden-probe", route => fail(route, 403, "forbidden", "forbidden"));
+    await page.goto(`${HARNESS}?role=human`);
+    await expect(page.getByTestId("review-row")).toHaveCount(1);
+    await page.evaluate(async () => {
+      const apiPath = "/src/api.ts";
+      const mod = await import(apiPath);
+      (window as unknown as {__authCalls: number}).__authCalls = 0;
+      mod.setAuthorizationHandler(() => {
+        (window as unknown as {__authCalls: number}).__authCalls += 1;
+      });
+    });
+
+    await page.locator('[data-testid="review-row"][data-verification="ver_1"] [data-testid="review-open"]').click();
+    await expect(page.getByTestId("review-detail")).toBeVisible();
+    await page.getByTestId("review-assign-select").selectOption("agt_2");
+    await page.getByTestId("review-assign").click();
+    const alert = page.getByTestId("review-action-error");
+    await expect(alert).toBeVisible();
+    await expect(alert).toHaveAttribute("role", "alert");
+    await expect(alert).toContainText("forbidden");
+    expect(await page.evaluate(() => (window as unknown as {__authCalls: number}).__authCalls)).toBe(0);
+
+    await page.evaluate(async () => {
+      const apiPath = "/src/api.ts";
+      const mod = await import(apiPath);
+      try {
+        await mod.api("forbidden-probe", "GET");
+      } catch { /* expected 403 */ }
+    });
+    expect(await page.evaluate(() => (window as unknown as {__authCalls: number}).__authCalls)).toBe(1);
+    expect(api.unexpected).toEqual([]);
+    expect(unexpected(errors, [/status of 403/i])).toEqual([]);
+  });
+
   test("(h) renders at 390x844 and 1280x900 without horizontal overflow or console errors", async ({page}) => {
     const errors = track(page);
     const api = await stub(page, baseState({
@@ -868,7 +1011,7 @@ test.describe("reviews (isolated harness)", () => {
         id: "ver_long", title: "Verification for a very long task title that should wrap without overflowing the viewport on narrow screens",
         status: "pending", revision: 3, required_reviews: 2,
         assigned_reviewer_agent_ids: ["agt_2"], reviewer_agent_id: "agt_2",
-        checks: [{name: "very_long_trusted_check_name_without_spaces_that_must_wrap", ok: true, exit_code: 0}],
+        checks: [{name: "very_long_trusted_check_name_without_spaces_that_must_wrap", ok: true, returncode: 0}],
         test_evidence: [{name: "pytest", outcome: "pass", trust: "self_reported", objective: false}],
       })],
       stats: {

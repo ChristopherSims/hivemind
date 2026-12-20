@@ -96,6 +96,9 @@ export async function openBrowserSession(credential?: string) {
 export type ApiOptions = {
   signal?: AbortSignal;
   timeoutMs?: number;
+  // Action-level 403s (for example a role limit on one endpoint) should render inline
+  // instead of tearing down the whole dashboard session. 401 always revokes.
+  skipForbiddenRevocation?: boolean;
 };
 
 /**
@@ -164,7 +167,10 @@ export async function api<T>(
   catch (error) { if (response.ok) throw error; result = {}; }
   if (!response.ok) {
     const error = new ApiError(response.status, result.error?.message ?? "Request failed", result.error?.code);
-    if (response.status === 401 || response.status === 403) onAuthorizationError?.(error);
+    if (response.status === 401
+        || (response.status === 403 && !options?.skipForbiddenRevocation)) {
+      onAuthorizationError?.(error);
+    }
     throw error;
   }
   if (path === "session" || path === "phone-pairing/redeem") {
