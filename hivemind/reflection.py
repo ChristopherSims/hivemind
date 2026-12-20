@@ -173,7 +173,8 @@ class Reflection:
         if not self.policy.enabled:
             return {"enabled": False, "records": []}
         bounded = max(1, min(int(limit), 200))
-        return {"enabled": True, "playbook_proposals": callable(self.playbook_propose),
+        return {"enabled": True,
+                "playbook_proposals": self.policy.playbooks and callable(self.playbook_propose),
                 "records": self.store.list(RECORD_KIND, project_id, principal, bounded)}
 
     def _record_exists(self, record_id):

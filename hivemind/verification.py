@@ -675,6 +675,8 @@ class Verifications:
 
     def recuse(self, principal: dict, verification_id: str, request: RecuseRequest) -> dict:
         body = self.store.get(verification_id, principal, VERIFICATION_KIND)
+        if body["status"] not in OPEN_STATUSES:
+            raise Problem("verification_decided", 409)
         assigned = self._assigned(body)
         requested = request.reviewer_agent_id
         if requested:
@@ -696,8 +698,6 @@ class Verifications:
             if principal["role"] != "admin":
                 raise Problem("forbidden", 403)
             raise Problem("reviewer_agent_id_required", 422)
-        if body["status"] not in OPEN_STATUSES:
-            raise Problem("verification_decided", 409)
         if body["revision"] != request.expected_revision:
             raise Problem("revision_conflict", 412)
         existing = body.get("recused_reviewer_agent_ids")

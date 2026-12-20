@@ -342,6 +342,37 @@ def test_decide_requires_assigned_reviewer_and_handles_admin_target(world):
     assert final["status"] == "verified" and final["review"]["votes"] == 2
 
 
+def test_recuse_terminal_quorum_reports_decided_before_reviewer_ambiguity(world):
+    install_quorum(world, 2)
+    passing_verifier(world)
+    agent, token, run, task = setup(world)
+    reviewer_a, reviewer_b = world.agent("Reviewer A"), world.agent("Reviewer B")
+    token_a, token_b = world.credential(reviewer_a), world.credential(reviewer_b)
+
+    body = submit(world, token, task, run)
+    current = assign(world, assign(world, body, reviewer_a, token), reviewer_b, token)
+    current = check(world, current)
+    # Non-terminal ambiguity still requires the admin to name the reviewer.
+    assert error_code(world, "POST", f"verifications/{current['id']}:recuse",
+                      {"expected_revision": current["revision"]}, None,
+                      422) == "reviewer_agent_id_required"
+
+    voted = decide(world, current, token_a)
+    verified = decide(world, voted, token_b)
+    assert verified["status"] == "verified"
+    assert verified["assigned_reviewer_agent_ids"] == sorted(
+        [reviewer_a["id"], reviewer_b["id"]])
+    # Terminal quorum verification: admin recusal without a reviewer id reports
+    # verification_decided rather than reviewer ambiguity.
+    assert error_code(world, "POST", f"verifications/{verified['id']}:recuse",
+                      {"expected_revision": verified["revision"]}, None,
+                      409) == "verification_decided"
+    assert error_code(world, "POST", f"verifications/{verified['id']}:recuse",
+                      {"expected_revision": verified["revision"],
+                       "reviewer_agent_id": reviewer_a["id"]}, None,
+                      409) == "verification_decided"
+
+
 def test_recusal_withdraws_only_that_reviewers_vote(world):
     install_quorum(world, 3)
     passing_verifier(world)

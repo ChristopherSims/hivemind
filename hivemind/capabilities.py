@@ -95,6 +95,11 @@ def _wire_reflection_playbooks(app):
     playbooks_domain = getattr(app.state, "playbooks", None)
     if reflection_domain is None or playbooks_domain is None:
         return
+    # Never wire a hook that creates draft playbook rows the playbooks API reports as
+    # disabled (and GET playbook refuses with playbooks_disabled).
+    playbooks_policy = getattr(playbooks_domain, "policy", None)
+    if getattr(playbooks_policy, "enabled", False) is not True:
+        return
     domain = getattr(reflection_domain, "domain", None)
     hook = getattr(playbooks_domain, "propose_from_verification", None)
     if domain is not None and getattr(domain, "playbook_propose", None) is None and callable(hook):
