@@ -150,7 +150,8 @@ def integration_options(filename):
                       "message_push", "goal_orchestration", "structured_handoffs", "capability_routing",
                       "artifact_contracts", "task_budgets", "activity_stream", "memory_event_bridge",
                       "blocked_tasks", "worker_provisioning", "native_artifact_verifiers",
-                      "workfloor_state", "decision_engine", "trigger_rules"}:
+                      "workfloor_state", "decision_engine", "trigger_rules",
+                      "floor_supervisor"}:
         raise ValueError("Unknown integration configuration section")
     options = {}
     if "native_artifact_verifiers" in config:
@@ -219,6 +220,45 @@ def integration_options(filename):
         except (TypeError, ValueError):
             raise ValueError("Invalid trigger rules configuration") from None
         options["trigger_rules"] = {"policy": policy}
+    if "floor_supervisor" in config:
+        from .floor_supervisor import SupervisorPolicy
+        item = config["floor_supervisor"]
+        if not isinstance(item, dict) or set(item) - {"policy"}:
+            raise ValueError("Invalid floor supervisor configuration")
+        values = item.get("policy", {})
+        if not isinstance(values, dict):
+            raise ValueError("Invalid floor supervisor configuration")
+        allowed = {"enabled", "operator_principal_id", "project_ids", "interval_seconds",
+                   "dispatch_limit", "escalate_conversations", "standup_reminders"}
+        if set(values) - allowed:
+            raise ValueError("Invalid floor supervisor configuration")
+        if "enabled" in values and type(values["enabled"]) is not bool:
+            raise ValueError("Invalid floor supervisor configuration")
+        for flag in ("escalate_conversations", "standup_reminders"):
+            if flag in values and type(values[flag]) is not bool:
+                raise ValueError("Invalid floor supervisor configuration")
+        if "operator_principal_id" in values:
+            operator = values["operator_principal_id"]
+            if operator is not None and (not isinstance(operator, str) or not operator
+                                         or len(operator) > 128):
+                raise ValueError("Invalid floor supervisor configuration")
+        if "project_ids" in values:
+            ids = values["project_ids"]
+            if not isinstance(ids, list) or len(ids) > 20 or \
+                    any(not isinstance(entry, str) or not entry for entry in ids):
+                raise ValueError("Invalid floor supervisor configuration")
+            values = {**values, "project_ids": tuple(ids)}
+        if "dispatch_limit" in values and type(values["dispatch_limit"]) is not int:
+            raise ValueError("Invalid floor supervisor configuration")
+        if "interval_seconds" in values and (
+                isinstance(values["interval_seconds"], bool)
+                or not isinstance(values["interval_seconds"], (int, float))):
+            raise ValueError("Invalid floor supervisor configuration")
+        try:
+            policy = SupervisorPolicy(**values)
+        except (TypeError, ValueError):
+            raise ValueError("Invalid floor supervisor configuration") from None
+        options["floor_supervisor"] = {"policy": policy}
     if "memory_event_bridge" in config:
         from .memory_event_bridge import BridgePolicy
         item = config["memory_event_bridge"]

@@ -51,6 +51,7 @@ FEATURE_MODULES = (
     "decision_api",
     "relations",
     "trigger_rules",
+    "floor_supervisor",
 )
 INSTALLED_FEATURE_MODULES = FEATURE_MODULES
 
