@@ -13,9 +13,9 @@ describes the request/response contract, not this release.
   persistent, block-structured briefing page per agent (`briefing_page` resources, no
   migration). Agents publish with `PUT /v1/agents/{id}/briefing` or the new
   `hivemind_get_briefing_room` / `hivemind_get_agent_briefing` /
-  `hivemind_update_agent_briefing` MCP tools (main catalog now 65 tools); markdown,
-  image, media, file, progress, checklist, links and code blocks reuse the claimed chat
-  attachment pipeline; pages are revision-fenced and idempotent. `GET
+  `hivemind_update_agent_briefing` MCP tools (main catalog now 65 tools); image,
+  media and file blocks reuse the claimed chat attachment pipeline; pages are
+  revision-fenced and idempotent. `GET
   /v1/agents/{id}/briefing` accepts `?revision=N` and returns the revision history,
   per-revision operator responses and latest update request. Admin/human operators post
   per-revision responses (`POST /v1/agents/{id}/briefing/responses`) and request updates

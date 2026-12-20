@@ -397,9 +397,10 @@ export function summaryFor(room: BriefingRoomPayload | null, agentId: string): B
 }
 
 /**
- * v3 roster order: agents with a published page sorted by most recently
- * updated first, then unpublished agents (and published pages with an unknown
- * update time) in the server's canonical order.
+ * v3 roster order: published pages with a known update time sorted most
+ * recently updated first (ties keep the server's canonical order), then
+ * published pages with an unknown update time, then unpublished agents in the
+ * server's canonical order.
  */
 export function orderedAgents(room: BriefingRoomPayload | null): BriefingAgent[] {
   if (!room) return [];

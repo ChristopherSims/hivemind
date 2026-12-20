@@ -148,12 +148,16 @@ MCP clients use `hivemind_get_briefing_room`, `hivemind_get_agent_briefing` and
 ## Dashboard view
 
 `Briefing Room` sits in the Work nav group. The view is a three-column layout:
-the agent roster on the left, the selected agent's History timeline, and the
-page detail with its Responses section. The roster orders agents with a
-published page by most recently updated first, then unpublished agents (and
-pages with an unknown update time) in the server's canonical order; each row
-shows the page title, block count, revision and update time, or an honest "No
-briefing yet" / "Not published" state.
+the agent roster on the left, the page detail with its Responses section in the
+center, and the selected agent's History timeline in the right rail. Below
+1240px the History rail shrinks into a horizontal chip strip above the page
+detail beside the roster, and narrow screens stack the columns: roster, then
+history chips, then page detail. The roster orders agents with a published
+page and a known update time by most recently updated first (ties keep the
+server's canonical order), then published pages with an unknown update time,
+then unpublished agents in the server's canonical order; each row shows the
+page title, block count, revision and update time, or an honest "No briefing
+yet" / "Not published" state.
 
 The History rail lists every retained revision newest first with `Rev N`, a
 `Current` badge, update time, author kind and summary. Selecting an older
