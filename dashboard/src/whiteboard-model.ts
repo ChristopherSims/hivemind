@@ -9,6 +9,20 @@ export const CANVAS_HEIGHT = 1000;
 export const NOTE_MIN_WIDTH = 140;
 export const NOTE_MIN_HEIGHT = 100;
 
+export const WHITEBOARD_VIEW_MODES = ["canvas", "board", "list"] as const;
+export type WhiteboardViewMode = typeof WHITEBOARD_VIEW_MODES[number];
+export const WHITEBOARD_VIEW_LABEL: Record<WhiteboardViewMode, string> = {
+  canvas: "Canvas", board: "Board", list: "List",
+};
+
+export type WhiteboardPerspective = "all" | WhiteboardColor;
+export const WHITEBOARD_PERSPECTIVES: WhiteboardPerspective[] = ["all", ...WHITEBOARD_COLORS];
+export const WHITEBOARD_DEFAULT_VIEWS: Record<WhiteboardPerspective, WhiteboardViewMode> = {
+  all: "canvas",
+  yellow: "list", blue: "list", pink: "list",
+  green: "list", purple: "list", orange: "list",
+};
+
 export type WhiteboardNote = {
   id: string;
   project_id: string;
@@ -46,6 +60,28 @@ export function clampNotePosition(x: number, y: number, width: number, height: n
 export function nextNotePosition(count: number) {
   const safe = Math.max(0, Math.trunc(count));
   return clampNotePosition(40 + (safe % 5) * 270, 40 + Math.floor(safe / 5) * 210, 240, 170);
+}
+
+export function countNotesByColor(notes: WhiteboardNote[]): Record<WhiteboardColor, number> {
+  const counts: Record<WhiteboardColor, number> = {
+    yellow: 0, blue: 0, pink: 0, green: 0, purple: 0, orange: 0,
+  };
+  for (const note of notes) {
+    if (note.color in counts) counts[note.color] += 1;
+  }
+  return counts;
+}
+
+export function noteMatchesText(note: WhiteboardNote, query: string, draft?: string) {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return true;
+  const haystack = (draft !== undefined ? draft : note.text).toLowerCase();
+  return haystack.includes(needle);
+}
+
+export function nextNoteColor(notes: WhiteboardNote[], perspective: WhiteboardPerspective): WhiteboardColor {
+  if (perspective !== "all") return perspective;
+  return WHITEBOARD_COLORS[notes.length % WHITEBOARD_COLORS.length];
 }
 
 export function asWhiteboardPayload(data: unknown): WhiteboardPayload | null {

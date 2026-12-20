@@ -4,7 +4,9 @@ import {readFileSync} from "node:fs";
 import {resolve} from "node:path";
 import {fileURLToPath} from "node:url";
 import {
-  CANVAS_HEIGHT, CANVAS_WIDTH, asWhiteboardPayload, clampNotePosition, nextNotePosition,
+  CANVAS_HEIGHT, CANVAS_WIDTH, WHITEBOARD_COLORS, WHITEBOARD_DEFAULT_VIEWS,
+  asWhiteboardPayload, clampNotePosition, countNotesByColor, nextNoteColor,
+  nextNotePosition, noteMatchesText,
   type WhiteboardNote, type WhiteboardPayload,
 } from "../src/whiteboard-model";
 
@@ -42,6 +44,21 @@ test.describe("whiteboard contracts", () => {
     expect(nextNotePosition(5).y).toBeGreaterThan(nextNotePosition(0).y);
     expect(asWhiteboardPayload(fixture())).not.toBeNull();
     expect(asWhiteboardPayload({notes: "no"})).toBeNull();
+  });
+
+  test("perspective defaults and color helpers derive from real notes", () => {
+    expect(WHITEBOARD_DEFAULT_VIEWS.all).toBe("canvas");
+    for (const color of WHITEBOARD_COLORS) expect(WHITEBOARD_DEFAULT_VIEWS[color]).toBe("list");
+    const notes = [note(), note({id: "n2", color: "blue"})];
+    expect(countNotesByColor(notes)).toEqual({
+      yellow: 1, blue: 1, pink: 0, green: 0, purple: 0, orange: 0,
+    });
+    expect(nextNoteColor(notes, "all")).toBe("pink");
+    expect(nextNoteColor(notes, "blue")).toBe("blue");
+    expect(noteMatchesText(notes[0], "flow")).toBe(true);
+    expect(noteMatchesText(notes[0], "zzz")).toBe(false);
+    expect(noteMatchesText(notes[0], "   ")).toBe(true);
+    expect(noteMatchesText(notes[0], "draft", "my draft")).toBe(true);
   });
 });
 
@@ -316,6 +333,172 @@ test.describe("whiteboard (isolated harness)", () => {
     });
     expect(ring.shadow !== "none" || (ring.outlineStyle !== "none" && parseFloat(ring.outlineWidth) > 0))
       .toBe(true);
+  });
+
+  test("perspective tabs show real color counts, default views and keyboard navigation", async ({page}) => {
+    await stub(page, {payload: fixture()});
+    await page.goto(HARNESS);
+    const tabs = page.getByTestId("wb-persp-tabs");
+    await expect(tabs).toHaveAttribute("role", "tablist");
+    await expect(page.getByTestId("wb-tab-all")).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByTestId("wb-tab-all").locator(".wb-ptab-count")).toHaveText("2");
+    await expect(page.getByTestId("wb-tab-yellow").locator(".wb-ptab-count")).toHaveText("1");
+    await expect(page.getByTestId("wb-tab-blue").locator(".wb-ptab-count")).toHaveText("1");
+    await expect(page.getByTestId("wb-tab-pink").locator(".wb-ptab-count")).toHaveText("0");
+    await expect(page.getByTestId("wb-tab-pink").locator(".wb-ptab-count")).toHaveClass(/is-zero/);
+    await expect(page.getByTestId("wb-view-canvas")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("wb-view-list")).toHaveAttribute("aria-pressed", "false");
+    await expect(page.getByTestId("wb-lens")).toHaveText("All notes · 2 notes");
+
+    await page.getByTestId("wb-tab-blue").click();
+    await expect(page.getByTestId("wb-tab-blue")).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByTestId("wb-view-list")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("wb-view-canvas")).toHaveAttribute("aria-pressed", "false");
+    await expect(page.getByTestId("wb-list")).toBeVisible();
+    await expect(page.getByTestId("wb-lens")).toHaveText("Blue spotlight · 1 of 2 notes");
+    await expect(page.getByTestId("wb-new-color-name")).toHaveText("Blue");
+    await expect(page.locator('[data-testid="wb-note"][data-note="n2"]'))
+      .toHaveAttribute("data-list-scope", "focused");
+    await expect(page.getByTestId("wb-list-others")).toContainText("Other notes in this project · 1");
+
+    await page.getByTestId("wb-tab-all").click();
+    await expect(page.getByTestId("wb-view-canvas")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("wb-viewport")).toBeVisible();
+
+    await page.getByTestId("wb-tab-all").focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByTestId("wb-tab-yellow")).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByTestId("wb-tab-yellow")).toBeFocused();
+  });
+
+  test("view switcher renders Canvas, Board and List without mutating notes", async ({page}) => {
+    const api = await stub(page, {payload: fixture()});
+    await page.goto(HARNESS);
+    await expect(page.getByTestId("wb-viewport")).toBeVisible();
+    await expect(page.getByTestId("wb-minimap")).toBeVisible();
+    await expect(page.getByTestId("wb-minimap").locator(".wb-mini-note")).toHaveCount(2);
+
+    await page.getByTestId("wb-view-board").click();
+    await expect(page.getByTestId("wb-view-board")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("wb-board")).toBeVisible();
+    await expect(page.locator("[data-lane]")).toHaveCount(6);
+    await expect(page.getByTestId("wb-lane-yellow").locator(".wb-lane-count")).toHaveText("1");
+    await expect(page.getByTestId("wb-lane-yellow").locator('[data-testid="wb-note"]')).toHaveCount(1);
+    await expect(page.getByTestId("wb-lane-pink")).toContainText("No pink notes yet");
+    await expect(page.getByTestId("wb-viewport")).toHaveCount(0);
+    await expect(page.getByRole("button", {name: "Fit board width"})).toBeDisabled();
+
+    await page.getByTestId("wb-view-list").click();
+    await expect(page.getByTestId("wb-view-list")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("wb-list")).toBeVisible();
+    await expect(page.locator(".wb-list-head")).toBeVisible();
+    await expect(page.getByTestId("wb-list").locator('[data-testid="wb-note"]')).toHaveCount(2);
+    await expect(page.getByTestId("wb-lens")).toContainText("All notes · 2 notes");
+
+    await page.getByTestId("wb-view-canvas").click();
+    await expect(page.getByTestId("wb-view-canvas")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("wb-viewport")).toBeVisible();
+    expect(api.requests.filter(request => request.method !== "GET")).toHaveLength(0);
+  });
+
+  test("text filter recedes non-matches, reports hidden rows and shows an empty state", async ({page}) => {
+    await stub(page, {payload: fixture()});
+    await page.goto(HARNESS);
+    const filter = page.getByTestId("wb-filter");
+    await filter.fill("question");
+    await expect(page.getByTestId("wb-filter-count")).toHaveText("1 of 2");
+    const first = page.locator('[data-testid="wb-note"][data-note="n1"]');
+    const second = page.locator('[data-testid="wb-note"][data-note="n2"]');
+    await expect(first).toHaveClass(/is-receded/);
+    await expect(second).not.toHaveClass(/is-receded/);
+    await expect(second).toHaveClass(/is-spot/);
+
+    await page.getByTestId("wb-view-list").click();
+    await expect(page.getByTestId("wb-list").locator('[data-testid="wb-note"]')).toHaveCount(1);
+    await expect(page.getByTestId("wb-list-hidden")).toContainText("1 note hidden by the filter");
+
+    await filter.fill("zzz");
+    const empty = page.getByTestId("wb-no-results");
+    await expect(empty).toContainText('No notes match "zzz".');
+    await expect(empty).toContainText("0 of 2 notes contain that text");
+    await expect(page.getByTestId("wb-note")).toHaveCount(0);
+    await expect(page.locator('[role="alert"]')).toHaveCount(0);
+
+    await empty.getByRole("button", {name: "Clear filter"}).click();
+    await expect(page.getByTestId("wb-no-results")).toHaveCount(0);
+    await expect(page.getByTestId("wb-filter")).toHaveValue("");
+    await expect(page.getByTestId("wb-filter-count")).toHaveCount(0);
+    await expect(page.getByTestId("wb-list").locator('[data-testid="wb-note"]')).toHaveCount(2);
+  });
+
+  test("color perspective presets add color and empty perspectives can add or show all", async ({page}) => {
+    const api = await stub(page, {payload: fixture()});
+    await page.goto(HARNESS);
+    await page.getByTestId("wb-tab-pink").click();
+    await expect(page.getByTestId("wb-view-list")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("wb-perspective-empty")).toContainText("No pink notes yet.");
+    await expect(page.getByTestId("wb-new-color-name")).toHaveText("Pink");
+    await expect(page.getByTestId("wb-lens")).toHaveText("Pink spotlight · 0 of 2 notes");
+
+    await page.getByTestId("wb-perspective-empty").getByRole("button", {name: "Show all notes"}).click();
+    await expect(page.getByTestId("wb-tab-all")).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByTestId("wb-view-canvas")).toHaveAttribute("aria-pressed", "true");
+
+    await page.getByTestId("wb-tab-blue").click();
+    await expect(page.getByTestId("wb-list")).toBeVisible();
+    await expect(page.getByTestId("wb-new-color-name")).toHaveText("Blue");
+    await expect(page.getByTestId("wb-new-color-sw")).toHaveAttribute("data-color", "blue");
+    await page.getByRole("button", {name: "Add note"}).click();
+    await expect.poll(() => api.requests.filter(request => request.method === "POST").length).toBe(1);
+    const create = api.requests.find(request => request.method === "POST");
+    expect(create?.body).toMatchObject({text: "", color: "blue"});
+    await expect(page.getByTestId("wb-tab-blue").locator(".wb-ptab-count")).toHaveText("2");
+    await expect(page.getByTestId("wb-tab-all").locator(".wb-ptab-count")).toHaveText("3");
+    await expect(page.getByTestId("wb-total")).toHaveText("3");
+    await expect(page.getByTestId("wb-list").locator('[data-testid="wb-note"]')).toHaveCount(3);
+  });
+
+  test("observer can switch perspectives and views but writes stay disabled", async ({page}) => {
+    await stub(page, {payload: fixture()});
+    await page.goto(HARNESS);
+    await page.getByTestId("harness-observer-role").click();
+    await expect(page.getByTestId("wb-readonly")).toContainText("Observer view is read-only");
+    await page.getByTestId("wb-tab-blue").click();
+    await expect(page.getByTestId("wb-view-list")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("button", {name: "Add note"})).toBeDisabled();
+    await expect(page.getByRole("button", {name: "+ Add blue note"})).toBeDisabled();
+    const row = page.locator('[data-testid="wb-note"][data-note="n2"]');
+    await expect(row).toHaveAttribute("data-readonly", "true");
+    await expect(row.getByLabel("Note color")).toBeDisabled();
+    await expect(row.locator("textarea")).not.toBeEditable();
+    await expect(row.getByRole("button", {name: "Delete note"})).toHaveCount(0);
+
+    await page.getByTestId("wb-view-board").click();
+    await expect(page.getByTestId("wb-lane-blue").getByRole("button", {name: "+ Add blue note"}))
+      .toBeDisabled();
+    await expect(page.getByTestId("wb-board").locator("textarea").first()).not.toBeEditable();
+  });
+
+  test("context tabs and toolbar stay overflow-free at desktop and phone widths", async ({page}) => {
+    await page.setViewportSize({width: 1280, height: 900});
+    await stub(page, {payload: fixture()});
+    await page.goto(HARNESS);
+    await expect(page.getByTestId("wb-persp-tabs")).toBeVisible();
+    await expect(page.getByTestId("wb-toolbar")).toBeVisible();
+    await expect(page.getByTestId("wb-viewport")).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
+      .toBeLessThanOrEqual(0);
+
+    await page.setViewportSize({width: 390, height: 844});
+    await expect(page.getByTestId("wb-persp-tabs")).toBeVisible();
+    await expect(page.getByTestId("wb-toolbar")).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
+      .toBeLessThanOrEqual(0);
+
+    await page.getByTestId("wb-tab-yellow").click();
+    await expect(page.getByTestId("wb-list")).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
+      .toBeLessThanOrEqual(0);
   });
 });
 

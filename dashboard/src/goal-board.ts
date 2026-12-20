@@ -4,7 +4,7 @@
  * A goal is an operator-owned objective that compiles into a canonical task DAG.
  * The board is read-only: create/revise/tick/propose stay on their own endpoints.
  *
- * Five states are reported by the server and rendered verbatim — never inferred:
+ * Five states are reported by the server and rendered verbatim -- never inferred:
  * `draft` (no plan yet), `active`, `blocked` (a canonical hold), `completed`, and
  * `failed` (a recorded escalation). `ready` and `held` are *counts of tasks in that
  * state right now*, not progress toward completion: a goal with 3 ready and 0
@@ -150,4 +150,93 @@ export function readinessLabel(goal: GoalRow): string {
   if (goal.ready > 0) return `${goal.ready} ready to dispatch`;
   if (goal.state === "completed") return "All tasks complete";
   return "Nothing dispatchable now";
+}
+
+/** Canonical task status whose count is real completion; nothing else counts. */
+const COMPLETED_TASK_STATUS = "completed";
+
+export type GoalCompletion = {
+  /** Null when the goal has no plan tasks: never reported as 0%. */
+  pct: number | null;
+  completed: number;
+  total: number;
+  label: string;
+};
+
+export type OverallCompletion = {
+  pct: number | null;
+  completed: number;
+  total: number;
+  label: string;
+};
+
+function pluralTasks(count: number): string {
+  return `${count} task${count === 1 ? "" : "s"}`;
+}
+
+/**
+ * Task-count completion for one goal. This is a count of real plan tasks in the
+ * canonical completed state, not agent progress and not an estimate. A goal with
+ * no plan tasks reports no percentage instead of 0%.
+ */
+export function goalCompletion(goal: GoalRow): GoalCompletion {
+  const total = Math.max(0, goal.task_count);
+  if (total === 0) return {pct: null, completed: 0, total: 0, label: "No plan tasks yet"};
+  const raw = goal.tasks_by_status?.[COMPLETED_TASK_STATUS] ?? 0;
+  const completed = Math.min(total, Math.max(0, raw));
+  const pct = Math.round((completed / total) * 100);
+  return {pct, completed, total, label: `${pct}% · ${completed} of ${pluralTasks(total)}`};
+}
+
+/**
+ * Overall completion uses the same task-count rule across every goal currently
+ * on the board: completed tasks over total plan tasks. No tasks means no
+ * percentage rather than an invented zero.
+ */
+export function overallCompletion(goals: readonly GoalRow[]): OverallCompletion {
+  let total = 0;
+  let completed = 0;
+  for (const goal of goals) {
+    const completion = goalCompletion(goal);
+    total += completion.total;
+    completed += completion.completed;
+  }
+  if (total === 0) return {pct: null, completed: 0, total: 0, label: "No plan tasks yet"};
+  const pct = Math.round((completed / total) * 100);
+  return {pct, completed, total, label: `${completed} of ${pluralTasks(total)}`};
+}
+
+/** Counts behind the left state station rail, in canonical board order. */
+export function stationCounts(goals: readonly GoalRow[]): {id: GoalState; label: string;
+  count: number}[] {
+  return GOAL_STATES.map(state => ({
+    id: state,
+    label: STATE_LABEL[state],
+    count: goals.filter(goal => goal.state === state).length,
+  }));
+}
+
+/** Case-insensitive token search across the fields the board actually renders. */
+export function matchesGoalQuery(goal: GoalRow, query: string): boolean {
+  const tokens = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) return true;
+  const haystack = [
+    STATE_LABEL[goal.state] ?? goal.state,
+    goal.title ?? "",
+    goal.statement ?? "",
+    taskSummary(goal),
+    readinessLabel(goal),
+    holdLabel(goal) ?? "",
+    goal.plan_id ?? "none yet",
+    goal.decomposition ?? "",
+  ].join(" ").toLowerCase();
+  return tokens.every(token => haystack.includes(token));
+}
+
+/** Status bar tone: stop red, active blue, complete green, draft neutral. */
+export function goalBarTone(state: GoalState): "stop" | "go" | "done" | "neutral" {
+  if (state === "blocked" || state === "failed") return "stop";
+  if (state === "active") return "go";
+  if (state === "completed") return "done";
+  return "neutral";
 }

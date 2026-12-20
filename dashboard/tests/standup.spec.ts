@@ -2,8 +2,8 @@ import {test, expect, type Page, type Route} from "@playwright/test";
 import {spawn, type ChildProcess} from "node:child_process";
 import {fileURLToPath} from "node:url";
 import {
-  asStandupPayload, authorKey, authorsInPeriod, defaultPeriodStart, intervalLabel,
-  periodsToDisplay, updateInitials,
+  asStandupPayload, authorKey, authorsAcrossPeriods, authorsInPeriod, briefDownloadName, briefHeading,
+  defaultPeriodStart, intervalLabel, matchesBriefQuery, periodsToDisplay, updateInitials,
   type StandupPayload, type StandupPeriod, type StandupUpdate,
 } from "../src/standup-model";
 
@@ -61,6 +61,26 @@ function fixture(over: Partial<StandupPayload> = {}): StandupPayload {
   };
 }
 
+function multiBriefFixture(): StandupPayload {
+  return fixture({periods: [
+    {period_start: CURRENT_START, period_end: CURRENT_END, updates: [
+      update({id: "u2", agent_id: "agent-1", agent_name: "Ada", agent_zone: "Build",
+        markdown: "## Done\n- **Shipped** standup view"}),
+      update({id: "u1", agent_id: "agent-2", agent_name: "Bram", agent_zone: "Review",
+        author: {kind: "agent", agent_id: "agent-2"},
+        markdown: "### Blocked\n> waiting on API"}),
+    ]},
+    {period_start: PREVIOUS_START, period_end: PREVIOUS_END, updates: [
+      update({id: "u0", period_start: PREVIOUS_START, period_end: PREVIOUS_END,
+        agent_id: null, agent_name: "Operator", agent_zone: null,
+        author: {kind: "operator"}, markdown: "Short operator brief"}),
+      update({id: "u3", period_start: PREVIOUS_START, period_end: PREVIOUS_END,
+        agent_id: "agent-1", agent_name: "Ada", agent_zone: "Build",
+        markdown: "### Timer work\n- Updated timer retry copy"}),
+    ]},
+  ]});
+}
+
 test.describe("standup contracts", () => {
   test("interval labels, period display and initials are derived honestly", () => {
     expect(intervalLabel(5)).toBe("Every 5 min");
@@ -114,6 +134,35 @@ test.describe("standup contracts", () => {
     expect(defaultPeriodStart(olderOnly)).toBe(PREVIOUS_START);
     expect(defaultPeriodStart(fixture({periods: []}))).toBe(CURRENT_START);
   });
+
+  test("author perspective groups briefs across periods and derives headings, downloads and queries", () => {
+    const payload = fixture();
+    const authors = authorsAcrossPeriods(periodsToDisplay(payload));
+    expect(authors.map(author => author.agent_name)).toEqual(["Ada", "Bram", "Operator"]);
+    expect(authors[0].items.map(item => item.update.id)).toEqual(["u2"]);
+    expect(authors[2].items.map(item => item.period.period_start)).toEqual([PREVIOUS_START]);
+
+    const multi = multiBriefFixture();
+    const across = authorsAcrossPeriods(periodsToDisplay(multi));
+    const ada = across.find(author => author.key === "agent-1");
+    expect(ada?.items.map(item => item.update.id)).toEqual(["u2", "u3"]);
+    expect(ada?.items.map(item => item.period.period_start)).toEqual([CURRENT_START, PREVIOUS_START]);
+
+    expect(briefHeading("## Done\n- x")).toBe("Done");
+    expect(briefHeading("### Blocked")).toBe("Blocked");
+    expect(briefHeading("plain text brief")).toBe("Standup brief");
+    expect(briefHeading("")).toBe("Standup brief");
+    expect(briefDownloadName({agent_name: "Ada Lovelace"}, {period_start: CURRENT_START}))
+      .toBe("ada-lovelace-standup-2026-12-17.md");
+    expect(briefDownloadName({agent_name: "!!!"}, {period_start: PREVIOUS_START}))
+      .toBe("standup-standup-2026-12-17.md");
+
+    const period = payload.periods[0];
+    expect(matchesBriefQuery(period.updates[0], period, "shipped")).toBe(true);
+    expect(matchesBriefQuery(period.updates[0], period, "blocked")).toBe(false);
+    expect(matchesBriefQuery(period.updates[0], period, "  ")).toBe(true);
+    expect(matchesBriefQuery(period.updates[1], period, "bram")).toBe(true);
+  });
 });
 
 test.describe("standup (isolated harness)", () => {
@@ -129,24 +178,40 @@ test.describe("standup (isolated harness)", () => {
     harness = null;
   });
 
-  test("reads agent briefs: history, agent switcher, markdown, images, no composer", async ({page}) => {
+  test("reads agent briefs: perspective tabs, period tabs, author switcher, reader, download, no composer", async ({page}) => {
     const api = await stub(page, {payload: fixture()});
     await page.goto(HARNESS);
     await expect(page.getByTestId("standup-settings")).toBeVisible();
     await expect(page.getByTestId("standup-current")).toContainText("Every 15 min");
     await expect(page.getByTestId("standup-current")).toContainText(/current/i);
+    await expect(page.getByTestId("standup-settings")).toContainText("Interval presets");
+    await expect(page.getByTestId("standup-settings")).toContainText("Cadence enabled");
+
     // The user never posts: no composer, no textarea, no post button.
     await expect(page.getByTestId("standup-compose")).toHaveCount(0);
     await expect(page.locator("textarea")).toHaveCount(0);
     await expect(page.getByRole("button", {name: /post/i})).toHaveCount(0);
+
+    // Two-level perspective tabs with real counts and sub labels.
+    await expect(page.getByTestId("standup-lens")).toBeVisible();
+    const periodLens = page.getByTestId("standup-lens-period");
+    const authorLens = page.getByTestId("standup-lens-author");
+    await expect(periodLens).toHaveAttribute("aria-selected", "true");
+    await expect(authorLens).toHaveAttribute("aria-selected", "false");
+    await expect(periodLens).toContainText("By period");
+    await expect(periodLens).toContainText("2 periods · history tabs");
+    await expect(authorLens).toContainText("By author");
+    await expect(authorLens).toContainText("3 authors · briefs across periods");
 
     // History lists the standup periods, newest first, with the current one marked.
     await expect(page.getByTestId("standup-history")).toBeVisible();
     await expect(page.getByTestId("standup-history-item")).toHaveCount(2);
     const currentItem = page.locator(`[data-testid="standup-history-item"][data-period="${CURRENT_START}"]`);
     await expect(currentItem).toHaveAttribute("data-current", "true");
+    await expect(currentItem).toHaveAttribute("aria-selected", "true");
     await expect(currentItem).toContainText("Current");
     await expect(currentItem).toContainText("2 briefs");
+    await expect(currentItem).toContainText("Viewing");
     const previousItem = page.locator(`[data-testid="standup-history-item"][data-period="${PREVIOUS_START}"]`);
     await expect(previousItem).toHaveAttribute("data-current", "false");
     await expect(previousItem).toContainText("1 brief");
@@ -155,10 +220,17 @@ test.describe("standup (isolated harness)", () => {
     await expect(page.locator('[data-testid="standup-period"]')).toHaveAttribute("data-period", CURRENT_START);
     await expect(page.locator('[data-testid="standup-period"]')).toHaveAttribute("data-current", "true");
     await expect(page.getByTestId("standup-author")).toHaveCount(2);
-    await expect(page.locator('[data-testid="standup-author"][data-author="agent-1"]')).toContainText("Ada");
-    await expect(page.locator('[data-testid="standup-author"][data-author="agent-2"]')).toContainText("Bram");
-    await expect(page.locator('[data-testid="standup-author"][data-author="agent-1"]')).toHaveAttribute("aria-pressed", "true");
+    const adaButton = page.locator('[data-testid="standup-author"][data-author="agent-1"]');
+    const bramButton = page.locator('[data-testid="standup-author"][data-author="agent-2"]');
+    await expect(adaButton).toContainText("Ada");
+    await expect(adaButton).toContainText("Build · 1 brief");
+    await expect(adaButton).toHaveAttribute("aria-pressed", "true");
+    await expect(bramButton).toContainText("Bram");
+    await expect(bramButton).toContainText("Review · 1 brief");
 
+    // Persistent reader shows the selected brief with markdown, image and .md download.
+    await expect(page.getByTestId("standup-reader")).toBeVisible();
+    await expect(page.getByTestId("standup-reader")).toHaveAttribute("aria-label", /Standup brief reader\. Ada/);
     await expect(page.getByTestId("standup-update")).toHaveCount(1);
     const adaCard = page.locator('[data-testid="standup-update"][data-update="u2"]');
     await expect(adaCard).toContainText("Ada");
@@ -167,11 +239,16 @@ test.describe("standup (isolated harness)", () => {
     await expect(adaCard.locator(".standup-brief code")).toHaveText("tests");
     await expect(adaCard.locator(".chat-image")).toBeVisible();
     await expect(adaCard.locator(".chat-image figcaption")).toContainText("Screenshot");
-    await expect(adaCard.locator("a.standup-download")).toHaveAttribute("href", "/v1/standup-updates/u2/markdown");
+    await expect(adaCard).toContainText("Read-only brief, written by the agent and kept as a file.");
+    const download = adaCard.locator("a.standup-download");
+    await expect(download).toHaveAttribute("href", "/v1/standup-updates/u2/markdown");
+    await expect(download).toHaveAttribute("download", "ada-standup-2026-12-17.md");
+    await expect(download).toHaveAttribute("aria-label", "Download Ada standup as Markdown");
+    await expect(download).toContainText(".md");
 
-    // Switching author shows that agent's markdown file only, safely rendered.
-    await page.locator('[data-testid="standup-author"][data-author="agent-2"]').click();
-    await expect(page.locator('[data-testid="standup-author"][data-author="agent-2"]')).toHaveAttribute("aria-pressed", "true");
+    // Switching author updates the persistent reader only, with safe markdown.
+    await bramButton.click();
+    await expect(bramButton).toHaveAttribute("aria-pressed", "true");
     await expect(page.locator('[data-testid="standup-update"][data-update="u2"]')).toHaveCount(0);
     const bramCard = page.locator('[data-testid="standup-update"][data-update="u1"]');
     await expect(bramCard).toBeVisible();
@@ -182,7 +259,7 @@ test.describe("standup (isolated harness)", () => {
     await expect(bramCard.locator('a[href="https://example.com"]')).toHaveText("docs");
     await expect(bramCard.locator("a.standup-download")).toHaveAttribute("href", "/v1/standup-updates/u1/markdown");
 
-    // Switching history to an older standup shows that period's author and brief.
+    // Switching history period switches the context tabs and reader.
     await previousItem.click();
     const period = page.locator('[data-testid="standup-period"]');
     await expect(period).toHaveAttribute("data-period", PREVIOUS_START);
@@ -192,8 +269,9 @@ test.describe("standup (isolated harness)", () => {
     const oldCard = page.locator('[data-testid="standup-update"][data-update="u0"]');
     await expect(oldCard).toContainText("Operator");
     await expect(oldCard).toContainText("Short operator brief");
+    await expect(page.getByTestId("standup-reader")).toHaveAttribute("aria-label", /Standup brief reader\. Operator/);
 
-    // Back to the current standup: the default author is selected again.
+    // Back to the current standup: default author is selected again.
     await currentItem.click();
     await expect(period).toHaveAttribute("data-period", CURRENT_START);
     await expect(page.locator('[data-testid="standup-update"][data-update="u2"]')).toBeVisible();
@@ -201,11 +279,126 @@ test.describe("standup (isolated harness)", () => {
     expect(api.requests.some(request => request.method === "POST")).toBe(false);
   });
 
-  test("preset and custom interval save through the settings route", async ({page}) => {
+  test("author lens lists authors across periods and switches briefs with the tabs and rows", async ({page}) => {
+    const api = await stub(page, {payload: multiBriefFixture()});
+    await page.goto(HARNESS);
+    await page.getByTestId("standup-lens-author").click();
+    await expect(page.getByTestId("standup-lens-author")).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByTestId("standup-lens-period")).toHaveAttribute("aria-selected", "false");
+    await expect(page.getByTestId("standup-author-tabs")).toBeVisible();
+    await expect(page.getByTestId("standup-author-tab")).toHaveCount(3);
+    const adaTab = page.locator('[data-testid="standup-author-tab"][data-author="agent-1"]');
+    const bramTab = page.locator('[data-testid="standup-author-tab"][data-author="agent-2"]');
+    const operatorTab = page.locator('[data-testid="standup-author-tab"][data-author="operator"]');
+    await expect(adaTab).toHaveAttribute("data-briefs", "2");
+    await expect(adaTab).toContainText("Ada");
+    await expect(adaTab).toContainText("Build · 2 briefs");
+    await expect(adaTab).toHaveAttribute("aria-selected", "true");
+    await expect(bramTab).toHaveAttribute("data-briefs", "1");
+    await expect(operatorTab).toHaveAttribute("data-briefs", "1");
+    await expect(page.getByTestId("standup-scope")).toContainText("2 briefs by Ada");
+
+    // Ada has two briefs across two periods; newest is read first.
+    await expect(page.getByTestId("standup-brief-row")).toHaveCount(2);
+    const rowNew = page.locator('[data-testid="standup-brief-row"][data-brief="u2"]');
+    const rowOld = page.locator('[data-testid="standup-brief-row"][data-brief="u3"]');
+    await expect(rowNew).toHaveAttribute("aria-pressed", "true");
+    await expect(rowNew).toContainText("Done");
+    await expect(rowNew).toContainText("Current ·");
+    await expect(rowOld).toContainText("Timer work");
+    await expect(page.locator('[data-testid="standup-update"][data-update="u2"]')).toBeVisible();
+    await expect(page.locator('[data-testid="standup-update"][data-update="u3"]')).toHaveCount(0);
+
+    await rowOld.click();
+    await expect(rowOld).toHaveAttribute("aria-pressed", "true");
+    const olderBrief = page.locator('[data-testid="standup-update"][data-update="u3"]');
+    await expect(olderBrief).toBeVisible();
+    await expect(olderBrief).toContainText("Updated timer retry copy");
+    await expect(olderBrief.locator("a.standup-download"))
+      .toHaveAttribute("download", "ada-standup-2026-12-17.md");
+
+    // Switching author tabs switches the rows and reader.
+    await bramTab.click();
+    await expect(bramTab).toHaveAttribute("aria-selected", "true");
+    await expect(adaTab).toHaveAttribute("aria-selected", "false");
+    await expect(page.getByTestId("standup-brief-row")).toHaveCount(1);
+    await expect(page.locator('[data-testid="standup-update"][data-update="u1"]')).toContainText("Blocked");
+    await expect(page.getByTestId("standup-scope")).toContainText("1 brief by Bram");
+
+    await operatorTab.click();
+    await expect(page.getByTestId("standup-brief-row")).toHaveCount(1);
+    await expect(page.getByTestId("standup-brief-row")).toContainText("Standup brief");
+    await expect(page.locator('[data-testid="standup-update"][data-update="u0"]')).toContainText("Short operator brief");
+
+    // Back to the period lens: the same period history and reader return.
+    await page.getByTestId("standup-lens-period").click();
+    await expect(page.getByTestId("standup-lens-period")).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByTestId("standup-history-item")).toHaveCount(2);
+    await expect(page.getByTestId("standup-reader")).toBeVisible();
+    expect(api.requests.some(request => request.method !== "GET")).toBe(false);
+  });
+
+  test("filter narrows the period author switcher and the author brief rows", async ({page}) => {
+    await stub(page, {payload: fixture()});
+    await page.goto(HARNESS);
+    const filter = page.getByTestId("standup-filter");
+    await filter.fill("Shipped");
+    await expect(page.getByTestId("standup-filter-count")).toHaveText("1 of 2 match");
+    await expect(page.getByTestId("standup-author")).toHaveCount(1);
+    await expect(page.locator('[data-testid="standup-author"][data-author="agent-1"]')).toContainText("Ada");
+    await expect(page.locator('[data-testid="standup-author"][data-author="agent-1"]')).toContainText("Build · 1 brief");
+    await expect(page.locator('[data-testid="standup-update"][data-update="u2"]')).toBeVisible();
+    await expect(page.getByTestId("standup-clear-filter")).toBeVisible();
+
+    await filter.fill("zzz");
+    await expect(page.getByTestId("standup-filter-count")).toHaveText("0 of 2 match");
+    await expect(page.getByTestId("standup-author")).toHaveCount(0);
+    await expect(page.getByTestId("standup-period")).toContainText("No authors match the current filter in this period.");
+    await expect(page.getByTestId("standup-reader")).toContainText('No briefs match "zzz" in this period.');
+    await page.getByRole("button", {name: "Clear filter"}).click();
+    await expect(filter).toHaveValue("");
+    await expect(page.getByTestId("standup-author")).toHaveCount(2);
+    await expect(page.locator('[data-testid="standup-update"][data-update="u2"]')).toBeVisible();
+
+    await page.getByTestId("standup-lens-author").click();
+    await filter.fill("Blocked");
+    await expect(page.getByTestId("standup-lens-author")).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator('[data-testid="standup-author-tab"][data-author="agent-1"]')).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByTestId("standup-brief-row")).toHaveCount(0);
+    await expect(page.getByTestId("standup-reader")).toContainText('No briefs match "Blocked" in this author perspective.');
+    await page.locator('[data-testid="standup-author-tab"][data-author="agent-2"]').click();
+    await expect(page.getByTestId("standup-brief-row")).toHaveCount(1);
+    await expect(page.getByTestId("standup-reader")).toContainText("waiting on API");
+    await expect(page.getByTestId("standup-filter-count")).toHaveText("1 of 1 match");
+    await page.getByTestId("standup-clear-filter").click();
+    await expect(filter).toHaveValue("");
+    await expect(page.locator('[data-testid="standup-update"][data-update="u1"]')).toBeVisible();
+  });
+
+  test("docked schedule drawer toggles while the reader keeps its place", async ({page}) => {
+    await stub(page, {payload: fixture()});
+    await page.goto(HARNESS);
+    const toggle = page.getByTestId("standup-schedule-toggle");
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(toggle).toContainText("Every 15 min");
+    await expect(page.getByTestId("standup-work")).not.toHaveClass(/is-collapsed/);
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(page.getByTestId("standup-work")).toHaveClass(/is-collapsed/);
+    await expect(page.getByTestId("standup-settings")).toBeHidden();
+    await expect(page.locator('[data-testid="standup-update"][data-update="u2"]')).toBeVisible();
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByTestId("standup-settings")).toBeVisible();
+    await expect(page.locator('[data-testid="standup-update"][data-update="u2"]')).toBeVisible();
+  });
+
+  test("preset and custom interval save through the settings route from the drawer", async ({page}) => {
     const api = await stub(page, {payload: fixture()});
     await page.goto(HARNESS);
-    await page.getByRole("button", {name: "Every 30 min"}).click();
-    await page.getByRole("button", {name: "Save schedule"}).click();
+    const drawer = page.getByTestId("standup-settings");
+    await drawer.getByRole("button", {name: "Every 30 min"}).click();
+    await drawer.getByRole("button", {name: "Save schedule"}).click();
     await expect(page.getByTestId("standup-notice")).toContainText("Standup schedule saved");
     const put = api.requests.find(request => request.method === "PUT");
     expect(put?.path).toBe("projects/proj-1/standup-settings");
@@ -213,11 +406,30 @@ test.describe("standup (isolated harness)", () => {
     await expect(page.getByTestId("standup-current")).toContainText("Every 30 min");
 
     await page.getByLabel("Interval minutes").fill("75");
-    await page.getByRole("button", {name: "Save schedule"}).click();
+    await drawer.getByRole("button", {name: "Save schedule"}).click();
     await expect.poll(() => api.requests.filter(request => request.method === "PUT").length).toBe(2);
     expect(api.requests.filter(request => request.method === "PUT")[1].body)
       .toEqual({enabled: true, interval_minutes: 75, expected_revision: 2});
     await expect(page.getByTestId("standup-current")).toContainText("Every 75 min");
+  });
+
+  test("invalid interval is refused locally and writes nothing", async ({page}) => {
+    const api = await stub(page, {payload: fixture()});
+    await page.goto(HARNESS);
+    const input = page.getByLabel("Interval minutes");
+    await input.fill("0");
+    await expect(page.getByTestId("standup-unsaved")).toHaveText("Unsaved schedule changes");
+    await page.getByRole("button", {name: "Save schedule"}).click();
+    await expect(page.getByTestId("standup-error"))
+      .toContainText("Interval must be a whole number of minutes between 1 and 10080.");
+    await expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(api.requests.filter(request => request.method === "PUT")).toHaveLength(0);
+
+    await input.fill("30");
+    await expect(page.getByTestId("standup-error")).toHaveCount(0);
+    await expect(input).toHaveAttribute("aria-invalid", "false");
+    await page.getByRole("button", {name: "Save schedule"}).click();
+    await expect.poll(() => api.requests.filter(request => request.method === "PUT").length).toBe(1);
   });
 
   test("a stale schedule revision reports a conflict after reloading", async ({page}) => {
@@ -314,6 +526,7 @@ test.describe("standup (isolated harness)", () => {
     await expect(period).toHaveAttribute("data-period", CURRENT_START);
     await expect(period).toContainText("No briefs yet for this period.");
     await expect(page.getByTestId("standup-author")).toHaveCount(0);
+    await expect(page.getByTestId("standup-reader")).toContainText("No briefs yet for this period.");
   });
 
   test("empty standup state is explicit and failed reads clear stale briefs", async ({page}) => {
@@ -323,6 +536,7 @@ test.describe("standup (isolated harness)", () => {
     await expect(page.getByTestId("standup-history")).toHaveCount(0);
     await expect(page.getByTestId("standup-compose")).toHaveCount(0);
     await expect(page.getByTestId("standup-error")).toHaveCount(0);
+    await expect(page.getByTestId("standup-settings")).toBeVisible();
 
     const state: StubState = {payload: fixture()};
     await page.unroute("**/v1/**");
@@ -346,17 +560,34 @@ test.describe("standup (isolated harness)", () => {
     await expect(empty).toContainText("Agents publish their own standup briefs");
   });
 
-  test("fits phone and desktop widths without horizontal page overflow", async ({page}) => {
+  test("fits phone and desktop widths with docked drawer geometry and no horizontal overflow", async ({page}) => {
     for (const width of [390, 1280]) {
-      await page.setViewportSize({width, height: 900});
+      await page.setViewportSize({width, height: width === 390 ? 844 : 900});
       await page.unroute("**/v1/**");
       await stub(page, {payload: fixture()});
       await page.goto(HARNESS);
       await expect(page.getByTestId("standup-history-item")).toHaveCount(2);
       await expect(page.getByTestId("standup-author")).toHaveCount(2);
       await expect(page.getByTestId("standup-update")).toHaveCount(1);
+      await expect(page.getByTestId("standup-lens")).toBeVisible();
+      await expect(page.getByTestId("standup-reader")).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
         .toBeLessThanOrEqual(0);
+      const contextBox = await page.locator(".standup-context").boundingBox();
+      const drawerBox = await page.getByTestId("standup-settings").boundingBox();
+      expect(contextBox).not.toBeNull();
+      expect(drawerBox).not.toBeNull();
+      if (!contextBox || !drawerBox) continue;
+      if (width === 1280) {
+        expect(drawerBox.x).toBeGreaterThan(contextBox.x + contextBox.width - 1);
+        expect(drawerBox.width).toBeGreaterThan(300);
+        expect(drawerBox.width).toBeLessThan(360);
+        expect(Math.abs(drawerBox.y - contextBox.y)).toBeLessThan(30);
+      } else {
+        expect(drawerBox.y).toBeGreaterThanOrEqual(contextBox.y + contextBox.height - 1);
+        expect(drawerBox.x).toBeGreaterThanOrEqual(0);
+        expect(drawerBox.x + drawerBox.width).toBeLessThanOrEqual(390);
+      }
     }
   });
 

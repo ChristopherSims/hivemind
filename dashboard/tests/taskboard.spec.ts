@@ -2,8 +2,9 @@ import {test, expect, type Page, type Route} from "@playwright/test";
 import {spawn, type ChildProcess} from "node:child_process";
 import {fileURLToPath} from "node:url";
 import {
-  asTaskboardPayload, assigneeName, dropOnCardIndex, isOverdue, moveCard, parseLabels,
-  tasksByColumn, type TaskboardPayload, type TaskboardTask,
+  asTaskboardPayload, assigneeName, columnTitle, countByColumn, dropOnCardIndex, filterTasks,
+  isOverdue, moveCard, parseLabels, stageDescription, tasksByColumn, visibleStageCounts,
+  type TaskboardPayload, type TaskboardTask,
 } from "../src/taskboard-model";
 
 const DASHBOARD = fileURLToPath(new URL("..", import.meta.url));
@@ -39,6 +40,38 @@ function fixture(over: Partial<TaskboardPayload> = {}): TaskboardPayload {
     limits: {tasks: 1000}, truncated: false, generated_at: 1_700_000_000,
     snapshot_cursor: "a".repeat(64), ...over,
   };
+}
+
+const FULL_AGENTS = [
+  {id: "agent-coordinator", display_name: "Coordinator", zone: "Coordination"},
+  {id: "agent-pi", display_name: "Oh my Pi worker", zone: "Build"},
+  {id: "agent-droid", display_name: "Droid worker", zone: "Build"},
+];
+
+/** Eight-card fixture matching the contract probes: 2/2/2/1/1 across the lanes. */
+function fullFixture(): TaskboardPayload {
+  const tasks: TaskboardTask[] = [
+    task({id: "t1", title: "Audit timer retry copy", column: "backlog", position: 0,
+      priority: "low", labels: ["docs"], assignee_id: null}),
+    task({id: "t2", title: "Draft whiteboard export spec", column: "backlog", position: 1,
+      priority: "medium", labels: ["whiteboard"], assignee_id: "agent-coordinator"}),
+    task({id: "t3", title: "Wire task board filters", column: "todo", position: 0,
+      priority: "high", labels: ["frontend", "filters"], assignee_id: "agent-droid",
+      due_date: "2026-12-22"}),
+    task({id: "t4", title: "Review accessibility checklist", column: "todo", position: 1,
+      priority: "medium", labels: ["a11y"], assignee_id: "agent-pi"}),
+    task({id: "t5", title: "Ship task board detail drawer", column: "in_progress", position: 0,
+      priority: "high", labels: ["frontend", "taskboard"], assignee_id: "agent-droid",
+      due_date: "2026-12-20"}),
+    task({id: "t6", title: "Write standup schedule docs", column: "in_progress", position: 1,
+      priority: "low", labels: ["docs"], assignee_id: "agent-coordinator"}),
+    task({id: "t7", title: "Test observer read-only guard", column: "review", position: 0,
+      priority: "urgent", labels: ["tests", "permissions"], assignee_id: "agent-pi",
+      due_date: "2026-12-18"}),
+    task({id: "t8", title: "Navigation dropdown pass", column: "done", position: 0,
+      priority: "medium", labels: ["nav"], assignee_id: "agent-droid"}),
+  ];
+  return fixture({tasks, agents: FULL_AGENTS});
 }
 
 function renumber(tasks: TaskboardTask[]) {
@@ -98,6 +131,28 @@ test.describe("taskboard contracts", () => {
     expect(asTaskboardPayload(fixture())).not.toBeNull();
     expect(asTaskboardPayload({columns: []})).toBeNull();
   });
+
+  test("perspective counts, search and stage copy derive from real tasks", () => {
+    const board = fullFixture();
+    expect(countByColumn(board.tasks, COLUMNS))
+      .toEqual({backlog: 2, todo: 2, in_progress: 2, review: 1, done: 1});
+    expect(columnTitle(COLUMNS, "in_progress")).toBe("In progress");
+    expect(columnTitle(COLUMNS, "ghost")).toBe("ghost");
+    expect(filterTasks(board.tasks, "Timers", board.agents, COLUMNS).map(item => item.id))
+      .toEqual(["t1"]);
+    expect(filterTasks(board.tasks, "zzzz-no-such-task", board.agents, COLUMNS)).toEqual([]);
+    expect(filterTasks(board.tasks, "urgent", board.agents, COLUMNS).map(item => item.id))
+      .toEqual(["t7"]);
+    expect(filterTasks(board.tasks, "review urgent", board.agents, COLUMNS).map(item => item.id))
+      .toEqual(["t7"]);
+    const stages = visibleStageCounts(board.tasks,
+      filterTasks(board.tasks, "Timers", board.agents, COLUMNS), COLUMNS);
+    expect(stages.map(stage => [stage.id, stage.total, stage.visible])).toEqual([
+      ["backlog", 2, 1], ["todo", 2, 0], ["in_progress", 2, 0], ["review", 1, 0], ["done", 1, 0],
+    ]);
+    expect(stageDescription("In progress", 2)).toContain("Move a card to Review");
+    expect(stageDescription("Custom lane", 0)).toBe("Stage 1 of the workflow.");
+  });
 });
 
 test.describe("taskboard (isolated harness)", () => {
@@ -113,11 +168,19 @@ test.describe("taskboard (isolated harness)", () => {
     harness = null;
   });
 
-  test("renders canonical columns, cards, counts and metadata", async ({page}) => {
+  test("renders pill perspectives, canonical lanes, cards, counts and metadata", async ({page}) => {
     await stub(page, {payload: fixture()});
     await page.goto(HARNESS);
+    await expect(page.getByRole("tablist")).toBeVisible();
+    await expect(page.getByRole("tab")).toHaveCount(6);
+    await expect(page.getByTestId("tb-tab-all")).toContainText("All tasks");
+    await expect(page.getByTestId("tb-tab-all")).toContainText("2");
+    await expect(page.getByTestId("tb-tab-all")).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByTestId("tb-tab-backlog")).toContainText("1");
+    await expect(page.getByTestId("tb-tab-todo")).toContainText("1");
+    await expect(page.getByTestId("tb-tab-in_progress")).toContainText("0");
     await expect(page.getByTestId("tb-column")).toHaveCount(5);
-    await expect(page.getByTestId("tb-total")).toHaveText("2");
+    await expect(page.getByTestId("tb-total")).toHaveText("2 cards");
     await expect(page.getByTestId("tb-count-backlog")).toHaveText("1");
     await expect(page.getByTestId("tb-count-todo")).toHaveText("1");
     const card = page.locator('[data-testid="tb-card"][data-task="t1"]');
@@ -130,24 +193,30 @@ test.describe("taskboard (isolated harness)", () => {
     await expect(page.getByTestId("tb-empty")).toHaveCount(0);
   });
 
-  test("quick-add creates a card in the column and shows it after reload", async ({page}) => {
+  test("lane add opens the contextual create form and reloads the new card", async ({page}) => {
     const api = await stub(page, {payload: fixture()});
     await page.goto(HARNESS);
     const todo = page.locator('[data-testid="tb-column"][data-column="todo"]');
-    await todo.getByRole("button", {name: "Add task"}).click();
-    await todo.getByLabel("Add task to To do").fill("Review docs");
-    await todo.getByRole("button", {name: "Add", exact: true}).click();
+    await todo.getByRole("button", {name: "Add task to To do column"}).click();
+    await expect(page.locator(".tb-create")).toBeVisible();
+    await expect(page.getByLabel("New task column")).toHaveValue("todo");
+    await expect(page.getByTestId("tb-new-task")).toHaveAttribute("aria-expanded", "true");
+    await page.getByLabel("New task title").fill("Review docs");
+    await page.getByRole("button", {name: "Create task"}).click();
+    await expect(page.getByTestId("tb-detail")).toBeVisible();
     await expect(todo.getByTestId("tb-card")).toHaveCount(2);
+    await page.getByRole("button", {name: "Close task details"}).click();
     await expect(todo.getByTestId("tb-card").filter({hasText: "Review docs"})).toBeVisible();
     const create = api.requests.find(request => request.method === "POST"
       && request.path.endsWith("/taskboard-tasks"));
-    expect(create?.body).toEqual({title: "Review docs", column: "todo"});
+    expect(create?.body).toEqual({title: "Review docs", column: "todo", priority: "medium"});
   });
 
   test("header create form creates a task and opens its detail", async ({page}) => {
     const api = await stub(page, {payload: fixture()});
     await page.goto(HARNESS);
     await page.getByRole("button", {name: "New task"}).click();
+    await expect(page.locator(".tb-create")).toBeVisible();
     await page.getByLabel("New task title").fill("Plan release");
     await page.getByLabel("New task column").selectOption("in_progress");
     await page.getByLabel("New task priority").selectOption("urgent");
@@ -161,7 +230,7 @@ test.describe("taskboard (isolated harness)", () => {
       .toContainText("Plan release");
   });
 
-  test("accessible column buttons move a card and persist the move", async ({page}) => {
+  test("accessible card buttons advance a card, persist the move and report feedback", async ({page}) => {
     const api = await stub(page, {payload: fixture()});
     await page.goto(HARNESS);
     const card = page.locator('[data-testid="tb-card"][data-task="t1"]');
@@ -171,6 +240,7 @@ test.describe("taskboard (isolated harness)", () => {
     const move = api.requests.find(request => request.method === "POST"
       && request.path.includes(":move"));
     expect(move?.body).toMatchObject({column: "todo", expected_revision: 1});
+    await expect(page.getByTestId("tb-toast")).toHaveText("Moved Ship login to To do");
     await expect(page.getByTestId("tb-count-backlog")).toHaveText("0");
     await expect(page.getByTestId("tb-count-todo")).toHaveText("2");
   });
@@ -244,7 +314,7 @@ test.describe("taskboard (isolated harness)", () => {
     await stub(page, state);
     await page.goto(HARNESS);
     const card = (title: string) => page.getByTestId("tb-card").filter({hasText: title})
-      .getByRole("button").first();
+      .locator(".tb-card-main");
     await card("Ship login").click();
     await page.getByTestId("tb-detail").getByLabel("Title").fill("Ship login v2");
     await card("Write docs").click();
@@ -256,32 +326,40 @@ test.describe("taskboard (isolated harness)", () => {
     await expect(page.getByTestId("tb-detail").getByLabel("Title")).toHaveValue("Ship login v2");
   });
 
-  test("detail opens beside the board and the page never overflows horizontally", async ({page}) => {
+  test("detail drawer anchors to the right and the page never overflows horizontally", async ({page}) => {
     await page.setViewportSize({width: 1280, height: 900});
-    await stub(page, {payload: fixture()});
+    await stub(page, {payload: fullFixture()});
     await page.goto(HARNESS);
     await page.locator('[data-testid="tb-card"][data-task="t1"] .tb-card-main').click();
     await expect(page.getByTestId("tb-detail")).toBeVisible();
-    const grid = page.locator(".tb-body");
-    expect((await grid.evaluate(e => getComputedStyle(e).gridTemplateColumns)).split(" ")).toHaveLength(2);
-    const boxes = await page.evaluate(() => {
-      const columns = document.querySelector(".tb-columns")!.getBoundingClientRect();
-      const detail = document.querySelector(".tb-detail")!.getBoundingClientRect();
-      const panel = document.querySelector(".taskboard-view")!.getBoundingClientRect();
-      const buttons = [...document.querySelectorAll(".tb-head-actions button")];
-      return {
-        columnsRight: columns.right, detailLeft: detail.left,
-        panelRight: panel.right,
-        actionRight: Math.max(...buttons.map(button => button.getBoundingClientRect().right)),
-        overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-      };
+    await expect.poll(() => page.evaluate(() => {
+      const box = document.querySelector(".tb-detail")!.getBoundingClientRect();
+      return Math.abs(document.documentElement.clientWidth - box.right);
+    })).toBeLessThanOrEqual(1);
+    const desktop = await page.evaluate(() => {
+      const node = document.querySelector(".tb-detail")!;
+      const box = node.getBoundingClientRect();
+      const cs = getComputedStyle(node);
+      return {position: cs.position, rightGap: document.documentElement.clientWidth - box.right,
+        width: box.width, top: box.top, height: box.height,
+        overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth};
     });
-    expect(boxes.detailLeft).toBeGreaterThanOrEqual(boxes.columnsRight - 1);
-    expect(boxes.actionRight).toBeLessThanOrEqual(boxes.panelRight + 1);
-    expect(boxes.overflow).toBeLessThanOrEqual(0);
+    expect(desktop.position).toBe("fixed");
+    expect(Math.abs(desktop.rightGap)).toBeLessThanOrEqual(1);
+    expect(desktop.width).toBeGreaterThan(300);
+    expect(desktop.width).toBeLessThanOrEqual(440);
+    expect(desktop.top).toBe(0);
+    expect(desktop.height).toBeGreaterThanOrEqual(880);
+    expect(desktop.overflow).toBeLessThanOrEqual(0);
     await page.setViewportSize({width: 390, height: 844});
-    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
-      .toBeLessThanOrEqual(0);
+    const mobile = await page.evaluate(() => {
+      const box = document.querySelector(".tb-detail")!.getBoundingClientRect();
+      return {width: box.width, rightGap: document.documentElement.clientWidth - box.right,
+        overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth};
+    });
+    expect(mobile.width).toBeLessThanOrEqual(390.5);
+    expect(Math.abs(mobile.rightGap)).toBeLessThanOrEqual(1);
+    expect(mobile.overflow).toBeLessThanOrEqual(0);
   });
 
   test("a failed read clears the board instead of showing stale cards", async ({page}) => {
@@ -309,12 +387,14 @@ test.describe("taskboard (isolated harness)", () => {
       .toHaveCount(0);
   });
 
-  test("observer role is read-only in the board and detail panel", async ({page}) => {
+  test("observer role is read-only in the board, cards and detail panel", async ({page}) => {
     await stub(page, {payload: fixture()});
     await page.goto(HARNESS);
     await page.getByTestId("harness-observer-role").click();
     await expect(page.getByTestId("tb-readonly")).toContainText("Observer view is read-only");
-    await expect(page.getByRole("button", {name: "New task"})).toBeDisabled();
+    await expect(page.getByTestId("tb-new-task")).toBeDisabled();
+    await expect(page.getByRole("button", {name: "Add task to Backlog column"})).toBeDisabled();
+    await expect(page.locator('[data-testid="tb-card"][data-task="t1"] .tb-card-move button')).toBeDisabled();
     await expect(page.locator(".tb-add")).toHaveCount(0);
     await page.locator('[data-testid="tb-card"][data-task="t1"] .tb-card-main').click();
     const detail = page.getByTestId("tb-detail");
@@ -333,31 +413,42 @@ test.describe("taskboard (isolated harness)", () => {
     await page.getByTestId("harness-switch-project").click();
     await expect(page.getByTestId("tb-card")).toHaveCount(0);
     await expect(page.getByTestId("tb-error")).toBeVisible();
+    await expect(page.getByRole("tab")).toHaveCount(1);
+    await expect(page.getByTestId("tb-tab-all")).toHaveAttribute("aria-selected", "true");
   });
 
-  test("empty column captions are plain text and mobile columns carry a scroll cue", async ({page}) => {
+  test("empty lanes keep a soft caption and desktop lanes sit side by side", async ({page}) => {
+    await page.setViewportSize({width: 1280, height: 900});
     await stub(page, {payload: fixture()});
     await page.goto(HARNESS);
     const caption = page.locator(".tb-column-empty").first();
     await expect(caption).toBeVisible();
-    const style = await caption.evaluate(el => {
-      const cs = getComputedStyle(el);
-      return {border: cs.borderTopStyle, radius: cs.borderTopLeftRadius};
+    await expect(caption).toContainText("No cards here yet.");
+    const layout = await page.evaluate(() => {
+      const board = document.querySelector(".tb-columns")!;
+      const lanes = [...document.querySelectorAll(".tb-column")].map(el => el.getBoundingClientRect());
+      return {tracks: getComputedStyle(board).gridTemplateColumns.split(" ").length,
+        count: lanes.length, lefts: lanes.map(box => Math.round(box.left)),
+        widths: lanes.map(box => box.width),
+        overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth};
     });
-    expect(style.border).toBe("none");
+    expect(layout.count).toBe(5);
+    expect(layout.tracks).toBe(5);
+    expect(Math.max(...layout.widths) - Math.min(...layout.widths)).toBeLessThanOrEqual(2);
+    expect(layout.lefts).toEqual([...layout.lefts].sort((a, b) => a - b));
+    expect(layout.overflow).toBeLessThanOrEqual(0);
     await page.setViewportSize({width: 390, height: 844});
-    const board = await page.evaluate(() => {
-      const columns = document.querySelector(".tb-columns")!;
-      const column = document.querySelector(".tb-column")!;
-      const cs = getComputedStyle(columns);
-      return {snap: cs.scrollSnapType, mask: cs.maskImage,
-        align: getComputedStyle(column).scrollSnapAlign,
-        overflow: document.documentElement.scrollWidth - innerWidth};
+    const mobile = await page.evaluate(() => {
+      const board = document.querySelector(".tb-columns")!;
+      const lanes = [...document.querySelectorAll(".tb-column")].map(el => el.getBoundingClientRect());
+      return {tracks: getComputedStyle(board).gridTemplateColumns.split(" ").length,
+        lefts: lanes.map(box => Math.round(box.left)), tops: lanes.map(box => Math.round(box.top)),
+        overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth};
     });
-    expect(board.snap).toBe("x mandatory");
-    expect(board.mask).not.toBe("none");
-    expect(board.align).toBe("start");
-    expect(board.overflow).toBeLessThanOrEqual(0);
+    expect(mobile.tracks).toBe(1);
+    expect(new Set(mobile.lefts).size).toBe(1);
+    expect(new Set(mobile.tops).size).toBe(5);
+    expect(mobile.overflow).toBeLessThanOrEqual(0);
   });
 
   test("an empty board says so without an error", async ({page}) => {
@@ -392,6 +483,180 @@ test.describe("taskboard (isolated harness)", () => {
     await page.getByTestId("harness-refresh").click();
     await expect(page.getByTestId("tb-error")).toHaveCount(0);
     await expect(page.locator('[role="alert"]')).toHaveCount(0);
+  });
+
+  test("pill perspectives carry real counts and a column perspective shows flow and contextual add", async ({page}) => {
+    const api = await stub(page, {payload: fullFixture()});
+    await page.goto(HARNESS);
+    await expect(page.getByTestId("tb-tab-all")).toContainText("All tasks");
+    await expect(page.getByTestId("tb-tab-all")).toContainText("8");
+    await expect(page.getByTestId("tb-tab-backlog")).toContainText("Backlog");
+    await expect(page.getByTestId("tb-tab-backlog")).toContainText("2");
+    await expect(page.getByTestId("tb-tab-todo")).toContainText("2");
+    await expect(page.getByTestId("tb-tab-in_progress")).toContainText("2");
+    await expect(page.getByTestId("tb-tab-review")).toContainText("1");
+    await expect(page.getByTestId("tb-tab-done")).toContainText("1");
+    await expect(page.getByTestId("tb-count-in_progress")).toHaveText("2");
+    await page.getByTestId("tb-tab-in_progress").click();
+    await expect(page.getByTestId("tb-tab-in_progress")).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByTestId("tb-tab-all")).toHaveAttribute("aria-selected", "false");
+    await expect(page.getByTestId("tb-column")).toHaveCount(0);
+    const focus = page.locator(".tb-focus");
+    await expect(focus).toBeVisible();
+    await expect(page.locator("#tb-focus-title")).toHaveText("In progress");
+    await expect(page.getByTestId("tb-focus-count")).toContainText("2 cards");
+    await expect(page.getByTestId("tb-flow-step")).toHaveCount(5);
+    const current = page.locator('.tb-flow-step[aria-current="step"]');
+    await expect(current).toHaveCount(1);
+    await expect(current).toContainText("In progress");
+    await expect(current.locator(".tb-flow-n")).toHaveText("2");
+    await expect(focus).toContainText("Ship task board detail drawer");
+    await expect(focus).toContainText("Write standup schedule docs");
+    await expect(focus).not.toContainText("Audit timer retry copy");
+    const add = page.getByRole("button", {name: "Add task to In progress"});
+    await expect(add).toBeVisible();
+    await add.click();
+    await expect(page.getByTestId("tb-new-task")).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByLabel("New task column")).toHaveValue("in_progress");
+    await expect(page.locator(".tb-newtask-hint")).toContainText("In progress");
+    await page.getByLabel("New task title").fill("Context task");
+    await page.getByRole("button", {name: "Create task"}).click();
+    await expect(page.getByTestId("tb-detail").getByLabel("Title")).toHaveValue("Context task");
+    await expect(page.getByTestId("tb-focus-count")).toContainText("3 cards");
+    const create = api.requests.find(request => request.method === "POST"
+      && request.path.endsWith("/taskboard-tasks"));
+    expect(create?.body).toEqual({title: "Context task", column: "in_progress", priority: "medium"});
+  });
+
+  test("a focused move pill advances the card and updates counts with visible feedback", async ({page}) => {
+    const api = await stub(page, {payload: fullFixture()});
+    await page.goto(HARNESS);
+    await page.getByTestId("tb-tab-in_progress").click();
+    const focus = page.locator(".tb-focus");
+    await focus.getByRole("button", {name: "Move Ship task board detail drawer to Review"}).click();
+    await expect(page.getByTestId("tb-toast"))
+      .toHaveText("Moved Ship task board detail drawer to Review");
+    await expect(page.locator(".tb-focus")).not.toContainText("Ship task board detail drawer");
+    await expect(page.getByTestId("tb-tab-in_progress")).toContainText("1");
+    await expect(page.getByTestId("tb-tab-review")).toContainText("2");
+    const move = api.requests.find(request => request.method === "POST"
+      && request.path.includes(":move"));
+    expect(move?.body).toMatchObject({column: "review", expected_revision: 1});
+  });
+
+  test("search narrows cards, updates perspective counts and offers a no-results clear", async ({page}) => {
+    await stub(page, {payload: fullFixture()});
+    await page.goto(HARNESS);
+    const search = page.getByLabel("Search tasks");
+    await search.fill("Timers");
+    await expect(page.getByTestId("tb-card")).toHaveCount(1);
+    await expect(page.getByTestId("tb-card")).toContainText("Audit timer retry copy");
+    await expect(page.locator(".tb-matchcount")).toContainText("1 of 8 shown");
+    await expect(page.getByTestId("tb-tab-all")).toContainText("1");
+    await expect(page.getByTestId("tb-tab-backlog")).toContainText("1");
+    await expect(page.getByTestId("tb-tab-todo")).toContainText("0");
+    await page.getByRole("button", {name: "Clear search input"}).click();
+    await expect(page.getByTestId("tb-card")).toHaveCount(8);
+    await search.fill("zzzz-no-such-task");
+    const noResults = page.getByTestId("tb-no-results");
+    await expect(noResults).toBeVisible();
+    await expect(noResults).toContainText("No matching tasks");
+    await expect(noResults).toContainText("0 of 8 cards match");
+    await noResults.getByRole("button", {name: "Clear search"}).click();
+    await expect(page.getByTestId("tb-card")).toHaveCount(8);
+    await expect(page.getByTestId("tb-tab-all")).toContainText("8");
+    await expect(search).toHaveValue("");
+  });
+
+  test("the dominant New task bar validates an empty title and creates into Backlog", async ({page}) => {
+    const api = await stub(page, {payload: fullFixture()});
+    await page.goto(HARNESS);
+    const bar = page.getByTestId("tb-new-task");
+    await expect(bar).toBeVisible();
+    const geometry = await page.evaluate(() => {
+      const node = document.querySelector('[data-testid="tb-new-task"]')!;
+      const box = node.getBoundingClientRect();
+      const deck = document.querySelector(".tb-deck")!.getBoundingClientRect();
+      const style = getComputedStyle(node);
+      const label = document.querySelector(".tb-newtask-label")!;
+      return {widthRatio: box.width / deck.width, height: box.height,
+        background: style.backgroundColor, labelSize: parseFloat(getComputedStyle(label).fontSize)};
+    });
+    expect(geometry.widthRatio).toBeGreaterThan(0.85);
+    expect(geometry.height).toBeGreaterThanOrEqual(54);
+    expect(geometry.background).not.toBe("rgba(0, 0, 0, 0)");
+    expect(geometry.labelSize).toBeGreaterThanOrEqual(14);
+    await bar.click();
+    await expect(page.locator(".tb-create")).toBeVisible();
+    await expect(page.getByLabel("New task column")).toHaveValue("backlog");
+    await page.getByRole("button", {name: "Create task"}).click();
+    await expect(page.getByText("A task needs a title.")).toBeVisible();
+    await expect(page.locator(".tb-create")).toBeVisible();
+    await page.getByPlaceholder("What needs doing?").fill("Verification probe task");
+    await page.getByRole("button", {name: "Create task"}).click();
+    await expect(page.getByTestId("tb-total")).toHaveText("9 cards");
+    await expect(page.getByTestId("tb-detail").getByLabel("Title")).toHaveValue("Verification probe task");
+    const create = api.requests.find(request => request.method === "POST"
+      && request.path.endsWith("/taskboard-tasks"));
+    expect(create?.body).toEqual({title: "Verification probe task", column: "backlog", priority: "medium"});
+  });
+
+  test("perspective tabs support arrow, Home and End keyboard navigation", async ({page}) => {
+    await stub(page, {payload: fullFixture()});
+    await page.goto(HARNESS);
+    await page.getByTestId("tb-tab-all").focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByTestId("tb-tab-backlog")).toBeFocused();
+    await expect(page.getByTestId("tb-tab-backlog")).toHaveAttribute("aria-selected", "true");
+    await page.keyboard.press("End");
+    await expect(page.getByTestId("tb-tab-done")).toBeFocused();
+    await expect(page.getByTestId("tb-tab-done")).toHaveAttribute("aria-selected", "true");
+    await page.keyboard.press("Home");
+    await expect(page.getByTestId("tb-tab-all")).toBeFocused();
+    await expect(page.getByTestId("tb-column")).toHaveCount(5);
+  });
+
+  test("observer read-only disables focused-stage add and advance controls", async ({page}) => {
+    await stub(page, {payload: fullFixture()});
+    await page.goto(HARNESS + "?role=observer");
+    await expect(page.getByTestId("tb-readonly")).toContainText("Observer view is read-only");
+    await expect(page.getByTestId("tb-new-task")).toBeDisabled();
+    await page.getByTestId("tb-tab-review").click();
+    const focus = page.locator(".tb-focus");
+    await expect(focus).toBeVisible();
+    await expect(page.getByRole("button", {name: "Add task to Review"})).toBeDisabled();
+    await expect(focus.getByRole("button", {name: "Move Test observer read-only guard to Done"}))
+      .toBeDisabled();
+    await expect(focus.getByRole("button", {name: "Move Test observer read-only guard to In progress"}))
+      .toBeDisabled();
+    await page.locator('[data-testid="tb-card"][data-task="t7"] .tb-card-main').click();
+    const detail = page.getByTestId("tb-detail");
+    await expect(detail.getByTestId("tb-readonly")).toBeVisible();
+    await expect(detail.getByLabel("Title")).toBeDisabled();
+  });
+
+  test("mobile 390 stacks lanes and focused stage without horizontal overflow", async ({page}) => {
+    await page.setViewportSize({width: 390, height: 844});
+    await stub(page, {payload: fullFixture()});
+    await page.goto(HARNESS);
+    await expect(page.getByTestId("tb-column")).toHaveCount(5);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth))
+      .toBeLessThanOrEqual(0);
+    await page.getByTestId("tb-tab-in_progress").click();
+    const focus = page.locator(".tb-focus");
+    await expect(focus).toBeVisible();
+    const geometry = await page.evaluate(() => ({
+      flowDisplay: getComputedStyle(document.querySelector(".tb-stage-flow")!).display,
+      focusWidth: document.querySelector(".tb-focus")!.getBoundingClientRect().width,
+      overflow: document.documentElement.scrollWidth - innerWidth,
+    }));
+    expect(geometry.flowDisplay).toBe("none");
+    expect(geometry.focusWidth).toBeLessThanOrEqual(390.5);
+    expect(geometry.overflow).toBeLessThanOrEqual(0);
+    await page.getByTestId("tb-new-task").click();
+    await expect(page.locator(".tb-create")).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth))
+      .toBeLessThanOrEqual(0);
   });
 });
 

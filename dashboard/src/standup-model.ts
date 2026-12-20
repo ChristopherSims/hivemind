@@ -140,6 +140,75 @@ export function authorsInPeriod(period: StandupPeriod): StandupAuthorGroup[] {
     a.agent_name.localeCompare(b.agent_name) || a.key.localeCompare(b.key));
 }
 
+export type StandupBriefItem = {
+  update: StandupUpdate;
+  period: StandupPeriod;
+};
+
+export type StandupAuthorAcross = {
+  key: string;
+  agent_id: string | null;
+  agent_name: string;
+  agent_zone?: string | null;
+  items: StandupBriefItem[];
+};
+
+/** Group briefs by author across every period, newest period first, sorted by name. */
+export function authorsAcrossPeriods(periods: StandupPeriod[]): StandupAuthorAcross[] {
+  const groups = new Map<string, StandupAuthorAcross>();
+  for (const period of periods) {
+    for (const update of period.updates) {
+      const key = authorKey(update);
+      const existing = groups.get(key);
+      if (existing) {
+        if (!existing.agent_zone && update.agent_zone) existing.agent_zone = update.agent_zone;
+        existing.items.push({update, period});
+      } else {
+        groups.set(key, {
+          key, agent_id: update.agent_id, agent_name: update.agent_name,
+          agent_zone: update.agent_zone ?? null, items: [{update, period}],
+        });
+      }
+    }
+  }
+  return [...groups.values()].sort((a, b) =>
+    a.agent_name.localeCompare(b.agent_name) || a.key.localeCompare(b.key));
+}
+
+/** First markdown heading of a brief, or an honest generic title when it has none. */
+export function briefHeading(markdown: string): string {
+  const match = (markdown || "").match(/^#{1,6}\s+(.+?)\s*#*\s*$/m);
+  if (!match) return "Standup brief";
+  const cleaned = match[1].replace(/[*`_]/g, "").trim();
+  return cleaned || "Standup brief";
+}
+
+/** Whether a brief matches the reader's filter text (author, zone, period, time, markdown). */
+export function matchesBriefQuery(update: StandupUpdate, period: StandupPeriod, query: string): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  const haystack = [
+    periodLabel(period),
+    update.agent_name,
+    update.agent_zone ?? "",
+    update.agent_id ?? "",
+    formatTimestamp(update.created_at),
+    `${update.word_count} words`,
+    update.markdown,
+  ].join(" ").toLowerCase();
+  return haystack.includes(q);
+}
+
+/** Deterministic .md download filename derived from the author and period start. */
+export function briefDownloadName(
+  update: Pick<StandupUpdate, "agent_name">,
+  period: Pick<StandupPeriod, "period_start">,
+): string {
+  const slug = update.agent_name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "standup";
+  const day = (period.period_start || "").slice(0, 10).replace(/[^0-9-]/g, "");
+  return `${slug}-standup${day ? `-${day}` : ""}.md`;
+}
+
 /** Most recent period that has briefs, else the current period. */
 export function defaultPeriodStart(payload: StandupPayload): string {
   const displayed = periodsToDisplay(payload);

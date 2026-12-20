@@ -186,6 +186,15 @@ test.describe("goal plan proposal (isolated harness)", () => {
     const detail = page.getByTestId("goal-detail");
     await expect(detail).toContainText("No plan tasks yet.");
 
+    // Task-count completion is honest: no plan tasks means no percentage, not 0%.
+    const bar = page.locator('[data-testid="goal-row"][data-goal="goal-1"]')
+      .getByTestId("goal-status-bar");
+    await expect(bar.locator(".bar-label")).toHaveText("No plan tasks yet");
+    await expect(bar.locator(".bar-fill")).toHaveCount(0);
+    await expect(bar).not.toContainText("0%");
+    await expect(page.getByTestId("goal-overall-pct")).toHaveText("--");
+    await expect(page.getByTestId("goal-overall-tasks")).toHaveText("No plan tasks yet");
+
     const advice = page.getByTestId("goal-decomposition-advice");
     await expect(advice).toBeVisible();
     await expect(advice.getByRole("button", {name: "Suggest decomposition"})).toBeVisible();
@@ -367,6 +376,27 @@ test.describe("goal plan proposal (isolated harness)", () => {
     await expect(page.getByTestId("goal-decomposition-advice")).toBeVisible();
     expect(state.calls.filter(call => call.method === "POST")).toHaveLength(0);
   });
+
+  test("observer can read goals but creation is disabled and no admin tools render",
+    async ({page}) => {
+      const state = await installStubs(page);
+      await openGoal(page, "?role=observer");
+      await expect(page.getByTestId("goal-observer")).toContainText("Observer read-only");
+      const newGoal = page.getByRole("button", {name: "New goal"});
+      await expect(newGoal).toBeDisabled();
+      // A disabled control cannot open the create modal.
+      await newGoal.evaluate(el => (el as HTMLButtonElement).click());
+      await expect(page.getByTestId("goal-new-modal")).toHaveCount(0);
+      // Reading the goal and its detail stays available.
+      const detail = page.getByTestId("goal-detail");
+      await expect(detail).toBeVisible();
+      await expect(detail).toContainText("No plan tasks yet.");
+      await expect(page.getByTestId("goal-plan-tools")).toHaveCount(0);
+      await expect(page.getByTestId("goal-decomposition-advice")).toHaveCount(0);
+      await expect(page.getByTestId("goal-status-bar").first().locator(".bar-label"))
+        .toHaveText("No plan tasks yet");
+      expect(state.calls.filter(call => call.method === "POST")).toHaveLength(0);
+    });
 
   test("plan tools fit at 1280x900 and 390x844 with no horizontal overflow or console errors",
     async ({page}) => {

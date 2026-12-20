@@ -136,3 +136,73 @@ export function asTaskboardPayload(data: unknown): TaskboardPayload | null {
   }
   return record as unknown as TaskboardPayload;
 }
+
+/** Title for a column id, falling back to the id so unknown columns stay honest. */
+export function columnTitle(columns: readonly TaskboardColumn[], id: string): string {
+  return columns.find(column => column.id === id)?.title ?? id;
+}
+
+export type StageCount = {id: string; title: string; total: number; visible: number};
+
+/** Stable per-column counts derived from real tasks, never from demo constants. */
+export function countByColumn(tasks: readonly TaskboardTask[], columns: readonly TaskboardColumn[]): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const column of columns) counts[column.id] = 0;
+  for (const task of tasks) counts[task.column] = (counts[task.column] ?? 0) + 1;
+  return counts;
+}
+
+export function taskHaystack(task: TaskboardTask,
+  agents: readonly TaskboardAgent[] = [], columns: readonly TaskboardColumn[] = []): string {
+  return [
+    task.title, task.description ?? "", task.column, columnTitle(columns, task.column),
+    task.priority, PRIORITY_LABEL[task.priority], (task.labels ?? []).join(" "),
+    task.assignee_id ?? "", assigneeName(agents, task.assignee_id),
+    task.due_date ?? "",
+  ].join(" ").toLowerCase();
+}
+
+function queryTermMatches(haystack: string, term: string): boolean {
+  if (haystack.includes(term)) return true;
+  if (term.length > 3 && term.endsWith("s") && haystack.includes(term.slice(0, -1))) return true;
+  return false;
+}
+
+/** Case-insensitive multi-term search across title, column, priority, labels, assignee and due date. */
+export function matchesQuery(task: TaskboardTask, query: string,
+  agents: readonly TaskboardAgent[] = [], columns: readonly TaskboardColumn[] = []): boolean {
+  const trimmed = query.trim().toLowerCase();
+  if (!trimmed) return true;
+  const haystack = taskHaystack(task, agents, columns);
+  return trimmed.split(/\s+/).filter(Boolean).every(term => queryTermMatches(haystack, term));
+}
+
+export function filterTasks(tasks: readonly TaskboardTask[], query: string,
+  agents: readonly TaskboardAgent[] = [], columns: readonly TaskboardColumn[] = []): TaskboardTask[] {
+  if (!query.trim()) return [...tasks];
+  return tasks.filter(task => matchesQuery(task, query, agents, columns));
+}
+
+export function visibleStageCounts(tasks: readonly TaskboardTask[], visible: readonly TaskboardTask[],
+  columns: readonly TaskboardColumn[]): StageCount[] {
+  const total = countByColumn(tasks, columns);
+  const shown = countByColumn(visible, columns);
+  return columns.map(column => ({
+    id: column.id, title: column.title,
+    total: total[column.id] ?? 0, visible: shown[column.id] ?? 0,
+  }));
+}
+
+const STAGE_DESCRIPTIONS: Record<string, string> = {
+  backlog: "Unstarted work. Move a card to To do when it is ready to schedule.",
+  todo: "Ready to start. Move a card to In progress when work begins.",
+  in_progress: "Active work. Move a card to Review when it is ready for a check.",
+  review: "Waiting on review. Move a card to Done when it passes.",
+  done: "Completed work. Cards stay here for reference.",
+};
+
+/** Contextual description for a focused stage; unknown columns get an honest generic line. */
+export function stageDescription(title: string, index: number): string {
+  const key = title.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+  return STAGE_DESCRIPTIONS[key] ?? `Stage ${index + 1} of the workflow.`;
+}
