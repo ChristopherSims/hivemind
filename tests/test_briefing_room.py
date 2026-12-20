@@ -185,3 +185,109 @@ def test_http_and_https_links_are_accepted(world):
             {"label": "Plain", "url": "http://example.com"}]}]}, token)
     assert page["blocks"][0]["items"][0]["url"] == "https://example.com/a?b=1"
     assert page["blocks"][0]["items"][1]["url"] == "http://example.com"
+
+
+def test_image_media_and_file_blocks_are_claimed_and_resolved(world):
+    agent = world.agent("Ada")
+    token = world.credential(agent)
+    image = _upload_image(world, token, alt="Terrain render")
+    media = _upload_media(world, token)
+    file_record = _upload_file(world, token)
+    page = world.call("PUT", f"agents/{agent['id']}/briefing", {
+        "title": "Evidence",
+        "blocks": [
+            {"type": "image", "image_id": image["id"], "alt": "Terrain", "caption": "Preview"},
+            {"type": "image", "image_id": image["id"], "alt": "Same image twice"},
+            {"type": "media", "media_id": media["id"], "caption": "Walkthrough"},
+            {"type": "file", "file_id": file_record["id"], "label": "Test report"},
+        ]}, token)
+    attachments = page["attachments"]
+    assert set(attachments) == {image["id"], media["id"], file_record["id"]}
+    assert attachments[image["id"]]["media_type"] == "image/png"
+    assert attachments[image["id"]]["width"] == 24
+    assert attachments[image["id"]]["height"] == 16
+    assert attachments[image["id"]]["kind"] == "image"
+    assert attachments[image["id"]]["size_bytes"] > 0
+    assert attachments[media["id"]]["media_type"] == "audio/wav"
+    assert attachments[media["id"]]["filename"] == "clip.wav"
+    assert attachments[file_record["id"]]["media_type"] == "text/plain"
+    assert attachments[file_record["id"]]["filename"] == "report.txt"
+    # The claim really bound each upload: the owner can no longer erase it as unattached.
+    refused = world.call("DELETE", f"chat-images/{image['id']}",
+                         {"expected_revision": image["revision"]}, token, status=409)
+    assert refused["error"]["code"] == "image_attached"
+    # A project human reader can fetch the claimed bytes through the existing route.
+    human = world.credential(role="human")
+    fetched = world.client.get(f"/v1/chat-images/{image['id']}",
+                               headers={"Authorization": "Bearer " + human})
+    assert fetched.status_code == 200
+    assert fetched.headers["content-type"].startswith("image/png")
+    # Unauthenticated and unattached reads stay closed.
+    assert world.client.get(f"/v1/chat-images/{image['id']}").status_code == 401
+
+
+def test_edit_keeps_existing_attachments_and_claims_new_ones(world):
+    agent = world.agent("Ada")
+    token = world.credential(agent)
+    first = _upload_image(world, token, alt="First")
+    second = _upload_image(world, token, alt="Second")
+    created = world.call("PUT", f"agents/{agent['id']}/briefing", {
+        "title": "One image", "blocks": [{"type": "image", "image_id": first["id"]}]}, token)
+    updated = world.call("PUT", f"agents/{agent['id']}/briefing", {
+        "title": "Two images", "expected_revision": created["revision"],
+        "blocks": [{"type": "image", "image_id": first["id"], "alt": "Kept"},
+                   {"type": "image", "image_id": second["id"], "alt": "New"}]}, token)
+    assert updated["revision"] == 2
+    assert set(updated["attachments"]) == {first["id"], second["id"]}
+    # Dropping the block does not detach the upload; re-adding it still works.
+    dropped = world.call("PUT", f"agents/{agent['id']}/briefing", {
+        "title": "No images", "expected_revision": 2, "blocks": []}, token)
+    assert dropped["attachments"] == {}
+    readded = world.call("PUT", f"agents/{agent['id']}/briefing", {
+        "title": "Back", "expected_revision": 3,
+        "blocks": [{"type": "image", "image_id": first["id"]}]}, token)
+    assert set(readded["attachments"]) == {first["id"]}
+
+
+def test_foreign_or_mismatched_attachments_are_rejected(world):
+    ada = world.agent("Ada")
+    ada_token = world.credential(ada)
+    bram = world.agent("Bram")
+    bram_token = world.credential(bram)
+    bram_image = _upload_image(world, bram_token)
+    ada_image = _upload_image(world, ada_token)
+    ada_file = _upload_file(world, ada_token)
+    path = f"agents/{ada['id']}/briefing"
+    cases = [
+        ({"type": "image", "image_id": bram_image["id"]}, "image_unavailable"),
+        ({"type": "image", "image_id": "chat_image_doesnotexist1"}, "image_unavailable"),
+        ({"type": "image", "image_id": ada_file["id"]}, "image_unavailable"),
+        ({"type": "file", "file_id": ada_image["id"]}, "file_unavailable"),
+        ({"type": "media", "media_id": ada_image["id"]}, "media_unavailable"),
+    ]
+    for block, code in cases:
+        error = world.call("PUT", path, {"title": "Bad", "blocks": [block]},
+                           ada_token, status=422)
+        assert error["error"]["code"] == code, block
+    # An upload already claimed by another parent cannot be re-homed onto a page.
+    world.call("PUT", f"agents/{bram['id']}/briefing", {
+        "title": "Bram page", "blocks": [{"type": "image", "image_id": bram_image["id"]}]},
+        bram_token)
+    error = world.call("PUT", path, {
+        "title": "Steal", "blocks": [{"type": "image", "image_id": bram_image["id"]}]},
+        ada_token, status=422)
+    assert error["error"]["code"] == "image_unavailable"
+    assert world.call("GET", f"agents/{ada['id']}/briefing")["page"] is None
+
+
+def test_an_upload_claimed_by_a_standup_cannot_be_reused_on_a_page(world):
+    ada = world.agent("Ada")
+    token = world.credential(ada)
+    image = _upload_image(world, token)
+    world.call("POST", f"agents/{ada['id']}/standups", {
+        "markdown": "Brief", "attachments": [{"kind": "image", "image_id": image["id"]}]},
+        token)
+    error = world.call("PUT", f"agents/{ada['id']}/briefing", {
+        "title": "Reuse", "blocks": [{"type": "image", "image_id": image["id"]}]},
+        token, status=422)
+    assert error["error"]["code"] == "image_unavailable"
