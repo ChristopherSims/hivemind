@@ -153,7 +153,10 @@ sweeping are disabled prerequisites. See [project workspaces](dashboard-search.m
   package, otherwise they fail closed. Webhooks are loopback plain HTTP by default;
   remote HTTPS is opt-in through the private `timers.webhook` policy (at most 16
   allowlisted base prefixes, exact scheme/host/port and path-segment matching, no
-  credentials/query/fragment/`..`, public-DNS gate on every resolved address, optional
+  credentials/query/fragment, plain ASCII DNS hostnames, plain ASCII remote paths
+  without percent-escapes, backslashes or `.`/`..` segments, omitted port equal to
+  443 and explicit port 1..65535, public-DNS gate on every resolved address rejecting
+  multicast and special-purpose ranges as well as private/loopback/link-local, optional
   HMAC-SHA256 signature, no redirect following or environment proxies). The DNS gate
   still leaves a residual DNS-rebinding window between check and connect. Delivery is
   at most once attempted with a durable attempted marker, not guaranteed success.

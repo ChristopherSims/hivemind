@@ -209,12 +209,22 @@ failure):
 
 - scheme must be `http` for loopback hosts and `https` for remote hosts;
 - loopback hosts are `127.0.0.1`, `localhost` and `::1`, and require an
-  explicit port in 1..65535;
-- remote URLs must not use loopback hosts or IP literals; allowlisted
-  prefixes must be `https` with a DNS hostname and no IP literal, loopback
-  host, credentials, query string, fragment or `..` path segment;
-- no userinfo (`user:pass@`), no query string, no fragment, no whitespace or
-  control characters, and no `..` path segments in the URL path.
+  explicit port in 1..65535; loopback plain HTTP validation is unchanged;
+- remote URLs and remote allowlist entries must use a plain lowercase DNS
+  hostname: 1..253 characters total, at least two labels, each label 1..63
+  characters from `a-z`, `0-9` and `-`, no leading or trailing hyphen, no
+  trailing dot and a final label that is not all digits. IP literals,
+  numeric-only host forms such as `2130706433`, `127.1` or `0177.0.0.1`,
+  wildcards (`*`), underscores (`_`), consecutive dots and non-ASCII hosts
+  are rejected;
+- remote URLs and remote allowlist entries must use plain printable ASCII
+  paths without percent-escapes (`%`), backslashes (`\`), `?` or `#`. Path
+  segments equal to `.` or `..` are rejected; the only allowed path
+  characters are ASCII letters, digits and `-_.~/:@+,;=!$&()*'`;
+- an omitted port means 443; an explicit port must be in 1..65535, so
+  `https://hooks.example.test:0/timers` is rejected;
+- no userinfo (`user:pass@`), no query string, no fragment, and no whitespace
+  or control characters in either loopback or remote URLs.
 
 The remote policy lives in the private integration configuration file, never
 in an API request:
@@ -243,7 +253,18 @@ loopback delivery keeps the 3 second timeout. `signing_secret_file` is read
 once at install time; it must be readable and contain 1..256 bytes after
 stripping, and an unreadable, empty or oversized file fails install. The
 secret and its path are never returned by an endpoint or included in error
-messages.
+messages: an unreadable secret file raises a generic `ValueError` with no
+chained cause (`__cause__` is `None`) and a message that does not include the
+path, and the policy and runtime reprs omit both the secret bytes and the
+secret file path.
+
+To rotate the signing secret, replace the contents of the secret file and
+restart the service (or reinstall the integration configuration so the file is
+read again). The old secret stops verifying immediately on the next restart
+because the file is read only at install time, so coordinate the receiver's
+secret update with the restart. The secret file is private operator state:
+keep it out of version control and readable only by the service account, and
+keep its stripped contents at 1..256 bytes.
 
 After a fire commits (scheduled tick or manual `:fire`), the server makes one
 POST to the URL with a compact JSON payload
@@ -256,15 +277,33 @@ response body is stored. The HTTP client disables environment proxies,
 rejects redirects (a 3xx is a failure) and verifies TLS certificates with the
 default stdlib context; no redirect target is ever followed.
 
+A receiver verifies the signature over the raw request body bytes, before any
+JSON parsing, and compares in constant time:
+
+```python
+import hashlib
+import hmac
+
+
+def verify_hivemind_webhook(secret: bytes, body: bytes, signature_header: str) -> bool:
+    # secret: stripped contents of the signing secret file
+    # body: raw request body bytes exactly as received
+    # signature_header: value of the X-Hivemind-Signature header
+    expected = "sha256=" + hmac.new(secret, body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, signature_header)
+```
+
 Before any transport call for a non-loopback host the server resolves the
-host and requires every returned address to be globally routable (all
-`getaddrinfo` answers must be public IPs). Private, loopback, link-local,
-reserved or multicast answers, an empty answer and resolution failures all
-fail closed with no send. This check has a residual DNS-rebinding caveat: the
-public-address check and the subsequent connection resolve separately, so a
-hostile DNS server could answer with a public address at check time and a
-private address at connect time. Operators should allowlist hostnames they
-control and whose DNS answers are stable.
+host and requires every returned address to be a globally routable unicast
+address in a public range: all `getaddrinfo` answers must pass. Private,
+loopback, link-local, reserved, multicast, unspecified, IPv6 site-local,
+IPv4-mapped, 6to4 and Teredo answers, and special-purpose ranges such as
+`192.88.99.0/24` and `192.0.0.0/24`, fail closed with no send, as do an empty
+answer and resolution failures. This check has a residual DNS-rebinding
+caveat: the public-address check and the subsequent connection resolve
+separately, so a hostile DNS server could answer with a public address at
+check time and a private address at connect time. Operators should allowlist
+hostnames they control and whose DNS answers are stable.
 
 Delivery is **at most once attempted, not guaranteed success**. Before any
 network send the server persists a durable `webhook_result: {status:
@@ -351,9 +390,10 @@ idempotency_key_required` (missing `Idempotency-Key` on create, update or
 manual fire), `422 invalid_request` (bad models, bad or out-of-range anchors,
 missing `agent_ids` for `agents` mode, more than 64 targets, duplicate ids),
 `422 timer_limit` (project already has 200 timers), `422 invalid_webhook_url`
-(non-loopback, https, missing port, query, fragment, credentials, control
-characters, `..` path segments, or a remote URL not matching the enabled
-operator allowlist), `422` schema errors for cron/timezone (an unknown zone, non-ASCII
+(non-loopback, https, missing port, port 0, query, fragment, credentials,
+control characters, percent-escapes, backslashes, `.` or `..` path segments,
+malformed hosts, or a remote URL not matching the enabled operator
+allowlist), `422` schema errors for cron/timezone (an unknown zone, non-ASCII
 or 5-field-invalid cron, non-UTC zone without usable zone data, timezone
 without cron, or a non-default interval with cron).
 
@@ -447,7 +487,7 @@ they fire and that tasks stay queued until that agent's worker polls for them.
   model (`agent_ids` max length 64).
 - `interval_minutes`: 1..43200 (30 days); must stay at the default 60 when `cron` is set.
 - `cron`: at most 128 characters, exactly five fields, ASCII digits only, no names; `timezone`: at most 64 characters of validated IANA-style ASCII, default `UTC`.
-- `webhook_url`: at most 2048 characters, loopback plain HTTP with explicit port and no query, fragment or credentials; or remote HTTPS matching an enabled operator allowlist prefix (max 16 entries, public-DNS gate, optional HMAC signature).
+- `webhook_url`: at most 2048 characters, loopback plain HTTP with explicit port and no query, fragment or credentials; or remote HTTPS matching an enabled operator allowlist prefix (max 16 entries, plain ASCII DNS hostname, plain ASCII path without percent-escapes/backslashes/`.`/`..` segments, port 1..65535 with omitted port equal to 443, public-DNS gate, optional HMAC signature).
 - `conditions`: only `skip_if_agent_busy` (boolean); the busy scan reads at most the newest 1000 task rows.
 - Fire digest: `limit` default 20, max 50; reads at most the newest 200 project fires and 50 tasks per fire, reporting `truncated`.
 - `title`: 1..200 characters; trimmed. `instructions`: 1..8000 characters,

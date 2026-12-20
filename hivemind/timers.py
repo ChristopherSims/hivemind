@@ -27,6 +27,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import hmac
+import ipaddress
 import json
 import math
 import socket
@@ -34,7 +35,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
@@ -557,7 +558,7 @@ class WebhookPolicy:
     enabled: bool = False
     allowed_urls: tuple[str, ...] = ()
     timeout_seconds: float = 5.0
-    signing_secret_file: str | None = None
+    signing_secret_file: str | None = field(default=None, repr=False)
 
     def __post_init__(self):
         if type(self.enabled) is not bool:
@@ -579,7 +580,7 @@ class WebhookPolicy:
 @dataclass(frozen=True)
 class WebhookRuntime:
     policy: WebhookPolicy
-    secret: bytes | None = None
+    secret: bytes | None = field(default=None, repr=False)
 
 
 def load_webhook_runtime(policy=None):
@@ -589,24 +590,46 @@ def load_webhook_runtime(policy=None):
         try:
             with open(policy.signing_secret_file, "rb") as handle:
                 secret = handle.read(4097).strip()
-        except OSError as exc:
-            raise ValueError("webhook signing secret file is unreadable") from exc
+        except OSError:
+            raise ValueError("webhook signing secret file is unreadable") from None
         if not 1 <= len(secret) <= 256:
             raise ValueError("webhook signing secret must be 1..256 bytes")
     return WebhookRuntime(policy=policy, secret=secret)
 
 
+_REMOTE_PATH_CHARS = frozenset(
+    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+    "-_.~/:@+,;=!$&()*'")
+_REMOTE_LABEL_CHARS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789-")
+
+
+def _dns_hostname(host):
+    """True for a plain lowercase DNS hostname (no IP literal, wildcard, underscore)."""
+    if not 1 <= len(host) <= 253 or host.endswith("."):
+        return False
+    labels = host.split(".")
+    if len(labels) < 2:
+        return False
+    for label in labels:
+        if not 1 <= len(label) <= 63:
+            return False
+        if label.startswith("-") or label.endswith("-"):
+            return False
+        if any(ch not in _REMOTE_LABEL_CHARS for ch in label):
+            return False
+    return not labels[-1].isdigit()
+
+
 def _remote_entry(entry):
     """Validate one allowlisted https base prefix; returns (host, port, path)."""
-    import ipaddress
     if not isinstance(entry, str) or not entry or len(entry) > MAX_WEBHOOK_URL:
         raise ValueError("invalid allowed webhook url")
     if any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in entry) \
-            or "?" in entry or "#" in entry:
+            or "?" in entry or "#" in entry or "%" in entry or "\\" in entry:
         raise ValueError("invalid allowed webhook url")
     try:
         parsed = urlsplit(entry)
-        port = parsed.port or 443
+        port = 443 if parsed.port is None else parsed.port
     except ValueError:
         raise ValueError("invalid allowed webhook url") from None
     host = (parsed.hostname or "").lower()
@@ -615,15 +638,13 @@ def _remote_entry(entry):
         raise ValueError("allowed webhook urls must be https with no credentials/query/fragment")
     if host in LOOPBACK_WEBHOOK_HOSTS:
         raise ValueError("allowed webhook urls must be remote hosts, not loopback")
-    try:
-        ipaddress.ip_address(host)
-    except ValueError:
-        pass
-    else:
+    if not _dns_hostname(host):
         raise ValueError("allowed webhook urls must use a DNS hostname, not an IP literal")
     path = parsed.path or "/"
-    if ".." in path.split("/"):
-        raise ValueError("allowed webhook url path must not contain '..'")
+    if any(ch not in _REMOTE_PATH_CHARS for ch in path):
+        raise ValueError("allowed webhook url path must be plain ASCII without percent-escapes")
+    if any(segment in (".", "..") for segment in path.split("/")):
+        raise ValueError("allowed webhook url path must not contain '.' or '..' segments")
     if not 1 <= port <= 65535:
         raise ValueError("invalid allowed webhook port")
     return host, port, path
@@ -654,7 +675,7 @@ def check_webhook_url(url, policy=None):
         raise Problem("invalid_webhook_url", 422)
     try:
         parsed = urlsplit(url)
-        port = parsed.port
+        port = 443 if parsed.port is None else parsed.port
     except ValueError:
         raise Problem("invalid_webhook_url", 422) from None
     host = (parsed.hostname or "").lower()
@@ -663,9 +684,11 @@ def check_webhook_url(url, policy=None):
     if parsed.query or parsed.fragment:
         raise Problem("invalid_webhook_url", 422)
     if parsed.scheme == "http" and host in LOOPBACK_WEBHOOK_HOSTS:
-        if port is None or not (1 <= port <= 65535):
+        if parsed.port is None or not (1 <= port <= 65535):
             raise Problem("invalid_webhook_url", 422)
         return url
+    if not (1 <= port <= 65535):
+        raise Problem("invalid_webhook_url", 422)
     if host in LOOPBACK_WEBHOOK_HOSTS or policy is None:
         raise Problem("invalid_webhook_url", 422)
     try:
@@ -699,8 +722,58 @@ def _webhook_transport(url, data, headers, timeout):
     return status
 
 
+_NON_PUBLIC_NETWORKS = tuple(ipaddress.ip_network(cidr) for cidr in (
+    "0.0.0.0/8",
+    "10.0.0.0/8",
+    "100.64.0.0/10",
+    "127.0.0.0/8",
+    "169.254.0.0/16",
+    "172.16.0.0/12",
+    "192.0.0.0/24",
+    "192.0.2.0/24",
+    "192.88.99.0/24",
+    "192.168.0.0/16",
+    "198.18.0.0/15",
+    "198.51.100.0/24",
+    "203.0.113.0/24",
+    "224.0.0.0/4",
+    "240.0.0.0/4",
+    "255.255.255.255/32",
+    "::/128",
+    "::1/128",
+    "::ffff:0:0/96",
+    "64:ff9b::/96",
+    "64:ff9b:1::/48",
+    "100::/64",
+    "2001::/32",
+    "2001:2::/48",
+    "2001:10::/28",
+    "2001:20::/28",
+    "2001:db8::/32",
+    "2002::/16",
+    "fc00::/7",
+    "fe80::/10",
+    "fec0::/10",
+    "ff00::/8",
+))
+
+
+def _is_public_address(address):
+    """True only for globally routable unicast addresses in public ranges."""
+    if not address.is_global:
+        return False
+    if (address.is_multicast or address.is_reserved or address.is_private
+            or address.is_loopback or address.is_link_local or address.is_unspecified):
+        return False
+    if isinstance(address, ipaddress.IPv6Address) and (
+            address.is_site_local or address.ipv4_mapped is not None
+            or address.sixtofour is not None or address.teredo is not None):
+        return False
+    return not any(address.version == network.version and address in network
+                   for network in _NON_PUBLIC_NETWORKS)
+
+
 def _public_addresses(host, port):
-    import ipaddress
     try:
         infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
     except OSError:
@@ -712,7 +785,7 @@ def _public_addresses(host, port):
             address = ipaddress.ip_address(info[4][0])
         except ValueError:
             return None
-        if not address.is_global:
+        if not _is_public_address(address):
             return None
     return True
 
