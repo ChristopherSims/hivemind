@@ -1,0 +1,36 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "type": {
+      "const": "progress",
+      "title": "Type",
+      "type": "string"
+    },
+    "label": {
+      "maxLength": 120,
+      "minLength": 1,
+      "title": "Label",
+      "type": "string"
+    },
+    "value": {
+      "maximum": 100,
+      "minimum": 0,
+      "title": "Value",
+      "type": "integer"
+    },
+    "note": {
+      "default": "",
+      "maxLength": 280,
+      "title": "Note",
+      "type": "string"
+    }
+  },
+  "required": [
+    "type",
+    "label",
+    "value"
+  ],
+  "title": "ProgressBlock",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

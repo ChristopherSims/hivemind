@@ -1,0 +1,374 @@
+{
+  "$defs": {
+    "ChecklistBlock": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "checklist",
+          "title": "Type",
+          "type": "string"
+        },
+        "title": {
+          "default": "",
+          "maxLength": 120,
+          "title": "Title",
+          "type": "string"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/ChecklistItem"
+          },
+          "maxItems": 40,
+          "minItems": 1,
+          "title": "Items",
+          "type": "array"
+        }
+      },
+      "required": [
+        "type",
+        "items"
+      ],
+      "title": "ChecklistBlock",
+      "type": "object"
+    },
+    "ChecklistItem": {
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "done": {
+          "default": false,
+          "title": "Done",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "title": "ChecklistItem",
+      "type": "object"
+    },
+    "CodeBlock": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "code",
+          "title": "Type",
+          "type": "string"
+        },
+        "language": {
+          "default": "",
+          "maxLength": 32,
+          "pattern": "^[A-Za-z0-9_+#.-]{0,32}$",
+          "title": "Language",
+          "type": "string"
+        },
+        "content": {
+          "maxLength": 4000,
+          "minLength": 1,
+          "title": "Content",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "content"
+      ],
+      "title": "CodeBlock",
+      "type": "object"
+    },
+    "FileBlock": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "file",
+          "title": "Type",
+          "type": "string"
+        },
+        "file_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "File Id",
+          "type": "string"
+        },
+        "label": {
+          "default": "",
+          "maxLength": 120,
+          "title": "Label",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "file_id"
+      ],
+      "title": "FileBlock",
+      "type": "object"
+    },
+    "ImageBlock": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "image",
+          "title": "Type",
+          "type": "string"
+        },
+        "image_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Image Id",
+          "type": "string"
+        },
+        "alt": {
+          "default": "",
+          "maxLength": 512,
+          "title": "Alt",
+          "type": "string"
+        },
+        "caption": {
+          "default": "",
+          "maxLength": 280,
+          "title": "Caption",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "image_id"
+      ],
+      "title": "ImageBlock",
+      "type": "object"
+    },
+    "LinkItem": {
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "url": {
+          "maxLength": 500,
+          "title": "Url",
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "url"
+      ],
+      "title": "LinkItem",
+      "type": "object"
+    },
+    "LinksBlock": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "links",
+          "title": "Type",
+          "type": "string"
+        },
+        "title": {
+          "default": "",
+          "maxLength": 120,
+          "title": "Title",
+          "type": "string"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/LinkItem"
+          },
+          "maxItems": 20,
+          "minItems": 1,
+          "title": "Items",
+          "type": "array"
+        }
+      },
+      "required": [
+        "type",
+        "items"
+      ],
+      "title": "LinksBlock",
+      "type": "object"
+    },
+    "MarkdownBlock": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "markdown",
+          "title": "Type",
+          "type": "string"
+        },
+        "content": {
+          "maxLength": 8000,
+          "minLength": 1,
+          "title": "Content",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "content"
+      ],
+      "title": "MarkdownBlock",
+      "type": "object"
+    },
+    "MediaBlock": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "media",
+          "title": "Type",
+          "type": "string"
+        },
+        "media_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Media Id",
+          "type": "string"
+        },
+        "caption": {
+          "default": "",
+          "maxLength": 280,
+          "title": "Caption",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "media_id"
+      ],
+      "title": "MediaBlock",
+      "type": "object"
+    },
+    "ProgressBlock": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "progress",
+          "title": "Type",
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "value": {
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Value",
+          "type": "integer"
+        },
+        "note": {
+          "default": "",
+          "maxLength": 280,
+          "title": "Note",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "label",
+        "value"
+      ],
+      "title": "ProgressBlock",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Full replacement of the represented agent's briefing page.",
+  "properties": {
+    "title": {
+      "maxLength": 120,
+      "minLength": 1,
+      "title": "Title",
+      "type": "string"
+    },
+    "summary": {
+      "anyOf": [
+        {
+          "maxLength": 280,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Summary"
+    },
+    "blocks": {
+      "default": [],
+      "items": {
+        "discriminator": {
+          "mapping": {
+            "checklist": "#/$defs/ChecklistBlock",
+            "code": "#/$defs/CodeBlock",
+            "file": "#/$defs/FileBlock",
+            "image": "#/$defs/ImageBlock",
+            "links": "#/$defs/LinksBlock",
+            "markdown": "#/$defs/MarkdownBlock",
+            "media": "#/$defs/MediaBlock",
+            "progress": "#/$defs/ProgressBlock"
+          },
+          "propertyName": "type"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/$defs/MarkdownBlock"
+          },
+          {
+            "$ref": "#/$defs/ImageBlock"
+          },
+          {
+            "$ref": "#/$defs/MediaBlock"
+          },
+          {
+            "$ref": "#/$defs/FileBlock"
+          },
+          {
+            "$ref": "#/$defs/ProgressBlock"
+          },
+          {
+            "$ref": "#/$defs/ChecklistBlock"
+          },
+          {
+            "$ref": "#/$defs/LinksBlock"
+          },
+          {
+            "$ref": "#/$defs/CodeBlock"
+          }
+        ]
+      },
+      "maxItems": 40,
+      "title": "Blocks",
+      "type": "array"
+    },
+    "expected_revision": {
+      "anyOf": [
+        {
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Expected Revision"
+    }
+  },
+  "required": [
+    "title"
+  ],
+  "title": "BriefingPageUpdate",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

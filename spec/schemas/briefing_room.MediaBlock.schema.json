@@ -1,0 +1,29 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "type": {
+      "const": "media",
+      "title": "Type",
+      "type": "string"
+    },
+    "media_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Media Id",
+      "type": "string"
+    },
+    "caption": {
+      "default": "",
+      "maxLength": 280,
+      "title": "Caption",
+      "type": "string"
+    }
+  },
+  "required": [
+    "type",
+    "media_id"
+  ],
+  "title": "MediaBlock",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

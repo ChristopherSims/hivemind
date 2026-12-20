@@ -1,0 +1,29 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "type": {
+      "const": "file",
+      "title": "Type",
+      "type": "string"
+    },
+    "file_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "File Id",
+      "type": "string"
+    },
+    "label": {
+      "default": "",
+      "maxLength": 120,
+      "title": "Label",
+      "type": "string"
+    }
+  },
+  "required": [
+    "type",
+    "file_id"
+  ],
+  "title": "FileBlock",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

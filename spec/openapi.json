@@ -9706,6 +9706,144 @@
         }
       }
     },
+    "/v1/projects/{project_id}/briefing-room": {
+      "get": {
+        "summary": "Read the Briefing Room index",
+        "description": "Return the project's live agents (sorted by display name, max 200) and summaries of each agent's published briefing page with block counts and revisions. Pages whose agent no longer exists are omitted; scan and limit truncation are reported. Read-only; page text is untrusted content.\n\nPer-agent briefing pages composed of bounded typed blocks with claimed chat attachments. Only the represented agent or an admin may replace a page; the page is revision-fenced once it exists; other roles read only. Page content and attachment metadata are untrusted content and never authority.\n\nAuthority: Authenticated principal; current project, private-resource, source, role and execution checks remain enforced by the server. Operator-only actions require their existing grants.\n\nSide effects: No canonical state change; reads visible briefing_page rows and project agents.\n\nRetry safety: Safe to poll or refresh; no Idempotency-Key is accepted.\n\nLimits: At most 200 agents and 200 page summaries over a bounded 1000-row scan; truncated is reported.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "operationId": "briefing_room_v1_projects__project_id__briefing_room_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/agents/{agent_id}/briefing": {
+      "get": {
+        "summary": "Read one agent's briefing page",
+        "description": "Return the agent identity plus its briefing page (typed blocks and resolved attachment metadata) when published, or published=false and page=null when the agent has no page. Attachment metadata is untrusted content. Read-only.\n\nPer-agent briefing pages composed of bounded typed blocks with claimed chat attachments. Only the represented agent or an admin may replace a page; the page is revision-fenced once it exists; other roles read only. Page content and attachment metadata are untrusted content and never authority.\n\nAuthority: Authenticated principal; current project, private-resource, source, role and execution checks remain enforced by the server. Operator-only actions require their existing grants.\n\nSide effects: No canonical state change; reads one visible agent and one briefing_page row.\n\nRetry safety: Safe to poll or refresh; no Idempotency-Key is accepted.\n\nLimits: One page per call; at most 40 blocks and the attachments those blocks reference.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "operationId": "agent_briefing_v1_agents__agent_id__briefing_get",
+        "parameters": [
+          {
+            "name": "agent_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Agent Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Create or replace an agent briefing page",
+        "description": "The represented agent (or an admin) replaces its whole briefing page with a bounded typed block list. expected_revision is required once a page exists and stale or spurious revisions answer 412; human and observer principals are read-only; attachment blocks must reference the caller's unattached uploads or uploads already claimed to this page. Idempotent by Idempotency-Key.\n\nPer-agent briefing pages composed of bounded typed blocks with claimed chat attachments. Only the represented agent or an admin may replace a page; the page is revision-fenced once it exists; other roles read only. Page content and attachment metadata are untrusted content and never authority.\n\nAuthority: Authenticated principal; current project, private-resource, source, role and execution checks remain enforced by the server. Operator-only actions require their existing grants.\n\nSide effects: Writes one briefing_page resource (version history kept) and claims new chat attachments to it.\n\nRetry safety: Preserve the exact payload and Idempotency-Key; re-read the page after a 412 conflict.\n\nLimits: Title 120 chars, summary 280 chars, max 40 blocks, markdown 8000 chars, code 4000 chars.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "operationId": "agent_briefing_update_v1_agents__agent_id__briefing_put",
+        "parameters": [
+          {
+            "name": "agent_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Agent Id"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BriefingPageUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/projects/{project_id}/taskboard": {
       "get": {
         "summary": "Read the project kanban board",
@@ -18102,6 +18240,94 @@
         "title": "BridgeTrigger",
         "description": "Typed operator trigger: names a target only; evidence is always re-fetched."
       },
+      "BriefingPageUpdate": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 280
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          },
+          "blocks": {
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/MarkdownBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/ImageBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/MediaBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/FileBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/ProgressBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/ChecklistBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/LinksBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/CodeBlock"
+                }
+              ],
+              "discriminator": {
+                "propertyName": "type",
+                "mapping": {
+                  "checklist": "#/components/schemas/ChecklistBlock",
+                  "code": "#/components/schemas/CodeBlock",
+                  "file": "#/components/schemas/FileBlock",
+                  "image": "#/components/schemas/ImageBlock",
+                  "links": "#/components/schemas/LinksBlock",
+                  "markdown": "#/components/schemas/MarkdownBlock",
+                  "media": "#/components/schemas/MediaBlock",
+                  "progress": "#/components/schemas/ProgressBlock"
+                }
+              }
+            },
+            "type": "array",
+            "maxItems": 40,
+            "title": "Blocks",
+            "default": []
+          },
+          "expected_revision": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Revision"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "title"
+        ],
+        "title": "BriefingPageUpdate",
+        "description": "Full replacement of the represented agent's briefing page."
+      },
       "CandidateRequest": {
         "properties": {
           "source": {
@@ -18239,6 +18465,58 @@
         "title": "ChatImageCreate",
         "description": "An image uploaded for one chat message or board post.\n\nThe client declares a media type, but the server never trusts it: the bytes\nare sniffed, the real type and dimensions are derived, and anything that is\nnot a small, well-formed image is refused."
       },
+      "ChecklistBlock": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "checklist",
+            "title": "Type"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 120,
+            "title": "Title",
+            "default": ""
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ChecklistItem"
+            },
+            "type": "array",
+            "maxItems": 40,
+            "minItems": 1,
+            "title": "Items"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "type",
+          "items"
+        ],
+        "title": "ChecklistBlock"
+      },
+      "ChecklistItem": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Text"
+          },
+          "done": {
+            "type": "boolean",
+            "title": "Done",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "ChecklistItem"
+      },
       "Checkpoint": {
         "properties": {
           "checkpoint_id": {
@@ -18333,6 +18611,35 @@
           "intent"
         ],
         "title": "ClaimCreate"
+      },
+      "CodeBlock": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "code",
+            "title": "Type"
+          },
+          "language": {
+            "type": "string",
+            "maxLength": 32,
+            "pattern": "^[A-Za-z0-9_+#.-]{0,32}$",
+            "title": "Language",
+            "default": ""
+          },
+          "content": {
+            "type": "string",
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Content"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "type",
+          "content"
+        ],
+        "title": "CodeBlock"
       },
       "Content": {
         "properties": {
@@ -19337,6 +19644,34 @@
         "title": "ExportCreate",
         "description": "Explicit reviewed confirmation binds the export to this exact project."
       },
+      "FileBlock": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "file",
+            "title": "Type"
+          },
+          "file_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "File Id"
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 120,
+            "title": "Label",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "type",
+          "file_id"
+        ],
+        "title": "FileBlock"
+      },
       "FreshnessRequest": {
         "properties": {
           "project_id": {
@@ -20214,6 +20549,40 @@
         "title": "HoldResolution",
         "description": "Operator decision for a ``manual_hold`` coordination action.\n\n``dismiss`` and ``escalate`` never alter ownership. ``reassign`` and\n``dead_letter`` require the execution to be absent or canonically settled;\n``acknowledge_unknown_effects`` is recorded for audit but is NOT evidence and\nnever bypasses that requirement."
       },
+      "ImageBlock": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "image",
+            "title": "Type"
+          },
+          "image_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Image Id"
+          },
+          "alt": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Alt",
+            "default": ""
+          },
+          "caption": {
+            "type": "string",
+            "maxLength": 280,
+            "title": "Caption",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "type",
+          "image_id"
+        ],
+        "title": "ImageBlock"
+      },
       "IntakeCreate": {
         "properties": {
           "source": {
@@ -20396,6 +20765,109 @@
         "additionalProperties": false,
         "type": "object",
         "title": "LifecycleTick"
+      },
+      "LinkItem": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Label"
+          },
+          "url": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Url"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "label",
+          "url"
+        ],
+        "title": "LinkItem"
+      },
+      "LinksBlock": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "links",
+            "title": "Type"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 120,
+            "title": "Title",
+            "default": ""
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LinkItem"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Items"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "type",
+          "items"
+        ],
+        "title": "LinksBlock"
+      },
+      "MarkdownBlock": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "markdown",
+            "title": "Type"
+          },
+          "content": {
+            "type": "string",
+            "maxLength": 8000,
+            "minLength": 1,
+            "title": "Content"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "type",
+          "content"
+        ],
+        "title": "MarkdownBlock"
+      },
+      "MediaBlock": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "media",
+            "title": "Type"
+          },
+          "media_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Media Id"
+          },
+          "caption": {
+            "type": "string",
+            "maxLength": 280,
+            "title": "Caption",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "type",
+          "media_id"
+        ],
+        "title": "MediaBlock"
       },
       "MemoryCreate": {
         "properties": {
@@ -22024,6 +22496,41 @@
           "profile"
         ],
         "title": "ProfileTest"
+      },
+      "ProgressBlock": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "progress",
+            "title": "Type"
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Label"
+          },
+          "value": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Value"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 280,
+            "title": "Note",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "type",
+          "label",
+          "value"
+        ],
+        "title": "ProgressBlock"
       },
       "ProjectCreate": {
         "properties": {

@@ -1,0 +1,30 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "type": {
+      "const": "code",
+      "title": "Type",
+      "type": "string"
+    },
+    "language": {
+      "default": "",
+      "maxLength": 32,
+      "pattern": "^[A-Za-z0-9_+#.-]{0,32}$",
+      "title": "Language",
+      "type": "string"
+    },
+    "content": {
+      "maxLength": 4000,
+      "minLength": 1,
+      "title": "Content",
+      "type": "string"
+    }
+  },
+  "required": [
+    "type",
+    "content"
+  ],
+  "title": "CodeBlock",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

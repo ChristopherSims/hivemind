@@ -1,0 +1,23 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "type": {
+      "const": "markdown",
+      "title": "Type",
+      "type": "string"
+    },
+    "content": {
+      "maxLength": 8000,
+      "minLength": 1,
+      "title": "Content",
+      "type": "string"
+    }
+  },
+  "required": [
+    "type",
+    "content"
+  ],
+  "title": "MarkdownBlock",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
