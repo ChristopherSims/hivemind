@@ -52,6 +52,9 @@ Core principles:
 - `dashboard/` -- React 19 + Vite + TypeScript + Playwright.
   - `src/main.tsx` -- shell entry; `src/standalone-workfloor.tsx` + `workfloor.html` --
     standalone `/workfloor/{project_id}` page (no shell chrome).
+  - `src/themes/` -- named UI theme registry (`index.ts`) + `bento.css`, the default
+    **Bento** theme; persisted via `hivemind.uiTheme` and `hivemind.mode`. Workfloor keeps
+    its own tokens through the compat block in `bento.css`. See `docs/ui-themes.md`.
   - `src/Workfloor.tsx`, `WorkfloorChat.tsx`, `workfloor-chat.ts`, `workfloor-chat.css`,
     `workfloor-model.ts`, `workfloor.css` -- Workfloor UI, messaging, attachments, packet
     flight, state derivation.
