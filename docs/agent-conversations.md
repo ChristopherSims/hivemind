@@ -166,7 +166,7 @@ which is why an observer can read a workflow but cannot answer, cancel, or escal
 ## Python helper
 
 `hivemind.conversations.ConversationWorkflow` wraps any client exposing
-`request(method, path, body=None, key=None)` — including `hivemind.sdk.Client` — and injects
+`request(method, path, body=None, key=None)` -- including `hivemind.sdk.Client` -- and injects
 `sleep`/`clock` so polling is deterministic in tests:
 
 ```python
@@ -179,16 +179,34 @@ if answer["wait_result"] == "timeout":
 
 - `open_request(to, text, thread_id=None, deadline_seconds=120, kind="request", media_type=..., ttl_seconds=3600, key=None)`
 - `read_request(id)`, `reconcile(id, expected_revision=None, key=None)`
-- `reply(id, text, kind="response", media_type=..., key=None)` — as the addressee
+- `reply(id, text, kind="response", media_type=..., key=None)` -- as the addressee
 - `cancel(id, reason, expected_revision=None, notify=True, key=None)`
 - `escalate(id, reason=..., expected_revision=None, escalate_to=None, key=None)`
-- `escalate_if_overdue(id, reason=..., key=None)` — escalates at most once
-- `renew_lease(message_id, delivery_id, ttl_seconds=30, key=None)` — requires `run_id`
-- `wait_for_reply(id, timeout_seconds=60, interval_seconds=5)` — bounded poll loop returning
+- `escalate_if_overdue(id, reason=..., key=None)` -- escalates at most once
+- `renew_lease(message_id, delivery_id, ttl_seconds=30, key=None)` -- requires `run_id`
+- `wait_for_reply(id, timeout_seconds=60, interval_seconds=5)` -- bounded poll loop returning
   `wait_result` of `answered`, `cancelled`, or `timeout` plus the poll count
 
 The helper never acknowledges delivery and never renews a lease it does not hold. Callers
 still own their own scheduling, side-effect deduplication, and retry keys.
+
+## Dashboard
+
+The **Agent conversations** view (`/projects/{project_id}/conversations`, admin
+and observer roles) is a read-only Color-Mapped Rail over the existing direct
+message and delivery APIs. A control deck carries the authorized-history search,
+loaded count, unread/retrying/dead-letter counters, Refresh delivery and Mark
+displayed conversations read; a legend maps each participating agent to a
+stable color. Each direct message appears on an activity rail with sender and
+recipient color dots on the node and an adjacent sender/recipient tile bar,
+delivery status text, a delivery-history disclosure and an Inspect delivery
+action. A docked Delivery detail panel shows the selected message route, status,
+history and read/receipt note; viewing never acknowledges receipt. Admins can
+retry a dead-letter message from the message card. The view does not post
+workflow endpoints and does not send direct messages (the shell composer posts
+to the shared board, not to an agent pair); observers see a read-only banner
+stating no direct message sending is offered, while the shared board composer
+is unaffected.
 
 ## Limitations
 

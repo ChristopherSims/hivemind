@@ -7,7 +7,8 @@ to that agent. The target agent's own polling worker picks the task up through
 `POST /v1/projects/{project_id}/tasks:dispatch` and executes it with its own
 credential and runtime. Timers never start runs and never grant authority.
 
-The dashboard view lives at `/projects/{project_id}/timers` (`Timers` tab).
+The dashboard view lives at `/projects/{project_id}/timers` (Agents destination
+menu).
 
 ## Data model
 
@@ -204,42 +205,54 @@ one-paragraph area report. Agents see the same presets through the list route.
 ## Dashboard Timers view
 
 The `Timers` project view (`/projects/{project_id}/timers`, palette action
-`view-timers`) is a single-column page with a Refresh button and the note that
-timers create one assigned task per target agent each time they fire and that
-tasks stay queued until that agent's worker polls for them. The list or empty
-state sits above the form, and recent fires follow the form, so the current
-timers are visible without scrolling past the form.
+`view-timers`) is a Ledger / Table Console. Its header carries the section
+breadcrumb, the timer count, a Refresh button and (admin/human only) a New timer
+action. The note says timers create one assigned task per target agent each time
+they fire and that tasks stay queued until that agent's worker polls for them.
 
-- Form (admin/human roles only, `data-testid="timer-form"`): `Preset` select
-  (`Custom instructions` plus the four server presets), title with the neutral
-  placeholder `Name this timer` (no preset title is shown as a placeholder),
-  markdown instructions textarea, schedule row `Every [number] [minutes|hours]`
-  (the unit switches to hours when a preset interval is divisible by 60), an
-  `Enabled` checkbox and target buttons `All agents` / `Selected agents` with
-  per-agent toggle chips when selected. Client validation mirrors the server
-  bounds before submitting. Edit prefills the form and saves with
-  `expected_revision` (`Save changes`) with a `Cancel edit` button.
-- Timer cards (`data-testid="timer-card"`): title, `Active` or `Paused` badge,
-  owner line (`Created by operator` or `Created by <agent>`), interval and
-  targets (`All agents`, names, or `+N more`), next fire (`Next in N min`,
-  `due now`, `Paused`, or `Next unknown`), last fire (`Never fired`,
-  `Last: fired N tasks at HH:MM`, `Last: skipped (no agents)` or
-  `Last: skipped (owner unavailable)`), and actions `Pause` / `Resume`,
-  `Run now`, `Edit` and `Delete` (Delete only when the server returns
-  `can_delete`; the browser asks for confirmation first). All actions disable
-  while a request is in flight. An enabled timer with a `next_fire_at` shows the
-  absolute local next fire beside the relative label (`Next in 20 min · Sat,
-  Dec 20, 05:13 PM`); the raw UTC ISO stays in the `title` attribute of the
-  next-fire line. Paused timers show no absolute time.
-- Recent fires (`data-testid="timer-fires"`): timer title (or `Removed timer`
-  when the timer is hidden or deleted), `Schedule` or `Manual`, status text
-  (`fired · N tasks`, `skipped · no agents`, `skipped · owner unavailable`) and
-  the local fire time, plus a count of unavailable targets when present.
-  Truncation hints appear when `truncated` or `fires_truncated` is set.
+- Ledger (`data-testid="timer-list"`): a sticky-header, sortable table with
+  columns for timer, status, schedule, targets, next fire, last fire and (for
+  admin/human roles) row actions. Column headings sort the ledger and reflect
+  `aria-sort`; selecting a timer title opens its detail drawer. The derived
+  stats band (`data-testid="timers-stats"`) shows Timers, Active, Paused and
+  Never fired from the loaded payload and doubles as a status filter. The
+  toolbar filters by text, status and target; a filter with no matches shows a
+  clear-filters action. Rows carry `data-testid="timer-card"`.
+- Editor rail (`data-testid="timer-rail"`, admin/human only): New timer opens
+  the docked right rail with the form (`data-testid="timer-form"`): `Preset`
+  select (`Custom instructions` plus the four server presets), title with the
+  neutral placeholder `Name this timer` (no preset title is shown as a
+  placeholder), markdown instructions textarea, schedule row `Every [number]
+  [minutes|hours]` (the unit switches to hours when a preset interval is
+  divisible by 60), an `Enabled` checkbox and target buttons `All agents` /
+  `Selected agents` with per-agent toggle chips when selected. Client
+  validation mirrors the server bounds before submitting. Edit prefills the
+  form and saves with `expected_revision` (`Save changes`) with a `Cancel edit`
+  button.
+- Detail drawer (`data-testid="timer-drawer"`): opens from a timer title and
+  shows the ledger row, owner line (`Created by operator` or
+  `Created by <agent>`), interval and targets (`All agents`, names, or
+  `+N more`), next fire (`Next in N min`, `Next due now`, `Next unknown` or
+  `Paused` when the timer is disabled), last fire (`Never fired`, `Last: fired N tasks at HH:MM`,
+  `Last: skipped (no agents)` or `Last: skipped (owner unavailable)`), and
+  actions `Pause` / `Resume`, `Run now`, `Edit` and `Delete` (Delete only when
+  the server returns `can_delete`; the shared confirmation dialog focuses
+  Cancel first). All actions disable while a request is in flight. An enabled
+  timer with a `next_fire_at` shows the absolute local next fire beside the
+  relative label (`Next in 20 min · Sat, Dec 20, 05:13 PM`); the raw UTC ISO
+  stays in the `title` attribute of the next-fire cell. Paused timers show no
+  absolute time.
+- Recent fires (`data-testid="timer-fires"`): a ledger of timer title (or
+  `Removed timer` when the timer is hidden or deleted), trigger (`Schedule` or
+  `Manual`), local fire time and result
+  (`fired · N tasks`, `skipped · no agents`, `skipped · owner unavailable`),
+  plus a count of unavailable targets when present. Truncation hints appear
+  when `truncated` or `fires_truncated` is set.
 - Empty state (`data-testid="timers-empty"`): `No timers yet.` with the
-  behavior note.
-- Observer and agent roles see a read-only notice instead of the form and no
-  card actions; they manage their own timers through the HTTP API.
+  behavior note; it sits beside the docked editor rail for admin/human roles.
+- Observer and agent roles see a read-only notice instead of the editor rail
+  and no row or drawer actions; they manage their own timers through the HTTP
+  API.
 - The view does not poll. It reloads on project switch, permission or refresh
   changes and after every mutation. A 412 conflict reloads the latest state
   and reports that the timer changed elsewhere. In-flight loads are aborted on

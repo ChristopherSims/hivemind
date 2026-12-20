@@ -37,6 +37,7 @@
 .operations-dashboard *,
 .operations-dashboard *::before,
 .operations-dashboard *::after { box-sizing: border-box; }
+.operations-dashboard :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 .operations-dashboard h1,
 .operations-dashboard h2,

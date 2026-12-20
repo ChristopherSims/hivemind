@@ -32,6 +32,24 @@ Stop the server before replacing canonical files. Use `hivemind rebuild-indexes`
 schedule replay, then restart the server with the intended embedding profile.
 Do not edit/drop production graph/database files ad hoc.
 
+## Operations dashboard
+
+The **Operations** view (`/projects/{project_id}/operations`, module
+`dashboard/src/OperationsDashboard.tsx`) is a read-only Action-First Command Board
+over `GET /v1/projects/{project_id}/operations-summary`:
+
+- A command deck with the sample time, scope and role, plus a Resample button that
+  refetches the summary (there is no live stream and the view does not poll; it also
+  reloads on shell refresh invalidation).
+- Degraded-service warnings and derived status, canonical ingestion versus
+  semantic/graph projection watermarks, index-job queue, delivery counters, a
+  filterable run sample showing heartbeat presence versus reported capture health,
+  and a jobs breakdown. Admin-only sections cover node-global job counts, server
+  process metrics and diagnostics telemetry.
+- Every unmeasured section renders as unknown or unavailable, never as healthy,
+  zero or offline. The board is a view over measured evidence; it performs no
+  mutation.
+
 ## Event-only SQL projection maintenance
 
 Stop the server and workers, and take an approved backup first. Maintenance uses

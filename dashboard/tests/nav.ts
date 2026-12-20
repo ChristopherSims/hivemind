@@ -46,7 +46,6 @@ export async function openTab(page: Page, name: string) {
 /** Asserts the named destination is the current view without navigating away from it. */
 export async function expectTabCurrent(page: Page, name: string) {
   await waitForShell(page);
-  await expect(page.getByTestId("selected-destination")).toContainText(`Selected destination: ${name}`);
   const menu = await openGroupMenu(page, name);
   if (menu) {
     await expect(menu.getByRole("button", {name: `Open ${name}`, exact: true}))

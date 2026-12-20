@@ -4,11 +4,13 @@
   flex-direction: column;
   gap: 14px;
   padding: 28px 32px;
-  flex: 1;
+  flex: 1 1 auto;
   min-height: 0;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
   color: var(--text);
 }
+.context-explorer :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .context-explorer-form {
   display: flex;
   flex-wrap: wrap;
@@ -141,6 +143,12 @@
   cursor: pointer;
 }
 @media (max-width: 800px) {
-  .context-explorer { padding: 22px 16px; }
+  .context-explorer { flex: none; min-height: auto; overflow: clip; padding: 22px 16px; }
   .context-explorer-form input[type="search"] { min-width: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .context-explorer *, .context-explorer *::before, .context-explorer *::after {
+    animation-duration: .001ms !important; animation-iteration-count: 1 !important;
+    transition-duration: .001ms !important; scroll-behavior: auto !important;
+  }
 }

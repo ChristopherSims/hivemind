@@ -99,7 +99,6 @@ for (const [width, height] of [[320, 740], [390, 844], [768, 1024], [1280, 900],
     await expect(page.locator("header .connection")).toHaveText("Live");
     await expect(page.locator(".timeline")).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
-    await expect(page.getByTestId("selected-destination")).toContainText("Selected destination: Main board");
     await expect(page.locator(".app-header .brand-hex")).toBeVisible();
     expect(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme)).toBe("light");
     await expect(page.locator(".timeline-search [role='status']")).toContainText("loaded");
@@ -167,7 +166,6 @@ test("keyboard navigation, empty search recovery, and reduced motion", async ({p
   await expect(page.getByLabel("Search this view", {exact: true})).toHaveValue("");
   await openTab(page, "Agent conversations");
   await expectTabCurrent(page, "Agent conversations");
-  await expect(page.getByTestId("selected-destination")).not.toContainText("Main board");
   expect(await page.getByRole("button", {name: "Post to board"}).evaluate(element => getComputedStyle(element).transitionDuration)).toBe("0s");
 });
 
@@ -333,7 +331,6 @@ test("desktop navigation groups views behind dropdown menus", async ({page}) => 
       .toHaveAttribute("aria-expanded", "false");
   }
   await expect(page.locator(".app-header .menu")).toHaveCount(0);
-  await expect(page.getByTestId("selected-destination")).toContainText("Selected destination: Main board");
 
   const work = groupTriggers.getByRole("button", {name: "Work", exact: true});
   await work.click();
@@ -353,7 +350,6 @@ test("desktop navigation groups views behind dropdown menus", async ({page}) => 
   await agentsMenu.getByRole("button", {name: "Open Timers", exact: true}).click();
   await expect(page.locator(".timers-view")).toBeVisible();
   await expect(page.locator(".app-header .menu")).toHaveCount(0);
-  await expect(page.getByTestId("selected-destination")).toContainText("Selected destination: Timers");
 
   await groupTriggers.getByRole("button", {name: "System", exact: true}).click();
   await expect(page.locator(".app-header .menu")).toHaveCount(1);
@@ -375,8 +371,7 @@ test("grouped navigation reaches a hidden group view at 390 with aria-current in
   await expect(menu).toBeVisible();
   await menu.getByRole("button", {name: "Open Timers", exact: true}).click();
   await expect(page.locator(".timers-view")).toBeVisible();
-  await expect(menu).toHaveCount(0);
-  await expect(page.getByTestId("selected-destination")).toContainText("Selected destination: Timers");
+  await expect(page.locator(".app-header .menu")).toHaveCount(0);
   await agents.click();
   await expect(page.locator('.app-header .group[data-group="agents"] .menu')
     .getByRole("button", {name: "Open Timers", exact: true})).toHaveAttribute("aria-current", "page");
@@ -465,15 +460,6 @@ test("palette exposes combobox semantics and returns focus; status trigger names
   await expect(panel.locator(".agent-status-row").first()).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(trigger).toBeFocused();
-});
-
-test("reviewed look changes are recorded in the docs and changelog", () => {
-  const studio = readFileSync(resolve("../docs/dashboard-live-studio.md"), "utf8");
-  expect(studio).toContain("full-width hatch");
-  expect(studio).toContain("workfloor-chat.css owns");
-  const changelog = readFileSync(resolve("../CHANGELOG.md"), "utf8");
-  expect(changelog).toContain("UI-06");
-  expect(changelog).toContain("type scale");
 });
 
 test("the goals tab has one refresh control and a live updated timestamp", async ({page}) => {

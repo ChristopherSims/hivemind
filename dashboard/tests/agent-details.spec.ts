@@ -20,7 +20,7 @@ for (const [width, height] of [[1280, 900], [390, 844]]) {
     await expect(page.locator("#agent-roster")).toHaveCount(0);
     await expect(page.locator(".agent-roster")).toHaveCount(0);
     await expect(page.locator(".roster-card")).toHaveCount(0);
-    await expect(page.locator(".shell aside")).toHaveCount(0);
+    await expect(page.locator(".shell > aside")).toHaveCount(0);
     await expect(page.getByTestId("agent-details-drawer")).toHaveCount(0);
     await expect(page.getByRole("button", {name: /^Details for /})).toHaveCount(0);
     const box = await page.locator("#workspace").boundingBox();

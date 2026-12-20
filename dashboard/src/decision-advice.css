@@ -1,26 +1,27 @@
 /* Reusable advisory decision result block. Scoped under .da- so it never
  * collides with workspace stylesheets. */
 .da-advice {display:flex;flex-direction:column;gap:6px;margin:8px 0;min-width:0;}
-.da-advice .da-run {align-self:flex-start;border-radius:999px;border:1px solid var(--border, #364661);
-  background:rgba(142,166,255,.12);color:inherit;padding:6px 12px;font:inherit;cursor:pointer;}
-.da-advice .da-run:hover:not(:disabled) {border-color:var(--accent, #8ea6ff);}
+.da-advice .da-run {align-self:flex-start;border-radius:999px;border:1px solid var(--accent-border);
+  background:var(--accent-surface);color:var(--accent-text);padding:6px 12px;font:inherit;cursor:pointer;}
+.da-advice .da-run:hover:not(:disabled) {border-color:var(--accent);}
 .da-advice .da-run:disabled {opacity:.55;cursor:default;}
-.da-advice .da-result {border:1px solid var(--border, #364661);border-radius:12px;padding:10px 12px;
-  background:rgba(16,24,39,.45);min-width:0;}
+.da-advice .da-result {border:1px solid var(--border);border-radius:var(--radius-control);padding:10px 12px;
+  background:var(--surface);min-width:0;}
 .da-advice .da-line {margin:2px 0;font-size:.92em;overflow-wrap:anywhere;}
-.da-advice .da-note {margin:4px 0 0;color:var(--muted-foreground, #b7c8df);font-size:.85em;overflow-wrap:anywhere;}
-.da-advice .da-error {margin:4px 0 0;color:#fb7185;font-size:.88em;overflow-wrap:anywhere;}
+.da-advice .da-note {margin:4px 0 0;color:var(--muted);font-size:.85em;overflow-wrap:anywhere;}
+.da-advice .da-error {margin:4px 0 0;color:var(--danger);font-size:.88em;overflow-wrap:anywhere;}
 .da-advice .da-chip {display:inline-block;border-radius:999px;padding:1px 8px;font-size:.78em;
-  border:1px solid var(--border, #364661);}
-.da-advice .da-chip--recommended {color:#8ff0c0;border-color:#2f7d5a;}
-.da-advice .da-chip--abstained {color:#facc15;border-color:#7a6419;}
-.da-advice .da-chip--fallback,.da-advice .da-chip--stale {color:#ffc267;border-color:#7c5a25;}
+  border:1px solid var(--border);}
+.da-advice .da-chip--recommended {color:var(--success);border-color:var(--success-border);background:var(--success-surface);}
+.da-advice .da-chip--abstained {color:var(--warning);border-color:var(--warning-border);background:var(--warning-surface);}
+.da-advice .da-chip--fallback,.da-advice .da-chip--stale {color:var(--warning);border-color:var(--warning-border);}
 .da-advice .da-actions {display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;}
 .da-advice .da-list {list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:8px;}
-.da-advice .da-item {border:1px solid var(--border, #364661);border-radius:10px;padding:8px 10px;min-width:0;}
+.da-advice .da-item {border:1px solid var(--border);border-radius:10px;padding:8px 10px;min-width:0;}
 .da-advice .da-item p {margin:2px 0;}
 .da-advice .da-groups {display:flex;flex-direction:column;gap:8px;margin-top:8px;}
 .da-advice .da-group h4 {margin:0 0 4px;font-size:.9em;text-transform:capitalize;}
 .da-advice .da-group ol {margin:0;padding-left:20px;}
 .da-advice textarea,.da-advice input,.da-advice select {max-width:100%;box-sizing:border-box;border-radius:8px;
-  border:1px solid var(--border, #435675);background:rgba(27,42,64,.75);color:inherit;padding:6px 8px;font:inherit;}
+  border:1px solid var(--border);background:var(--surface);color:var(--text);padding:6px 8px;font:inherit;}
+.da-advice :focus-visible {outline:2px solid var(--focus);outline-offset:2px;}

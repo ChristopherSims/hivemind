@@ -5,12 +5,14 @@
    draft neutral. */
 
 .goals-view { display: flex; flex-direction: column; gap: 18px;
-  padding: 24px 32px 40px; min-width: 0; }
+  flex: 1 1 auto; min-height: 0; min-width: 0; overflow-x: hidden; overflow-y: auto;
+  padding: 24px 32px 40px; }
+.goals-view :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .goals-view > .goal-board { display: flex; flex-direction: column; gap: 14px;
   min-width: 0; padding: 0; border: 0; background: transparent; box-shadow: none; }
 
 .goal-board {
-  --goal-go: var(--bento-agent-blue, #2a66e0);
+  --goal-go: var(--bento-agent-blue, var(--agent-blue));
   --goal-go-bright: color-mix(in srgb, var(--goal-go) 62%, #ffffff);
   --goal-go-soft: color-mix(in srgb, var(--goal-go) 14%, var(--surface));
   --goal-go-line: color-mix(in srgb, var(--goal-go) 42%, var(--border));
@@ -420,6 +422,9 @@
   }
 }
 
+@media (max-width: 800px) {
+  .goals-view { flex: none; min-height: auto; overflow: clip; }
+}
 @media (max-width: 760px) {
   .goal-overall { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px;
     padding: 9px 12px; }

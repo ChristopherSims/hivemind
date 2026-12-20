@@ -18,7 +18,7 @@ test("the left Agents sidebar is gone and the workspace spans the shell", async 
   await expect(page.locator("#agent-roster")).toHaveCount(0);
   await expect(page.locator(".agent-roster")).toHaveCount(0);
   await expect(page.locator(".roster-card")).toHaveCount(0);
-  await expect(page.locator(".shell aside")).toHaveCount(0);
+  await expect(page.locator(".shell > aside")).toHaveCount(0);
   await expect(page.locator(".aside-note")).toHaveCount(0);
   await expect(page.locator(".mobile-roster-backdrop")).toHaveCount(0);
   await expect(page.locator(".mobile-roster-close")).toHaveCount(0);

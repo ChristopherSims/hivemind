@@ -26,7 +26,7 @@
 
 /* Brand */
 .app-header .brand-block { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; min-width: 0; }
-.app-header .brand-hex { width: 26px; height: 24px; flex: none; filter: drop-shadow(0 4px 10px #f2cc8f3d); }
+.app-header .brand-hex { width: 26px; height: 24px; flex: none; filter: drop-shadow(0 4px 10px color-mix(in srgb, var(--honey) 24%, transparent)); }
 .app-header .brand-text { display: flex; flex-direction: column; align-items: flex-start; line-height: 1; min-width: 0; }
 .app-header .brand {
   display: inline-flex; font-size: 15px; font-weight: 700; letter-spacing: -0.02em;
@@ -120,17 +120,6 @@
 .app-header .dest[aria-current="page"] { background: var(--accent-surface); color: var(--accent-text); font-weight: 650; }
 .app-header .dest[aria-current="page"] .dest-mark { background: var(--honey); }
 .app-header .dest[aria-current="page"] .dest-cur { color: var(--text); }
-
-/* Selected destination chip */
-.app-header .sel-chip {
-  display: inline-flex; align-items: center; gap: 7px; align-self: center;
-  height: 30px; padding: 0 10px; min-width: 0; flex: 1 1 80px; max-width: 280px;
-  background: var(--accent-surface); border: 1px solid var(--border); border-radius: 8px;
-  font-family: var(--app-mono); font-size: 11px; color: var(--text); white-space: nowrap;
-  overflow: hidden;
-}
-.app-header .sel-dot { width: 7px; height: 7px; border-radius: 2px; background: var(--honey); flex: none; }
-.app-header .sel-chip-text { overflow: hidden; text-overflow: ellipsis; }
 
 /* Right utility cluster */
 .app-header .hdr-right {
@@ -254,7 +243,6 @@
   .app-header .op-role { display: none; }
   .app-header .theme-opt span { display: none; }
   .app-header .project-label select { max-width: 136px; }
-  .app-header .sel-chip { max-width: 220px; }
 }
 @media (max-width: 1180px) {
   .app-header .op { display: none; }
@@ -279,9 +267,6 @@
     font-size: 11px; letter-spacing: 0; padding: 8px 3px; gap: 2px; min-height: 44px;
   }
   .app-header .group-trigger .chev { display: none; }
-  .app-header .sel-chip {
-    order: 10; flex: 1 0 100%; height: 26px; margin: 0 0 4px; justify-content: flex-start; max-width: none;
-  }
   .app-header .hdr-right { margin-left: auto; gap: 0; }
   .app-header .more-btn { display: inline-grid; }
   .app-header .app-icon, .app-header .search-toggle, .app-header .more-btn {

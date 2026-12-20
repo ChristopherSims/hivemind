@@ -1,7 +1,7 @@
 .confirm-dialog { border: 1px solid var(--border); border-radius: var(--radius-tile);
   padding: 18px 20px; max-width: 440px; width: calc(100vw - 32px);
   background: var(--surface); color: var(--text); box-shadow: var(--shadow-popover); }
-.confirm-dialog::backdrop { background: #050912cc; }
+.confirm-dialog::backdrop { background: var(--overlay); }
 .confirm-dialog h2 { margin: 0 0 8px; font-size: 16px; }
 .confirm-dialog-body { margin: 0 0 14px; font-size: 13px; color: var(--muted); line-height: 1.5; }
 .confirm-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }

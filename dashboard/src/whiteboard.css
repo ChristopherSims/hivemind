@@ -112,7 +112,7 @@
   border-radius: 10px; background: var(--wb-orange-soft); color: var(--wb-alert); font-size: 12px; }
 .wb-truncated { margin: 8px 0 0; }
 .wb-trunc-note { padding: 7px 10px; border: 1px solid var(--wb-line); border-radius: 10px;
-  background: var(--wb-tile); font-size: 10.8px; line-height: 1.35; color: var(--wb-ink-2); }
+  background: var(--wb-tile); font-size: 11px; line-height: 1.35; color: var(--wb-ink-2); }
 .wb-demo-tag { display: inline-block; margin-right: 6px; padding: 3px 6px 2px; border-radius: 5px;
   background: var(--wb-teal-soft); color: var(--wb-teal-ink);
   font: 700 8.2px/1 ui-monospace, Consolas, monospace; letter-spacing: .1em; text-transform: uppercase; }

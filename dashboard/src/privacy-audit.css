@@ -169,7 +169,7 @@
   font-size: 12.5px; font-weight: 650; color: var(--pa-ink);
   overflow-wrap: anywhere; min-width: 0;
 }
-.pa-sum-v.pa-mono { font-weight: 500; font-size: 10.5px; }
+.pa-sum-v.pa-mono { font-weight: 500; font-size: 11px; }
 
 /* ---- toolbar and inputs ------------------------------------------------ */
 
@@ -331,7 +331,7 @@ table.pa-ledger {
 .pa-ledger thead th .pa-sort:hover { color: var(--pa-ink); background: var(--pa-tile); }
 .pa-ledger thead th[aria-sort="ascending"] .pa-sort,
 .pa-ledger thead th[aria-sort="descending"] .pa-sort { color: var(--pa-ink); }
-.pa-arrow { display: inline-block; width: 9px; font-size: 10px; color: var(--pa-orange); }
+.pa-arrow { display: inline-block; width: 9px; font-size: 11px; color: var(--pa-orange); }
 
 .pa-ledger tbody td {
   padding: 9px 12px; border-bottom: 1px solid var(--pa-line);

@@ -5,6 +5,7 @@
 .taskboard-view { display: flex; flex-direction: column; gap: 12px; flex: 1 1 auto;
   min-height: 0; min-width: 0; overflow-x: hidden; overflow-y: auto;
   padding: 20px 28px 36px; color: var(--text); }
+.taskboard-view :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 .taskboard-view .tb-ico { width: 14px; height: 14px; flex: none; display: block; }
 
@@ -466,6 +467,9 @@
 /* Responsive */
 @media (max-width: 1120px) {
   .tb-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 800px) {
+  .taskboard-view { flex: none; min-height: auto; overflow: clip; }
 }
 @media (max-width: 760px) {
   .taskboard-view { gap: 10px; padding: 14px 12px 26px; }

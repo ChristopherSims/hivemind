@@ -36,9 +36,9 @@ test("surfaces stay soft: rounded, lifted, and pastel rather than boxed", async 
   expect(radii.control).toBe(12);
 
   // Header controls are rounded, not rectangles.
-  const chipRadius = await page.getByTestId("selected-destination")
+  const controlRadius = await page.locator(".app-header .group-trigger").first()
     .evaluate(el => parseFloat(getComputedStyle(el).borderTopLeftRadius));
-  expect(chipRadius).toBeGreaterThanOrEqual(7);
+  expect(controlRadius).toBeGreaterThanOrEqual(7);
 
   // The composer is a card with a real radius and a shadow, not a hairline box.
   const composer = await page.locator(".composer").first().evaluate(el => {

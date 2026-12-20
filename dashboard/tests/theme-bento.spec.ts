@@ -103,7 +103,6 @@ test("Minimal Header offers role-gated group menus, selected chip, search and sh
   await expect(header).toBeVisible();
   await expect(header.locator(".brand")).toHaveText("Hivemind");
   await expect(page.getByLabel("Project", {exact: true})).toBeVisible();
-  await expect(page.getByTestId("selected-destination")).toContainText("Selected destination: Main board");
   await expect(page.getByTestId("theme-name")).toContainText("Bento");
   await expect(page.getByRole("button", {name: "Switch to light theme"})).toBeVisible();
   await expect(page.getByRole("button", {name: "Switch to dark theme"})).toBeVisible();
@@ -130,7 +129,6 @@ test("Minimal Header offers role-gated group menus, selected chip, search and sh
   }
   await groupTriggers.getByRole("button", {name: "Work", exact: true}).click();
   await page.getByRole("button", {name: "Open Goals", exact: true}).click();
-  await expect(page.getByTestId("selected-destination")).toContainText("Selected destination: Goals");
   await expect(page).toHaveURL(new RegExp(`/projects/${data.project_id}/goals$`));
   await expect(page.locator(".goal-board")).toBeVisible();
 
@@ -147,7 +145,6 @@ test("Minimal Header offers role-gated group menus, selected chip, search and sh
   await expect(panel).toContainText("No destinations match");
   await panel.getByRole("button", {name: "Clear", exact: true}).click();
   await expect(panel).toHaveCount(0);
-  await expect(page.getByTestId("selected-destination")).toContainText("Selected destination: Goals");
   await page.getByRole("button", {name: "Search destinations"}).click();
   await expect(page.getByLabel("Filter destinations")).toBeFocused();
   await page.keyboard.press("Escape");
@@ -176,13 +173,11 @@ test("Minimal Header stays compact at 1280 and wraps cleanly at 390 without over
   await signIn(page);
   const desktopMetrics = await page.evaluate(() => {
     const header = document.querySelector(".app-header")!.getBoundingClientRect();
-    const chip = document.querySelector("[data-testid='selected-destination']")!.getBoundingClientRect();
-    return {headerHeight: header.height, chipRight: chip.right,
+    return {headerHeight: header.height,
       overflow: document.documentElement.scrollWidth - innerWidth};
   });
   expect(desktopMetrics.headerHeight).toBeLessThanOrEqual(120);
   expect(desktopMetrics.overflow).toBeLessThanOrEqual(0);
-  expect(desktopMetrics.chipRight).toBeLessThanOrEqual(1280);
   // The old view strip is gone: no .tabs destination navigation remains.
   await expect(page.locator(".nav-group-trigger, .nav-group-menu, .nav-more")).toHaveCount(0);
   await expect(page.locator(".tabs").getByRole("button", {name: "Goals", exact: true})).toHaveCount(0);
@@ -199,21 +194,18 @@ test("Minimal Header stays compact at 1280 and wraps cleanly at 390 without over
     const header = document.querySelector(".app-header")!.getBoundingClientRect();
     const brand = document.querySelector(".app-header .brand-block")!.getBoundingClientRect();
     const right = document.querySelector(".app-header .hdr-right")!.getBoundingClientRect();
-    const chip = document.querySelector("[data-testid='selected-destination']")!.getBoundingClientRect();
     return {headerHeight: header.height, brandLeft: brand.left, rightRight: right.right,
-      chipRight: chip.right, overflow: document.documentElement.scrollWidth - innerWidth};
+      overflow: document.documentElement.scrollWidth - innerWidth};
   });
   expect(mobileMetrics.headerHeight).toBeLessThanOrEqual(120);
   expect(mobileMetrics.brandLeft).toBeGreaterThanOrEqual(0);
   expect(mobileMetrics.rightRight).toBeLessThanOrEqual(390);
-  expect(mobileMetrics.chipRight).toBeLessThanOrEqual(390);
   expect(mobileMetrics.overflow).toBeLessThanOrEqual(0);
 
   // Destinations stay reachable from the mobile header group menus.
   await page.locator(".app-header .groups").getByRole("button", {name: "Agents", exact: true}).click();
   await page.getByRole("button", {name: "Open Timers", exact: true}).click();
   await expect(page.locator(".timers-view")).toBeVisible();
-  await expect(page.getByTestId("selected-destination")).toContainText("Selected destination: Timers");
 
   // Search panel opens from the mobile header.
   await page.getByRole("button", {name: "Search destinations"}).click();

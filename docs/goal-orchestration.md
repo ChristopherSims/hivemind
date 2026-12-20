@@ -4,7 +4,7 @@ Goal orchestration (`hivemind/goal_orchestration.py`) turns a durable, operator-
 objective into a bounded, explicit task DAG and drives its ready work through the
 existing canonical scheduling layer. It adds no parallel runtime: plans are real
 `task_plan` resources, tasks are real tasks, and dispatch is the canonical
-`Scheduling.dispatch_exact` — the exact intended task of the goal's *current* plan,
+`Scheduling.dispatch_exact` -- the exact intended task of the goal's *current* plan,
 with the same authority, gates, claims, and durable executions. A tick can never
 select another goal's or an obsolete plan's work.
 
@@ -23,7 +23,7 @@ both the API models and canonical `TaskPlanCreate` validation.
 ## Endpoints
 
 Installed by `install(app, service, principal, command, envelope, *, plan_provider=None,
-hooks=None)` — the same convention as every other feature module:
+hooks=None)` -- the same convention as every other feature module:
 
 | Route | Operation | Notes |
 | --- | --- | --- |
@@ -49,34 +49,34 @@ trusted provider answers 422 and leaves the proposal unapplied. See
 
 ## Plan sources and policy
 
-- **supplied** — the operator provides the full step list, validated exactly like a
+- **supplied** -- the operator provides the full step list, validated exactly like a
   canonical task plan: unique keys, dependencies resolvable inside the plan, acyclic
   (`invalid_plan_steps`, 422 otherwise).
-- **extractive** — deterministic decomposition of the explicit statement: list-marked
+- **extractive** -- deterministic decomposition of the explicit statement: list-marked
   lines (`-`, `*`, `•`, `1.`/`1)`) become independent steps; anything else becomes a
   single step. This is extraction of operator-supplied structure, **not** NLP
   planning; no model call is made or implied.
-- **provider** — see below.
+- **provider** -- see below.
 
 **Goal scopes.** Declared `scope_ids` are authorized canonically at creation and
 *bound* every generated step (extractive steps inherit them) and every supplied step
 (each step's scopes must be a subset, else `goal_scope_exceeded` 422). With no
 declared goal scopes, per-step scopes are the explicit contract and the goal carries
-no overall scope claim — honestly empty metadata, not an implicit grant.
+no overall scope claim -- honestly empty metadata, not an implicit grant.
 
 ## Provider proposals under durable compute reservation
 
 The `plan_provider` is explicit availability, never inferred intent: without one,
 `goal.propose` fails definitely (`plan_provider_unavailable`, 422); a configured
-provider is trusted to be synchronous and side-effect free — but that trust never
+provider is trusted to be synchronous and side-effect free -- but that trust never
 justifies a replay-driven re-invocation. The flow:
 
 1. **Reserve (under the canonical mutation).** A `goal_plan_intent` is persisted in
    `reserved` state, pinning the exact principal, operation, idempotency key,
-   payload hash, and the source goal revision/epoch — *before* any inference.
+   payload hash, and the source goal revision/epoch -- *before* any inference.
 2. **Claim (durable, once).** `compute_invocations` transitions 0 → 1 atomically.
    Any simultaneous, replayed, or post-crash caller sees the claim and gets a
-   definite `plan_intent_held` (409) — the provider is invoked **at most once**
+   definite `plan_intent_held` (409) -- the provider is invoked **at most once**
    per reservation, and orphaned reservations are held forever, never
    auto-re-invoked.
 3. **Compute (off the canonical lock/transaction).** The route is a detached
@@ -84,7 +84,7 @@ justifies a replay-driven re-invocation. The flow:
 4. **Commit (under a second canonical mutation).** Revalidates the reserving
    principal, payload hash, and that the goal's revision *and* epoch are unchanged
    since the reservation. A goal that moved during compute fails definitely
-   (`plan_intent_source_changed`, 409) — a stale proposal is never rebound to a
+   (`plan_intent_source_changed`, 409) -- a stale proposal is never rebound to a
    new epoch. Success writes the strictly coerced steps + digest and marks the
    intent `done`.
 
@@ -107,13 +107,13 @@ in the new plan. Internal and external dependencies together are capped at 64.
 
 **Supersession.** A successful revision atomically retires the old plan's
 non-terminal, not-in-flight tasks: each gains `scheduling.escalated` (so canonical
-dispatch — including regular worker `tasks:dispatch` — never selects it again) plus
+dispatch -- including regular worker `tasks:dispatch` -- never selects it again) plus
 a deterministic `superseded` record bound to the new goal epoch and plan revision.
 Completed tasks and their evidence are never touched, claims are never copied, and
 the immutable old plan stays readable.
 
-**Holds.** Any current execution on a non-terminal task — active, paused, or of
-unknown liveness — holds the revision (`unknown_active_executions`, 409, persisted
+**Holds.** Any current execution on a non-terminal task -- active, paused, or of
+unknown liveness -- holds the revision (`unknown_active_executions`, 409, persisted
 on the goal). A stale heartbeat or a terminal run alone is **not** quiescence; only
 canonical terminal processing (an outcome report or an explicit reconcile) releases
 a task. A task that failed with a terminal recorded outcome can be revised (its
@@ -121,7 +121,7 @@ execution is archived); status alone is never treated as proof of quiescence.
 
 Each revision record embeds **canonical observed outcomes**: per-task status,
 execution id, self-reported outcome, and `externally_verified`. Silence and
-self-reported success are never recorded as external proof — `externally_verified`
+self-reported success are never recorded as external proof -- `externally_verified`
 is true only with an independent canonical verification (reviewer ≠ executor,
 matching checkpoint), mirroring `tasks.verification`.
 
@@ -129,7 +129,7 @@ matching checkpoint), mirroring `tasks.verification`.
 
 `goal.tick` finds the goal's current-plan tasks whose dependencies are met and whose
 scheduling gates are open, then dispatches at most `limit` (default 8, max 64)
-through canonical `Scheduling.dispatch_exact` — the exact intended task, exact
+through canonical `Scheduling.dispatch_exact` -- the exact intended task, exact
 exclusive-owner scope claims, durable executions, one task per idle run. A gated or
 conflicting task is skipped, never replaced by unrelated project work. Dispatch
 targets are only runs of agents the caller may currently represent (administrators:
@@ -150,8 +150,8 @@ ACL-revoked sources are redacted) before any derived summary is returned.
 `GoalSchedule` + `GoalRunner.scheduled_tick()` mirror
 `feature_scheduling.CoordinationRunner`: default off; enabling requires an explicit
 `operator_principal_id` and explicit `project_ids` (max 20, unique), a bounded
-interval (1–300 s) and tick limit. Every tick re-fetches the operator principal
-fresh — a missing operator raises `configured_operator_unavailable` rather than
+interval (1-300 s) and tick limit. Every tick re-fetches the operator principal
+fresh -- a missing operator raises `configured_operator_unavailable` rather than
 acting under stale authority. Non-administrator operators additionally need a live
 Nexus lease whose exact current epoch fences every tick, or the project is skipped;
 administrators act under their standing authority, consistent with the existing
@@ -170,15 +170,15 @@ canonical dispatch and direct-start gates.
 
 Sibling features participate only through the `hooks` mapping injected at install
 time; this module never imports or edits them. Hooks must be pure bounded reads (no
-encoding/model/blocking work) — several run under canonical locks:
+encoding/model/blocking work) -- several run under canonical locks:
 
-- `budgets(principal, project_id)` — return `{"allowed": False, "reason": str}` to
+- `budgets(principal, project_id)` -- return `{"allowed": False, "reason": str}` to
   deny an entire tick's dispatch (reported as `budget_denied`).
-- `routing(principal, task, run)` — return `None` / `{"action": "allow"}` or
+- `routing(principal, task, run)` -- return `None` / `{"action": "allow"}` or
   `{"action": "defer"|"deny", "reason": ...}` to skip a candidate (task, run) pair;
   mirrors the parent's `service.task_dispatch_gates` / `task_dependency_gates`
   contract, which canonical dispatch also consults.
-- `artifacts(principal, goal, revision_record)` — post-revision observer invoked
+- `artifacts(principal, goal, revision_record)` -- post-revision observer invoked
   inside the revision mutation; raising `Problem` aborts the revision definitely.
 
 The module is registered by `create_app`, advertised as `goals.orchestration`,
@@ -193,7 +193,7 @@ generic command receipts reapply current source visibility.
 `GET /v1/projects/{id}/goal-board` (module `hivemind/goal_board.py`) is a bounded,
 read-only aggregate for the Goals view. It exists because a goal's state and its
 ready/held split are derived from the current plan, which the canonical
-`GET /goals` list does not compute — asking per goal would be N+1 reads of one
+`GET /goals` list does not compute -- asking per goal would be N+1 reads of one
 project under a single lock.
 
 It is a view over canonical authority, never a second one:
@@ -207,17 +207,26 @@ It is a view over canonical authority, never a second one:
   from evidence the viewer cannot see;
 - carries the canonical `revision` (the `expected_revision` a revise needs) as
   read metadata, so a later operator action does not have to re-read the goal;
-  the board itself performs no mutation — create, revise, tick, and propose stay
+  the board itself performs no mutation -- create, revise, tick, and propose stay
   on the canonical goal endpoints.
 
-Registered as `dashboard.goals`; the Goals tab deep-links at
+Registered as `dashboard.goals`; the Goals destination deep-links at
 `/projects/{id}/goals`, and a task opened from the board is handed to Tasks & runs
 through `focusTask` (consumed once, so a later refresh cannot re-open it).
+
+The dashboard view is the Soft Station Board. It shows an overall task completion
+meter derived from real plan task counts (never agent progress and never a
+fabricated percentage when plan counts are unknown), a state station rail that
+filters the five canonical states, perspective tabs with live counts, a goal
+search field, a goal card stack and a sticky read-only goal detail drawer. Goal
+creation opens a modal that calls the canonical create endpoint; revise, tick and
+propose actions stay on the canonical goal endpoints, and a goal the server could
+not fully re-authorize is omitted rather than rendered from unseen evidence.
 
 ## Limits
 
 - 64 tasks max per plan/revision; 32 goal scope refs; 20 embedded revision records.
-- Tick dispatch limit 1–64 (default 8); goal lists bounded to 200.
+- Tick dispatch limit 1-64 (default 8); goal lists bounded to 200.
 - Provider invoked at most once per reservation; proposals strictly coerced and
   size-bounded; invalid output is a definite 422 with the reservation held.
 - Built-in decomposition and automatic revision make no model calls. An explicitly

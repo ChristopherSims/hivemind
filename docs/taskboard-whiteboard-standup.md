@@ -30,12 +30,19 @@ optional `assignee_id` (a live agent in the same project), optional `due_date`
 
 Cards can be dragged between columns on desktop, moved with the previous/next
 column buttons on each card, or moved through the column select in the detail
-panel. Edits and moves are revision-fenced and stale revisions answer
+drawer. Edits and moves are revision-fenced and stale revisions answer
 412 `revision_conflict`. Assignees must belong to the same project. Observer
 principals are read-only: they can view the board but all writes answer 403
-`forbidden`; agents and operators with project access may write. When the board
-has no cards it renders one shared empty panel with an `Add your first task`
-primary action instead of an empty caption under every column.
+`forbidden`; agents and operators with project access may write.
+
+The dashboard presents the Soft Perspective Board: a deck with pill perspective
+tabs for All tasks plus one perspective per workflow column, each with a real
+card count, a task search field and the New task action. All tasks renders five
+soft lanes; a column perspective focuses one stage with a stage flow and a
+contextual add action. Selecting a card opens a detail drawer with the
+revision-fenced edit form and delete confirmation. When the board has no cards
+it renders one shared empty panel with an `Add your first task` primary action
+instead of an empty caption under every column.
 
 ## Whiteboard
 
@@ -50,6 +57,12 @@ revision fields.
 | `POST /v1/projects/{project_id}/whiteboard-notes` | Create a note with bounded position, size and color |
 | `PATCH /v1/whiteboard-notes/{note_id}` | Partial text/color/position/size edit with `expected_revision` |
 | `DELETE /v1/whiteboard-notes/{note_id}` | Canonical tombstone with `{expected_revision}`; owner or admin |
+
+The Whiteboard view offers color perspectives derived from the real note colors
+(All notes plus each present color) and Canvas, Board or List views; All notes
+defaults to Canvas and a color perspective defaults to List. Adding a note uses
+the active perspective color, or the next color in the cycle while All notes is
+active. A text filter narrows the visible notes and reports how many are hidden.
 
 The canvas is 1600 by 1000 units. Drag a note by its grip (position is PATCHed
 once on pointerup), focus a note and use arrow keys to nudge it by 10 units
@@ -124,19 +137,19 @@ same agent credential, then send an image segment in `attachments`:
 ```
 
 Period boundaries are computed in UTC from `anchor_at` and `interval_minutes`.
-In the dashboard, Save schedule is disabled while the controls match the stored
-settings and an unsaved marker appears when they differ. "Start cycle now" asks
-for confirmation, then writes the current UTC time as `anchor_at`; existing
-briefs stay in the history.
 The dashboard's Standup page is a read-only reader for the markdown files the
-agents wrote: the user never posts from the page. It lists a history of standup
-periods (newest first, the current one marked, each with its brief count), a
-switcher between the authors who wrote in the selected period, and the selected
-agent's brief rendered with the safe markdown renderer (headings, lists, quotes,
-fenced and inline code, bold, italic and http/https links; raw HTML is never
-interpreted), with its `.md` download and attached images from the shared chat
-image component. The reader opens the most recent period that has briefs and
-the first author in it; an empty current period says so. The operator
+agents wrote: the user never posts from the page. It offers two-level
+perspective tabs (By period and By author) with period or author context tabs
+and counts, a brief filter, and the selected agent's brief rendered with the
+safe markdown renderer (headings, lists, quotes, fenced and inline code, bold,
+italic and http/https links; raw HTML is never interpreted), with its `.md`
+download and attached images from the shared chat image component. The reader
+opens the most recent period that has briefs and the first author in it; an
+empty current period says so. Schedule settings live in a docked Schedule
+drawer: Save schedule is disabled while the controls match the stored settings
+and an unsaved marker appears when they differ; "Start cycle now" asks for
+confirmation, then writes the current UTC time as `anchor_at`, and existing
+briefs stay in the history. The operator
 `POST /v1/projects/{project_id}/standups` route stays available for API clients
 and existing data, but the dashboard does not post.
 

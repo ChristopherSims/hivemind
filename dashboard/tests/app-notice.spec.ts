@@ -34,7 +34,7 @@ async function refuseTimeline(page: Page) {
 async function triggerRead(page: Page) {
   // The search submit re-reads the current view; a refused read is what the reader has to
   // be told about.
-  await page.getByRole("button", {name: "Search"}).click();
+  await page.locator("main").getByRole("button", {name: "Search", exact: true}).click();
 }
 
 test.describe("shell error notice", () => {

@@ -11,6 +11,24 @@ The dashboard separates a **named UI theme** from a **color mode**.
 theme adds `data-ui-theme` beside it. Switching Light/Dark only changes `data-theme` and
 the `color-scheme` property; it never changes `data-ui-theme`.
 
+## Bento foundation
+
+Bento is the locked default look: a warm cream ground (`--bento-ground`), paper tiles
+(`--bento-tile`, `--bento-tile-strong`), ink text (`--bento-ink`), a teal action color
+(`--bento-teal` / `--bento-teal-btn`) and an orange signal color (`--bento-orange`),
+with dedicated composer, shadow, focus-ring and status tokens for light and dark. View
+stylesheets consume the semantic tokens (`--bg`, `--surface`, `--raised`, `--text`,
+`--muted`, `--border`, `--text-*`, `--radius-*`, `--shadow-*`, `--accent-*`,
+`--success-*`, `--warning-*`, `--danger-*`, `--info-*`, `--agent-*`) and use
+`var(--bento-*, <legacy token>)` only where a component needs a Bento-specific value
+with an isolated-harness fallback. Shared primitives live in `dashboard/src/primitives.css`
+(surface header, `.chip`, `.count-pill`) and the shell chrome reads the same tokens
+through `dashboard/src/style.css`, `dashboard/src/app-header.css` and `dashboard/src/main-board.css`.
+Raw palette hex values live in `tokens.css` (legacy/Workfloor) and `themes/bento.css`
+(theme blocks and the Workfloor compatibility block). Shared component stylesheets use
+tokens; remaining literal values are intentional media backgrounds, sticky-note pastels,
+alpha masks or isolated-harness fallbacks.
+
 ## Files
 
 - `dashboard/src/themes/index.ts` -- the `UI_THEMES` registry (`id`, `label`,

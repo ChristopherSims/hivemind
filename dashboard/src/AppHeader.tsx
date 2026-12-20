@@ -43,7 +43,7 @@ export type AppHeaderProps = {
 
 /**
  * Minimal Header shell navigation: brand, workspace meta, Work/Agents/System group menus,
- * selected-destination chip, destination search, operator/fleet meta, shell action cluster
+ * destination search, operator/fleet meta, shell action cluster
  * and the Light/Dark theme control. Agent tabs stay as a compact removable chip row below.
  */
 export function AppHeader({
@@ -58,16 +58,6 @@ export function AppHeader({
   const headerRef = useRef<HTMLElement>(null);
   const moreRef = useRef<HTMLButtonElement>(null);
   const triggerRefs = useRef<Record<string, HTMLButtonElement | null>>({});
-
-  const currentItem = useMemo(
-    () => groups.flatMap(group => group.items).find(item => item.id === currentTab),
-    [groups, currentTab],
-  );
-  const currentAgent = agents.find(agent => agent.id === currentTab);
-  const currentLabel = currentItem?.label
-    ?? (currentTab === "viewer" ? "Viewer"
-      : currentTab === "workfloor" ? "Workfloor"
-        : currentAgent?.display_name ?? (currentTab === "board" ? "Main board" : currentTab));
 
   const themeLabel = themeById(uiTheme).label;
   const snapshot = studio.snapshot;
@@ -261,13 +251,6 @@ export function AppHeader({
             </div>;
           })}
         </nav>
-
-        <div className="sel-chip" title="Current destination" data-testid="selected-destination">
-          <span className="sel-dot" aria-hidden="true"/>
-          <span className="sel-chip-text" role="status" aria-live="polite">
-            Selected destination: {currentLabel}
-          </span>
-        </div>
 
         <div className="hdr-right">
           {!mobile && operatorNode}

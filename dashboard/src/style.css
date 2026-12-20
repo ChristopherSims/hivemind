@@ -54,10 +54,10 @@ h1 { font-size: var(--text-3xl); line-height: 1.3; font-weight: var(--font-weigh
 .shell > header { grid-column: 1/-1; display: flex; align-items: center; gap: var(--space-4); padding: 0 var(--space-6); border-bottom: 1px solid var(--hairline); background: var(--surface); box-shadow: var(--shadow-header); position: relative; z-index: 20; isolation: isolate; min-width: 0; }
 /* The honeycomb stays; it just sits in warmer light now, with a violet wash under it. */
 .shell > header::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; background:
-  radial-gradient(ellipse 420px 150px at 100% 0%, #f2cc8f26, transparent 86%),
-  radial-gradient(ellipse 560px 220px at 0% 130%, #8ea6ff1f, transparent 82%); }
+  radial-gradient(ellipse 420px 150px at 100% 0%, color-mix(in srgb, var(--honey) 15%, transparent), transparent 86%),
+  radial-gradient(ellipse 560px 220px at 0% 130%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 82%); }
 .header-honeycomb { position: absolute; inset: 0; z-index: -1; pointer-events: none; stroke: var(--honey); stroke-width: 1; fill: none; opacity: .34; mask-image: linear-gradient(90deg, #0001, #0002 55%, #000); }
-.header-beacon { position: absolute; top: -8px; right: 0; width: 140px; height: 88px; z-index: -1; pointer-events: none; fill: #efbd640c; stroke: var(--honey); stroke-width: 1.5; filter: drop-shadow(0 0 6px #ffc65c73) drop-shadow(0 0 18px #ffb73545); }
+.header-beacon { position: absolute; top: -8px; right: 0; width: 140px; height: 88px; z-index: -1; pointer-events: none; fill: color-mix(in srgb, var(--honey) 5%, transparent); stroke: var(--honey); stroke-width: 1.5; filter: drop-shadow(0 0 6px color-mix(in srgb, var(--honey) 45%, transparent)) drop-shadow(0 0 18px color-mix(in srgb, var(--honey) 27%, transparent)); }
 .shell > header > div { flex-shrink: 0; }
 .shell > header button, .shell > header select { min-height: var(--control-height); }
 .shell > header > button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; white-space: nowrap; border: 1px solid var(--border); border-radius: var(--radius-pill); background: color-mix(in srgb, var(--raised) 30%, var(--surface)); font-size: var(--text-sm); }
@@ -65,11 +65,11 @@ h1 { font-size: var(--text-3xl); line-height: 1.3; font-weight: var(--font-weigh
 .shell > header select { border-radius: var(--radius-pill); background: color-mix(in srgb, var(--raised) 30%, var(--surface)); }
 .brand-block { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
 .brand-hex { width: 40px; height: 37px; flex-shrink: 0;
-  filter: drop-shadow(0 6px 14px #f2cc8f3d) drop-shadow(0 1px 0 #ffffff14); }
+  filter: drop-shadow(0 6px 14px color-mix(in srgb, var(--honey) 24%, transparent)) drop-shadow(0 1px 0 color-mix(in srgb, var(--text) 8%, transparent)); }
 .brand-text { display: flex; flex-direction: column; align-items: flex-start; line-height: 1; min-width: 0; }
 .brand { display: inline-flex; align-items: baseline; font-size: var(--text-2xl); font-weight: 700;
   letter-spacing: -.035em; white-space: nowrap;
-  background: linear-gradient(180deg, #ffffff 0%, #efe3cd 100%);
+  background: linear-gradient(180deg, var(--text) 0%, color-mix(in srgb, var(--honey) 38%, var(--text)) 100%);
   -webkit-background-clip: text; background-clip: text; color: transparent; }
 /* The eyebrow moved under the wordmark: beside it, it fought the title for the eye and ate the
    width the header needed for controls. */
@@ -96,8 +96,8 @@ aside { padding: 24px 16px; border-right: 1px solid var(--hairline); overflow: a
 .control-tooltip-arrow { fill: var(--text); }
 
 .workspace { display: flex; flex-direction: column; min-height: 0; min-width: 0; position: relative; background: var(--bg); background-image:
-  radial-gradient(760px 460px at 18% -6%, #8ea6ff14, transparent 62%),
-  radial-gradient(680px 420px at 100% 4%, #f2cc8f0f, transparent 64%); }
+  radial-gradient(760px 460px at 18% -6%, color-mix(in srgb, var(--accent) 8%, transparent), transparent 62%),
+  radial-gradient(680px 420px at 100% 4%, color-mix(in srgb, var(--honey) 6%, transparent), transparent 64%); }
 /* Tabs wrap instead of scrolling: a horizontal scrollbar under the strip was the heaviest line
    on the page, and a hidden tab is a feature nobody finds. Narrow windows still scroll. */
 .tabs { display: flex; gap: 4px; flex-wrap: wrap; row-gap: 2px; overflow: visible; flex-shrink: 0; padding: 12px 24px; border-bottom: 1px solid var(--hairline); background: color-mix(in srgb, var(--surface) 82%, transparent); font-size: var(--text-sm); white-space: nowrap; scrollbar-width: none; }
@@ -161,9 +161,9 @@ aside { padding: 24px 16px; border-right: 1px solid var(--hairline); overflow: a
 .login input { padding: 13px 14px; border: 1px solid var(--hairline); background: color-mix(in srgb, var(--raised) 38%, var(--surface)); color: var(--text); border-radius: var(--radius-control); }
 .login .muted { font-size: var(--text-xs); }
 .brand-mark { width: 56px; height: 52px; display: block; margin-bottom: 22px;
-  filter: drop-shadow(0 10px 22px #f2cc8f3d); }
+  filter: drop-shadow(0 10px 22px color-mix(in srgb, var(--honey) 24%, transparent)); }
 
-.memory-workspace { overflow-y: auto; min-height: 0; flex: 1; padding-bottom: 24px; }
+.memory-workspace { overflow-x: hidden; overflow-y: auto; min-height: 0; flex: 1; padding-bottom: 24px; }
 .memory-workspace > .muted, .memory-toolbar, .memory-list, .memory-panel { margin: 16px 32px; }
 .memory-toolbar, .memory-actions { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
 .memory-toolbar label, .memory-panel label { display: grid; gap: 6px; color: var(--muted); font-size: var(--text-sm); }
@@ -180,7 +180,7 @@ aside { padding: 24px 16px; border-right: 1px solid var(--hairline); overflow: a
 .memory-actions { margin-top: 12px; }
 .memory-toolbar button, .memory-actions button:not(.primary):not(.danger-button) { border: 1px solid var(--border); background: var(--surface); }
 
-.admin-workspace { flex: 1; min-height: 0; overflow: auto; padding: 28px 32px 40px; scrollbar-color: var(--border-strong) transparent; }
+.admin-workspace { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; padding: 28px 32px 40px; scrollbar-color: var(--border-strong) transparent; }
 .admin-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
 .admin-heading h1 { max-width: 600px; }
 .admin-heading p.muted { max-width: 620px; font-size: var(--text-md); line-height: 1.7; margin: 10px 0 0; }
@@ -253,7 +253,8 @@ aside { padding: 24px 16px; border-right: 1px solid var(--hairline); overflow: a
   .tabs { padding: 5px 10px; }
   .timeline-heading { padding: 22px 20px; gap: 14px; flex-wrap: wrap; }
   h1 { font-size: var(--text-2xl); }
-  .admin-workspace { padding: 22px 16px 30px; }
+  .admin-workspace { flex: none; min-height: auto; overflow: clip; padding: 22px 16px 30px; }
+  .memory-workspace { flex: none; min-height: auto; overflow: clip; }
   .admin-panel { padding: 18px; }
   .memory-workspace > .muted, .memory-toolbar, .memory-list, .memory-panel { margin-left: 16px; margin-right: 16px; }
   .login { margin: 8vh 16px; padding: 28px; }
@@ -400,7 +401,7 @@ aside { padding: 24px 16px; border-right: 1px solid var(--hairline); overflow: a
   border: 1px solid var(--hairline);
   border-radius: var(--radius-tile);
 }
-.pair-phone::backdrop { background: #030714a8; }
+.pair-phone::backdrop { background: var(--overlay); }
 .pair-phone p { margin: 14px 0; line-height: 1.5; }
 .pair-phone strong { display: block; font: bold 32px monospace; letter-spacing: .15em; }
 .pair-phone button { margin: 12px 6px 0 0; }
@@ -429,7 +430,7 @@ aside { padding: 24px 16px; border-right: 1px solid var(--hairline); overflow: a
   border-radius: var(--radius-tile);
   box-shadow: var(--shadow-popover);
 }
-.phone-paired svg { color: var(--success, #27b57a); }
+.phone-paired svg { color: var(--success); }
 
 .paired-phones { border-top: 1px solid var(--hairline); padding-top: 14px; margin-top: 16px; }
 .paired-phones h3 { margin: 0; font-size: var(--text-lg); }

@@ -1,8 +1,7 @@
 /*
  * Mention composer styling. Selectors are scoped under `.mention-composer`
  * (or `.mention-input-wrap`) so they win over the legacy `.mention-menu`
- * rules in style.css regardless of bundle order, and carry token fallbacks so
- * the component still renders when tokens.css is not loaded.
+ * rules in style.css regardless of bundle order.
  */
 
 .mention-composer {
@@ -26,7 +25,7 @@
 }
 
 .mention-composer .mention-field::placeholder {
-  color: var(--muted, #a0aec1);
+  color: var(--muted);
 }
 
 .mention-composer .mention-menu {
@@ -73,7 +72,7 @@
   box-shadow: 0 0 0 1px var(--border);
 }
 
-.mention-color-default { color: var(--muted, #a0aec1); }
+.mention-color-default { color: var(--muted); }
 .mention-color-blue { color: var(--agent-blue); }
 .mention-color-teal { color: var(--agent-teal); }
 .mention-color-violet { color: var(--agent-violet); }
@@ -92,7 +91,7 @@
   align-items: center;
   gap: 6px;
   font-weight: 600;
-  color: var(--text, #e8eef7);
+  color: var(--text);
   overflow-wrap: anywhere;
 }
 
@@ -101,7 +100,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 10px;
-  color: var(--muted, #a0aec1);
+  color: var(--muted);
   font-size: var(--text-xs);
   min-width: 0;
 }
@@ -156,11 +155,13 @@
 }
 
 .mention-id {
-  color: var(--muted, #a0aec1);
+  color: var(--muted);
   font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+
+.mention-composer :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 @media (max-width: 560px) {
   .mention-composer .mention-menu {

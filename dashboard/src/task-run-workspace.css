@@ -19,6 +19,7 @@
 .trw *,
 .trw *::before,
 .trw *::after { box-sizing: border-box; }
+.trw :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 .trw h1, .trw h2, .trw h3, .trw h4 {
   color: var(--text);
@@ -1188,6 +1189,10 @@
   .trw-tsearch { flex-basis: 100%; max-width: none; }
 }
 
+@media (max-width: 800px) {
+  .trw { flex: none; min-height: auto; overflow: clip; }
+}
+
 @media (max-width: 760px) {
   .trw { padding: 10px 10px 16px; gap: 9px; }
   .trw-vhead { align-items: flex-start; }
@@ -1202,4 +1207,10 @@
   .trw-empty { padding: 20px 10px; }
   .trw-statepanel { padding: 20px 14px; }
   .trw-selbar { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .trw *, .trw *::before, .trw *::after {
+    animation-duration: .001ms !important; animation-iteration-count: 1 !important;
+    transition-duration: .001ms !important; scroll-behavior: auto !important;
+  }
 }

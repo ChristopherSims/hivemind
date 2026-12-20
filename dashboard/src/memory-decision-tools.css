@@ -2,39 +2,41 @@
  * and the admin retention/conflict panels. Scoped under mdt-/memory-card-tools
  * so it never collides with workspace or decision-advice styles. */
 .memory-card-tools {display:flex;flex-direction:column;gap:8px;margin-top:12px;padding-top:12px;
-  border-top:1px solid var(--border, #262c3a);min-width:0;}
+  border-top:1px solid var(--border);min-width:0;}
 .memory-card-tools .mdt-advice-block {min-width:0;}
-.mdt-labels {margin:0;font-size:var(--text-sm, 12px);color:var(--muted, #a4adbf);overflow-wrap:anywhere;}
+.mdt-labels {margin:0;font-size:var(--text-sm);color:var(--muted);overflow-wrap:anywhere;}
 .mdt-result {min-width:0;overflow-wrap:anywhere;}
-.mdt-field {display:grid;gap:4px;margin:6px 0;font-size:var(--text-sm, 12px);
-  color:var(--muted, #a4adbf);min-width:0;}
+.mdt-field {display:grid;gap:4px;margin:6px 0;font-size:var(--text-sm);
+  color:var(--muted);min-width:0;}
 .mdt-input {width:100%;max-width:100%;box-sizing:border-box;min-width:0;min-height:36px;
-  padding:6px 8px;border:1px solid var(--border, #435675);border-radius:8px;
-  background:rgba(27, 42, 64, .75);color:inherit;font:inherit;}
+  padding:6px 8px;border:1px solid var(--border);border-radius:8px;
+  background:var(--surface);color:var(--text);font:inherit;}
 .mdt-tag {display:inline-block;border-radius:999px;padding:1px 8px;font-size:.78em;
-  border:1px solid var(--border, #364661);color:var(--warning, #f6cf9a);white-space:normal;}
+  border:1px solid var(--border);color:var(--warning);white-space:normal;}
 .memory-panel.mdt-panel {min-width:0;overflow-wrap:anywhere;}
-.memory-panel.mdt-panel .mdt-note {margin:6px 0;color:var(--muted, #b7c8df);
-  font-size:var(--text-sm, 12px);overflow-wrap:anywhere;}
-.memory-panel.mdt-panel .mdt-error {margin:6px 0;color:var(--danger, #fb7185);
-  font-size:var(--text-sm, 12px);overflow-wrap:anywhere;}
+.memory-panel.mdt-panel .mdt-note {margin:6px 0;color:var(--muted);
+  font-size:var(--text-sm);overflow-wrap:anywhere;}
+.memory-panel.mdt-panel .mdt-error {margin:6px 0;color:var(--danger);
+  font-size:var(--text-sm);overflow-wrap:anywhere;}
 .memory-panel.mdt-panel .mdt-controls {display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin:10px 0;min-width:0;}
 .memory-panel.mdt-panel .mdt-controls label {margin:0;min-width:0;flex:1 1 220px;}
 .memory-panel.mdt-panel .mdt-controls select {width:100%;max-width:100%;margin-left:0;box-sizing:border-box;}
 .memory-panel.mdt-panel button {max-width:100%;white-space:normal;}
-.mdt-run {border:1px solid var(--border, #364661);border-radius:999px;
-  background:rgba(142, 166, 255, .12);color:inherit;padding:6px 12px;font:inherit;cursor:pointer;}
-.mdt-run:hover:not(:disabled) {border-color:var(--accent, #8ea6ff);}
+.mdt-run {border:1px solid var(--accent-border);border-radius:999px;
+  background:var(--accent-surface);color:var(--accent-text);padding:6px 12px;font:inherit;cursor:pointer;}
+.mdt-run:hover:not(:disabled) {border-color:var(--accent);}
 .mdt-run:disabled {opacity:.55;cursor:default;}
 .mdt-groups {display:flex;flex-direction:column;gap:10px;margin-top:10px;min-width:0;}
 .mdt-group {min-width:0;margin:0;padding:0;border:0;}
 .mdt-group h3 {margin:0 0 6px;font-size:.9em;text-transform:capitalize;}
 .mdt-list {list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:8px;min-width:0;}
-.mdt-row {border:1px solid var(--border, #364661);border-radius:10px;padding:8px 10px;
+.mdt-row {border:1px solid var(--border);border-radius:10px;padding:8px 10px;
   min-width:0;overflow-wrap:anywhere;}
 .mdt-row p {margin:2px 0;}
-.mdt-line {font-size:var(--text-sm, 12px);overflow-wrap:anywhere;}
-.mdt-meta {font-size:var(--text-sm, 12px);color:var(--muted, #b7c8df);overflow-wrap:anywhere;}
-.mdt-result {border:1px solid var(--border, #364661);border-radius:12px;padding:10px 12px;
-  background:rgba(16, 24, 39, .45);margin-top:8px;}
+.mdt-line {font-size:var(--text-sm);overflow-wrap:anywhere;}
+.mdt-meta {font-size:var(--text-sm);color:var(--muted);overflow-wrap:anywhere;}
+.mdt-result {border:1px solid var(--border);border-radius:var(--radius-control);padding:10px 12px;
+  background:var(--surface);margin-top:8px;}
 .mdt-actions {display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;}
+.memory-card-tools :focus-visible, .mdt-panel :focus-visible, .mdt-run:focus-visible,
+.mdt-input:focus-visible {outline:2px solid var(--focus);outline-offset:2px;}

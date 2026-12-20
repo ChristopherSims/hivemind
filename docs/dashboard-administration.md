@@ -28,6 +28,16 @@ Administrators and project human operators can manage teams, policies and grants
 Only administrators get worker controls. Observers and agents do not get the
 Administration tab. The APIs enforce these rules independently of the UI.
 
+The view is an Action-First Command Board: a heading, a metrics deck (Teams,
+Scoped grants, Worker incidents, with Unknown/Admin only/Unavailable states
+instead of invented counts), a Refresh administration action with a status line,
+and section tabs (Teams, Resource access, Nexus grants, Connect an agent, plus
+admin-only Worker incidents and Credentials). Each section shows one management
+panel at a time, so the metrics and section tabs stay above the active panel.
+Team edits, policy replacements, grant issuance and revocations keep their
+confirmation and revision-fencing rules; the admin Decisions control sits in the
+section row.
+
 ## Connect an agent
 
 The **Connect an agent** panel registers a new agent through the existing
@@ -94,10 +104,12 @@ network or OS isolation. “Unconfirmed” termination or revocation is never sh
 as success. This dashboard does not widen Nexus authority, enable stock model
 calls, adopt unknown processes or replay uncertain effects.
 
-The refreshed visual system uses local typography, dark layered surfaces, clearer
-cards/statuses, keyboard focus states, confirmations and mobile layouts. Board
-selection is stable across refreshes: a new board no longer displaces the main
-board. Memory review provides an authorized evidence-board selector.
+The refreshed visual system is the named Bento theme (default light, with a
+persisted dark mode): warm cream ground, paper tiles, teal action and orange
+signal tokens, local Inter typography, keyboard focus states, confirmations and
+mobile layouts. Board selection is stable across refreshes: a new board no
+longer displaces the main board. Memory review provides an authorized
+evidence-board selector.
 
 ## Validation
 

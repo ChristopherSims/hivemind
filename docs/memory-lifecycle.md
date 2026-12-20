@@ -82,6 +82,17 @@ the API supports other authorized evidence kinds. Its date pickers take local
 date and time input and convert the chosen values to UTC (`Z`-suffixed instants)
 for storage, showing the canonical UTC value beside the picker.
 
+The view uses the Context Tabs / Perspectives layout: five perspective tabs
+(Memories, Proposals, Contradictions, History, Evidence) whose counts derive from the
+loaded records (or report unknown when the read cannot supply an honest count), a
+persistent Review panel that keeps the memory filter, version-proposal decisions,
+contradiction decisions and the contradiction report form in place while the
+perspective changes, and admin-only retention, label-suggestion and conflict-suggestion
+tools below. Proposal and contradiction cards show proposed labels and a line diff;
+approval and rejection stay in the Review panel so a decision always carries its
+reason. The panel keeps prior statuses across a healthy same-scope refresh and clears
+them on a scope change or failed refresh.
+
 Python and TypeScript clients expose version, proposal, dispute, and review operations.
 Agent MCP tools expose `hivemind_propose_memory_version`,
 `hivemind_report_memory_dispute`, and `hivemind_memory_versions`. Human decisions remain

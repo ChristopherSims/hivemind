@@ -84,9 +84,15 @@ Every new source/base pair needs a new request and fresh checks/approvals.
 
 ## Dashboard
 
-The Repository tab (`dashboard/src/GitSurface.tsx`) is the review surface: protected
-branch, head oid (short form, full oid in the title), transport, the newest 50 recorded
-actions from `/git:audit`, and the project's merge requests.
+The Repository view (`dashboard/src/GitSurface.tsx`) is the read-only review
+surface: a rail-yard board with repository fact tiles (protected branch, short
+head oid with the full oid in the title, transport), a Git branch graph that
+draws the clean protected branch line, the agent branch arc only when a branch
+is reported, and the newest recorded action and merge-request markers, a branch
+ownership key that names an agent workspace only when the read reports an agent
+id (otherwise it says the agent id is not reported), a records section that
+combines the newest 50 recorded actions from `/git:audit` with the project's
+merge requests behind one text filter, and a detail dock for the selected node.
 
 It stays read-only, and two omissions are deliberate:
 

@@ -742,6 +742,10 @@ html[data-theme="dark"] .conv-rail-view { --conv-orange-ink: #1c0d05; }
   .conv-rail-view .legend-note { margin-left: 0; flex-basis: 100%; }
 }
 
+@media (max-width: 800px) {
+  .conv-rail-view { flex: none; min-height: auto; overflow: clip; }
+}
+
 @media (max-width: 719px) {
   .conv-rail-view { padding: 14px 12px 16px; gap: 12px; }
   .conv-rail-view h1 { font-size: 24px; }

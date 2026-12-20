@@ -1,8 +1,7 @@
 /*
  * Mention feedback styling. Every selector is scoped under `.mention-feedback`
- * (or its own prefixed class) and carries token fallbacks, so the guard renders
- * correctly whether or not tokens.css/mention-composer.css are loaded and
- * regardless of bundle order relative to the legacy rules in style.css.
+ * (or its own prefixed class) so the guard renders correctly regardless of
+ * bundle order relative to the legacy rules in style.css.
  */
 
 .mention-feedback {
@@ -10,10 +9,10 @@
   gap: 6px;
   margin-top: 8px;
   padding: 8px 10px;
-  border: 1px solid var(--border, #2b394b);
+  border: 1px solid var(--border);
   border-radius: 8px;
-  background: var(--raised, #192637);
-  color: var(--text, #e8eef7);
+  background: var(--raised);
+  color: var(--text);
   font-size: var(--text-sm);
   line-height: 1.45;
   min-width: 0;
@@ -85,7 +84,7 @@
 }
 
 .mention-feedback.mention-feedback-receipts {
-  border-color: var(--border, #2b394b);
+  border-color: var(--border);
 }
 
 .mention-feedback[data-mention-receipts="queued"] {
@@ -120,7 +119,7 @@
 }
 
 .mention-receipt-state {
-  color: var(--muted, #a0aec1);
+  color: var(--muted);
   font-size: var(--text-xs);
 }
 
@@ -148,10 +147,11 @@
 .mention-feedback-retry {
   justify-self: start;
   padding: 3px 8px;
-  border: 1px solid var(--border, #2b394b);
+  border: 1px solid var(--border);
   border-radius: 6px;
   background: transparent;
   color: inherit;
   font-size: var(--text-xs);
   cursor: pointer;
 }
+.mention-feedback :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
