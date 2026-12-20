@@ -223,8 +223,9 @@ if that marker cannot be saved the webhook is not sent. After the attempt the
 final `{status: "sent"|"failed", http_status}` is saved (2xx answers count as
 sent). Replays and repeated idempotent calls see the existing `webhook_result`
 and never resend. There are no retries, backoff or delivery queue; a failed
-delivery never changes the fire status or fails the tick. The fire digest and
-fire views include `webhook_result` when delivery was attempted.
+delivery never changes the fire status or fails the tick. Fire views include
+`webhook_result` when delivery was attempted; fire digest entries never include
+`webhook_result`.
 
 ### Fire digest
 
@@ -236,26 +237,30 @@ digest of recent fires for one timer in the path project:
   this timer and sorts newest first by fire time then id. `truncated` is true
   when the 200-row scan clipped, when more matching fires exist than `limit`, or
   when a fire lists more than 50 task ids.
-- Each entry is `{fire_id, fired_at, trigger, status, tasks}`. Each task entry
-  is `{task_id, status}`, or `{task_id, status: "missing"}` when the task id no
-  longer resolves for the caller. `execution_status` is included **only** when
-  the task's canonical execution checkpoint carries a non-empty status string;
-  canonical checkpoints record none, so the field is normally omitted rather
-  than invented.
+- Each entry is `{fire_id, fired_at, trigger, status, tasks}` and carries no
+  `webhook_result`. Each task entry is `{task_id, status}`, or `{task_id,
+  status: "missing"}` when the task id no longer resolves for the caller.
+  `execution_status` is included **only** when the task's canonical execution
+  checkpoint carries a non-empty status string; canonical checkpoints record
+  none, so the field is normally omitted rather than invented.
 - Any principal with project access may read it; a missing timer or one from
   another project answers `404 not_found`. It accepts no `Idempotency-Key` and
   writes nothing.
 
 ## Target resolution
 
-- `target_mode: "all"` resolves live agents of the project (non-deleted and
-  visible to the caller), excludes `demo_ephemeral` personas, sorts by
-  `display_name` then id, and caps the result at 64 targets. The cap is applied
-  at fire time.
+- `target_mode: "all"` resolves agents from a bounded scan of at most 1000
+  non-deleted agent rows visible to the caller in the project, excludes
+  `demo_ephemeral` personas, sorts by `display_name` then id, and caps the
+  result at 64 targets. The scan does not filter by agent `status` (for example
+  `inactive` or `terminated`); only `demo_ephemeral` is excluded. The cap is
+  applied at fire time.
 - `target_mode: "agents"` uses the stored `agent_ids` in their given order.
-  Every explicit id is validated at write time (create or PATCH) as a live
-  agent in the same project: unknown, deleted or foreign ids answer 404
-  `not_found`. At fire time an id that is no longer available is skipped and
+  Every explicit id is validated at write time (create or PATCH) as a
+  non-deleted, visible agent in the same project: unknown, deleted or foreign
+  ids answer 404 `not_found`. Explicit ids are not filtered for `status` or
+  `demo_ephemeral`. At fire time an id that is no longer non-deleted and
+  visible (or falls outside the bounded 1000-row agent scan) is skipped and
   listed in `skipped_agents` with `reason: "unavailable"`; the remaining ids
   keep their stored order.
 
@@ -284,7 +289,7 @@ never widen the caller's or targets' authority.
 | `POST /v1/projects/{project_id}/timers` | `TimerCreate`: `title`, `instructions`, `interval_minutes` (default 60), `anchor_at` (optional), `target_mode` (default `all`), `agent_ids` (default `[]`), `enabled` (default true), optional `cron`, `timezone`, `conditions`, `webhook_url` | Admin or human operator creates a timer. Observers and agents answer 403. Idempotent by `Idempotency-Key`; the response is the timer view with a top-level `id`. |
 | `POST /v1/agents/{agent_id}/timers` | `TimerCreate` | The represented agent creates a timer owned by itself (`owner_agent_id = agent_id`). Requires `represent` authority. Idempotent by `Idempotency-Key`; response is the timer view with a top-level `id`. |
 | `PATCH /v1/timers/{timer_id}` | `TimerUpdate`: required `expected_revision`, plus any of `title`, `instructions`, `interval_minutes`, `anchor_at`, `target_mode`, `agent_ids`, `enabled`, `cron`, `timezone`, `conditions`, `webhook_url` | Partial edit. Omitted fields keep stored values; explicit `null` for scalar fields answers 422 `invalid_request`. Switching to `target_mode: "agents"` requires `agent_ids`; switching to `"all"` clears `agent_ids`. `cron: ""` clears `cron`, `timezone` and `schedule_kind` back to the interval schedule; a timezone without stored cron answers 422; `conditions` keys merge into stored conditions. Stale revision answers 412 `revision_conflict`. Idempotent by `Idempotency-Key`; response carries a top-level `id`. |
-| `POST /v1/timers/{timer_id}:fire` | `{}` (`TimerFireNow`) | Manual fire now. Creates assigned tasks and a `timer_fire` with `trigger: "manual"`; does not change `next_fire_at`, works while paused, and applies `conditions` and `webhook_url`. Idempotent by `Idempotency-Key`; response `{id, timer_id, timer, fire, tasks}` where `id` is the fire id and replays return the original fire without creating more tasks or resending a webhook. |
+| `POST /v1/timers/{timer_id}:fire` | `{}` (`TimerFireNow`) | Manual fire now. Creates assigned tasks and a `timer_fire` with `trigger: "manual"`; does not change `next_fire_at`, works while paused, and applies `conditions` and `webhook_url`. Idempotent by `Idempotency-Key`; response is `{id, timer_id, timer, fire, tasks}` plus a top-level `webhook` descriptor `{url, payload, fire_id}` when `webhook_url` is configured. `id` is the fire id; replays return the original fire without creating more tasks or resending a webhook. |
 | `GET /v1/projects/{project_id}/timers/{timer_id}/digest` | none | Read-only digest of recent fires and task statuses for one timer: `{timer_id, fires, truncated}`, `limit` default 20 max 50; see [Fire digest](#fire-digest). Accepts no `Idempotency-Key`. |
 | `DELETE /v1/timers/{timer_id}` | `{expected_revision}` | Canonical tombstone by the timer's owner principal or an administrator; a human operator who does not own the row answers 403. Stale revision 412, second delete 404. Accepts no `Idempotency-Key`; returns `{id, deleted: true}`. |
 
@@ -386,8 +391,9 @@ they fire and that tasks stay queued until that agent's worker polls for them.
 
 - Timers per project: 200 (creating the 201st answers 422 `timer_limit`).
 - Targets per timer and per fire: 64. In `all` mode the cap applies to the
-  sorted list of live non-`demo_ephemeral` agents at fire time; explicit
-  `agents` lists are capped by the request model (`agent_ids` max length 64).
+  sorted list of non-`demo_ephemeral` agents from the bounded non-deleted
+  visible scan at fire time; explicit `agents` lists are capped by the request
+  model (`agent_ids` max length 64).
 - `interval_minutes`: 1..43200 (30 days); must stay at the default 60 when `cron` is set.
 - `cron`: at most 128 characters, exactly five fields, ASCII digits only, no names; `timezone`: at most 64 characters of validated IANA-style ASCII, default `UTC`.
 - `webhook_url`: at most 2048 characters, loopback plain HTTP with explicit port and no query, fragment or credentials.
@@ -488,7 +494,7 @@ with urllib.request.urlopen(fire) as response:
   `no_agents` and the busy targets in `skipped_agents`.
 - The example workspace does not seed timers. `all` mode excludes
   `demo_ephemeral` demo personas so timers do not queue tasks for transient
-  demo agents.
+  demo agents; explicit `agents` lists are not filtered for `demo_ephemeral`.
 - Fires cannot be edited or deleted through the API or the dashboard, and
   tasks created by timers follow the ordinary task lifecycle.
 - Uploaded markdown attachments on timers and push notifications are not part

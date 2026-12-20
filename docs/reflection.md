@@ -86,8 +86,11 @@ decided verification (`verified`, `needs_corrections` or `rejected`):
 1. Skips it when a `reflection_record` already exists for `(verification_id,
    verification_revision)`; the record id is
    `digest(["reflection", verification_id, revision])`.
-2. Resolves the producing agent from `verification.agent_id`. Missing or non-live
-   agents are skipped with `no_producer`.
+2. Resolves the producing agent from `verification.agent_id` with `store.get`; the
+   agent must be non-deleted, visible to the tick principal and in the same project.
+   The check does not inspect agent `status` (`inactive` or `terminated`) or
+   `demo_ephemeral`. Missing, deleted, invisible or foreign-project agents are skipped
+   with `no_producer`.
 3. Requires the pinned task in the same project; otherwise skipped with
    `task_unavailable`.
 4. Collects up to 16 open correction items from the verification's open correction

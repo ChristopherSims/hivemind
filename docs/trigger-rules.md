@@ -104,8 +104,8 @@ Rule creation takes a `TriggerRuleCreate`:
   playbook in the same project (otherwise `422 playbook_unavailable`). `title` is
   1..160 characters, `description` 1..4000 characters.
 - Optional `priority`: `low`, `medium`, `high` or `urgent` (defaults to `medium` on
-  the created task). Optional `assigned_agent_id` must be a live, visible project agent
-  (`422 agent_unavailable`).
+  the created task). Optional `assigned_agent_id` must be a non-deleted, visible
+  project agent found by the bounded agent scan (`422 agent_unavailable`).
 - Accepts no `agent_id` or `message`.
 - At fire time it creates one ordinary queued canonical `task` with
   `scheduling.assigned_agent_id` (may be null), empty `scope_ids`, a `trigger` block
@@ -118,12 +118,17 @@ Rule creation takes a `TriggerRuleCreate`:
 
 **`notify_agent`**
 
-- Requires `agent_id` (a live, visible project agent) and `message` (1..1000
-  characters). Accepts no `title`, `description`, `playbook_id`, `assigned_agent_id`
-  or `priority`.
+- Requires `agent_id` (a non-deleted, visible project agent found by the bounded
+  agent scan) and `message` (1..1000 characters). Accepts no `title`, `description`,
+  `playbook_id`, `assigned_agent_id` or `priority`.
 - At fire time it creates one private `notification` resource for that agent with
   `type: "trigger_notice"`, `state: "available"`, the source kind, id and revision, and
   an `expires_at` 24 hours later. It is readable only by the target agent.
+
+Agent validation uses a bounded scan of the first 1000 non-deleted agent rows in the
+project that are visible to the caller. It does not filter by agent `status` (for
+example `inactive` or `terminated`) or `demo_ephemeral`, and rows past the 1000-row scan
+bound are treated as unavailable.
 
 Actions never execute shell commands, call models, fetch URLs or impersonate an agent.
 
@@ -132,7 +137,7 @@ Actions never execute shell commands, call models, fetch URLs or impersonate an 
 | Route | Behavior |
 | --- | --- |
 | `GET /v1/projects/{project_id}/trigger-rules` | List project rules (newest first, bounded to 200 stored rows). Any principal with project access may read. Disabled policy returns `{"enabled": false, "rules": []}`. Read-only. |
-| `POST /v1/projects/{project_id}/trigger-rules` | Operator creates a rule from `TriggerRuleCreate`. Requires `Idempotency-Key`. Validates live target agents and approved playbooks. `422 trigger_rule_limit` once the project has `max_rules_per_project` rules. |
+| `POST /v1/projects/{project_id}/trigger-rules` | Operator creates a rule from `TriggerRuleCreate`. Requires `Idempotency-Key`. Validates non-deleted, visible target agents and approved playbooks. `422 trigger_rule_limit` once the project has `max_rules_per_project` rules. |
 | `PATCH /v1/trigger-rules/{rule_id}` | Operator edits `title`, `enabled` or `action` with required `expected_revision` (`TriggerRuleUpdate`). The watched `event` and `match` are immutable. Stale revision answers 412. Requires `Idempotency-Key`. |
 | `DELETE /v1/trigger-rules/{rule_id}` | Operator tombstones the rule with query `expected_revision`. Non-admin principals must own the rule row (`403 forbidden`). Requires `Idempotency-Key`. |
 | `POST /v1/projects/{project_id}/trigger-rules:tick` | Operator runs one scan. Body `TriggerTick`: optional `limit` 1..64, default 8, further capped by `policy.max_firings_per_tick`. Requires `Idempotency-Key`. |
@@ -158,7 +163,8 @@ Errors: `409 trigger_rules_disabled`, `403 operator_required`, `403 forbidden`
   order. For each enabled rule, the scan starts at that rule's stored cursor, or at the
   rule's `created_seq` on the first scan (so a new rule never fires for older rows),
   and reads visible, non-deleted rows of the watched kind with `seq` in
-  `(start, snapshot_seq]`, newest ordering by `seq`, at most 100 rows per rule per tick.
+  `(start, snapshot_seq]` in ascending `seq` order (the oldest unprocessed rows in the
+  window are scanned first), at most 100 rows per rule per tick.
 - A matching row gets a deterministic firing id
   `digest(["trigger-firing", rule_id, source_kind, source_id, source_revision])`.
   If a `trigger_firing` row with that id already exists the match is counted in

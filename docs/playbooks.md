@@ -82,7 +82,7 @@ Integration configuration accepts `playbooks.policy` with only the strict boolea
 | Route | Body and behavior |
 | --- | --- |
 | `GET /v1/projects/{project_id}/playbooks` | Optional `status` filter (`draft`, `approved` or `archived`). Any project member may read; bounded to 200 stored rows. Disabled policy returns `enabled: false` with no playbooks. |
-| `GET /v1/projects/{project_id}/playbooks:suggest` | Required query `q` (1..500 characters). Read-only deterministic ranking of approved playbooks. Any project member may call. Disabled policy returns `enabled: false` with no suggestions. Accepts no `Idempotency-Key`. |
+| `GET /v1/projects/{project_id}/playbooks:suggest` | Required query `q` (at most 500 characters, no minimum length). Read-only deterministic ranking of approved playbooks. Any project member may call. An empty or stopword-only `q` is accepted and returns no suggestions. Disabled policy returns `enabled: false` with no suggestions. Accepts no `Idempotency-Key`. |
 | `POST /v1/projects/{project_id}/playbooks` | `PlaybookCreate`. Operator creates a draft. Requires `Idempotency-Key`. |
 | `GET /v1/playbooks/{playbook_id}` | Read one visible playbook. `409 playbooks_disabled` when the policy is off. |
 | `PATCH /v1/playbooks/{playbook_id}` | `PlaybookUpdate`: required `expected_revision` plus optional content fields. Resets status to draft; archived answers 409. Requires `Idempotency-Key`. |
@@ -133,7 +133,8 @@ claims and authority. The task description is capped at 65,536 characters.
 - Each approved playbook gets a score equal to the count of shared query tokens across
   its title, summary and instructions.
 - Results sort by highest score then playbook id and return at most 5 playbooks.
-- An empty token set returns no suggestions.
+- An empty or stopword-only query token set is accepted (no 422) and returns no
+  suggestions.
 
 There is no embedding, semantic similarity, model call or learned ranking.
 

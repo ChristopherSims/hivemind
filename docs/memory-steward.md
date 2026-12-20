@@ -46,11 +46,14 @@ Query parameters:
 | `threshold` | `0.5` | 0.1..1.0 |
 | `limit` | `20` | 1..50 |
 
-The route is read-only and accepts no `Idempotency-Key`. Authorization order is
-deliberate: project membership first (`404 not_found`), then admin or human operator
-role (`403 forbidden`), then the numeric bounds (`422` on invalid or non-finite
-values), and only then the disabled policy shape. A non-member never learns whether the
-steward is enabled.
+The route is read-only and accepts no `Idempotency-Key`. FastAPI validates the
+`Query(ge/le)` bounds before the handler runs, so malformed or out-of-range query
+parameters (`threshold` or `limit`, including `NaN`) fail with `422` before any
+membership or role check. With valid query parameters the authorization order is
+deliberate: `project_access` first (`404` for non-members, even when the policy is
+disabled), then admin or human operator role (`403` for observers and agents), and only
+then the disabled policy shape. A non-member with valid parameters never learns whether
+the steward is enabled.
 
 Only memories that `store.list` returns as currently visible to the caller and whose
 `store.memory_state` is `verified` participate; expired, not-yet-valid, disputed or
@@ -94,28 +97,33 @@ There is no embedding, semantic model, synonym expansion, stemming or LLM call.
 ## Dispute-review notifications
 
 Independently of the steward policy, reviewing a memory dispute now notifies a
-reporting agent when one is attributable. When a memory dispute review records
-`confirm` or `resolve`, the service resolves the dispute owner principal, and if that
-principal is bound to an agent it creates one private `notification` for that agent:
+reporting agent when one is attributable. A `MemoryDisputeReview` decision is one of
+`confirm`, `dismiss`, `prefer_left` or `prefer_right`. For every review decision
+(including `dismiss`, `prefer_left` and `prefer_right`), the service resolves the dispute
+owner principal, and if that principal is bound to an agent it creates one private
+`notification` for that agent:
 
 - `type: "memory_dispute_review"`, `state: "available"`;
 - `recipient_agent_id` is the reporting agent;
 - `project_id` is the dispute's project;
 - `subject_id` is the dispute id, `subject_kind: "memory_dispute"`,
   `subject_revision` is the saved dispute revision;
-- `decision` is the review decision (`confirm` or `resolve`);
+- `decision` is the review decision (`confirm`, `dismiss`, `prefer_left` or
+  `prefer_right`);
 - `expires_at` is 24 hours after creation.
 
 The reporter is the dispute owner principal because `MemoryDisputeCreate` carries no
 separate reporter field. Principals without an agent (human, admin or operator) receive
-no notification. The notice is readable only by that agent and is hidden by the normal
-notification checks when the subject or its source is no longer current.
+no notification. The notice is readable only by that agent. `notification_get`
+special-cases only `memory_review`; a `memory_dispute_review` notice is subject to
+recipient, state and expiry checks (24 hour expiry) only and has no subject or source
+freshness recheck.
 
 ## Honest limits
 
-- **Advisory groups only.** The steward never merges memories, creates disputes,
-  confirms or resolves disputes, verifies, rejects, edits or invalidates anything. It
-  writes no canonical rows.
+- **Advisory groups only.** The steward never merges memories, creates or reviews
+  disputes, verifies, rejects, edits or invalidates anything. It writes no canonical
+  rows.
 - **Operator read-only.** Admin or human operators only; other roles answer 403 before
   the disabled shape is disclosed.
 - **Coarse token matching.** Exact lowercase `[a-z0-9]{4,}` token overlap with a fixed

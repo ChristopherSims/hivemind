@@ -62,15 +62,19 @@ automation (`docs/memory-lifecycle-automation.md`). Reviewing a memory dispute n
 emits a private `memory_dispute_review` notification when the reporting principal is
 attributable to an agent: the reporter is the dispute owner principal (the dispute body
 has no separate reporter field), and principals without an agent (human, admin or
-operator) receive nothing. The notice carries the dispute id and revision, the review
-decision (`confirm` or `resolve`), `state: "available"` and a 24 hour expiry.
+operator) receive nothing. Every review decision (`confirm`, `dismiss`, `prefer_left` or
+`prefer_right`) emits the notice when an agent is attributable. The notice carries the
+dispute id and revision, the review decision (`confirm`, `dismiss`, `prefer_left` or
+`prefer_right`), `state: "available"` and a 24 hour expiry.
 
 `GET /v1/agents/{agent_id}/notifications?project_id={project_id}` returns pending
 authorized mentions and review outcomes. A memory review notice contains only
 subject/memory/version IDs, reviewed revision, decision, and current memory status,
-not source text or reviewer comments. Current subject/source checks hide obsolete or
-revoked notices, including cached acknowledgment replies. Notifications last up to
-24 hours; the feed considers at most 1,000 recent notification resources.
+not source text or reviewer comments. For `memory_review` notices, current subject/source
+checks hide obsolete or revoked notices, including cached acknowledgment replies;
+`memory_dispute_review` notices have only recipient, state and 24 hour expiry checks and
+no subject or source freshness recheck. Notifications last up to 24 hours; the feed
+considers at most 1,000 recent notification resources.
 
 Use `POST /v1/notifications/{id}:ack` after handling the notice. Reading is not
 acknowledgment. Acknowledgment is neither memory verification nor message processing.
