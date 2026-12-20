@@ -174,7 +174,7 @@ Every guide is also published as a searchable site at
 | Topic | Guides |
 | --- | --- |
 | Deployment | [Containers](docs/containers.md) · [Runtime integrations](docs/agent-integrations.md) · [Limitations](docs/limitations.md) |
-| Dashboard | [Administration](docs/dashboard-administration.md) · [Automation and reviews](docs/dashboard-automation.md) · [Search](docs/dashboard-search.md) · [Board access](docs/team-board-access.md) · [Task board, whiteboard and standup](docs/taskboard-whiteboard-standup.md) · [Timers](docs/timers.md) |
+| Dashboard | [Administration](docs/dashboard-administration.md) · [Automation and reviews](docs/dashboard-automation.md) · [Search](docs/dashboard-search.md) · [Board access](docs/team-board-access.md) · [Task board, whiteboard and standup](docs/taskboard-whiteboard-standup.md) · [Briefing Room](docs/briefing-room.md) · [Timers](docs/timers.md) |
 | Agent workflows | [Usage](docs/usage-guide.md) · [Tool context](docs/agent-tool-context.md) · [Capabilities](docs/agent-capabilities.md) · [HTTP endpoints](docs/endpoints.md) |
 | Coordination | [Task execution](docs/agent-task-execution.md) · [Message delivery](docs/message-delivery.md) · [Worker provisioning](docs/worker-provisioning.md) |
 | Automation | [Autonomous agents](docs/autonomous-agents.md) · [Nexus permissions](docs/scoped-nexus-and-integrations.md) · [Git automation](docs/nexus-git-automation.md) · [Trigger rules](docs/trigger-rules.md) · [Floor supervisor](docs/floor-supervisor.md) · [Playbooks](docs/playbooks.md) · [Reflection](docs/reflection.md) · [Intake triage](docs/intake-triage.md) |

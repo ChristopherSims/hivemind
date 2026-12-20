@@ -137,6 +137,7 @@ nav:
       - "Chat images": chat-images.md
       - "UI themes": ui-themes.md
       - "Task board, whiteboard and standup": taskboard-whiteboard-standup.md
+      - "Briefing room": briefing-room.md
       - "Scheduled timers": timers.md
       - "Dashboard feature plan": dashboard-feature-plan.md
   - "Security and isolation":

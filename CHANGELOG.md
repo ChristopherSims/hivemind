@@ -9,6 +9,22 @@ describes the request/response contract, not this release.
 
 ### Added
 
+- **Briefing Room.** New dashboard Work tab at `/projects/{id}/briefing` showing one
+  persistent, block-structured briefing page per agent (`briefing_page` resources, no
+  migration). Agents publish with `PUT /v1/agents/{id}/briefing` or the new
+  `hivemind_get_briefing_room` / `hivemind_get_agent_briefing` /
+  `hivemind_update_agent_briefing` MCP tools (main catalog now 65 tools); markdown,
+  image, media, file, progress, checklist, links and code blocks reuse the claimed chat
+  attachment pipeline; pages are revision-fenced and idempotent. `GET
+  /v1/agents/{id}/briefing` accepts `?revision=N` and returns the revision history,
+  per-revision operator responses and latest update request. Admin/human operators post
+  per-revision responses (`POST /v1/agents/{id}/briefing/responses`) and request updates
+  (`POST /v1/agents/{id}/briefing/update-request`, optional note, private notification
+  for the target agent); observer and agent principals are refused 403. The view adds a
+  History timeline with older-revision reads, a per-revision Responses section, a
+  Request update flow with optional note panel and sent state, recency-ordered agents,
+  agent-declared progress labels, generic room and page errors with Retry, and safe
+  markdown renderer coverage plus Playwright specs.
 - **Governed trigger rules.** New opt-in, disabled-by-default capability
   (`hivemind/trigger_rules.py`) turning a canonical event (`task.status_changed`,
   `verification.decided`, `memory_dispute.created`) into one closed-list action
@@ -147,6 +163,11 @@ describes the request/response contract, not this release.
 
 ### Changed
 
+- **Briefing Room documentation added.** `docs/briefing-room.md` records the agent-owned
+  page blocks, attachment claiming, revision history, per-revision operator responses,
+  update requests and the v3 dashboard view; linked from the MkDocs Dashboard navigation
+  and README documentation table, with `docs/endpoints.md` route rows and refreshed
+  header counts plus `site/sitemap.xml` coverage.
 - **Dashboard automation documentation added.** `docs/dashboard-automation.md` records
   the Automation and Reviews destinations, role gates, disabled-policy notices, Timers
   v2 UI controls, Memory review Duplicates and intake triage actions; linked from the
