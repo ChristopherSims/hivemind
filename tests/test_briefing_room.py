@@ -1,6 +1,7 @@
 """Briefing Room capability tests: blocks, revision fencing, attachments and auth."""
 import base64
 import io
+import time
 
 from PIL import Image
 
@@ -370,3 +371,198 @@ def test_page_survives_agent_zone_and_name_updates(world):
     assert detail["agent"] == {"id": agent["id"], "display_name": "Ada Lovelace", "zone": "Build"}
     assert detail["page"]["id"] == created["id"]
     assert detail["page"]["revision"] == 1
+
+
+def test_detail_lists_revisions_newest_first_and_serves_old_snapshot(world):
+    agent = world.agent("Ada")
+    token = world.credential(agent)
+    image = _upload_image(world, token)
+    first = world.call("PUT", f"agents/{agent['id']}/briefing", {
+        "title": "Revision one",
+        "blocks": [{"type": "markdown", "content": "one"},
+                   {"type": "image", "image_id": image["id"], "alt": "Terrain"}],
+    }, token)
+    second = world.call("PUT", f"agents/{agent['id']}/briefing", {
+        "title": "Revision two", "expected_revision": 1,
+        "blocks": [{"type": "markdown", "content": "two"}],
+    }, token)
+    detail = world.call("GET", f"agents/{agent['id']}/briefing")
+    assert detail["published"] is True
+    assert detail["page"]["revision"] == 2
+    assert detail["responses"] == []
+    assert detail["update_request"] is None
+    assert [item["revision"] for item in detail["revisions"]] == [2, 1]
+    assert detail["revisions"][0]["current"] is True
+    assert detail["revisions"][0]["block_count"] == 1
+    assert detail["revisions"][0]["updated_at"] == second["updated_at"]
+    assert detail["revisions"][0]["author"] == {"kind": "agent", "agent_id": agent["id"]}
+    assert detail["revisions"][1]["current"] is False
+    assert detail["revisions"][1]["block_count"] == 2
+    assert detail["revisions"][1]["updated_at"] == first["updated_at"]
+    old = world.call("GET", f"agents/{agent['id']}/briefing?revision=1")
+    assert old["published"] is True
+    assert old["page"]["revision"] == 1
+    assert old["page"]["title"] == "Revision one"
+    assert old["page"]["blocks"][0]["content"] == "one"
+    assert set(old["page"]["attachments"]) == {image["id"]}
+    assert old["revisions"] == detail["revisions"]
+
+
+def test_detail_rejects_unknown_and_unpublished_revisions(world):
+    agent = world.agent("Ada")
+    unpublished = world.call("GET", f"agents/{agent['id']}/briefing")
+    assert unpublished["published"] is False
+    assert unpublished["page"] is None
+    assert unpublished["revisions"] == []
+    assert unpublished["responses"] == []
+    assert unpublished["update_request"] is None
+    error = world.call("GET", f"agents/{agent['id']}/briefing?revision=1", status=404)
+    assert error["error"]["code"] == "not_found"
+    bram, _token, _created = _agent_with_page(world, "Bram")
+    error = world.call("GET", f"agents/{bram['id']}/briefing?revision=2", status=404)
+    assert error["error"]["code"] == "not_found"
+    world.call("GET", "agents/agent_missing/briefing?revision=1", status=404)
+
+
+def test_operator_responses_are_per_revision_oldest_first(world):
+    agent, _token, _created = _agent_with_page(world, "Ada")
+    token = world.credential(agent)
+    world.call("PUT", f"agents/{agent['id']}/briefing", {
+        "title": "Revision two", "expected_revision": 1, "blocks": []}, token)
+    human = world.credential(role="human")
+    path = f"agents/{agent['id']}/briefing/responses"
+    first = world.call("POST", path, {"revision": 1, "text": "  First look  "}, human)
+    assert first["revision"] == 1
+    assert first["text"] == "First look"
+    assert first["project_id"] == world.project
+    assert first["agent_id"] == agent["id"]
+    assert first["page_id"] == f"briefing_page_{agent['id']}"
+    assert first["author"] == {"kind": "operator", "role": "human"}
+    assert isinstance(first["created_at"], str) and first["created_at"].endswith("Z")
+    second = world.call("POST", path, {"revision": 1, "text": "Second look"}, human)
+    on_two = world.call("POST", path, {"revision": 2, "text": "Latest revision"},
+                        world.owner)
+    assert on_two["author"] == {"kind": "operator", "role": "admin"}
+    current = world.call("GET", f"agents/{agent['id']}/briefing")
+    assert [item["id"] for item in current["responses"]] == [on_two["id"]]
+    assert current["responses"][0]["text"] == "Latest revision"
+    old = world.call("GET", f"agents/{agent['id']}/briefing?revision=1")
+    assert [item["id"] for item in old["responses"]] == [first["id"], second["id"]]
+    assert [item["text"] for item in old["responses"]] == ["First look", "Second look"]
+    for item in old["responses"]:
+        assert item["revision"] == 1
+
+
+def test_response_auth_validation_and_missing_targets(world):
+    agent, _token, _created = _agent_with_page(world, "Ada")
+    path = f"agents/{agent['id']}/briefing/responses"
+    observer = world.credential(role="observer")
+    agent_token = world.credential(agent)
+    for token in (observer, agent_token):
+        error = world.call("POST", path, {"revision": 1, "text": "Nope"}, token, status=403)
+        assert error["error"]["code"] == "forbidden"
+    error = world.call("POST", path, {"revision": 1, "text": "   "}, status=422)
+    assert error["error"]["code"] == "invalid_request"
+    error = world.call("POST", path, {"revision": 1, "text": "x" * 2001}, status=422)
+    assert error["error"]["code"] == "invalid_request"
+    error = world.call("POST", path, {"revision": 9, "text": "Missing revision"}, status=404)
+    assert error["error"]["code"] == "not_found"
+    error = world.call("POST", "agents/agent_missing/briefing/responses",
+                       {"revision": 1, "text": "No agent"}, status=404)
+    assert error["error"]["code"] == "not_found"
+    unpublished = world.agent("Bram")
+    error = world.call("POST", f"agents/{unpublished['id']}/briefing/responses",
+                       {"revision": 1, "text": "No page"}, status=404)
+    assert error["error"]["code"] == "not_found"
+    assert world.call("GET", f"agents/{agent['id']}/briefing")["responses"] == []
+
+
+def test_response_create_is_idempotent_by_key(world):
+    agent, _token, _created = _agent_with_page(world, "Ada")
+    path = f"agents/{agent['id']}/briefing/responses"
+    human = world.credential(role="human")
+    key = uid("key")
+    first = world.call("POST", path, {"revision": 1, "text": "Review"}, human, key=key)
+    replay = world.call("POST", path, {"revision": 1, "text": "Review"}, human, key=key)
+    assert replay == first
+    error = world.call("POST", path, {"revision": 1, "text": "Changed"}, human,
+                       key=key, status=409)
+    assert error["error"]["code"] == "idempotency_conflict"
+    detail = world.call("GET", f"agents/{agent['id']}/briefing")
+    assert [item["id"] for item in detail["responses"]] == [first["id"]]
+
+
+def test_update_requests_work_for_published_and_unpublished_agents(world):
+    agent, _token, created = _agent_with_page(world, "Ada")
+    human = world.credential(role="human")
+    path = f"agents/{agent['id']}/briefing/update-request"
+    first = world.call("POST", path, {"note": "  Refresh the render  "}, human)
+    assert first["note"] == "Refresh the render"
+    assert first["revision"] == created["revision"]
+    assert first["agent_id"] == agent["id"]
+    assert first["project_id"] == world.project
+    assert first["author"] == {"kind": "operator", "role": "human"}
+    assert isinstance(first["created_at"], str) and first["created_at"].endswith("Z")
+    detail = world.call("GET", f"agents/{agent['id']}/briefing")
+    assert detail["update_request"]["id"] == first["id"]
+    assert detail["update_request"]["revision"] == 1
+    second = world.call("POST", path, {"note": "Second ask"}, world.owner)
+    assert second["author"] == {"kind": "operator", "role": "admin"}
+    detail = world.call("GET", f"agents/{agent['id']}/briefing")
+    assert detail["update_request"]["id"] == second["id"]
+    assert detail["update_request"]["note"] == "Second ask"
+    bram = world.agent("Bram")
+    empty = world.call("POST", f"agents/{bram['id']}/briefing/update-request", {})
+    assert empty["note"] == ""
+    assert empty["revision"] is None
+    unpublished = world.call("GET", f"agents/{bram['id']}/briefing")
+    assert unpublished["published"] is False
+    assert unpublished["update_request"]["id"] == empty["id"]
+    assert unpublished["update_request"]["revision"] is None
+
+
+def test_update_request_auth_validation_and_idempotency(world):
+    agent = world.agent("Ada")
+    path = f"agents/{agent['id']}/briefing/update-request"
+    observer = world.credential(role="observer")
+    agent_token = world.credential(agent)
+    for token in (observer, agent_token):
+        error = world.call("POST", path, {"note": "Nope"}, token, status=403)
+        assert error["error"]["code"] == "forbidden"
+    error = world.call("POST", path, {"note": "x" * 301}, status=422)
+    assert error["error"]["code"] == "invalid_request"
+    error = world.call("POST", "agents/agent_missing/briefing/update-request",
+                       {"note": "No agent"}, status=404)
+    assert error["error"]["code"] == "not_found"
+    key = uid("key")
+    first = world.call("POST", path, {"note": "Trim me  "}, world.owner, key=key)
+    replay = world.call("POST", path, {"note": "Trim me  "}, world.owner, key=key)
+    assert replay == first
+    error = world.call("POST", path, {"note": "Different"}, world.owner, key=key, status=409)
+    assert error["error"]["code"] == "idempotency_conflict"
+
+
+def test_update_request_delivers_private_notification_to_target_agent(world):
+    ada = world.agent("Ada")
+    ada_token = world.credential(ada)
+    bram = world.agent("Bram")
+    bram_token = world.credential(bram)
+    human = world.credential(role="human")
+    request = world.call("POST", f"agents/{ada['id']}/briefing/update-request",
+                         {"note": "Please add latest renders"}, human)
+    notices = world.call("GET",
+                         f"agents/{ada['id']}/notifications?project_id={world.project}",
+                         token=ada_token)
+    assert len(notices) == 1
+    notice = notices[0]
+    assert notice["type"] == "briefing_update_request"
+    assert notice["subject_kind"] == "briefing_update_request"
+    assert notice["subject_id"] == request["id"]
+    assert notice["recipient_agent_id"] == ada["id"]
+    assert notice["note"] == "Please add latest renders"
+    assert notice["state"] == "available"
+    assert notice["expires_at"] > time.time() + 6 * 86400
+    other = world.call("GET",
+                       f"agents/{bram['id']}/notifications?project_id={world.project}",
+                       token=bram_token)
+    assert other == []

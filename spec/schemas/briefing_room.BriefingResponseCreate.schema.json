@@ -1,0 +1,24 @@
+{
+  "additionalProperties": false,
+  "description": "Operator review response attached to one briefing page revision.",
+  "properties": {
+    "revision": {
+      "minimum": 1,
+      "title": "Revision",
+      "type": "integer"
+    },
+    "text": {
+      "maxLength": 2000,
+      "minLength": 1,
+      "title": "Text",
+      "type": "string"
+    }
+  },
+  "required": [
+    "revision",
+    "text"
+  ],
+  "title": "BriefingResponseCreate",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

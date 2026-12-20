@@ -16,10 +16,16 @@ Routes
 - ``GET /v1/projects/{project_id}/briefing-room`` -- bounded index of project
   agents and their published page summaries.
 - ``GET /v1/agents/{agent_id}/briefing`` -- one agent's page with resolved
-  attachment metadata.
+  attachment metadata, revision history, per-revision operator responses and
+  the latest update request. ``?revision=N`` selects an older revision snapshot.
 - ``PUT /v1/agents/{agent_id}/briefing`` -- the represented agent (or an admin)
   creates or replaces its page; revision-fenced once it exists and idempotent by
   Idempotency-Key.
+- ``POST /v1/agents/{agent_id}/briefing/responses`` -- an admin or human
+  operator posts a review response for one existing revision.
+- ``POST /v1/agents/{agent_id}/briefing/update-request`` -- an admin or human
+  operator asks an agent for a new revision; also delivered to that agent as a
+  private notification.
 """
 from __future__ import annotations
 
@@ -28,7 +34,7 @@ import time
 from typing import Annotated, Literal, Union
 from urllib.parse import urlparse
 
-from fastapi import Depends, Header, Request
+from fastapi import Depends, Header, Query, Request
 from pydantic import Field, field_validator
 
 from .models import ID, Model
@@ -36,6 +42,14 @@ from .storage import Problem, now
 
 PAGE_KIND = "briefing_page"
 PAGE_PREFIX = "briefing_page_"
+RESPONSE_KIND = "briefing_response"
+REQUEST_KIND = "briefing_update_request"
+NOTIFICATION_KIND = "notification"
+OPERATOR_ROLES = ("admin", "human")
+MAX_RESPONSE_TEXT = 2000
+MAX_REQUEST_NOTE = 300
+MAX_RESPONSES = 200
+REQUEST_NOTIFICATION_TTL = 7 * 86400
 ATTACHMENT_CONTENT_TYPE = "application/vnd.hivemind.chat+json"
 MAX_TITLE = 120
 MAX_SUMMARY = 280
@@ -171,6 +185,29 @@ class BriefingPageUpdate(Model):
             text = value.strip()
             return text or None
         return value
+
+
+class BriefingResponseCreate(Model):
+    """Operator review response attached to one briefing page revision."""
+
+    revision: Annotated[int, Field(ge=1)]
+    text: Annotated[str, Field(min_length=1, max_length=MAX_RESPONSE_TEXT)]
+
+    @field_validator("text", mode="before")
+    @classmethod
+    def _trim_text(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+
+class BriefingUpdateRequestCreate(Model):
+    """Operator request asking an agent to publish a new briefing revision."""
+
+    note: Annotated[str, Field(max_length=MAX_REQUEST_NOTE)] = ""
+
+    @field_validator("note", mode="before")
+    @classmethod
+    def _trim_note(cls, value):
+        return value.strip() if isinstance(value, str) else value
 
 
 def _agent_list(store, principal, project_id):
@@ -357,16 +394,132 @@ def _room_payload(store, principal, project_id, at_epoch):
     }
 
 
-def _detail_payload(store, agent):
+def _operator_author(principal):
+    author = {"kind": "operator", "role": principal.get("role")}
+    for field in ("user_hash", "instance_hash"):
+        if principal.get(field):
+            author[field] = principal[field]
+    return author
+
+
+def _revision_bodies(store, row):
+    """Revision -> snapshot body map built from the versions table plus the live row.
+
+    Deduplicated by revision; the live page row always wins for its revision so
+    the current revision is never lost even if its versions row is missing.
+    """
+    bodies = {}
+    rows = store.db.execute(
+        "SELECT revision, body FROM versions WHERE id=? ORDER BY revision DESC",
+        (row["id"],)).fetchall()
+    for version in rows:
+        try:
+            body = json.loads(version["body"])
+        except (TypeError, ValueError):
+            continue
+        if isinstance(body, dict):
+            bodies[version["revision"]] = body
+    current = json.loads(row["body"])
+    bodies[row["revision"]] = current
+    return bodies
+
+
+def _revision_entries(row, bodies):
+    entries = []
+    for revision in sorted(bodies, reverse=True):
+        body = bodies[revision]
+        entries.append({
+            "revision": revision,
+            "updated_at": body.get("updated_at"),
+            "author": body.get("author") or {"kind": "agent", "agent_id": body.get("agent_id")},
+            "block_count": len(body.get("blocks") or []),
+            "current": revision == row["revision"],
+        })
+    return entries
+
+
+def _response_view(body):
+    return {
+        "id": body.get("id"),
+        "project_id": body.get("project_id"),
+        "agent_id": body.get("agent_id"),
+        "page_id": body.get("page_id"),
+        "revision": body.get("page_revision"),
+        "text": body.get("text"),
+        "author": body.get("author"),
+        "created_at": body.get("created_at"),
+    }
+
+
+def _request_view(body):
+    return {
+        "id": body.get("id"),
+        "project_id": body.get("project_id"),
+        "agent_id": body.get("agent_id"),
+        "note": body.get("note") or "",
+        "author": body.get("author"),
+        "created_at": body.get("created_at"),
+        "revision": body.get("page_revision"),
+    }
+
+
+def _responses_for(store, principal, project_id, agent_id, revision):
+    """Oldest-first operator responses for one agent revision, bounded at MAX_RESPONSES."""
+    rows = store.db.execute(
+        "SELECT * FROM resources WHERE kind=? AND project=? AND deleted=0 "
+        "AND json_extract(body,'$.agent_id')=? "
+        "AND json_extract(body,'$.page_revision')=? "
+        "ORDER BY seq ASC LIMIT ?",
+        (RESPONSE_KIND, project_id, agent_id, revision, MAX_RESPONSES)).fetchall()
+    items = []
+    for row in rows:
+        if not store.visible(row, principal):
+            continue
+        items.append(_response_view(json.loads(row["body"])))
+    return items[:MAX_RESPONSES]
+
+
+def _latest_update_request(store, principal, project_id, agent_id):
+    """Newest operator update request for one agent, or None."""
+    rows = store.db.execute(
+        "SELECT * FROM resources WHERE kind=? AND project=? AND deleted=0 "
+        "AND json_extract(body,'$.agent_id')=? ORDER BY seq DESC LIMIT ?",
+        (REQUEST_KIND, project_id, agent_id, 50)).fetchall()
+    for row in rows:
+        if not store.visible(row, principal):
+            continue
+        return _request_view(json.loads(row["body"]))
+    return None
+
+
+def _detail_payload(store, principal, agent, revision=None):
     agent_view = _agent_view(agent)
     row = _page_row(store, agent["id"])
+    project_id = agent["project_id"]
     if row is None:
-        return {"agent": agent_view, "published": False, "page": None}
-    body = json.loads(row["body"])
+        if revision is not None:
+            raise Problem("not_found", 404)
+        return {"agent": agent_view, "published": False, "page": None, "revisions": [],
+                "responses": [],
+                "update_request": _latest_update_request(store, principal, project_id, agent["id"])}
+    bodies = _revision_bodies(store, row)
+    entries = _revision_entries(row, bodies)
+    selected = row["revision"]
+    if revision is not None:
+        if revision not in bodies:
+            raise Problem("not_found", 404)
+        selected = revision
+    body = bodies[selected]
     segments = _attachment_segments(body.get("blocks") or [])
     attachments = _resolved_attachments(store, row["id"], segments)
-    return {"agent": agent_view, "published": True,
-            "page": _page_view(body, agent_view, attachments)}
+    return {
+        "agent": agent_view,
+        "published": True,
+        "page": _page_view(body, agent_view, attachments),
+        "revisions": entries,
+        "responses": _responses_for(store, principal, project_id, agent["id"], selected),
+        "update_request": _latest_update_request(store, principal, project_id, agent["id"]),
+    }
 
 
 def install(app, service, principal, command, envelope, **options):
@@ -385,13 +538,74 @@ def install(app, service, principal, command, envelope, **options):
             return envelope(_room_payload(store, p, project_id, time.time()))
 
     @app.get("/v1/agents/{agent_id}/briefing")
-    async def agent_briefing(request: Request, agent_id: str, p=Depends(principal)):
-        """Read one agent's briefing page with resolved attachment metadata."""
+    async def agent_briefing(request: Request, agent_id: str,
+                             revision: int | None = Query(None, ge=1),
+                             p=Depends(principal)):
+        """Read one agent's briefing page, its revision history, responses and update request."""
         with store.lock:
             p = app.state.authenticate_request(request)
             agent = store.get(agent_id, p, "agent")
             service.project_access(p, agent["project_id"])
-            return envelope(_detail_payload(store, agent))
+            return envelope(_detail_payload(store, p, agent, revision))
+
+    @app.post("/v1/agents/{agent_id}/briefing/responses")
+    async def agent_briefing_response(agent_id: str, body: BriefingResponseCreate,
+                                      p=Depends(principal),
+                                      idempotency_key: str | None = Header(None)):
+        """Admin or human operator posts a response for one page revision; idempotent by key."""
+        def create():
+            agent = store.get(agent_id, p, "agent")
+            project_id = agent["project_id"]
+            service.project_access(p, project_id)
+            if p.get("role") not in OPERATOR_ROLES:
+                raise Problem("forbidden", 403)
+            row = _page_row(store, agent_id)
+            if row is None:
+                raise Problem("not_found", 404)
+            if body.revision not in _revision_bodies(store, row):
+                raise Problem("not_found", 404)
+            saved = service.create(p, RESPONSE_KIND, {
+                "project_id": project_id,
+                "agent_id": agent_id,
+                "page_id": row["id"],
+                "page_revision": body.revision,
+                "text": body.text,
+                "author": _operator_author(p),
+            })
+            return _response_view(saved)
+        return command(p, "briefing_response:" + agent_id, idempotency_key, body, create)
+
+    @app.post("/v1/agents/{agent_id}/briefing/update-request")
+    async def agent_briefing_update_request(agent_id: str, body: BriefingUpdateRequestCreate,
+                                            p=Depends(principal),
+                                            idempotency_key: str | None = Header(None)):
+        """Admin or human operator asks an agent for a new revision; idempotent by key."""
+        def create():
+            agent = store.get(agent_id, p, "agent")
+            project_id = agent["project_id"]
+            service.project_access(p, project_id)
+            if p.get("role") not in OPERATOR_ROLES:
+                raise Problem("forbidden", 403)
+            row = _page_row(store, agent_id)
+            record = service.create(p, REQUEST_KIND, {
+                "project_id": project_id,
+                "agent_id": agent_id,
+                "note": body.note,
+                "author": _operator_author(p),
+                "page_revision": row["revision"] if row is not None else None,
+            })
+            service.create(p, NOTIFICATION_KIND, {
+                "project_id": project_id,
+                "recipient_agent_id": agent_id,
+                "type": "briefing_update_request",
+                "subject_kind": "briefing_update_request",
+                "subject_id": record["id"],
+                "note": body.note,
+                "state": "available",
+                "expires_at": time.time() + REQUEST_NOTIFICATION_TTL,
+            }, private=agent_id)
+            return _request_view(record)
+        return command(p, "briefing_update_request:" + agent_id, idempotency_key, body, create)
 
     @app.put("/v1/agents/{agent_id}/briefing")
     async def agent_briefing_update(agent_id: str, body: BriefingPageUpdate,
@@ -452,5 +666,8 @@ def install(app, service, principal, command, envelope, **options):
 
     return {"endpoints": ["GET /v1/projects/{project_id}/briefing-room",
                           "GET /v1/agents/{agent_id}/briefing",
+                          "POST /v1/agents/{agent_id}/briefing/responses",
+                          "POST /v1/agents/{agent_id}/briefing/update-request",
                           "PUT /v1/agents/{agent_id}/briefing"],
-            "models": [BriefingPageUpdate]}
+            "models": [BriefingPageUpdate, BriefingResponseCreate,
+                       BriefingUpdateRequestCreate]}
