@@ -81,6 +81,24 @@ def install(app, service, principal, command, envelope, options=None):
                 app.state.message_push_hub = None
                 continue
         module.install(app, service, principal, command, envelope, **module_options)
+    _wire_reflection_playbooks(app)
+
+
+def _wire_reflection_playbooks(app):
+    """Default the reflection -> playbook draft hook when both modules are installed.
+
+    Wires only when the caller did not pass playbook_propose explicitly. No JSON config
+    can supply a callable; the hook is total over malformed input and creates at most
+    one draft playbook per task revision.
+    """
+    reflection_domain = getattr(app.state, "reflection", None)
+    playbooks_domain = getattr(app.state, "playbooks", None)
+    if reflection_domain is None or playbooks_domain is None:
+        return
+    domain = getattr(reflection_domain, "domain", None)
+    hook = getattr(playbooks_domain, "propose_from_verification", None)
+    if domain is not None and getattr(domain, "playbook_propose", None) is None and callable(hook):
+        domain.playbook_propose = hook
 
 
 def model_modules():

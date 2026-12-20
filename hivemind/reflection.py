@@ -173,7 +173,7 @@ class Reflection:
         if not self.policy.enabled:
             return {"enabled": False, "records": []}
         bounded = max(1, min(int(limit), 200))
-        return {"enabled": True,
+        return {"enabled": True, "playbook_proposals": callable(self.playbook_propose),
                 "records": self.store.list(RECORD_KIND, project_id, principal, bounded)}
 
     def _record_exists(self, record_id):
@@ -368,8 +368,11 @@ def install(app, service, principal, command, envelope, *, policy=None,
     from .capabilities import replace_routes
     replace_routes(app, __name__)
     policy = policy or ReflectionPolicy()
-    domain = Reflection(service, policy, playbook_propose)
-    app.state.reflection = ReflectionRunner(service, policy, playbook_propose)
+    # Routes and the background runner share one domain object so a hook bound later
+    # (capabilities._wire_reflection_playbooks) reaches both the tick route and the runner.
+    runner = ReflectionRunner(service, policy, playbook_propose)
+    domain = runner.domain
+    app.state.reflection = runner
 
     @app.get("/v1/projects/{project_id}/reflections")
     def reflection_list(project_id: str, limit: int = Query(50, ge=1, le=200),

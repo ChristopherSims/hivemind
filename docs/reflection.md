@@ -137,41 +137,25 @@ The tick report is
 The `limit` caps how many records are created per tick; remaining verifications wait
 for a later tick.
 
-## Binding the playbook proposal hook (Python only)
+## Playbook proposal wiring
 
-`create_app` installs playbooks before reflection, but the hook must be bound by the
-Python host after the application exists:
-
-```python
-from hivemind.api import create_app
-from hivemind.playbooks import PlaybookPolicy
-from hivemind.reflection import ReflectionPolicy
-
-app = create_app(
-    "private-service-data",
-    capability_options={
-        "playbooks": {"policy": PlaybookPolicy(enabled=True)},
-        "reflection": {
-            "policy": ReflectionPolicy(
-                enabled=True,
-                operator_principal_id="admin_principal_id",
-                project_ids=("project_id",),
-            ),
-        },
-    },
-)
-app.state.reflection.domain.playbook_propose = app.state.playbooks.propose_from_verification
-```
+Playbook proposals are wired automatically when both the `reflection` and `playbooks`
+capabilities are installed: `capabilities.install` binds `Reflection.playbook_propose` to
+`Playbooks.propose_from_verification` unless the host passes an explicit
+`playbook_propose=` option (explicit options win, and no callable is ever read from JSON
+configuration). `GET /v1/projects/{project_id}/reflections` returns
+`"playbook_proposals": true` when the hook is callable, so clients can show whether
+verified outcomes will produce draft playbooks. With `playbooks` not installed the flag is
+false and reflection still writes its proposed memory.
 
 Custom embedding can alternatively pass `playbook_propose=` directly to
-`reflection.install(...)`. JSON integration configuration cannot supply callables, so
-without this wiring reflection still writes memories but proposes no playbooks.
+`reflection.install(...)`.
 
 ## Routes
 
 | Route | Behavior |
 | --- | --- |
-| `GET /v1/projects/{project_id}/reflections` | Any principal with project access reads `{"enabled": true, "records": [...]}` (newest first, `limit` 1..200 default 50). Disabled policy returns `{"enabled": false, "records": []}`. Read-only. |
+| `GET /v1/projects/{project_id}/reflections` | Any principal with project access reads `{"enabled": true, "playbook_proposals": <boolean>, "records": [...]}` (newest first, `limit` 1..200 default 50). Disabled policy returns `{"enabled": false, "records": []}`. Read-only. |
 | `POST /v1/projects/{project_id}/reflections:tick` | Admin operator runs one bounded tick from `ReflectionTick`. Requires `Idempotency-Key`. `409 reflection_disabled`, `403 operator_required`, `403 operator_must_be_admin`. |
 
 ## Honest limits
