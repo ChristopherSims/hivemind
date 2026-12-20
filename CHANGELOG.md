@@ -169,13 +169,10 @@ describes the request/response contract, not this release.
   `PlaybookPolicy(enabled=True)`, explicit-hook precedence, the policy-gated
   `playbook_proposals` flag and the Playbooks/Reflection Automation tabs replace the
   obsolete "proposals need Python wiring" caveats.
-- **Memory automation documentation corrected.** Replaced the "tracked in Phase 7"
-  wording in `docs/agent-memory-automation.md` with the implemented dispute-review
-  notification behavior.
-- **Endpoint reference counts and coverage.** Regenerated `spec/openapi.json` and
-  `spec/schemas` from the implementation in earlier phases and corrected the
-  `docs/endpoints.md` header counts to match (289 paths; 335 `/v1` operations; 336
-  total operations) plus verification/timers/reflection route notes.
+- **Endpoint reference counts and coverage.** Regenerated `spec/openapi.json` from the
+  implementation in earlier phases and corrected the `docs/endpoints.md` header counts
+  to match under the repository's non-HEAD convention (289 paths; 334 `/v1` operations;
+  335 total operations) plus verification/timers/reflection route notes.
 
 ## [0.1.7] - 2026-12-19
 

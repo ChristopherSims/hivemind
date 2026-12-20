@@ -203,7 +203,7 @@ With `quorum` above 1:
   every vote exactly as for the single-reviewer flow; in particular a `verified` vote
   while pinned evidence is unavailable answers `422 evidence_unavailable`.
 - Recording a trusted check (`:check`), amending a pending submission (`:update`) or
-  resolving a correction (`POST /v1/corrections/{id}:resolve`) clears `review_votes`
+  resolving a correction (`POST /v1/corrections/{correction_id}:resolve`) clears `review_votes`
   because the underlying checks or evidence changed; existing reviewer assignments are
   kept.
 - `:recuse` with a quorum verification removes the recusing reviewer from
@@ -278,11 +278,11 @@ in the operator's own test code.
 
 - `items` (required changes), `state` (`open`/`resolved`), `reason`, `reviewer_agent_id`,
   `verification_id`, `task_id`.
-- Reads: `GET /v1/corrections/{id}` and
+- Reads: `GET /v1/corrections/{correction_id}` and
   `GET /v1/verifications/{id}/corrections` (open then resolved ids, deleted corrections
   skipped).
 
-`POST /v1/corrections/{id}:resolve` with `expected_revision`, `run_id`, `execution_id`,
+`POST /v1/corrections/{correction_id}:resolve` with `expected_revision`, `run_id`, `execution_id`,
 `summary`, and optional `artifact_refs`.
 
 - Only a principal that can represent the producing agent may resolve (the reviewer and

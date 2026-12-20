@@ -130,7 +130,7 @@ sweeping are disabled prerequisites. See [project workspaces](dashboard-search.m
 - **Dashboard placement:** Automation (trigger rules, supervisor, playbooks, reflection
   tabs) is admin/human only in the Agents group; Reviews (verification queue, quorum
   votes, recusal, stats, auto-review preview/tick) is admin/human/observer with the role
-  limits above; Timers v2 extends the Timers view; Duplicates extends Memory review;
+  limits described under Review policy below; Timers v2 extends the Timers view; Duplicates extends Memory review;
   intake triage actions are inline on shared board posts, standup briefs and taskboard
   cards. The new pages are harness-tested with policies at their default off and make
   no model calls or shell commands; no operator inbox UI exists for agent dispute or

@@ -155,7 +155,7 @@ export function ReflectionPanel({project, role = "", refreshVersion = 0, permiss
       {payload?.playbook_proposals === false &&
         <div className="auto-notice" data-testid="reflection-no-playbooks">
           <TriangleAlert className="auto-ico" aria-hidden="true"/>
-          <p>Playbook proposals are not wired (the playbooks capability is not installed).
+          <p>Playbook proposals are unavailable: the playbooks capability is not installed, its policy is disabled, or the reflection policy disables playbook proposals.
             Verified outcomes still create proposed memories.</p>
         </div>}
 

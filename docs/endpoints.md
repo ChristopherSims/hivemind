@@ -304,7 +304,7 @@ principal is an agent.
 
 Verification: `GET/POST /v1/verifications`, `GET /v1/verifications/{id}` (+ corrections),
 `POST .../:update/:assign-reviewer/:recuse/:check/:decide/:begin-correction`,
-`POST /v1/corrections/{id}:resolve`, and `GET /v1/projects/{id}/reviewer-stats`
+`POST /v1/corrections/{correction_id}:resolve`, and `GET /v1/projects/{id}/reviewer-stats`
 (read-only per-reviewer pending/decided counts, admin/human operator). Producer
 self-report is separate from independent verdicts; recusal blocks reassignment and
 drops that reviewer's own votes, checks/submission updates/correction resolutions clear

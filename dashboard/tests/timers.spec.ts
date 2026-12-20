@@ -1229,7 +1229,7 @@ test.describe("timers (isolated harness)", () => {
     });
     expect(result.status).toBe(422);
     expect(result.body.error.code).toBe("invalid_request");
-    expect(result.body.error.message).toContain("interval_minutes must be 60");
+    expect(result.body.error.message).toContain("Request schema validation failed");
   });
 
   test("cron creation sends cron and timezone, omits interval_minutes, and renders in the ledger", async ({page}) => {
@@ -1682,7 +1682,7 @@ async function stub(page: Page, state: StubState): Promise<Stubbed> {
       const cron = typeof input.cron === "string" && input.cron ? input.cron : null;
       if (cron && interval !== 60) {
         return fail(route, 422,
-          "invalid_request: interval_minutes must be 60 when cron is set", "invalid_request");
+          "Request schema validation failed", "invalid_request");
       }
       const created: TimerRecord = {
         id: `timer_new_${self.payload.timers.length + 1}`,
@@ -1724,7 +1724,7 @@ async function stub(page: Page, state: StubState): Promise<Stubbed> {
         ? (input.cron === "" ? null : String(input.cron)) : (found.cron ?? null);
       if (nextCron && nextInterval !== 60) {
         return fail(route, 422,
-          "invalid_request: interval_minutes must be 60 when cron is set", "invalid_request");
+          "Request schema validation failed", "invalid_request");
       }
       if (input.title !== undefined) found.title = String(input.title);
       if (input.instructions !== undefined) found.instructions = String(input.instructions);

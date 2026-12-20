@@ -1124,7 +1124,7 @@ test.describe("automation (isolated harness)", () => {
     await page.getByTestId("harness-admin-role").click();
     await page.getByTestId("automation-tab-reflection").click();
     await expect(page.getByTestId("reflection-no-playbooks")).toContainText(
-      "Playbook proposals are not wired (the playbooks capability is not installed). Verified outcomes still create proposed memories.");
+      "Playbook proposals are unavailable: the playbooks capability is not installed, its policy is disabled, or the reflection policy disables playbook proposals. Verified outcomes still create proposed memories.");
     await expect(page.getByTestId("reflection-note"))
       .toContainText("Memories are proposed for human review; nothing is verified automatically.");
     const rows = page.getByTestId("reflection-row");
