@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from fastapi import Depends, Header, Query
-from pydantic import Field, ValidationError, model_validator
+from pydantic import Field, ValidationError, field_validator, model_validator
 
 from .models import ID, Model
 from .scheduling import scheduling_defaults
@@ -90,6 +90,16 @@ class PlaybookApply(Model):
     title: str | None = Field(default=None, min_length=1, max_length=512)
     assigned_agent_id: ID | None = None
 
+    @field_validator("title")
+    @classmethod
+    def title_not_blank(cls, value):
+        if value is None:
+            return None
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("title cannot be blank")
+        return stripped
+
 
 def _tokens(text):
     return set(_TOKEN.findall((text or "").lower()))
@@ -97,6 +107,69 @@ def _tokens(text):
 
 def _clean_text(value):
     return value if isinstance(value, str) else ""
+
+
+def _proposal_inputs(project_id, task, verification):
+    """Validate and normalize propose_from_verification inputs, or return None.
+
+    Total over malformed input: every shape check rejects rather than raising.
+    """
+    if not isinstance(project_id, str) or not project_id:
+        return None
+    if not isinstance(task, dict) or not isinstance(verification, dict):
+        return None
+    if task.get("project_id") != project_id or verification.get("project_id") != project_id:
+        return None
+    task_id = task.get("id")
+    if not isinstance(task_id, str) or not task_id.strip():
+        return None
+    task_title = task.get("title")
+    if not isinstance(task_title, str) or not task_title.strip():
+        return None
+    revision = task.get("revision")
+    if type(revision) is not int or revision < 1:
+        return None
+    description = task.get("description")
+    if description is not None and not isinstance(description, str):
+        return None
+    verification_id = verification.get("id")
+    if verification_id is not None and not isinstance(verification_id, str):
+        return None
+    title = task_title.strip()[:160]
+    instructions = (description or "").strip() or f"Complete the task again: {title}."
+    raw_checks = verification.get("checks")
+    if raw_checks is None:
+        raw_checks = []
+    if not isinstance(raw_checks, list):
+        return None
+    checks, seen_checks = [], set()
+    for check in raw_checks:
+        if not isinstance(check, dict) or check.get("ok") is not True:
+            continue
+        name = check.get("name")
+        if not isinstance(name, str) or not name.strip() or len(name) > MAX_CHECK_LENGTH:
+            continue
+        if name in seen_checks:
+            continue
+        seen_checks.add(name)
+        checks.append(name)
+        if len(checks) >= MAX_CHECKS:
+            break
+    raw_capabilities = task.get("required_capabilities")
+    if raw_capabilities is None:
+        raw_capabilities = []
+    if not isinstance(raw_capabilities, list) or \
+            any(not isinstance(name, str) for name in raw_capabilities):
+        return None
+    capabilities, seen_capabilities = [], set()
+    for name in raw_capabilities:
+        if not name.strip() or name in seen_capabilities:
+            continue
+        seen_capabilities.add(name)
+        capabilities.append(name)
+        if len(capabilities) >= MAX_CAPABILITIES:
+            break
+    return (task_id, revision, title, instructions, verification_id, checks, capabilities)
 
 
 def _live_agent(store, principal, project_id, agent_id):
@@ -260,55 +333,32 @@ class Playbooks:
 
     def propose_from_verification(self, principal, project_id, task, verification):
         """Create at most one deterministic draft playbook from verified task work."""
-        if not isinstance(task, dict) or not isinstance(verification, dict):
-            return None
-        if not task.get("id") or not isinstance(task.get("title"), str) \
-                or not task["title"].strip():
-            return None
-        if task.get("project_id") not in (None, project_id) \
-                or verification.get("project_id") not in (None, project_id):
-            return None
-        title = task["title"].strip()[:160]
-        instructions = (task.get("description") or "").strip() or \
-            f"Complete the task again: {title}."
-        identity = digest(["playbook-proposal", task["id"], task["revision"]])
         try:
-            self.store.raw(identity)
-            return identity
-        except Problem:
-            pass
-        checks, seen_checks = [], set()
-        raw_checks = verification.get("checks")
-        for check in (raw_checks if isinstance(raw_checks, list) else []):
-            if not isinstance(check, dict) or check.get("ok") is not True:
-                continue
-            name = check.get("name")
-            if not isinstance(name, str) or not name.strip() or len(name) > MAX_CHECK_LENGTH:
-                continue
-            if name in seen_checks:
-                continue
-            seen_checks.add(name)
-            checks.append(name)
-            if len(checks) >= MAX_CHECKS:
-                break
-        capabilities, seen_capabilities = [], set()
-        raw_capabilities = task.get("required_capabilities")
-        for name in (raw_capabilities if isinstance(raw_capabilities, list) else []):
-            if not isinstance(name, str) or not name.strip() or name in seen_capabilities:
-                continue
-            seen_capabilities.add(name)
-            capabilities.append(name)
-            if len(capabilities) >= MAX_CAPABILITIES:
-                break
-        self.service.create(principal, KIND, {
-            "id": identity, "project_id": project_id, "title": title,
-            "summary": f"Proposed from verified task {task['id']}.",
-            "instructions": instructions[:8000], "acceptance_checks": checks,
-            "required_capabilities": capabilities, "suggested_runtime": None,
-            "status": "draft", "owner_principal_id": principal["id"],
-            "proposal": {"task_id": task["id"], "task_revision": task["revision"],
-                         "verification_id": verification.get("id")},
-        })
+            prepared = _proposal_inputs(project_id, task, verification)
+        except Exception:
+            return None
+        if prepared is None:
+            return None
+        task_id, revision, title, instructions, verification_id, checks, capabilities = prepared
+        identity = digest(["playbook-proposal", task_id, revision])
+        row = self.store.db.execute(
+            "SELECT deleted FROM resources WHERE id=?", (identity,)).fetchone()
+        if row is not None:
+            return None if row["deleted"] else identity
+        try:
+            self.service.create(principal, KIND, {
+                "id": identity, "project_id": project_id, "title": title,
+                "summary": f"Proposed from verified task {task_id}.",
+                "instructions": instructions[:8000], "acceptance_checks": checks,
+                "required_capabilities": capabilities, "suggested_runtime": None,
+                "status": "draft", "owner_principal_id": principal["id"],
+                "proposal": {"task_id": task_id, "task_revision": revision,
+                             "verification_id": verification_id},
+            })
+        except Problem as error:
+            if error.code == "resource_deleted":
+                return None
+            raise
         return identity
 
 

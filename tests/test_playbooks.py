@@ -60,6 +60,13 @@ def test_create_is_draft_and_apply_requires_approval(books):
     assert overridden["title"] == "Custom follow-up"
     assert overridden["scheduling"]["assigned_agent_id"] is None
     assert overridden["playbook"]["playbook_id"] == book["id"]
+    trimmed = books.call("POST", f"playbooks/{book['id']}:apply",
+                         {"expected_revision": 2, "title": "  Padded title  "})
+    assert trimmed["title"] == "Padded title"
+    for blank in ("   ", "\t\n", ""):
+        refused = books.call("POST", f"playbooks/{book['id']}:apply",
+                             {"expected_revision": 2, "title": blank}, status=422)
+        assert refused["error"]["code"] == "invalid_request"
 
 
 def test_edit_resets_approved_to_draft_and_archived_is_terminal(books):
@@ -173,7 +180,8 @@ def test_suggest_ranks_approved_playbooks_by_token_overlap(books):
 def test_propose_from_verification_creates_one_draft(books):
     task = books.call("POST", "tasks", {"project_id": books.project, "title": "Fix login",
                                         "description": "Repair the login flow."})
-    verification = {"id": "verification_x", "status": "verified", "task_id": task["id"],
+    verification = {"id": "verification_x", "project_id": books.project,
+                    "status": "verified", "task_id": task["id"],
                     "revision": 3, "checks": [{"name": "unit", "ok": True},
                                               {"name": "lint", "ok": False}]}
     principal = dict(books.app.state.store.db.execute(
@@ -200,6 +208,93 @@ def test_propose_from_verification_creates_one_draft(books):
     third = domain.propose_from_verification(principal, books.project, updated, verification)
     assert third is not None and third != first
     assert books.call("GET", f"playbooks/{third}")["status"] == "draft"
+
+
+def _proposal_fixture(books, *, title="Fix login", description="Repair the login flow."):
+    task = books.call("POST", "tasks", {"project_id": books.project, "title": title,
+                                        "description": description})
+    verification = {"id": "verification_x", "project_id": books.project,
+                    "status": "verified", "task_id": task["id"], "revision": 3,
+                    "checks": [{"name": "unit", "ok": True}]}
+    principal = dict(books.app.state.store.db.execute(
+        "SELECT * FROM principals WHERE id=?", (admin_principal_id(books),)).fetchone())
+    return principal, task, verification
+
+
+def test_propose_from_verification_is_total_over_malformed_inputs(books):
+    principal, task, verification = _proposal_fixture(books)
+    domain = books.app.state.playbooks
+    good = domain.propose_from_verification(principal, books.project, task, verification)
+    assert good is not None
+    without_revision = {key: value for key, value in task.items() if key != "revision"}
+    without_task_project = {key: value for key, value in task.items() if key != "project_id"}
+    without_verification_project = {key: value for key, value in verification.items()
+                                    if key != "project_id"}
+    cases = (
+        (None, verification),
+        (task, None),
+        ("task", verification),
+        (task, "verification"),
+        ([], verification),
+        (task, []),
+        (without_revision, verification),
+        ({**task, "revision": None}, verification),
+        ({**task, "revision": True}, verification),
+        ({**task, "revision": 0}, verification),
+        ({**task, "revision": -1}, verification),
+        ({**task, "revision": "4"}, verification),
+        ({**task, "description": 123}, verification),
+        ({**task, "description": ["bad"]}, verification),
+        (without_task_project, verification),
+        (task, without_verification_project),
+        ({**task, "project_id": "project_other"}, verification),
+        (task, {**verification, "project_id": "project_other"}),
+        ({**task, "id": ""}, verification),
+        ({**task, "id": 7}, verification),
+        ({**task, "title": "   "}, verification),
+        ({**task, "title": []}, verification),
+        ({**task, "required_capabilities": "backend"}, verification),
+        ({**task, "required_capabilities": ["backend", 3]}, verification),
+        (task, {**verification, "checks": "unit"}),
+        (task, {**verification, "id": 5}),
+    )
+    before = row_count(books, "playbook")
+    for bad_task, bad_verification in cases:
+        assert domain.propose_from_verification(principal, books.project, bad_task,
+                                                bad_verification) is None
+    assert row_count(books, "playbook") == before
+
+
+def test_propose_from_verification_ignores_malformed_checks_and_capabilities(books):
+    principal, task, verification = _proposal_fixture(books, title="Second task")
+    messy = {**verification, "checks": [
+        {"name": "good", "ok": True}, {"name": "bad_ok", "ok": 1},
+        {"name": "truthy_ok", "ok": "yes"}, "nope", None, {"name": 5, "ok": True},
+        {"name": "", "ok": True}, {"name": "   ", "ok": True},
+        {"name": "x" * 513, "ok": True}, {"name": "good", "ok": True},
+        {"name": "second", "ok": True}]}
+    task_with_capabilities = {**task, "required_capabilities": [
+        "backend", "backend", "", "   ", "frontend"]}
+    proposed = books.app.state.playbooks.propose_from_verification(
+        principal, books.project, task_with_capabilities, messy)
+    assert proposed is not None
+    saved = books.call("GET", f"playbooks/{proposed}")
+    assert saved["acceptance_checks"] == ["good", "second"]
+    assert saved["required_capabilities"] == ["backend", "frontend"]
+
+
+def test_propose_from_verification_returns_none_when_draft_was_deleted(books):
+    principal, task, verification = _proposal_fixture(books)
+    domain = books.app.state.playbooks
+    first = domain.propose_from_verification(principal, books.project, task, verification)
+    assert first is not None
+    deleted = books.call("DELETE", f"playbooks/{first}?expected_revision=1")
+    assert deleted == {"playbook_id": first, "deleted": True}
+    before = books.call("GET", url(books))["playbooks"]
+    assert domain.propose_from_verification(principal, books.project, task,
+                                            verification) is None
+    assert books.call("GET", url(books))["playbooks"] == before
+    books.call("GET", f"playbooks/{first}", status=404)
 
 
 def test_patch_rejects_blank_fields_duplicates_and_unbounded_checks(books):
