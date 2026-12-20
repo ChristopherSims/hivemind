@@ -49,6 +49,7 @@ const WhiteboardView = lazy(() => import("./WhiteboardView").then(m => ({default
 const StandupView = lazy(() => import("./StandupView").then(m => ({default: m.StandupView})));
 const TimersView = lazy(() => import("./TimersView").then(m => ({default: m.TimersView})));
 const AutomationView = lazy(() => import("./AutomationView").then(m => ({default: m.AutomationView})));
+const ReviewsView = lazy(() => import("./ReviewsView").then(m => ({default: m.ReviewsView})));
 
 /**
  * A rebuild replaces every hashed chunk name, so a page opened before the rebuild asks for
@@ -77,7 +78,7 @@ window.addEventListener("vite:preloadError", () => {
  * branch above (with its gate); this list is what the catch-all branch must not swallow, or a
  * role that was refused one of these by the branch would be granted it here.
  */
-const ROLE_GATED_VIEWS = ["board", "conversations", "memories", "administration", "automation", "viewer"];
+const ROLE_GATED_VIEWS = ["board", "conversations", "memories", "administration", "automation", "reviews", "viewer"];
 
 const VIEWER_PREF_PREFIX = "hivemind.viewer.enabled.v1.";
 function readViewerEnabled(projectId: string): boolean {
@@ -431,6 +432,8 @@ function App() {
                 initialTab = "administration";
               } else if (initialRoute[3] === "automation" && ["admin", "human"].includes(role)) {
                 initialTab = "automation";
+              } else if (initialRoute[3] === "reviews" && ["admin", "human", "observer"].includes(role)) {
+                initialTab = "reviews";
               } else if (initialRoute[3] === "viewer") {
                 setViewerEnabled(true);
                 writeViewerEnabled(project, true);
@@ -783,6 +786,8 @@ function App() {
     }
     if (["admin", "observer", "human"].includes(role)) {
       list.push({id: "view-memories", group: "Workspace", label: "Memory review", onSelect: () => selectTab("memories")});
+      list.push({id: "view-reviews", group: "Workspace", label: "Reviews",
+        hint: "Verification queue and reviewer stats", onSelect: () => selectTab("reviews")});
     }
     if (["admin", "human"].includes(role)) {
       list.push({id: "view-admin", group: "Workspace", label: "Administration", onSelect: () => selectTab("administration")});
@@ -1058,6 +1063,12 @@ function App() {
               refreshVersion={timelineReload}
               permissionKey={`${authenticated}:${role}:${accessEpoch}:${sessionRestart}`}
               onError={setError}/>
+          </Suspense></ErrorBoundary>
+        : tab === "reviews" && ["admin", "human", "observer"].includes(role) ? <ErrorBoundary name="Reviews"><Suspense fallback={<p className="muted">Loading reviews...</p>}>
+            <ReviewsView key={project} project={project} role={role}
+              refreshVersion={timelineReload}
+              permissionKey={`${authenticated}:${role}:${accessEpoch}:${sessionRestart}`}
+              onError={setError} agents={agents}/>
           </Suspense></ErrorBoundary>
         : tab === "tasks" ? <ErrorBoundary name="Tasks & Runs"><Suspense fallback={<p className="muted">Loading tasks...</p>}>
           <TaskRunWorkspace key={project} project={project} role={role} agents={agents}

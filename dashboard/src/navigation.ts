@@ -10,6 +10,7 @@ export const NAV_GROUPS: NavGroup[] = [
   ]},
   {id: "agents", label: "Agents", items: [
     {id: "studio", label: "Live studio"}, {id: "tasks", label: "Tasks & runs"},
+    {id: "reviews", label: "Reviews"},
     {id: "conversations", label: "Agent conversations"}, {id: "timers", label: "Timers"},
     {id: "automation", label: "Automation"},
     {id: "coordination", label: "Coordination"},
@@ -26,6 +27,7 @@ const HUMAN_PLUS = new Set(["administration"]);
 const OPERATOR_ONLY = new Set(["automation"]);
 const OBSERVER_PLUS = new Set(["conversations"]);
 const ADMIN_HUMAN_OBSERVER = new Set(["memories"]);
+const REVIEW_ROLES = new Set(["reviews"]);
 
 /** Groups visible to a role; `viewer` and `workfloor` are rendered by the shell outside tabs. */
 export function allowedGroups(role: string): NavGroup[] {
@@ -33,6 +35,7 @@ export function allowedGroups(role: string): NavGroup[] {
     ...group,
     items: group.items.filter(item => {
       if (ADMIN_HUMAN_OBSERVER.has(item.id)) return ["admin", "human", "observer"].includes(role);
+      if (REVIEW_ROLES.has(item.id)) return ["admin", "human", "observer"].includes(role);
       if (OPERATOR_ONLY.has(item.id) || HUMAN_PLUS.has(item.id)) return ["admin", "human"].includes(role);
       if (OBSERVER_PLUS.has(item.id)) return ["admin", "observer"].includes(role);
       return true;
