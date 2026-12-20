@@ -54,6 +54,7 @@ FEATURE_MODULES = (
     "floor_supervisor",
     "playbooks",
     "reflection",
+    "intake",
 )
 INSTALLED_FEATURE_MODULES = FEATURE_MODULES
 

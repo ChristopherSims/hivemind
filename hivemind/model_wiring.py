@@ -151,7 +151,7 @@ def integration_options(filename):
                       "artifact_contracts", "task_budgets", "activity_stream", "memory_event_bridge",
                       "blocked_tasks", "worker_provisioning", "native_artifact_verifiers",
                       "workfloor_state", "decision_engine", "trigger_rules",
-                      "floor_supervisor", "playbooks", "reflection"}:
+                      "floor_supervisor", "playbooks", "reflection", "intake"}:
         raise ValueError("Unknown integration configuration section")
     options = {}
     if "native_artifact_verifiers" in config:
@@ -314,6 +314,21 @@ def integration_options(filename):
         except (TypeError, ValueError):
             raise ValueError("Invalid reflection configuration") from None
         options["reflection"] = {"policy": policy}
+    if "intake" in config:
+        from .intake import IntakePolicy
+        item = config["intake"]
+        if not isinstance(item, dict) or set(item) - {"policy"}:
+            raise ValueError("Invalid intake configuration")
+        values = item.get("policy", {})
+        if not isinstance(values, dict) or set(values) - {"enabled"}:
+            raise ValueError("Invalid intake configuration")
+        if "enabled" in values and type(values["enabled"]) is not bool:
+            raise ValueError("Invalid intake configuration")
+        try:
+            policy = IntakePolicy(**values)
+        except (TypeError, ValueError):
+            raise ValueError("Invalid intake configuration") from None
+        options["intake"] = {"policy": policy}
     if "memory_event_bridge" in config:
         from .memory_event_bridge import BridgePolicy
         item = config["memory_event_bridge"]
