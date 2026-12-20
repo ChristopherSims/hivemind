@@ -47,8 +47,10 @@ FAMILY_GUIDANCE = (
      "Interval or closed 5-field cron timers created by operators or agents. Each due fire "
      "creates one canonical queued task per resolved target agent, assigned to that agent; task "
      "descriptions carry the timer's markdown instructions as untrusted content. Optional "
-     "skip-if-busy skips busy agents and an optional loopback-http webhook receives one "
-     "at-most-once-attempted POST per fire. Firing never grants authority and tasks stay queued "
+     "skip-if-busy skips busy agents and an optional webhook receives one "
+     "at-most-once-attempted POST per fire (loopback http always; remote https only "
+     "when the operator allowlists the URL prefix, with a public-DNS gate and optional "
+     "HMAC signing). Firing never grants authority and tasks stay queued "
      "until the target agent's own worker polls for them. Observer principals are read-only."),
     (r"^/v1/projects/[^/]+/trigger-rules|^/v1/trigger-rules/|"
      r"^/v1/projects/[^/]+/trigger-firings$|^/v1/trigger-firings/",
@@ -817,7 +819,9 @@ OPERATIONS = {
         "description": (
             "Admin or human operator creates an interval timer (1..43200 minutes) targeting all "
             "project agents or an explicit list of live agents, with 1..8000 characters of markdown "
-            "instructions for a title of 1..200 characters. Observer and agent principals are "
+            "instructions for a title of 1..200 characters. Optional webhook_url is "
+            "loopback http always; remote https only when the operator allowlists the URL "
+            "prefix. Observer and agent principals are "
             "refused 403; agents create timers through the agent route. Idempotent by "
             "Idempotency-Key."),
         "side_effects": "Writes one timer resource; no tasks are created until the timer fires.",
@@ -833,7 +837,9 @@ OPERATIONS = {
         "description": (
             "The represented agent creates an interval timer owned by itself, targeting all project "
             "agents or a list of live project agents. Requires service.represent authority; observers "
-            "are refused. The timer creates canonically queued tasks only and never widens the "
+            "are refused. Optional webhook_url is loopback http always; remote https only "
+            "when the operator allowlists the URL prefix. The timer creates canonically "
+            "queued tasks only and never widens the "
             "caller's or targets' authority; dispatch still requires each target agent's own "
             "worker. Idempotent by Idempotency-Key."),
         "side_effects": "Writes one timer resource owned by the agent principal; no tasks until it fires.",
@@ -852,7 +858,9 @@ OPERATIONS = {
             "values and explicit null scalars answer 422. Switching to target_mode agents requires "
             "agent_ids and switching to all clears them. Changing interval, anchor or re-enabling "
             "recomputes next_fire_at from the anchor; editing other fields keeps it. Stale "
-            "revisions answer 412; observers and non-owner agents answer 403. Idempotent by "
+            "revisions answer 412; observers and non-owner agents answer 403. Optional "
+            "webhook_url is loopback http always; remote https only when the operator "
+            "allowlists the URL prefix. Idempotent by "
             "Idempotency-Key."),
         "side_effects": "Updates the timer resource and revision; tasks already created are untouched.",
         "retry_safety": "Preserve the exact payload and Idempotency-Key; re-read the list after a 412.",

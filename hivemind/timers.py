@@ -25,12 +25,16 @@ Routes
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import hmac
 import json
 import math
+import socket
 import threading
 import time
 import urllib.error
 import urllib.request
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
@@ -541,8 +545,107 @@ def _timers_payload(store, principal, project_id, *, limit, fire_limit, snapshot
     return payload
 
 
-def check_webhook_url(url):
-    """Allow only loopback plain HTTP with an explicit port and no credentials/query/fragment."""
+MAX_WEBHOOK_ALLOWLIST = 16
+WEBHOOK_TIMEOUT_MIN = 1.0
+WEBHOOK_TIMEOUT_MAX = 15.0
+LOOPBACK_WEBHOOK_HOSTS = ("127.0.0.1", "localhost", "::1")
+
+
+@dataclass(frozen=True)
+class WebhookPolicy:
+    """Operator allowlist for non-loopback timer webhooks (loopback http stays default)."""
+    enabled: bool = False
+    allowed_urls: tuple[str, ...] = ()
+    timeout_seconds: float = 5.0
+    signing_secret_file: str | None = None
+
+    def __post_init__(self):
+        if type(self.enabled) is not bool:
+            raise ValueError("enabled must be a boolean")
+        if not isinstance(self.allowed_urls, tuple) or len(self.allowed_urls) > MAX_WEBHOOK_ALLOWLIST:
+            raise ValueError("allowed_urls must be a bounded tuple of up to 16 urls")
+        for entry in self.allowed_urls:
+            _remote_entry(entry)
+        timeout = self.timeout_seconds
+        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) \
+                or not (WEBHOOK_TIMEOUT_MIN <= float(timeout) <= WEBHOOK_TIMEOUT_MAX):
+            raise ValueError("timeout_seconds must be between 1 and 15")
+        if self.signing_secret_file is not None and (
+                not isinstance(self.signing_secret_file, str) or not self.signing_secret_file.strip()
+                or len(self.signing_secret_file) > 1024):
+            raise ValueError("signing_secret_file must be a non-empty path string")
+
+
+@dataclass(frozen=True)
+class WebhookRuntime:
+    policy: WebhookPolicy
+    secret: bytes | None = None
+
+
+def load_webhook_runtime(policy=None):
+    policy = policy or WebhookPolicy()
+    secret = None
+    if policy.signing_secret_file:
+        try:
+            with open(policy.signing_secret_file, "rb") as handle:
+                secret = handle.read(4097).strip()
+        except OSError as exc:
+            raise ValueError("webhook signing secret file is unreadable") from exc
+        if not 1 <= len(secret) <= 256:
+            raise ValueError("webhook signing secret must be 1..256 bytes")
+    return WebhookRuntime(policy=policy, secret=secret)
+
+
+def _remote_entry(entry):
+    """Validate one allowlisted https base prefix; returns (host, port, path)."""
+    import ipaddress
+    if not isinstance(entry, str) or not entry or len(entry) > MAX_WEBHOOK_URL:
+        raise ValueError("invalid allowed webhook url")
+    if any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in entry) \
+            or "?" in entry or "#" in entry:
+        raise ValueError("invalid allowed webhook url")
+    try:
+        parsed = urlsplit(entry)
+        port = parsed.port or 443
+    except ValueError:
+        raise ValueError("invalid allowed webhook url") from None
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme != "https" or not host or parsed.username is not None \
+            or parsed.password is not None or parsed.query or parsed.fragment:
+        raise ValueError("allowed webhook urls must be https with no credentials/query/fragment")
+    if host in LOOPBACK_WEBHOOK_HOSTS:
+        raise ValueError("allowed webhook urls must be remote hosts, not loopback")
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        pass
+    else:
+        raise ValueError("allowed webhook urls must use a DNS hostname, not an IP literal")
+    path = parsed.path or "/"
+    if ".." in path.split("/"):
+        raise ValueError("allowed webhook url path must not contain '..'")
+    if not 1 <= port <= 65535:
+        raise ValueError("invalid allowed webhook port")
+    return host, port, path
+
+
+def _remote_allowed(url, policy):
+    """Validate one remote url against the policy allowlist; returns True when allowed."""
+    host, port, path = _remote_entry(url)
+    if not policy.enabled:
+        return False
+    for entry in policy.allowed_urls:
+        ehost, eport, epath = _remote_entry(entry)
+        if host != ehost or port != eport:
+            continue
+        prefix = epath.rstrip("/")
+        if path == epath or path == prefix or path.startswith(prefix + "/"):
+            return True
+    return False
+
+
+def check_webhook_url(url, policy=None):
+    """Loopback plain HTTP by default; allowlisted https only with an operator policy."""
     if not isinstance(url, str) or not url or len(url) > MAX_WEBHOOK_URL:
         raise Problem("invalid_webhook_url", 422)
     if any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in url):
@@ -555,15 +658,21 @@ def check_webhook_url(url):
     except ValueError:
         raise Problem("invalid_webhook_url", 422) from None
     host = (parsed.hostname or "").lower()
-    if parsed.scheme != "http":
-        raise Problem("invalid_webhook_url", 422)
-    if host not in ("127.0.0.1", "localhost", "::1"):
-        raise Problem("invalid_webhook_url", 422)
-    if port is None or not (1 <= port <= 65535):
-        raise Problem("invalid_webhook_url", 422)
     if parsed.username is not None or parsed.password is not None:
         raise Problem("invalid_webhook_url", 422)
     if parsed.query or parsed.fragment:
+        raise Problem("invalid_webhook_url", 422)
+    if parsed.scheme == "http" and host in LOOPBACK_WEBHOOK_HOSTS:
+        if port is None or not (1 <= port <= 65535):
+            raise Problem("invalid_webhook_url", 422)
+        return url
+    if host in LOOPBACK_WEBHOOK_HOSTS or policy is None:
+        raise Problem("invalid_webhook_url", 422)
+    try:
+        allowed = _remote_allowed(url, policy)
+    except ValueError:
+        allowed = False
+    if not allowed:
         raise Problem("invalid_webhook_url", 422)
     return url
 
@@ -575,32 +684,68 @@ class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def send_webhook(descriptor, timeout=WEBHOOK_TIMEOUT):
-    """Best-effort single POST to a loopback webhook; never raises."""
+def _webhook_transport(url, data, headers, timeout):
+    """Single POST through the stdlib opener: no proxies, no redirects, TLS verified."""
+    request = urllib.request.Request(url, data=data, method="POST", headers=headers)
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirectHandler())
+    with opener.open(request, timeout=timeout) as response:
+        status = getattr(response, "status", None)
+        if not isinstance(status, int):
+            status = response.getcode()
+        try:
+            response.read(65536)
+        except OSError:
+            pass
+    return status
+
+
+def _public_addresses(host, port):
+    import ipaddress
     try:
-        url = check_webhook_url(descriptor.get("url"))
+        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except OSError:
+        return None
+    if not infos:
+        return None
+    for info in infos:
+        try:
+            address = ipaddress.ip_address(info[4][0])
+        except ValueError:
+            return None
+        if not address.is_global:
+            return None
+    return True
+
+
+def send_webhook(descriptor, timeout=WEBHOOK_TIMEOUT, runtime=None):
+    """Best-effort single POST to a timer webhook; never raises."""
+    runtime = runtime or WebhookRuntime(WebhookPolicy())
+    try:
+        url = check_webhook_url(descriptor.get("url"), runtime.policy)
     except (Problem, AttributeError):
         return {"status": "failed", "http_status": None}
     payload = descriptor.get("payload")
     if not isinstance(payload, dict):
         payload = {}
     try:
+        parsed = urlsplit(url)
+        host = (parsed.hostname or "").lower()
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+        if host not in LOOPBACK_WEBHOOK_HOSTS and _public_addresses(host, port) is not True:
+            return {"status": "failed", "http_status": None}
         data = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
-        request = urllib.request.Request(url, data=data, method="POST",
-                                         headers={"Content-Type": "application/json"})
-        opener = urllib.request.build_opener(
-            urllib.request.ProxyHandler({}), _NoRedirectHandler())
+        headers = {"Content-Type": "application/json",
+                   "User-Agent": "hivemind-timer-webhook/1",
+                   "X-Hivemind-Event": "timer.fire"}
+        if runtime.secret:
+            headers["X-Hivemind-Signature"] = "sha256=" + hmac.new(
+                runtime.secret, data, hashlib.sha256).hexdigest()
+        effective_timeout = (runtime.policy.timeout_seconds
+                             if runtime.policy.enabled else timeout)
     except Exception:
         return {"status": "failed", "http_status": None}
     try:
-        with opener.open(request, timeout=timeout) as response:
-            status = getattr(response, "status", None)
-            if not isinstance(status, int):
-                status = response.getcode()
-            try:
-                response.read(65536)
-            except OSError:
-                pass
+        status = _webhook_transport(url, data, headers, effective_timeout)
     except urllib.error.HTTPError as error:
         status = error.code
         try:
@@ -615,7 +760,7 @@ def send_webhook(descriptor, timeout=WEBHOOK_TIMEOUT):
     return {"status": "failed", "http_status": status if isinstance(status, int) else None}
 
 
-def _deliver_webhook(store, descriptor):
+def _deliver_webhook(store, descriptor, runtime=None):
     """Deliver once after the fire transaction committed and record the result.
 
     A durable ``attempted`` marker is persisted with CAS before any network send;
@@ -648,7 +793,11 @@ def _deliver_webhook(store, descriptor):
             except Exception:
                 return None
             try:
-                result = send_webhook(descriptor)
+                if runtime is None or (runtime.secret is None
+                                       and runtime.policy == WebhookPolicy()):
+                    result = send_webhook(descriptor)
+                else:
+                    result = send_webhook(descriptor, runtime=runtime)
             except Exception:
                 result = {"status": "failed", "http_status": None}
             final_body = {**saved, "webhook_result": result}
@@ -740,12 +889,13 @@ def _digest_payload(store, principal, project_id, timer_id, limit):
     return {"timer_id": timer_id, "fires": entries, "truncated": truncated}
 
 
-def create_timer(service, principal, project_id, body, owner_agent_id=None):
+def create_timer(service, principal, project_id, body, owner_agent_id=None,
+                 webhook_policy=None):
     store = service.store
     service.project_access(principal, project_id)
     _validate_targets(store, principal, project_id, body.target_mode, body.agent_ids)
     if body.webhook_url is not None:
-        check_webhook_url(body.webhook_url)
+        check_webhook_url(body.webhook_url, webhook_policy)
     count = store.db.execute(
         "SELECT count(*) FROM resources WHERE kind=? AND project=? AND deleted=0",
         (TIMER_KIND, project_id)).fetchone()[0]
@@ -928,6 +1078,7 @@ class TimerAutomation:
         self.store = service.store
         self.interval_seconds = float(interval_seconds)
         self.limit = limit
+        self.webhook_runtime = WebhookRuntime(WebhookPolicy())
         self._next_tick = 0.0
         self.last_report = None
 
@@ -993,7 +1144,8 @@ class TimerAutomation:
                     report["errors"].append({"timer_id": body["id"], "code": type(error).__name__})
                     continue
             if result.get("webhook"):
-                webhook_result = _deliver_webhook(self.store, result["webhook"])
+                webhook_result = _deliver_webhook(self.store, result["webhook"],
+                                                  self.webhook_runtime)
                 if webhook_result is not None and isinstance(result.get("fire"), dict):
                     result["fire"] = {**result["fire"], "webhook_result": webhook_result}
             report["fired"].append({"timer_id": body["id"], "fire_id": result["id"],
@@ -1021,12 +1173,15 @@ class TimerAutomation:
         report["skipped"].append({"timer_id": body["id"], "reason": "owner_unavailable"})
 
 
-def install(app, service, principal, command, envelope, **options):
+def install(app, service, principal, command, envelope, webhook_policy=None, **options):
     """Register the timer routes and mark the capability available."""
     from .capabilities import replace_routes
     replace_routes(app, __name__)
     store = service.store
-    app.state.timers = TimerAutomation(service)
+    runtime = load_webhook_runtime(webhook_policy)
+    automation = TimerAutomation(service)
+    automation.webhook_runtime = runtime
+    app.state.timers = automation
 
     @app.get("/v1/projects/{project_id}/timers")
     async def timers_list(request: Request, project_id: str,
@@ -1050,7 +1205,8 @@ def install(app, service, principal, command, envelope, **options):
         def create():
             service.project_access(p, project_id)
             _require_operator(p)
-            return create_timer(service, p, project_id, body)
+            return create_timer(service, p, project_id, body,
+                                webhook_policy=runtime.policy)
         return command(p, "timers:" + project_id, idempotency_key, body, create)
 
     @app.post("/v1/agents/{agent_id}/timers")
@@ -1063,7 +1219,8 @@ def install(app, service, principal, command, envelope, **options):
             agent = store.get(agent_id, p, "agent")
             project_id = agent["project_id"]
             service.project_access(p, project_id)
-            return create_timer(service, p, project_id, body, owner_agent_id=agent_id)
+            return create_timer(service, p, project_id, body, owner_agent_id=agent_id,
+                                webhook_policy=runtime.policy)
         return command(p, "timers:" + agent_id, idempotency_key, body, create)
 
     @app.patch("/v1/timers/{timer_id}")
@@ -1136,7 +1293,7 @@ def install(app, service, principal, command, envelope, **options):
             if "webhook_url" in fields:
                 if body.webhook_url is None:
                     raise Problem("invalid_request", 422)
-                check_webhook_url(body.webhook_url)
+                check_webhook_url(body.webhook_url, runtime.policy)
                 updated["webhook_url"] = body.webhook_url
             if updated.get("cron"):
                 if updated.get("interval_minutes", DEFAULT_INTERVAL_MINUTES) != DEFAULT_INTERVAL_MINUTES:
@@ -1175,7 +1332,8 @@ def install(app, service, principal, command, envelope, **options):
             data = response.get("data") if isinstance(response, dict) else None
             descriptor = data.get("webhook") if isinstance(data, dict) else None
         if isinstance(descriptor, dict) and isinstance(data, dict):
-            webhook_result = await asyncio.to_thread(_deliver_webhook, store, descriptor)
+            webhook_result = await asyncio.to_thread(_deliver_webhook, store, descriptor,
+                                                     runtime)
             if webhook_result is not None and isinstance(data.get("fire"), dict):
                 data["fire"] = {**data["fire"], "webhook_result": webhook_result}
         return response

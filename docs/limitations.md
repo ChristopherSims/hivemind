@@ -150,10 +150,14 @@ sweeping are disabled prerequisites. See [project workspaces](dashboard-search.m
 - **Timers v2:** cron is a closed 5-field subset (ASCII digits only, no names, seconds,
   `L`, `W` or `#`; day-of-month and day-of-week combine with AND rather than Vixie OR).
   Non-UTC timezones need stdlib `zoneinfo` data and on Windows the optional `tzdata`
-  package, otherwise they fail closed. Webhooks are loopback plain HTTP with an explicit
-  port, no query, fragment or credentials, no redirect following, no environment
-  proxies, no retries and a durable attempted marker (at most once attempted, not
-  guaranteed success). Skip-if-busy reads at most 1000 recent tasks; the digest reads at
+  package, otherwise they fail closed. Webhooks are loopback plain HTTP by default;
+  remote HTTPS is opt-in through the private `timers.webhook` policy (at most 16
+  allowlisted base prefixes, exact scheme/host/port and path-segment matching, no
+  credentials/query/fragment/`..`, public-DNS gate on every resolved address, optional
+  HMAC-SHA256 signature, no redirect following or environment proxies). The DNS gate
+  still leaves a residual DNS-rebinding window between check and connect. Delivery is
+  at most once attempted with a durable attempted marker, not guaranteed success.
+  Skip-if-busy reads at most 1000 recent tasks; the digest reads at
   most the newest 200 fires and 50 tasks per fire and omits `execution_status` unless a
   checkpoint carries one.
 - **Review policy:** `excluded_reviewer_agent_ids` (at most 128 unique ids), per-

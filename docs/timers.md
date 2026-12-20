@@ -4,8 +4,9 @@ Timers check in on project agents on an interval or a cron schedule. Operators
 (admin or human) and agents can create a timer for themselves; the background
 timer tick fires due timers and creates one canonical queued task per resolved
 target agent, assigned to that agent. A timer can also skip busy agents before
-creating tasks, send a best-effort loopback webhook after a fire, and report a
-fire digest. The target agent's own polling worker picks the task up through
+creating tasks, send a best-effort webhook after a fire, and report a
+fire digest. Webhooks are loopback plain HTTP by default; an operator can
+opt into allowlisted remote HTTPS with a private integration policy. The target agent's own polling worker picks the task up through
 `POST /v1/projects/{project_id}/tasks:dispatch` and executes it with its own
 credential and runtime. Timers never start runs and never grant authority.
 
@@ -34,7 +35,7 @@ resource kinds.
 | `timezone` | IANA zone name for cron evaluation, at most 64 characters, default `UTC`; requires `cron` |
 | `schedule_kind` | `cron` when `cron` is set (informational) |
 | `conditions` | optional `{skip_if_agent_busy: bool}` object |
-| `webhook_url` | optional loopback URL for a single post-fire POST |
+| `webhook_url` | optional loopback URL, or allowlisted remote https URL when the operator policy enables it, for a single post-fire POST |
 | `next_fire_at` | next scheduled slot (ISO UTC) |
 | `last_fire` | `{id, fired_at, trigger, status, reason, task_count}` or null |
 | `last_fired_at` | ISO timestamp of the last fire or skip, or null |
@@ -198,23 +199,72 @@ If every resolved target is busy, no tasks are created and the fire is still
 recorded with `status: "skipped"` and `reason: "no_agents"`; `skipped_agents`
 shows the busy targets. Busy skips do not defer a task to a later fire.
 
-### Loopback webhooks
+### Webhooks
 
-A timer may set `webhook_url` (at most 2048 characters). Validation is strict
-(`422 invalid_webhook_url` on failure):
+A timer may set `webhook_url` (at most 2048 characters). Loopback plain HTTP
+is always allowed without an operator policy; remote HTTPS is allowed only
+when the operator enables a private webhook policy and the URL matches an
+allowlisted prefix. Validation is strict (`422 invalid_webhook_url` on
+failure):
 
-- scheme must be plain `http`;
-- host must be `127.0.0.1`, `localhost` or `::1`;
-- an explicit port in 1..65535 is required;
-- no userinfo (`user:pass@`), no query string and no fragment;
-- no whitespace or control characters.
+- scheme must be `http` for loopback hosts and `https` for remote hosts;
+- loopback hosts are `127.0.0.1`, `localhost` and `::1`, and require an
+  explicit port in 1..65535;
+- remote URLs must not use loopback hosts or IP literals; allowlisted
+  prefixes must be `https` with a DNS hostname and no IP literal, loopback
+  host, credentials, query string, fragment or `..` path segment;
+- no userinfo (`user:pass@`), no query string, no fragment, no whitespace or
+  control characters, and no `..` path segments in the URL path.
+
+The remote policy lives in the private integration configuration file, never
+in an API request:
+
+```json
+{
+  "timers": {
+    "webhook": {
+      "enabled": true,
+      "allowed_urls": ["https://hooks.example.test/timers"],
+      "timeout_seconds": 5,
+      "signing_secret_file": "/private/path/webhook-secret"
+    }
+  }
+}
+```
+
+`allowed_urls` accepts at most 16 `https` base prefixes. A remote URL matches
+only when its scheme, lowercase host and effective port (default 443) equal an
+allowlist entry and its path either equals the prefix or starts with the
+prefix followed by `/`. For example, `https://hooks.example.test/timers`
+matches `/timers` and `/timers/job-1` but not `/timersx` or `/other`.
+`timeout_seconds` defaults to 5 and accepts 1..15; when the policy is enabled
+the policy timeout is used for both loopback and remote deliveries, otherwise
+loopback delivery keeps the 3 second timeout. `signing_secret_file` is read
+once at install time; it must be readable and contain 1..256 bytes after
+stripping, and an unreadable, empty or oversized file fails install. The
+secret and its path are never returned by an endpoint or included in error
+messages.
 
 After a fire commits (scheduled tick or manual `:fire`), the server makes one
 POST to the URL with a compact JSON payload
 `{"timer_id", "fire_id", "status", "task_count", "fired_at"}`, a
-`Content-Type: application/json` header and a 3 second timeout. The HTTP client
-disables environment proxies and rejects redirects (a 3xx is a failure), and
-no redirect target is ever followed.
+`Content-Type: application/json` header, `User-Agent:
+hivemind-timer-webhook/1`, `X-Hivemind-Event: timer.fire`, and, when a signing
+secret is configured, `X-Hivemind-Signature: sha256=<hex>` where `<hex>` is
+the HMAC-SHA256 of the exact request body bytes using the stripped secret. No
+response body is stored. The HTTP client disables environment proxies,
+rejects redirects (a 3xx is a failure) and verifies TLS certificates with the
+default stdlib context; no redirect target is ever followed.
+
+Before any transport call for a non-loopback host the server resolves the
+host and requires every returned address to be globally routable (all
+`getaddrinfo` answers must be public IPs). Private, loopback, link-local,
+reserved or multicast answers, an empty answer and resolution failures all
+fail closed with no send. This check has a residual DNS-rebinding caveat: the
+public-address check and the subsequent connection resolve separately, so a
+hostile DNS server could answer with a public address at check time and a
+private address at connect time. Operators should allowlist hostnames they
+control and whose DNS answers are stable.
 
 Delivery is **at most once attempted, not guaranteed success**. Before any
 network send the server persists a durable `webhook_result: {status:
@@ -301,8 +351,9 @@ idempotency_key_required` (missing `Idempotency-Key` on create, update or
 manual fire), `422 invalid_request` (bad models, bad or out-of-range anchors,
 missing `agent_ids` for `agents` mode, more than 64 targets, duplicate ids),
 `422 timer_limit` (project already has 200 timers), `422 invalid_webhook_url`
-(non-loopback, https, missing port, query, fragment, credentials or control
-characters), `422` schema errors for cron/timezone (an unknown zone, non-ASCII
+(non-loopback, https, missing port, query, fragment, credentials, control
+characters, `..` path segments, or a remote URL not matching the enabled
+operator allowlist), `422` schema errors for cron/timezone (an unknown zone, non-ASCII
 or 5-field-invalid cron, non-UTC zone without usable zone data, timezone
 without cron, or a non-default interval with cron).
 
@@ -396,7 +447,7 @@ they fire and that tasks stay queued until that agent's worker polls for them.
   model (`agent_ids` max length 64).
 - `interval_minutes`: 1..43200 (30 days); must stay at the default 60 when `cron` is set.
 - `cron`: at most 128 characters, exactly five fields, ASCII digits only, no names; `timezone`: at most 64 characters of validated IANA-style ASCII, default `UTC`.
-- `webhook_url`: at most 2048 characters, loopback plain HTTP with explicit port and no query, fragment or credentials.
+- `webhook_url`: at most 2048 characters, loopback plain HTTP with explicit port and no query, fragment or credentials; or remote HTTPS matching an enabled operator allowlist prefix (max 16 entries, public-DNS gate, optional HMAC signature).
 - `conditions`: only `skip_if_agent_busy` (boolean); the busy scan reads at most the newest 1000 task rows.
 - Fire digest: `limit` default 20, max 50; reads at most the newest 200 project fires and 50 tasks per fire, reporting `truncated`.
 - `title`: 1..200 characters; trimmed. `instructions`: 1..8000 characters,
@@ -485,10 +536,13 @@ with urllib.request.urlopen(fire) as response:
   briefs or write task checkpoints, and those records follow their existing
   rules. Timers do not aggregate, score or verify results, and the digest omits
   `execution_status` unless a canonical checkpoint carries one.
-- Webhooks are loopback plain HTTP only: no HTTPS, remote hosts, query strings,
-  fragments or credentials in the URL, no redirect following, no environment
-  proxies and no retries. Delivery is a single best-effort POST guarded by a
-  durable `attempted` marker (at most once attempted, not guaranteed success).
+- Webhooks are loopback plain HTTP by default: no query strings, fragments or
+  credentials in the URL, allowlisted remote HTTPS only when the operator
+  enables the private `timers.webhook` policy, no redirect following, no
+  environment proxies and no retries. Remote hosts pass a public-DNS gate, but
+  DNS rebinding between the check and the connection remains a residual risk.
+  Delivery is a single best-effort POST guarded by a durable `attempted`
+  marker (at most once attempted, not guaranteed success).
 - `skip_if_agent_busy` is a bounded heuristic over at most 1000 recent task
   rows; when every target is busy the fire is recorded as skipped with reason
   `no_agents` and the busy targets in `skipped_agents`.

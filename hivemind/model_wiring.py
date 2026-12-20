@@ -152,7 +152,8 @@ def integration_options(filename):
                       "artifact_contracts", "task_budgets", "activity_stream", "memory_event_bridge",
                       "blocked_tasks", "worker_provisioning", "native_artifact_verifiers",
                       "workfloor_state", "decision_engine", "trigger_rules",
-                      "floor_supervisor", "playbooks", "reflection", "intake", "memory_steward"}:
+                      "floor_supervisor", "playbooks", "reflection", "intake", "memory_steward",
+                      "timers"}:
         raise ValueError("Unknown integration configuration section")
     options = {}
     if "native_artifact_verifiers" in config:
@@ -576,6 +577,37 @@ def integration_options(filename):
         except (TypeError, ValueError):
             raise ValueError("Invalid review automation configuration") from None
         options["review_automation"] = {"policy": policy}
+    if "timers" in config:
+        from .timers import WebhookPolicy
+        item = config["timers"]
+        if not isinstance(item, dict) or set(item) - {"webhook"}:
+            raise ValueError("Invalid timers configuration")
+        values = item.get("webhook", {})
+        if not isinstance(values, dict):
+            raise ValueError("Invalid timers configuration")
+        allowed = {"enabled", "allowed_urls", "timeout_seconds", "signing_secret_file"}
+        if set(values) - allowed:
+            raise ValueError("Invalid timers configuration")
+        if "enabled" in values and type(values["enabled"]) is not bool:
+            raise ValueError("Invalid timers configuration")
+        if "allowed_urls" in values:
+            urls = values["allowed_urls"]
+            if not isinstance(urls, list) or len(urls) > 16 or \
+                    any(not isinstance(entry, str) for entry in urls):
+                raise ValueError("Invalid timers configuration")
+            values = {**values, "allowed_urls": tuple(urls)}
+        if "timeout_seconds" in values and (
+                isinstance(values["timeout_seconds"], bool)
+                or not isinstance(values["timeout_seconds"], (int, float))):
+            raise ValueError("Invalid timers configuration")
+        if "signing_secret_file" in values and values["signing_secret_file"] is not None \
+                and not isinstance(values["signing_secret_file"], str):
+            raise ValueError("Invalid timers configuration")
+        try:
+            policy = WebhookPolicy(**values)
+        except (TypeError, ValueError):
+            raise ValueError("Invalid timers configuration") from None
+        options["timers"] = {"webhook_policy": policy}
     if "workfloor_state" in config:
         item = config["workfloor_state"]
         allowed = {"enabled", "interval_seconds", "stale_run_after_seconds",
