@@ -38,7 +38,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     outputs:
-      version: ${{ steps.meta.outputs.version }}
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
 
@@ -51,7 +51,12 @@ jobs:
         run: |
           version="$(tr -d '[:space:]' < VERSION)"
           test -n "$version"
+          release=false
+          if printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            release=true
+          fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "container_release=$release" >> "$GITHUB_OUTPUT"
 
       - name: A release tag must match VERSION
         if: startsWith(github.ref, 'refs/tags/v')
@@ -68,7 +73,34 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Check the container publish gate
+        id: guard
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          VERSION: ${{ steps.version.outputs.version }}
+          CONTAINER_RELEASE: ${{ steps.version.outputs.container_release }}
+          IMAGE: ${{ steps.image.outputs.name }}
+          TAG: ${{ steps.version.outputs.version }}${{ matrix.suffix }}
+        run: |
+          set -euo pipefail
+          if [ "$CONTAINER_RELEASE" != "true" ]; then
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping container: $VERSION is not a three-part release version (expected X.Y.Z)." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if docker buildx imagetools inspect "$IMAGE:$TAG" >/dev/null 2>&1; then
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping container: $IMAGE:$TAG already exists and version tags are immutable." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "build=true" >> "$GITHUB_OUTPUT"
+
       - id: meta
+        if: steps.guard.outputs.build == 'true'
         uses: docker/metadata-action@v5
         with:
           images: ${{ steps.image.outputs.name }}
@@ -85,6 +117,7 @@ jobs:
             org.opencontainers.image.version=${{ steps.version.outputs.version }}
 
       - id: build
+        if: steps.guard.outputs.build == 'true'
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -98,10 +131,11 @@ jobs:
           provenance: false
 
       - name: Pull what was pushed
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && steps.guard.outputs.build == 'true'
         run: docker pull "${{ steps.image.outputs.name }}:${{ steps.meta.outputs.version }}"
 
       - name: Smoke the API and dashboard
+        if: steps.guard.outputs.build == 'true'
         env:
           TAG: ${{ steps.meta.outputs.version }}
           IMAGE: ${{ steps.image.outputs.name }}
@@ -116,6 +150,7 @@ jobs:
           curl -fsS http://127.0.0.1:18080/ | grep -q 'id="root"'
 
       - name: Smoke MCP over stdio
+        if: steps.guard.outputs.build == 'true'
         env:
           TAG: ${{ steps.meta.outputs.version }}
           IMAGE: ${{ steps.image.outputs.name }}
@@ -131,7 +166,7 @@ jobs:
           grep -q '"serverInfo"' /tmp/mcp.out
 
       - name: Smoke the baked embedding model
-        if: matrix.variant == 'default'
+        if: matrix.variant == 'default' && steps.guard.outputs.build == 'true'
         env:
           TAG: ${{ steps.meta.outputs.version }}
           IMAGE: ${{ steps.image.outputs.name }}
@@ -160,7 +195,7 @@ jobs:
           PY
 
       - name: Smoke embedded Laya is installed in the default image
-        if: matrix.variant == 'default'
+        if: matrix.variant == 'default' && steps.guard.outputs.build == 'true'
         env:
           TAG: ${{ steps.meta.outputs.version }}
           IMAGE: ${{ steps.image.outputs.name }}

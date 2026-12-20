@@ -179,6 +179,12 @@ describes the request/response contract, not this release.
   335 total operations) plus verification/timers/reflection route notes.
 - **README Bento preview.** README now includes a Bento dashboard screenshot with a
   short caption.
+- **Container publication is gated and immutable.** Container publishing now runs only
+  for three-part `x.y.z` versions; a minor patch version such as `x.y.z.1` skips both the
+  container workflow and release-image packaging. Before building, the workflow checks
+  GHCR for the versioned tag per variant and skips publication when it already exists,
+  so pushing commits cannot overwrite a previously published container image. Pull
+  request builds for three-part versions remain validation-only and never push.
 - **Android Dashboard and Workfloor tabs.** The app's Dashboard tab loads the main Bento
   board (`/projects/<project_id>/board`), while Workfloor is its own tab loading the
   standalone headerless Workfloor route (`/workfloor/<project_id>`), so the Bento header no

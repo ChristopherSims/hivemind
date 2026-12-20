@@ -423,10 +423,16 @@ Laya-free; pass `--build-arg WITH_LAYA=1` only if you want Laya without embeddin
 
 ## Tags and downloads
 
-`latest` tracks `main`; `x.y.z` is the release version from `VERSION` and is applied to every
-published build (the default image is the embeddings + Laya build, and `x.y.z-no-embeddings` is
-the small alternative); a release tag `v*` must equal `v$(cat VERSION)`. Every build also gets a
-`sha-<short>` tag plus the branch or PR ref tag. Each release carries
+`latest` tracks the latest published container release. A container is only published when
+`VERSION` is a three-part release (`x.y.z`); a minor patch version such as `x.y.z.1` does not
+build or publish a container, and the release image download workflow also skips it. Version
+tags are immutable: before pushing, the workflow checks GHCR for
+`x.y.z[-no-embeddings]` and skips publication when that image already exists, so pushing
+commits against an already-published version leaves the previous image untouched.
+
+The default image is the embeddings + Laya build, and `x.y.z-no-embeddings` is the small
+alternative; a release tag `v*` must equal `v$(cat VERSION)`. Every published build also gets a
+`sha-<short>` tag plus the branch or PR ref tag. Each three-part release carries
 `hivemind-x.y.z[-no-embeddings]-image.tar.gz` (split into `part.*` files if it exceeds 1.9GB)
 plus a `.sha256`, for machines that cannot pull from GHCR.
 
