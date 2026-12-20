@@ -11,6 +11,7 @@ export const NAV_GROUPS: NavGroup[] = [
   {id: "agents", label: "Agents", items: [
     {id: "studio", label: "Live studio"}, {id: "tasks", label: "Tasks & runs"},
     {id: "conversations", label: "Agent conversations"}, {id: "timers", label: "Timers"},
+    {id: "automation", label: "Automation"},
     {id: "coordination", label: "Coordination"},
   ]},
   {id: "system", label: "System", items: [
@@ -21,6 +22,8 @@ export const NAV_GROUPS: NavGroup[] = [
 ];
 
 const HUMAN_PLUS = new Set(["administration"]);
+/** Operator-only destinations: admin and human roles only (never observer, agent or viewer). */
+const OPERATOR_ONLY = new Set(["automation"]);
 const OBSERVER_PLUS = new Set(["conversations"]);
 const ADMIN_HUMAN_OBSERVER = new Set(["memories"]);
 
@@ -30,7 +33,7 @@ export function allowedGroups(role: string): NavGroup[] {
     ...group,
     items: group.items.filter(item => {
       if (ADMIN_HUMAN_OBSERVER.has(item.id)) return ["admin", "human", "observer"].includes(role);
-      if (HUMAN_PLUS.has(item.id)) return ["admin", "human"].includes(role);
+      if (OPERATOR_ONLY.has(item.id) || HUMAN_PLUS.has(item.id)) return ["admin", "human"].includes(role);
       if (OBSERVER_PLUS.has(item.id)) return ["admin", "observer"].includes(role);
       return true;
     }),

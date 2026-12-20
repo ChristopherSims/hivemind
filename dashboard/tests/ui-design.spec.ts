@@ -264,7 +264,7 @@ test("non-Workfloor stylesheets keep at most 90 literal px font sizes", () => {
   expect(literals).toBeLessThanOrEqual(90);
 });
 
-test("header destination menus cover 16 distinct destinations", async ({page}) => {
+test("header destination menus cover 17 distinct destinations", async ({page}) => {
   const fixture = JSON.parse(readFileSync(resolve("../.hivemind-test/browser.json"), "utf8"));
   await page.goto("/");
   await page.getByLabel("Local human credential").fill(fixture.token);
@@ -272,7 +272,7 @@ test("header destination menus cover 16 distinct destinations", async ({page}) =
   await expect(page.locator(".timeline")).toBeVisible();
   const labels: string[] = [];
   const groupTriggers = page.locator(".app-header .groups");
-  for (const [group, expected] of [["Work", 5], ["Agents", 5], ["System", 6]] as const) {
+  for (const [group, expected] of [["Work", 5], ["Agents", 6], ["System", 6]] as const) {
     const trigger = groupTriggers.getByRole("button", {name: group, exact: true});
     await trigger.click();
     const menu = page.locator(`.app-header .group[data-group="${group.toLowerCase()}"] .menu`);
@@ -281,8 +281,8 @@ test("header destination menus cover 16 distinct destinations", async ({page}) =
     await page.keyboard.press("Escape");
     await expect(menu).toHaveCount(0);
   }
-  expect(labels).toHaveLength(16);
-  expect(new Set(labels).size).toBe(16);
+  expect(labels).toHaveLength(17);
+  expect(new Set(labels).size).toBe(17);
 });
 
 test("shell and workfloor labels use ASCII except the middot", () => {

@@ -8,12 +8,16 @@ test("navigation groups cover every tab once and honour role gates", () => {
   expect(new Set(admin).size).toBe(admin.length);
   const human = allowedGroups("human").flatMap(group => group.items.map(item => item.id));
   expect(human).toContain("administration");
+  expect(human).toContain("automation");
   expect(human).not.toContain("conversations");
   expect(human).toContain("memories");
   const observer = allowedGroups("observer").flatMap(group => group.items.map(item => item.id));
   expect(observer).not.toContain("administration");
+  expect(observer).not.toContain("automation");
   expect(observer).toContain("conversations");
   expect(observer).toContain("memories");
   expect(primaryItems(allowedGroups("observer")).map(item => item.id))
+    .toEqual(["board", "taskboard", "whiteboard", "goals", "standup"]);
+  expect(primaryItems(allowedGroups("admin")).map(item => item.id))
     .toEqual(["board", "taskboard", "whiteboard", "goals", "standup"]);
 });

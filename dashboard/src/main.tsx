@@ -48,6 +48,7 @@ const TaskBoardView = lazy(() => import("./TaskBoardView").then(m => ({default: 
 const WhiteboardView = lazy(() => import("./WhiteboardView").then(m => ({default: m.WhiteboardView})));
 const StandupView = lazy(() => import("./StandupView").then(m => ({default: m.StandupView})));
 const TimersView = lazy(() => import("./TimersView").then(m => ({default: m.TimersView})));
+const AutomationView = lazy(() => import("./AutomationView").then(m => ({default: m.AutomationView})));
 
 /**
  * A rebuild replaces every hashed chunk name, so a page opened before the rebuild asks for
@@ -76,7 +77,7 @@ window.addEventListener("vite:preloadError", () => {
  * branch above (with its gate); this list is what the catch-all branch must not swallow, or a
  * role that was refused one of these by the branch would be granted it here.
  */
-const ROLE_GATED_VIEWS = ["board", "conversations", "memories", "administration", "viewer"];
+const ROLE_GATED_VIEWS = ["board", "conversations", "memories", "administration", "automation", "viewer"];
 
 const VIEWER_PREF_PREFIX = "hivemind.viewer.enabled.v1.";
 function readViewerEnabled(projectId: string): boolean {
@@ -428,6 +429,8 @@ function App() {
                 initialTab = "memories";
               } else if (initialRoute[3] === "administration" && ["admin", "human"].includes(role)) {
                 initialTab = "administration";
+              } else if (initialRoute[3] === "automation" && ["admin", "human"].includes(role)) {
+                initialTab = "automation";
               } else if (initialRoute[3] === "viewer") {
                 setViewerEnabled(true);
                 writeViewerEnabled(project, true);
@@ -783,6 +786,8 @@ function App() {
     }
     if (["admin", "human"].includes(role)) {
       list.push({id: "view-admin", group: "Workspace", label: "Administration", onSelect: () => selectTab("administration")});
+      list.push({id: "view-automation", group: "Workspace", label: "Automation",
+        hint: "Trigger rules and supervisor", onSelect: () => selectTab("automation")});
     }
     for (const agent of agents) {
       list.push({
@@ -1041,6 +1046,12 @@ function App() {
               refreshVersion={timelineReload}
               permissionKey={`${authenticated}:${role}:${accessEpoch}:${sessionRestart}`}
               onError={setError}/>
+          </Suspense></ErrorBoundary>
+        : tab === "automation" && ["admin", "human"].includes(role) ? <ErrorBoundary name="Automation"><Suspense fallback={<p className="muted">Loading automation...</p>}>
+            <AutomationView key={project} project={project} role={role}
+              refreshVersion={timelineReload}
+              permissionKey={`${authenticated}:${role}:${accessEpoch}:${sessionRestart}`}
+              onError={setError} agents={agents}/>
           </Suspense></ErrorBoundary>
         : tab === "timers" ? <ErrorBoundary name="Timers"><Suspense fallback={<p className="muted">Loading timers...</p>}>
             <TimersView key={project} project={project} role={role}

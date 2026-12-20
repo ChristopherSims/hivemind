@@ -11,6 +11,7 @@ export const TAB_GROUPS: Record<string, string> = {
   "Tasks & runs": "Agents",
   "Agent conversations": "Agents",
   "Timers": "Agents",
+  "Automation": "Agents",
   "Coordination": "Agents",
   "Context explorer": "System",
   "Operations": "System",
