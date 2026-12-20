@@ -74,9 +74,10 @@ FAMILY_GUIDANCE = (
     (r"^/v1/projects/[^/]+/reflections$|^/v1/projects/[^/]+/reflections:tick$",
      "Post-task reflection",
      "Opt-in, default-off deterministic loop. An admin operator tick turns decided verification "
-     "revisions into proposed agent-private memories (and an optional draft playbook through a "
-     "Python-only hook). No model calls; it never verifies a task or memory and never approves "
-     "a playbook."),
+     "revisions into proposed agent-private memories (and an optional draft playbook when a "
+     "reflection playbooks toggle is true and a callable playbook_propose hook is wired; "
+     "capabilities auto-wire it with an enabled playbooks capability). No model calls; it never "
+     "verifies a task or memory and never approves a playbook."),
     (r"^/v1/projects/[^/]+/intake:",
      "Intake triage",
      "Opt-in, default-off operator-only intake. Drafts are extractive text from one visible "
@@ -817,9 +818,11 @@ OPERATIONS = {
     "POST /v1/projects/{project_id}/timers": {
         "summary": "Create an operator timer",
         "description": (
-            "Admin or human operator creates an interval timer (1..43200 minutes) targeting all "
+            "Admin or human operator creates an interval timer (1..43200 minutes) or a closed "
+            "5-field cron timer (with optional IANA timezone) targeting all "
             "project agents or an explicit list of live agents, with 1..8000 characters of markdown "
-            "instructions for a title of 1..200 characters. Optional webhook_url is "
+            "instructions for a title of 1..200 characters. Optional conditions.skip_if_agent_busy "
+            "skips busy agents per fire. Optional webhook_url is "
             "loopback http always; remote https only when the operator allowlists the URL "
             "prefix. Observer and agent principals are "
             "refused 403; agents create timers through the agent route. Idempotent by "
@@ -827,17 +830,18 @@ OPERATIONS = {
         "side_effects": "Writes one timer resource; no tasks are created until the timer fires.",
         "retry_safety": "Preserve the exact payload and Idempotency-Key; re-read the list after a conflict.",
         "limits": (
-            "Max 200 timers per project (422 timer_limit), 64 targets, interval 1..43200 minutes, "
-            "title 1..200, instructions 1..8000, anchor 1970-01-01..2099-12-02 UTC. In all mode at "
+            "Max 200 timers per project (422 timer_limit), 64 targets, interval 1..43200 minutes "
+            "(must stay 60 with cron), cron at most 128 characters, timezone at most 64 "
+            "characters, title 1..200, instructions 1..8000, anchor 1970-01-01..2099-12-02 UTC. In all mode at "
             "most 64 live agents sorted by name are targeted at fire time and demo_ephemeral "
             "personas are excluded."),
     },
     "POST /v1/agents/{agent_id}/timers": {
         "summary": "Create a timer owned by an agent",
         "description": (
-            "The represented agent creates an interval timer owned by itself, targeting all project "
+            "The represented agent creates an interval or closed 5-field cron timer owned by itself, targeting all project "
             "agents or a list of live project agents. Requires service.represent authority; observers "
-            "are refused. Optional webhook_url is loopback http always; remote https only "
+            "are refused. Optional conditions.skip_if_agent_busy skips busy agents and optional webhook_url is loopback http always; remote https only "
             "when the operator allowlists the URL prefix. The timer creates canonically "
             "queued tasks only and never widens the "
             "caller's or targets' authority; dispatch still requires each target agent's own "
@@ -845,7 +849,8 @@ OPERATIONS = {
         "side_effects": "Writes one timer resource owned by the agent principal; no tasks until it fires.",
         "retry_safety": "Preserve the exact payload and Idempotency-Key; re-read the list after a conflict.",
         "limits": (
-            "Max 200 timers per project, 64 targets, interval 1..43200 minutes, title 1..200, "
+            "Max 200 timers per project, 64 targets, interval 1..43200 minutes, cron at most 128 "
+            "characters, timezone at most 64 characters, title 1..200, "
             "instructions 1..8000 chars, anchor 1970-01-01..2099-12-02 UTC. In all mode at most 64 "
             "live agents sorted by name are targeted at fire time and demo_ephemeral personas are "
             "excluded."),
@@ -856,11 +861,13 @@ OPERATIONS = {
             "Admin, human operator or the timer's owner agent edits title, instructions, interval, "
             "anchor, targets or enabled flag with expected_revision; omitted fields keep stored "
             "values and explicit null scalars answer 422. Switching to target_mode agents requires "
-            "agent_ids and switching to all clears them. Changing interval, anchor or re-enabling "
-            "recomputes next_fire_at from the anchor; editing other fields keeps it. Stale "
-            "revisions answer 412; observers and non-owner agents answer 403. Optional "
+            "agent_ids and switching to all clears them. cron \"\" returns to the interval "
+            "schedule; conditions keys merge into stored conditions. Changing interval, anchor, "
+            "cron, timezone or re-enabling recomputes next_fire_at; editing other fields keeps it. "
+            "Stale revisions answer 412; observers and non-owner agents answer 403. Optional "
             "webhook_url is loopback http always; remote https only when the operator "
-            "allowlists the URL prefix. Idempotent by "
+            "allowlists the URL prefix, and a stored webhook_url cannot be cleared (null answers "
+            "422 invalid_request, empty string answers 422 invalid_webhook_url). Idempotent by "
             "Idempotency-Key."),
         "side_effects": "Updates the timer resource and revision; tasks already created are untouched.",
         "retry_safety": "Preserve the exact payload and Idempotency-Key; re-read the list after a 412.",
@@ -1738,8 +1745,10 @@ OPERATIONS = {
     "POST /v1/review-automation:tick": (
         "Tick independent review routing",
         "Operator-configured bounded tick that creates review assignments and checks from observed "
-        "canonical state; operator checks only, never producer-reported passes. Idempotent by "
-        "Idempotency-Key."),
+        "canonical state; operator checks only, never producer-reported passes. Under a quorum "
+        "policy it assigns distinct reviewers first, records checks once, votes as each distinct "
+        "reviewer and reports waiting_review_quorum with eligible/required when the pool is short. "
+        "Idempotent by Idempotency-Key."),
     "POST /v1/review-automation:preview": {
         "summary": "Preview independent review triage",
         "description": (
@@ -2283,13 +2292,16 @@ OPERATIONS = {
         "List reflection records",
         "List bounded reflection_record audit rows for decided verifications already processed "
         "by the opt-in reflection loop; a disabled policy returns enabled false with an empty "
-        "list. Read-only, limit 1-200 default 50."),
+        "list. Enabled responses include playbook_proposals, true only when the reflection policy "
+        "playbooks toggle is true and a callable playbook_propose hook is wired. Read-only, "
+        "limit 1-200 default 50."),
     "POST /v1/projects/{project_id}/reflections:tick": {
         "summary": "Run a reflection tick",
         "description": (
             "Administrator-only bounded tick that reads decided verification rows and writes at "
             "most one proposed agent-private memory per verification revision (pinned to the "
-            "task) plus, when a Python playbook_propose hook is installed, one draft playbook "
+            "task) plus, when the reflection policy playbooks toggle is true and a callable "
+            "playbook_propose hook is wired, one draft playbook "
             "for verified work. No model calls; never verifies a task or memory and never "
             "approves a playbook. 409 reflection_disabled when off; 403 operator_must_be_admin "
             "for non-admin operators. Idempotent by Idempotency-Key."),
@@ -2392,6 +2404,7 @@ OPERATIONS = {
         "summary": "Recuse an assigned reviewer",
         "description": (
             "Administrator or an assigned reviewer agent records a recusal with expected_revision: "
+            "the verification_decided check runs first; "
             "the reviewer is the optional reviewer_agent_id when supplied (must be assigned, else "
             "409 reviewer_not_assigned), else the caller's own agent when assigned, else the single "
             "assigned reviewer; with several assigned reviewers and no explicit id an administrator "
