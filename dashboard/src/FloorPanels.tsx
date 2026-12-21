@@ -153,6 +153,15 @@ export function FloorPanel({role, refresh, snapshot, history, messages, activity
         }}><MoreHorizontal size={16}/></button>
       </div>
       <AgentSettings key={a.id} agent={a.id} canEdit={role === "admin"} refresh={refresh}/>
+      {liveScreen && (
+        <div className="wf-live-screen" data-testid="wf-panel-screen">
+          <h3>Live screen</h3>
+          <img src={screenUrl(project, a.id, liveScreen.sha256)}
+            alt={liveScreen.alt_text || `Live screen of ${a.display_name ?? a.id}`}
+            onError={event => { event.currentTarget.style.display = "none"; }} />
+          <small>Runtime-provided frame · {ageLabel(liveScreen.updated_at)} · not evidence</small>
+        </div>
+      )}
       <h3>Current task</h3>
       <b>{selected.task ?? "No title reported"}</b>
       {a.current_task && <p>{a.current_task.status} · {selected.progress === null
@@ -166,15 +175,6 @@ export function FloorPanel({role, refresh, snapshot, history, messages, activity
       {a.recent_edits.map((edit,i) => <p key={i}>{edit.change} {edit.path}
         {edit.at && " · " + ageLabel(edit.at)}</p>)}
       <AgentScreenshots screenshots={a.screenshots} compact/>
-      {liveScreen && (
-        <div className="wf-live-screen" data-testid="wf-panel-screen">
-          <h3>Live screen</h3>
-          <img src={screenUrl(project, a.id, liveScreen.sha256)}
-            alt={liveScreen.alt_text || `Live screen of ${a.display_name ?? a.id}`}
-            onError={event => { event.currentTarget.style.display = "none"; }} />
-          <small>Runtime-provided frame · {ageLabel(liveScreen.updated_at)} · not evidence</small>
-        </div>
-      )}
       <button aria-pressed={links} onClick={toggleLinks}>Show recent connections</button>
     </> : alerts.length > 0 && <>
       <h3>Needs attention · {alerts.length}</h3>

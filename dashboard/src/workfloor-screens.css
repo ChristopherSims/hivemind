@@ -1,6 +1,9 @@
 /* Workfloor screens wall overlay and in-panel live frame, scoped to the Neon tree. */
 .workfloor[data-wf-theme="neon"] .wf-screens {
-  position: fixed;
+  /* Anchor to the Workfloor section (position: relative), not the viewport: inside the
+     app shell the global header sits above the section, so a fixed overlay would hide
+     its own header and first tile row underneath that header. */
+  position: absolute;
   inset: 0;
   z-index: 80;
   display: flex;
