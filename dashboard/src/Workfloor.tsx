@@ -7,7 +7,8 @@ import "./workfloor.css";
 import {ChevronDown, Focus, Minus, MoreHorizontal, Plus, X} from "lucide-react";
 import {ActivityGlyph, FloorPanel, FloorSearch} from "./FloorPanels";
 import {WorkfloorScreens} from "./WorkfloorScreens";
-import {screenUrl, useAgentScreens, type AgentScreen} from "./screens";
+import {useAgentScreens} from "./screens";
+import {WorkfloorLiveView} from "./WorkfloorLiveView";
 import {ControlGlyph, DeskGear, roomArt, Skyline, Vent} from "./FloorArt";
 import {ageLabel} from "./agent-studio";
 import {
@@ -214,9 +215,8 @@ function prefersReducedMotion(): boolean {
     && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-function NeonStation({card, project, screen, dim, sinceAt, taskStartedAt, onOpen, onContextMenu, onMenuKey, fxClass, anim, ghost}: {
-  card: WorkfloorCard; project: string; screen?: AgentScreen | null;
-  dim: boolean; sinceAt?: number; taskStartedAt?: number | null;
+function NeonStation({card, dim, sinceAt, taskStartedAt, onOpen, onContextMenu, onMenuKey, fxClass, anim, ghost}: {
+  card: WorkfloorCard; dim: boolean; sinceAt?: number; taskStartedAt?: number | null;
   onOpen: () => void;
   onContextMenu: (event: React.MouseEvent<HTMLButtonElement>) => void;
   onMenuKey: (x: number, y: number) => void;
@@ -224,17 +224,13 @@ function NeonStation({card, project, screen, dim, sinceAt, taskStartedAt, onOpen
   anim?: WorkfloorAnim | null;
   ghost?: boolean;
 }) {
-  const [failedFrame, setFailedFrame] = useState("");
-  // A frame is the agent's latest runtime-provided screen; a frame that fails to load
-  // falls back to the pixel desk so the station never shows a broken image.
-  const frame = screen && screen.sha256 !== failedFrame ? screen : null;
   const status = plateStatus(card);
   const elapsed = typeof taskStartedAt === "number" ? taskElapsed(taskStartedAt) : null;
   const sinceText = typeof sinceAt === "number" ? ` In state since ${ageLabel(sinceAt)}.` : "";
   const elapsedText = elapsed ? ` On task ${elapsed}.` : "";
   const runtimeLabel = card.runtimeBadge.label;
   const label = `${card.name}, ${card.roleLabel}: ${WORKFLOOR_STATE_LABEL[card.state]}, `
-    + `${card.state === "attention" ? attentionReason(card) : status.label}${status.kind === "progress" ? " self-reported" : ""}.${elapsedText}${sinceText} Runtime ${runtimeLabel}.${card.demo ? " Demo data." : ""}${frame ? " Live screen shown." : ""} ${card.task ?? card.line}`;
+    + `${card.state === "attention" ? attentionReason(card) : status.label}${status.kind === "progress" ? " self-reported" : ""}.${elapsedText}${sinceText} Runtime ${runtimeLabel}.${card.demo ? " Demo data." : ""} ${card.task ?? card.line}`;
   const sprite = pixelSprite(card.id);
   const desk = deskSprite();
   const AnimFx = anim ? anim.Fx : null;
@@ -247,7 +243,6 @@ function NeonStation({card, project, screen, dim, sinceAt, taskStartedAt, onOpen
     <div className="wf-seat" hidden={dim}>
       <button type="button" className={classes.join(" ")}
         data-failed={card.agent.status === "failed" || undefined}
-        data-has-screen={frame ? "true" : "false"}
         aria-pressed={fxClass?.split(" ").includes("selected") ?? false}
         data-id={card.id} data-state={card.state}
         title={label}
@@ -268,20 +263,11 @@ function NeonStation({card, project, screen, dim, sinceAt, taskStartedAt, onOpen
         style={{...agentStyle(card), "--phase": -(hashId(card.id) % 5100) + "ms"} as React.CSSProperties}>
         <span className="bub-slot"><NeonBubble card={card} /></span>
         <span className="stage">
-          {frame && (
-            <span className="stage-screen" data-testid="wf-station-screen">
-              <img src={screenUrl(project, card.id, frame.sha256)}
-                alt={frame.alt_text || `Live screen of ${card.name}`}
-                onError={() => setFailedFrame(frame.sha256)} />
-            </span>
-          )}
           <PixelSvg rows={sprite.rows} palette={sprite.palette}
             width={PIXEL_SPRITE_WIDTH} height={PIXEL_SPRITE_HEIGHT} className="pxav" />
-          {!frame && <>
-            <PixelSvg rows={desk.rows} palette={desk.palette}
-              width={PIXEL_DESK_WIDTH} height={PIXEL_DESK_HEIGHT} className="pxdesk" />
-            <DeskGear card={card}/>
-          </>}
+          <PixelSvg rows={desk.rows} palette={desk.palette}
+            width={PIXEL_DESK_WIDTH} height={PIXEL_DESK_HEIGHT} className="pxdesk" />
+          <DeskGear card={card}/>
           {card.state === "unknown" && <span className="wf-question">?</span>}
           {AnimFx && <AnimFx card={card} />}
         </span>
@@ -325,9 +311,8 @@ function NeonStation({card, project, screen, dim, sinceAt, taskStartedAt, onOpen
   );
 }
 
-function NeonRoom({room, project, screens, collapsed, collapse, focusRoom, focused, filter, since, history, onOpenAgent, onStationContext, onStationMenuKey, fxClassFor, addedFx, ghosts}: {
+function NeonRoom({room, collapsed, collapse, focusRoom, focused, filter, since, history, onOpenAgent, onStationContext, onStationMenuKey, fxClassFor, addedFx, ghosts}: {
   collapsed: boolean; collapse: () => void; focusRoom: () => void; focused: boolean;
-  project: string; screens?: Map<string, AgentScreen>;
   room: WorkfloorRoom; filter: WorkfloorFilter; since: Record<string, number>;
   history: readonly WorkfloorHistoryRow[];
   onOpenAgent: (agentId: string) => void;
@@ -370,8 +355,7 @@ function NeonRoom({room, project, screens, collapsed, collapse, focusRoom, focus
       <div className="floor" hidden={collapsed}>
         <div className="stations">
           {room.cards.map(card => (
-            <NeonStation key={card.id} card={card} project={project}
-              screen={screens?.get(card.id) ?? null} dim={!filterMatches(card, filter)}
+            <NeonStation key={card.id} card={card} dim={!filterMatches(card, filter)}
               sinceAt={since[card.id]}
               taskStartedAt={taskStartAt(history, card.id, card.agent.current_task?.id)}
               onOpen={() => onOpenAgent(card.id)}
@@ -381,7 +365,7 @@ function NeonRoom({room, project, screens, collapsed, collapse, focusRoom, focus
               anim={addedFx[card.id] ?? null} />
           ))}
           {(ghosts ?? []).map(ghost => (
-            <NeonStation key={`ghost-${ghost.card.id}`} card={ghost.card} project={project} dim={false}
+            <NeonStation key={`ghost-${ghost.card.id}`} card={ghost.card} dim={false}
               sinceAt={ghost.sinceAt} taskStartedAt={ghost.taskStartedAt}
               anim={ghost.anim} ghost
               onOpen={() => {}}
@@ -426,6 +410,7 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
   const [wide, setWide] = useState(false);
   const [selected, setSelected] = useState("");
   const [panel, setPanel] = useState<boolean | null>(null);
+  const [screenView, setScreenView] = useState("");
   const [screensOpen, setScreensOpen] = useState(false);
   const panelOpen = panel ?? (wide && layout === "balanced");
   const [links, setLinks] = useState(false);
@@ -625,7 +610,8 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
   useEffect(() => {
     if (snapshot && focus && !displayRooms.some(room => room.name === focus)) setFocus("");
     if (snapshot && selected && !cardById.has(selected)) setSelected("");
-  }, [snapshot, displayRooms, focus, selected, cardById]);
+    if (screenView && !cardById.has(screenView)) setScreenView("");
+  }, [snapshot, displayRooms, focus, selected, cardById, screenView]);
   const cardByIdRef = useRef(cardById);
   cardByIdRef.current = cardById;
 
@@ -1295,8 +1281,7 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
 
   // Keep animation frames and draft keystrokes out of the pixel-art tree.
   const stationRooms = useMemo(() => displayRooms.filter(room => !focus || focus === room.name).map(room => (
-    <NeonRoom key={room.name} room={room} project={project} screens={liveScreens}
-      filter={filter} since={since}
+    <NeonRoom key={room.name} room={room} filter={filter} since={since}
       history={historyRows}
       addedFx={addedFx}
       ghosts={ghostsByRoom.get(room.name)}
@@ -1310,7 +1295,7 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
       fxClassFor={fxClassFor} />
   )),
     [displayRooms, focus, filter, since, historyRows, addedFx, ghostsByRoom, folded,
-      selected, stationFx, bubbleAgentIds, wide, cardById, liveScreens, project]);
+      selected, stationFx, bubbleAgentIds, wide, cardById]);
 
   const status = phase === "loading"
     ? <p className="wf-state" role="status">Loading workfloor...</p>
@@ -1412,7 +1397,15 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
               {demoOnly && <p className="wf-demo-banner" role="status" data-testid="wf-demo-banner">
                 Demo workspace: every station here is seeded example data, not attested activity.</p>}
               <div className="wf-center">
-                <main className="map" data-fit={filter === "all" && !focus && rooms.length === 4 && scale <= 100} aria-label="Studio floor" ref={mapRef}>
+                <main className="map" data-fit={filter === "all" && !focus && rooms.length === 4 && scale <= 100} aria-label="Studio floor" ref={mapRef}
+                  onClick={event => {
+                    // Clicking the empty floor ("clicking off") dismisses the live view and the
+                    // station panel; clicks on stations, the panel, menus and overlays ignore it.
+                    const target = event.target as Element | null;
+                    if (target?.closest(".station, .wf-seat, .wf-panel, .ctx, .wf-live-view, .wf-screens, button")) return;
+                    if (screenView) setScreenView("");
+                    if (panelOpen && selected) closePanel();
+                  }}>
                   {filter !== "all" && !counts[filter] && <p role="status">No agents match this filter.</p>}
                   {stationRooms}
                   <div className="wf-fx-layer" aria-hidden={false}>
@@ -1474,7 +1467,8 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
                   back={() => setSelected("")} message={choose} open={onOpenAgent} task={onOpenTask}
                   menu={handleStationMenuKey} links={links} toggleLinks={() => setLinks(!links)}
                   project={project}
-                  liveScreen={selected ? liveScreens.get(selected) ?? null : null}/>}
+                  liveScreen={selected ? liveScreens.get(selected) ?? null : null}
+                  onLiveScreen={id => setScreenView(id)}/>}
               </div>
               <div className="wf-console-dock" data-size={dockMode}
                 style={{"--chat-height": dockHeight + "px"} as React.CSSProperties}>
@@ -1563,6 +1557,7 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
                   onDelete={role === "admin" ? () => deleteAgent(menu.agentId) : undefined}
                   onSend={() => openComposerFor(menu.agentId)}
                   onOpen={() => { const id = menu.agentId; setMenu(null); onOpenAgent(id); }}
+                  onScreen={() => { const id = menu.agentId; setMenu(null); setScreensOpen(false); setScreenView(id); }}
                   onCopy={() => {
                     const id = menu.agentId;
                     try {
@@ -1579,8 +1574,12 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
           <WorkfloorScreens project={project} agents={snapshot.agents} screens={liveScreens}
             error={screensError}
             onOpenAgent={id => { setScreensOpen(false); inspect(id); }}
-            onClose={() => setScreensOpen(false)} />
-        )}
+            onClose={() => setScreensOpen(false)} />)}
+        {screenView && cardById.has(screenView) && (
+          <WorkfloorLiveView project={project}
+            agent={{id: screenView, name: cardById.get(screenView)!.name}}
+            screen={liveScreens.get(screenView) ?? null}
+            onClose={() => setScreenView("")} />)}
       </div>
     </section>
   );

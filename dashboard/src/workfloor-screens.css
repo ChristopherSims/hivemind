@@ -52,3 +52,27 @@
   border-radius: 4px;
 }
 .workfloor[data-wf-theme="neon"] .wf-live-screen small { font-size: 11px; opacity: 0.7; }
+.workfloor[data-wf-theme="neon"] .wf-live-screen-open {
+  display: block; width: 100%; padding: 0; border: 0; background: transparent; border-radius: 4px;
+}
+.workfloor[data-wf-theme="neon"] .wf-live-view {
+  position: absolute; inset: 0; z-index: 85; display: flex; align-items: center;
+  justify-content: center; padding: 18px; overflow: auto; background: rgba(3, 6, 12, 0.82);
+}
+.workfloor[data-wf-theme="neon"] .wf-live-view-card {
+  display: flex; flex-direction: column; gap: 8px; width: min(920px, 100%); padding: 12px;
+  border: 1px solid rgba(102, 229, 255, 0.35); border-radius: 6px; background: #0b1220;
+  box-shadow: 0 18px 48px #02040acc;
+}
+.workfloor[data-wf-theme="neon"] .wf-live-view-head { display: flex; align-items: center; gap: 10px; }
+.workfloor[data-wf-theme="neon"] .wf-live-view-head h2 {
+  margin: 0; font-size: 15px; letter-spacing: 0.06em; text-transform: uppercase;
+}
+.workfloor[data-wf-theme="neon"] .wf-live-view-head h2 span { opacity: 0.65; font-weight: 400; }
+.workfloor[data-wf-theme="neon"] .wf-live-view-close { margin-left: auto; }
+.workfloor[data-wf-theme="neon"] .wf-live-view-img {
+  display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: #02040a;
+  border: 1px solid rgba(102, 229, 255, 0.2); border-radius: 4px;
+}
+.workfloor[data-wf-theme="neon"] .wf-live-view-empty { margin: 24px 4px; color: #94a3b8; font-size: 13px; }
+.workfloor[data-wf-theme="neon"] .wf-live-view-meta { font-size: 11px; opacity: 0.7; }

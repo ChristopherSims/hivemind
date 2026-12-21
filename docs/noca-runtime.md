@@ -88,11 +88,11 @@ private `config` must be outside the workspace and must bind the exact project a
 
 Three live surfaces share one bounded latest-wins frame index:
 
-- Workfloor stations: each station's monitor shows the agent's latest frame (the pixel
-  desk returns when no frame exists or a frame fails to load), so the floor reads as
-  screens, not only status.
+- Workfloor: stations keep the 8-bit pixel agents. Clicking a station opens the station
+  panel with a "Live screen" block for the selected agent (the frame itself opens a larger
+  live view); the station right-click menu has a "Live screen" item that opens the same
+  live view overlay. Clicking off the card, pressing Escape or Close dismisses it.
 - Workfloor "Screens" wall: overlay grid, one tile per agent (8 fit at 1280x900), 2 s poll.
-  The station panel "Live screen" block shows the selected agent's latest frame.
 - Live studio: a small live frame in each fleet row and a "Live screen" block at the top of
   the selected agent's dossier.
 - Main-shell "Agent screens" tab at `/projects/{id}/screens` (navigation group Agents, command

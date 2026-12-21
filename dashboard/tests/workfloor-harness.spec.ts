@@ -3263,7 +3263,8 @@ test.describe("workfloor (isolated harness)", () => {
     await page.locator('.station[data-id="agent-w1"]').click({button: "right"});
     const menu = page.getByRole("menu", {name: "Actions for Ada"});
     await expect(menu).toBeVisible();
-    await expect(menu.getByRole("menuitem")).toHaveCount(3);
+    await expect(menu.getByRole("menuitem")).toHaveCount(4);
+    await expect(menu.locator('[data-act="screen"]')).toBeVisible();
     await expect(menu.locator('[data-act="delete"]')).toHaveCount(0);
   });
 

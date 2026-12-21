@@ -5,8 +5,8 @@
  * - CommsBar: the scrollable comms history dock under the floor window plus its CLEAR pill
  *   (positioned just outside the dock by CSS) and the right-click hint tooltip below it.
  * - StationMenu: the right-click context menu for a station (Send message / Open agent /
- *   Copy id, plus admin-only Delete agent with an explicit confirmation step), clamped
- *   into the viewport.
+ *   Live screen / Copy id, plus admin-only Delete agent with an explicit confirmation
+ *   step), clamped into the viewport.
  * - ChatComposer: the honey composer bubble with a single-line input and SEND button.
  * - ChatBubble: an incoming / operator / agent-chat bubble that lands above a station.
  * - CourierPacket: the pixel envelope pill that travels from sender to receiver.
@@ -323,12 +323,14 @@ export function CommsBar({items, names, colors, flashKey, onClear, reply, filter
    StationMenu: right-click context menu, clamped into the viewport
    ===================================================================================== */
 
-export function StationMenu({x, y, name, onSend, onOpen, onCopy, onClose, canDelete = false, onDelete}: {
+export function StationMenu({x, y, name, onSend, onOpen, onScreen, onCopy, onClose, canDelete = false, onDelete}: {
   x: number;
   y: number;
   name: string;
   onSend: () => void;
   onOpen: () => void;
+  /** Opens the live screen view overlay for this station's agent. */
+  onScreen: () => void;
   onCopy: () => void;
   onClose: () => void;
   /** Admin-only destructive action: shows DELETE AGENT with an inline confirmation step. */
@@ -456,6 +458,9 @@ export function StationMenu({x, y, name, onSend, onOpen, onCopy, onClose, canDel
           </button>
           <button type="button" role="menuitem" data-act="open" onClick={onOpen}>
             OPEN AGENT<span className="k">O</span>
+          </button>
+          <button type="button" role="menuitem" data-act="screen" onClick={onScreen}>
+            LIVE SCREEN
           </button>
           <button type="button" role="menuitem" data-act="copy" onClick={onCopy}>
             COPY ID<span className="k">C</span>

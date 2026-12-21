@@ -86,13 +86,15 @@ function timeline(snapshot: StudioSnapshot, history: WorkfloorHistoryRow[], mess
 }
 
 export function FloorPanel({role, refresh, snapshot, history, messages, activity, cards, selected, inspect, close, back,
-  message, open, task, menu, links, toggleLinks, project, liveScreen}: {
+  message, open, task, menu, links, toggleLinks, project, liveScreen, onLiveScreen}: {
   role: string; refresh: () => void; snapshot: StudioSnapshot; history: WorkfloorHistoryRow[]; messages: WorkfloorChatItem[];
   activity?: ReadonlyMap<string, AgentActivityEntry>;
   cards: Cards; selected?: WorkfloorCard; inspect: PickAgent; close: () => void; back: () => void;
   message: PickAgent; open: PickAgent; task?: PickAgent; menu: (id: string, x: number, y: number) => void;
   links: boolean; toggleLinks: () => void;
   project: string; liveScreen?: AgentScreen | null;
+  /** Opens the enlarged live view overlay for one agent (clicking the panel frame). */
+  onLiveScreen?: (agentId: string) => void;
 }) {
   const events = useMemo(() => timeline(snapshot, history, messages, cards), [snapshot, history, messages, cards]);
   const alerts = [...cards.values()].filter(c => c.state === "attention")
@@ -156,9 +158,13 @@ export function FloorPanel({role, refresh, snapshot, history, messages, activity
       {liveScreen && (
         <div className="wf-live-screen" data-testid="wf-panel-screen">
           <h3>Live screen</h3>
-          <img src={screenUrl(project, a.id, liveScreen.sha256)}
-            alt={liveScreen.alt_text || `Live screen of ${a.display_name ?? a.id}`}
-            onError={event => { event.currentTarget.style.display = "none"; }} />
+          <button type="button" className="wf-live-screen-open"
+            aria-label={`Open live view for ${a.display_name ?? a.id}`}
+            onClick={() => onLiveScreen?.(a.id)}>
+            <img src={screenUrl(project, a.id, liveScreen.sha256)}
+              alt={liveScreen.alt_text || `Live screen of ${a.display_name ?? a.id}`}
+              onError={event => { event.currentTarget.style.display = "none"; }} />
+          </button>
           <small>Runtime-provided frame · {ageLabel(liveScreen.updated_at)} · not evidence</small>
         </div>
       )}
