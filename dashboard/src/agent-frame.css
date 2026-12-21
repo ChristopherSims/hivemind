@@ -1,0 +1,40 @@
+/* Shared agent frame: explicit absent / failed / loaded states for every surface. */
+.agent-frame {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  aspect-ratio: 16 / 9;
+  border-radius: 4px;
+}
+.agent-frame-img {
+  object-fit: contain;
+  background: #02040a;
+  border: 1px solid var(--border, #262c3a);
+}
+.agent-frame-empty,
+.agent-frame-failed {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 8px;
+  text-align: center;
+  font-size: var(--text-sm, 12px);
+  line-height: 1.35;
+  color: #cbd5e1;
+  background: #02040a;
+  border: 1px dashed #33415a;
+}
+.agent-frame-failed {
+  color: #fbd38d;
+  border-style: solid;
+  border-color: #6b5432;
+}
+.agent-frame-failed b { font-weight: 700; }
+.agent-frame-failed small {
+  font-size: var(--text-xs, 11px);
+  color: #cbd5e1;
+  opacity: 0.85;
+}

@@ -1,4 +1,6 @@
-/* Live agent screens: shared grid (main tab + Workfloor wall) and the page shell. */
+/* Live agent screens: shared grid (main tab + Workfloor wall) and the page shell.
+   The shared tile uses theme tokens so it stays readable in Bento light, Bento dark
+   and the Workfloor Neon scope; the Workfloor wall overrides keep the dark inset. */
 .agent-screens-view {
   display: flex;
   flex-direction: column;
@@ -15,8 +17,37 @@
 }
 .agent-screens-head h1 { margin: 0; font-size: var(--text-xl, 20px); }
 .agent-screens-head p { margin: 2px 0 0; }
+.agent-screens-note { color: var(--text, #191612); opacity: 0.8; }
+.agent-screens-legend { margin-top: 4px; }
 .agent-screens-count { font-size: var(--text-sm, 12px); opacity: 0.75; white-space: nowrap; }
-.agent-screens-error { color: #fb7185; font-size: var(--text-sm, 12px); }
+.agent-screens-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  color: var(--danger, #a3201a);
+  background: var(--danger-surface, #ffe3de);
+  border: 1px solid var(--danger-border, #f0aaa3);
+  border-radius: 8px;
+  font-size: var(--text-sm, 12px);
+}
+.agent-screens-error p { margin: 0; }
+.agent-screens-error button {
+  padding: 4px 10px;
+  font: inherit;
+  color: var(--danger, #a3201a);
+  background: var(--surface, #fffdf9);
+  border: 1px solid var(--danger-border, #f0aaa3);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.agent-screens-error button:hover { border-color: var(--danger, #a3201a); }
+.agent-screens-error button:focus-visible {
+  outline: 2px solid var(--focus, #0c5a56);
+  outline-offset: 2px;
+}
 .agent-screen-grid {
   display: grid;
   gap: 12px;
@@ -30,35 +61,23 @@
   min-width: 0;
   padding: 10px;
   text-align: left;
-  color: inherit;
-  background: var(--card, #0b1220);
-  border: 1px solid var(--border, rgba(102, 229, 255, 0.35));
-  border-radius: 6px;
+  color: var(--text, #191612);
+  background: var(--surface, #fbf8f2);
+  border: 1px solid var(--border, #e0d7c7);
+  border-radius: 8px;
 }
 button.agent-screen-tile { cursor: pointer; }
-button.agent-screen-tile:hover,
+button.agent-screen-tile:hover { border-color: var(--accent, #0c5a56); }
 button.agent-screen-tile:focus-visible {
-  border-color: var(--accent, #66e5ff);
-  outline: none;
+  border-color: var(--accent, #0c5a56);
+  outline: 2px solid var(--focus, #0c5a56);
+  outline-offset: 2px;
 }
-.agent-screen-name { font-weight: 700; font-size: var(--text-md, 13px); }
-.agent-screen-img {
-  width: 100%;
-  aspect-ratio: 16 / 9;
-  object-fit: contain;
-  background: #02040a;
-  border: 1px solid var(--border, rgba(102, 229, 255, 0.2));
-  border-radius: 4px;
+.agent-screen-frame { width: 100%; }
+.agent-screen-name {
+  font-weight: 700;
+  font-size: var(--text-md, 13px);
+  overflow-wrap: anywhere;
 }
-.agent-screen-empty {
-  display: grid;
-  place-items: center;
-  width: 100%;
-  aspect-ratio: 16 / 9;
-  font-size: var(--text-sm, 12px);
-  opacity: 0.6;
-  background: #02040a;
-  border-radius: 4px;
-}
-.agent-screen-meta { font-size: var(--text-xs, 11px); opacity: 0.75; overflow-wrap: anywhere; }
 .agent-screen-name .computer-use-icon { margin-left: 5px; font-size: 0.85em; }
+.agent-screen-meta { font-size: var(--text-xs, 11px); opacity: 0.75; overflow-wrap: anywhere; }

@@ -27,17 +27,19 @@ export function screenUrl(project: string, agentId: string, version: string | nu
   return `/v1/projects/${encodeURIComponent(project)}/agents/${encodeURIComponent(agentId)}/screen?v=${encodeURIComponent(String(version))}`;
 }
 
-export type ScreensState = {screens: Map<string, AgentScreen>; error: string};
+export type ScreensState = {screens: Map<string, AgentScreen>; error: string; refresh: () => void};
 
 /** Poll the bounded screen metadata index; an empty project clears state without fetching. */
 export function useAgentScreens(project: string, pollMs = 2000): ScreensState {
   const [screens, setScreens] = useState<Map<string, AgentScreen>>(new Map());
   const [error, setError] = useState("");
   const generation = useRef(0);
+  const reload = useRef<() => void>(() => {});
   useEffect(() => {
     if (!project) {
       setScreens(new Map());
       setError("");
+      reload.current = () => {};
       return;
     }
     const current = ++generation.current;
@@ -53,13 +55,15 @@ export function useAgentScreens(project: string, pollMs = 2000): ScreensState {
         setError("Screens unavailable");
       }
     };
+    reload.current = () => { void load(); };
     void load();
     const timer = window.setInterval(() => { void load(); }, Math.max(50, pollMs));
     return () => {
       generation.current++;
       controller.abort();
       window.clearInterval(timer);
+      reload.current = () => {};
     };
   }, [project, pollMs]);
-  return {screens, error};
+  return {screens, error, refresh: () => reload.current()};
 }

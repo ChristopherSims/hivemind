@@ -5,21 +5,7 @@ All notable changes to Hivemind. The release version lives in `VERSION` and is r
 protocol version (`0.1.0`, in `/v1` envelopes and `/v1/well-known`) is deliberately separate: it
 describes the request/response contract, not this release.
 
-## [Unreleased]
-
-### Added
-
-- **NOCA computer-use runtime.** `hivemind worker --runtime noca` drives managed NVIDIA NOCA
-  tasks through the operator-installed `noca` CLI (`hivemind/noca_runtime.py`), with
-  three explicit opt-ins, recovery-fenced state, pause/cancel controls, event-fed checkpoints
-  and optional Lite `noca task view` screen publishing. `hivemind noca-fleet --fleet <json>`
-  preflights N Lite targets, creates N agents/tasks/runs and spawns N workers.
-- **Live agent screens.** New bounded latest-wins `agent_screens` table (migration 11) with
-  `PUT/GET /v1/projects/{id}/agents/{agent_id}/screen`, `GET /v1/projects/{id}/screens`, SDK
-  `put_agent_screen`, a Workfloor "Screens" wall plus station-panel frame, and a main-shell
-  "Agent screens" tab (`/projects/{id}/screens`) rendering every agent screen in one grid.
-
-## [0.1.8] - 2026-12-20
+## [0.1.9] - 2026-12-21
 
 ### Added
 
@@ -39,6 +25,46 @@ describes the request/response contract, not this release.
   Request update flow with optional note panel and sent state, recency-ordered agents,
   agent-declared progress labels, generic room and page errors with Retry, and safe
   markdown renderer coverage plus Playwright specs.
+- **NOCA computer-use runtime.** `hivemind worker --runtime noca` drives managed NVIDIA NOCA
+  tasks through the operator-installed `noca` CLI (`hivemind/noca_runtime.py`), with
+  three explicit opt-ins, recovery-fenced state, pause/cancel controls, event-fed checkpoints
+  and optional Lite `noca task view` screen publishing. `hivemind noca-fleet --fleet <json>`
+  preflights N Lite targets, creates N agents/tasks/runs and spawns N workers.
+- **Live agent screens.** New bounded latest-wins `agent_screens` table (migration 11) with
+  `PUT/GET /v1/projects/{id}/agents/{agent_id}/screen`, `GET /v1/projects/{id}/screens`, SDK
+  `put_agent_screen`, a Workfloor "Screens" wall plus station-panel frame, and a main-shell
+  "Agent screens" tab (`/projects/{id}/screens`) rendering every agent screen in one grid.
+
+### Changed
+
+- **Briefing Room documentation added.** `docs/briefing-room.md` records the agent-owned
+  page blocks, attachment claiming, revision history, per-revision operator responses,
+  update requests and the v3 dashboard view; linked from the MkDocs Dashboard navigation
+  and README documentation table, with `docs/endpoints.md` route rows and refreshed
+  header counts plus `site/sitemap.xml` coverage.
+- **NOCA integration guide and README live screens.** New `docs/noca-integration.md` walks
+  through NOCA host setup, the `hivemind noca-fleet` helper, one manual worker config, the
+  live screen surfaces and troubleshooting; linked from the runtime reference, MkDocs
+  navigation and README. The README gains a Live agent screens section with four captioned
+  screenshots, and the NOCA visual demo now polls for frame freshness and loaded frames
+  instead of sampling once, so `scripts/noca_visual_demo.py up` passes reliably.
+
+### Fixed
+
+- **Agent screens readability and accessibility.** Main-shell agent screen tiles use theme
+  tokens (readable in Bento light and dark), show a visible keyboard focus ring, label
+  progress as self-reported, order attention-first and wrap long names. Frame rendering is
+  shared across the grid, station panel, live studio dossier and live view with explicit
+  absent / failed / loaded states. The Workfloor wall and live view contain focus, inert
+  the floor and restore focus on close; the station panel surfaces Live screen directly
+  under the heartbeat line with an "Open live view" affordance; index failures show an AA
+  contrast banner with Retry now; the wall header carries the provenance note and
+  computer-use legend; and wall/live view Close targets reach 44px on touch screens.
+
+## [0.1.8] - 2026-12-20
+
+### Added
+
 - **Governed trigger rules.** New opt-in, disabled-by-default capability
   (`hivemind/trigger_rules.py`) turning a canonical event (`task.status_changed`,
   `verification.decided`, `memory_dispute.created`) into one closed-list action
@@ -177,11 +203,6 @@ describes the request/response contract, not this release.
 
 ### Changed
 
-- **Briefing Room documentation added.** `docs/briefing-room.md` records the agent-owned
-  page blocks, attachment claiming, revision history, per-revision operator responses,
-  update requests and the v3 dashboard view; linked from the MkDocs Dashboard navigation
-  and README documentation table, with `docs/endpoints.md` route rows and refreshed
-  header counts plus `site/sitemap.xml` coverage.
 - **Dashboard automation documentation added.** `docs/dashboard-automation.md` records
   the Automation and Reviews destinations, role gates, disabled-policy notices, Timers
   v2 UI controls, Memory review Duplicates and intake triage actions; linked from the

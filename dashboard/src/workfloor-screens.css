@@ -1,4 +1,5 @@
-/* Workfloor screens wall overlay and in-panel live frame, scoped to the Neon tree. */
+/* Workfloor screens wall overlay, live view overlay and in-panel live frame,
+   scoped to the Neon tree. Frames use the shared AgentFrame states. */
 .workfloor[data-wf-theme="neon"] .wf-screens {
   /* Anchor to the Workfloor section (position: relative), not the viewport: inside the
      app shell the global header sits above the section, so a fixed overlay would hide
@@ -17,7 +18,7 @@
 .workfloor[data-wf-theme="neon"] .wf-screens-head {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px 12px;
   flex-wrap: wrap;
 }
 .workfloor[data-wf-theme="neon"] .wf-screens-head h2 {
@@ -27,13 +28,18 @@
   text-transform: uppercase;
 }
 .workfloor[data-wf-theme="neon"] .wf-screens-count { font-size: 12px; opacity: 0.75; }
-.workfloor[data-wf-theme="neon"] .wf-screens-error { font-size: 12px; color: #fb7185; }
+.workfloor[data-wf-theme="neon"] .wf-screens-note { font-size: 11px; color: #cbd5e1; opacity: 0.85; }
+.workfloor[data-wf-theme="neon"] .wf-screens-legend { color: #e8eef7; opacity: 0.85; }
+.workfloor[data-wf-theme="neon"] .wf-screens-error { font-size: 12px; color: var(--danger, #f6b3b3); }
 .workfloor[data-wf-theme="neon"] .wf-screens-close { margin-left: auto; }
 .workfloor[data-wf-theme="neon"] .wf-screens .agent-screen-tile {
+  color: #e8eef7;
   background: #0b1220;
   border-color: rgba(102, 229, 255, 0.35);
 }
-.workfloor[data-wf-theme="neon"] .wf-screens .agent-screen-tile:hover,
+.workfloor[data-wf-theme="neon"] .wf-screens .agent-screen-tile:hover {
+  border-color: #66e5ff;
+}
 .workfloor[data-wf-theme="neon"] .wf-screens .agent-screen-tile:focus-visible {
   border-color: #66e5ff;
 }
@@ -41,19 +47,32 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  margin-top: 8px;
+  margin: 10px 0 2px;
 }
-.workfloor[data-wf-theme="neon"] .wf-live-screen img {
+.workfloor[data-wf-theme="neon"] .wf-live-screen img,
+.workfloor[data-wf-theme="neon"] .wf-live-screen-empty {
   width: 100%;
   aspect-ratio: 16 / 9;
-  object-fit: contain;
-  background: #02040a;
-  border: 1px solid rgba(102, 229, 255, 0.2);
   border-radius: 4px;
 }
+.workfloor[data-wf-theme="neon"] .wf-live-screen img { object-fit: contain; background: #02040a; border: 1px solid rgba(102, 229, 255, 0.2); }
 .workfloor[data-wf-theme="neon"] .wf-live-screen small { font-size: 11px; opacity: 0.7; }
 .workfloor[data-wf-theme="neon"] .wf-live-screen-open {
   display: block; width: 100%; padding: 0; border: 0; background: transparent; border-radius: 4px;
+  text-align: left; cursor: pointer;
+}
+.workfloor[data-wf-theme="neon"] .wf-live-screen-open:hover .wf-live-screen-img,
+.workfloor[data-wf-theme="neon"] .wf-live-screen-open:focus-visible .wf-live-screen-img {
+  border-color: #66e5ff;
+}
+.workfloor[data-wf-theme="neon"] .wf-live-screen-hint {
+  display: inline-flex; align-items: center; gap: 4px; margin-top: 4px;
+  font: 700 9px/1 var(--mono); letter-spacing: 0.06em; text-transform: uppercase;
+  color: #9fc7e6;
+}
+.workfloor[data-wf-theme="neon"] .wf-live-screen-open:hover .wf-live-screen-hint,
+.workfloor[data-wf-theme="neon"] .wf-live-screen-open:focus-visible .wf-live-screen-hint {
+  color: #7ff3ff;
 }
 .workfloor[data-wf-theme="neon"] .wf-live-view {
   position: absolute; inset: 0; z-index: 85; display: flex; align-items: center;
@@ -74,6 +93,10 @@
   display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: #02040a;
   border: 1px solid rgba(102, 229, 255, 0.2); border-radius: 4px;
 }
-.workfloor[data-wf-theme="neon"] .wf-live-view-empty { margin: 24px 4px; color: #94a3b8; font-size: 13px; }
+.workfloor[data-wf-theme="neon"] .wf-live-view-empty { width: 100%; }
 .workfloor[data-wf-theme="neon"] .wf-live-view-meta { font-size: 11px; opacity: 0.7; }
 .workfloor[data-wf-theme="neon"] .wf-live-view-head h2 .computer-use-icon { margin-left: 4px; color: #7ff3ff; }
+@media (pointer: coarse) {
+  .workfloor[data-wf-theme="neon"] .wf-screens-close,
+  .workfloor[data-wf-theme="neon"] .wf-live-view-close { min-width: 44px; min-height: 44px; }
+}

@@ -779,7 +779,7 @@
     & .brand { padding-bottom: 10px; }
     & .wf-actions button { padding: 3px; }
     & .wf-actions .wf-activity { padding: 3px; }
-    & :is(.hud, .wf-panel, .wf-wall, .wf-console-dock, .wf-find) :is(button,select,a),
+    & :is(.hud, .wf-panel, .wf-wall, .wf-console-dock, .wf-find, .wf-screens, .wf-live-view) :is(button,select,a),
     & .wf-more, & .ctx button, & .wf-console-dock .comms-dock .cd-clear {
       min-width: 44px; min-height: 44px;
     }

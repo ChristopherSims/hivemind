@@ -3,11 +3,14 @@
  * floor. Opened from a station's right-click menu (Screen) or from the station
  * panel's live frame; clicking off the card, pressing Escape or Close dismisses it.
  * The frame keeps updating while open because the Workfloor polls the screen index.
+ * Focus is contained while open and returns to the invoking control on close.
  */
-import React, {useEffect, useRef} from "react";
+import React, {useRef} from "react";
 import {ageLabel} from "./agent-studio";
-import {screenUrl, type AgentScreen} from "./screens";
+import {AgentFrame, useAgentFrame} from "./AgentFrame";
 import {ComputerUseIcon} from "./ComputerUseIcon";
+import type {AgentScreen} from "./screens";
+import {useModalFocus} from "./useModalFocus";
 import "./workfloor-screens.css";
 
 export type WorkfloorLiveViewProps = {
@@ -19,25 +22,25 @@ export type WorkfloorLiveViewProps = {
   state?: string | null;
   screen: AgentScreen | null;
   onClose: () => void;
+  /** Fallback focus target when the opener (for example a context-menu item) is gone. */
+  returnFocus?: () => HTMLElement | null;
 };
 
-export function WorkfloorLiveView({project, agent, runtime, bindingRuntime, state, screen, onClose}
-  : WorkfloorLiveViewProps) {
+export function WorkfloorLiveView({project, agent, runtime, bindingRuntime, state, screen, onClose,
+  returnFocus}: WorkfloorLiveViewProps) {
+  const dialogRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    closeRef.current?.focus({preventScroll: true});
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      event.stopPropagation();
-      onClose();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [onClose]);
+  useModalFocus(dialogRef, onClose, {initialFocusRef: closeRef, returnFocus});
+  const frame = useAgentFrame(screen, agent.id);
+  const meta = frame.state === "loaded" && screen
+    ? `Runtime-provided frame · ${ageLabel(screen.updated_at)} · not evidence`
+    : frame.state === "failed"
+      ? "Runtime-provided frame unavailable · retrying on the next poll · not evidence"
+      : "The runtime has not published a frame for this agent yet · not evidence";
   return (
-    <div className="wf-live-view" data-testid="wf-live-view" role="dialog" aria-modal="true"
-      aria-label={`Live screen of ${agent.name}`}
+    <div className="wf-live-view" data-testid="wf-live-view" data-wf-modal="true"
+      role="dialog" aria-modal="true" aria-label={`Live screen of ${agent.name}`}
+      tabIndex={-1} ref={dialogRef}
       onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
       <div className="wf-live-view-card">
         <header className="wf-live-view-head">
@@ -46,15 +49,11 @@ export function WorkfloorLiveView({project, agent, runtime, bindingRuntime, stat
           <button type="button" ref={closeRef} className="wf-live-view-close"
             onClick={onClose}>Close</button>
         </header>
-        {screen
-          ? <img className="wf-live-view-img" src={screenUrl(project, agent.id, screen.sha256)}
-              alt={screen.alt_text || `Live screen of ${agent.name}`} />
-          : <p className="wf-live-view-empty" role="status">No screen yet for {agent.name}.</p>}
-        <footer className="wf-live-view-meta">
-          {screen
-            ? `Runtime-provided frame · ${ageLabel(screen.updated_at)} · not evidence`
-            : "The runtime has not published a frame for this agent yet."}
-        </footer>
+        <AgentFrame project={project} agentId={agent.id} agentName={agent.name} screen={screen}
+          frame={frame} imgClassName="wf-live-view-img" emptyClassName="wf-live-view-empty"
+          absentLabel={`No screen yet for ${agent.name}`}
+          alt={screen?.alt_text || `Live screen of ${agent.name}`} />
+        <footer className="wf-live-view-meta">{meta}</footer>
       </div>
     </div>
   );

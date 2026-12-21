@@ -6,6 +6,10 @@ target VM; Hivemind owns the task lifecycle, checkpoints, controls and optional 
 `hivemind/noca_runtime.py` never imports NOCA code and never talks to a VM directly: every
 interaction is a bounded argv invocation of the configured `noca` command.
 
+For a step-by-step setup walkthrough (host preparation, the fleet helper, a single worker
+config, watching screens and troubleshooting), see
+[Integrate NOCA with Hivemind](noca-integration.md).
+
 ## Deployment topology
 
 The NOCA CLI is a host-side operator tool: it manages one OpenShell gateway that runs as a
@@ -89,13 +93,21 @@ private `config` must be outside the workspace and must bind the exact project a
 Three live surfaces share one bounded latest-wins frame index:
 
 - Workfloor: stations keep the 8-bit pixel agents. Clicking a station opens the station
-  panel with a "Live screen" block for the selected agent (the frame itself opens a larger
-  live view); the station right-click menu has a "Live screen" item that opens the same
-  live view overlay. Clicking off the card, pressing Escape or Close dismisses it.
+  panel with a "Live screen" block directly under the state/heartbeat lines (before Runtime
+  binding and Settings), with an "Open live view" affordance on the frame; the station
+  right-click menu has a "Live screen" item that opens the same live view overlay.
+  Clicking off the card, pressing Escape or Close dismisses it. Both overlays trap focus,
+  inert the floor behind them and return focus to the invoking control on close.
+- Frame states: every surface shares one frame renderer with explicit states. No frame in
+  the index reads "No screen yet"; a frame that fails to load reads "Frame unavailable"
+  (retrying on the next poll) and does not claim a frame age; a screen-index failure shows
+  a retryable banner and tiles read "Screen index unavailable". Tile meta labels progress
+  as self-reported, and the shared grid, wall header and legend keep the provenance note.
 - Runtime marker: an agent on the NOCA runtime keeps its own name as the primary label and
   shows a small computer icon next to the name (Workfloor stations and panel, Live studio
-  rows and dossier, Agent screens tiles) instead of a "Noca" text chip. The live studio
-  projection now carries each agent's `runtime` and safe `runtime_binding` summary.
+  rows and dossier, Agent screens tiles) instead of a "Noca" text chip, with a one-line
+  legend in the screens tab and wall headers. The live studio projection now carries each
+  agent's `runtime` and safe `runtime_binding` summary.
 - Workfloor "Screens" wall: overlay grid, one tile per agent (8 fit at 1280x900), 2 s poll.
 - Live studio: a small live frame in each fleet row and a "Live screen" block at the top of
   the selected agent's dossier.

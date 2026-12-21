@@ -1,9 +1,10 @@
 import React, {useEffect, useMemo, useRef, useState} from "react";
-import {MessageSquare, MoreHorizontal, Search, X} from "lucide-react";
+import {Maximize2, MessageSquare, MoreHorizontal, Search, X} from "lucide-react";
 import {operatorLabel} from "./api";
 import {AgentSettings} from "./AgentSettings";
 import {AgentScreenshots} from "./AgentScreenshots";
-import {screenUrl, type AgentScreen} from "./screens";
+import {AgentFrame, useAgentFrame} from "./AgentFrame";
+import type {AgentScreen} from "./screens";
 import {ageLabel, type StudioSnapshot} from "./agent-studio";
 import {ComputerUseIcon, isComputerUseRuntime} from "./ComputerUseIcon";
 import {attentionReason, pixelSprite, spriteRects, roomName, WORKFLOOR_STATE_LABEL, type WorkfloorCard,
@@ -104,6 +105,13 @@ export function FloorPanel({role, refresh, snapshot, history, messages, activity
   const selectedBadge = selected ? bindingBadge(selected.runtimeBinding) : null;
   const selectedComputerUse = selected ? (isComputerUseRuntime(selected.agent.runtime)
     || isComputerUseRuntime(selected.runtimeBinding.binding?.runtime)) : false;
+  const panelFrame = useAgentFrame(liveScreen ?? null, selected?.id ?? "");
+  const panelName = a ? a.display_name ?? a.id : "";
+  const panelCaption = panelFrame.state === "loaded" && liveScreen
+    ? `Runtime-provided frame · ${ageLabel(liveScreen.updated_at)} · not evidence`
+    : panelFrame.state === "failed"
+      ? "Runtime-provided frame · unavailable · not evidence"
+      : "Runtime-provided frame · none yet · not evidence";
   const selectedHistory = selected ? bindingHistory(activity?.get(selected.id)) : [];
   const ref = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -124,6 +132,23 @@ export function FloorPanel({role, refresh, snapshot, history, messages, activity
       <strong data-state={selected.state}>{WORKFLOOR_STATE_LABEL[selected.state]}
         {selected.state === "attention" && " · " + attentionReason(selected)}</strong>
       <p>Heartbeat · {a.presence} {a.run_status && " / Run · " + a.run_status}</p>
+      {/* Live screen sits above Runtime binding and Settings so the frame and its
+          provenance caption are visible without scrolling when a station is clicked. */}
+      <div className="wf-live-screen" data-testid="wf-panel-screen" data-frame-state={panelFrame.state}>
+        <h3>Live screen</h3>
+        <button type="button" className="wf-live-screen-open"
+          aria-label={`Open live view for ${panelName}`}
+          onClick={() => onLiveScreen?.(a.id)}>
+          <AgentFrame project={project} agentId={a.id} agentName={panelName}
+            screen={liveScreen ?? null} frame={panelFrame}
+            imgClassName="wf-live-screen-img" emptyClassName="wf-live-screen-empty"
+            alt={liveScreen?.alt_text || `Live screen of ${panelName}`} />
+          <span className="wf-live-screen-hint" aria-hidden="true">
+            <Maximize2 size={11}/> Open live view
+          </span>
+        </button>
+        <small>{panelCaption}</small>
+      </div>
       {selectedBadge && <>
         <h3>Runtime binding</h3>
         <p data-testid="wf-runtime-detail"
@@ -161,19 +186,6 @@ export function FloorPanel({role, refresh, snapshot, history, messages, activity
         }}><MoreHorizontal size={16}/></button>
       </div>
       <AgentSettings key={a.id} agent={a.id} canEdit={role === "admin"} refresh={refresh}/>
-      {liveScreen && (
-        <div className="wf-live-screen" data-testid="wf-panel-screen">
-          <h3>Live screen</h3>
-          <button type="button" className="wf-live-screen-open"
-            aria-label={`Open live view for ${a.display_name ?? a.id}`}
-            onClick={() => onLiveScreen?.(a.id)}>
-            <img src={screenUrl(project, a.id, liveScreen.sha256)}
-              alt={liveScreen.alt_text || `Live screen of ${a.display_name ?? a.id}`}
-              onError={event => { event.currentTarget.style.display = "none"; }} />
-          </button>
-          <small>Runtime-provided frame · {ageLabel(liveScreen.updated_at)} · not evidence</small>
-        </div>
-      )}
       <h3>Current task</h3>
       <b>{selected.task ?? "No title reported"}</b>
       {a.current_task && <p>{a.current_task.status} · {selected.progress === null

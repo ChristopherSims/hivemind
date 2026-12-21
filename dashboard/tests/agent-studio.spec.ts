@@ -502,6 +502,29 @@ test.describe("live studio (isolated harness)", () => {
       element.naturalWidth)).toBeGreaterThan(0);
   });
 
+  test("the dossier live screen distinguishes no frame from a failed frame", async ({page}) => {
+    await installFake(page, {"proj-1": snapshot()});
+    await page.route("**/v1/projects/*/screens*", route => route.fulfill({
+      status: 200, contentType: "application/json",
+      body: JSON.stringify({data: {project_id: "proj-1", limit: 64, screens: [{
+        agent_id: "agent-1", run_id: "run-1", media_type: "image/png", width: 1, height: 1,
+        size_bytes: 68, sha256: "bad-hash", alt_text: "Screen of Droid worker",
+        updated_at: Math.floor(Date.now() / 1000)}]}})}));
+    await page.route("**/v1/projects/*/agents/*/screen*", route => route.fulfill({
+      status: 500, contentType: "application/json", body: "{}"}));
+    await page.goto(HARNESS, {waitUntil: "domcontentloaded"});
+    await cardFor(page, "agent-1").click();
+    const live = page.getByTestId("studio-live-screen");
+    await expect(live).toHaveAttribute("data-frame-state", "failed");
+    await expect(live.getByTestId("agent-frame-failed")).toContainText("Frame unavailable");
+    await expect(live).toContainText("unavailable · not evidence");
+    // Agent 2 has no frame in the index: an absent frame is not reported as a load failure.
+    await cardFor(page, "agent-2").click();
+    await expect(live).toHaveAttribute("data-frame-state", "absent");
+    await expect(live.getByTestId("agent-frame-absent")).toHaveText("No screen yet");
+    await expect(live).toContainText("none yet · not evidence");
+  });
+
   test("filters narrow the fleet without hiding unassigned work", async ({page}) => {
     await installFake(page, {"proj-1": snapshot()});
     await page.goto(HARNESS);

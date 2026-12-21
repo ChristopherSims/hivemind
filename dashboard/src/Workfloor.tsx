@@ -1338,7 +1338,7 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
               onClick={() => { setSelected(""); setPanel(!panelOpen || !!selected); }}>
               <ActivityGlyph/><span>Activity</span></button>
             <button className="wf-screens-toggle" aria-label="Agent screens"
-              aria-pressed={screensOpen} onClick={() => setScreensOpen(!screensOpen)}>
+              aria-pressed={screensOpen} onClick={() => { setScreenView(""); setScreensOpen(!screensOpen); }}>
               <ControlGlyph icon="screen"/><span>Screens</span></button>
             <button aria-label="Layout settings" aria-expanded={tools} onClick={() => setTools(!tools)}>
               <ControlGlyph icon="layout"/><span>{layout}</span></button>
@@ -1590,6 +1590,7 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
               bindingRuntime={card.runtimeBinding.binding?.runtime}
               state={card.runtimeBinding.binding?.state}
               screen={liveScreens.get(screenView) ?? null}
+              returnFocus={() => stationNode(screenView)}
               onClose={() => setScreenView("")} />
           );
         })()}

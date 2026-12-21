@@ -87,6 +87,20 @@ async function waitImages(page, selector, label) {
   return meta;
 }
 
+/**
+ * Re-run a measurement until `ready` passes: a 2 s poll (or a fresh bridge tick) can swap
+ * an image's src between the wait and the evaluate, so naturalWidth briefly reads 0.
+ */
+async function measureLoaded(page, script, ready, timeout = 20000) {
+  let value = await page.evaluate(script);
+  const deadline = Date.now() + timeout;
+  while (!ready(value) && Date.now() < deadline) {
+    await page.waitForTimeout(150);
+    value = await page.evaluate(script);
+  }
+  return value;
+}
+
 async function ensureSignedIn(page, url) {
   await page.goto(url, {waitUntil: "domcontentloaded"});
   const workspace = page.locator("[data-testid='agent-screens-view'], .workfloor").first();
@@ -148,15 +162,22 @@ const browser = await chromium.launch({headless: true});
 const results = {screenshots: [], checks: {}, consoleErrors: [], benignConsole: []};
 const benign = results.benignConsole;
 try {
-  // Frames must be live: the index sha changes between two reads.
+  // Frames must be live: at least one index sha changes between two reads. Poll for up
+  // to 10s so a slow first bridge tick after container start does not flake the demo.
   const first = await apiIndex();
-  await new Promise(resolve => setTimeout(resolve, 2400));
-  const second = await apiIndex();
   const firstHashes = new Map(first.map(item => [item.agent_id, item.sha256]));
-  const refreshed = second.filter(item => firstHashes.get(item.agent_id) &&
-    firstHashes.get(item.agent_id) !== item.sha256);
+  let second = first;
+  let refreshed = [];
+  const refreshDeadline = Date.now() + 10000;
+  while (Date.now() < refreshDeadline) {
+    await new Promise(resolve => setTimeout(resolve, 600));
+    second = await apiIndex();
+    refreshed = second.filter(item => firstHashes.get(item.agent_id)
+      && firstHashes.get(item.agent_id) !== item.sha256);
+    if (refreshed.length >= 1 && second.length === EXPECTED) break;
+  }
   check(second.length === EXPECTED, `index: expected ${EXPECTED} screens, saw ${second.length}`);
-  check(refreshed.length >= 1, "index: no frame sha changed within 2.4s (frames are not live)");
+  check(refreshed.length >= 1, "index: no frame sha changed within 10s (frames are not live)");
   results.checks.index = {screens: second.length, refreshed: refreshed.length};
 
   // Desktop 1280x900.
@@ -224,12 +245,12 @@ try {
     return img && img.complete && img.naturalWidth > 0;
   }, undefined, {timeout: 20000});
   await page.waitForTimeout(700);
-  results.checks.liveView = await page.evaluate(() => ({
+  results.checks.liveView = await measureLoaded(page, () => ({
     title: document.querySelector("[data-testid='wf-live-view'] h2")?.textContent?.trim() || "",
     src: document.querySelector("[data-testid='wf-live-view'] img")?.getAttribute("src") || "",
     naturalWidth: document.querySelector("[data-testid='wf-live-view'] img")?.naturalWidth || 0,
     overflow: document.documentElement.scrollWidth - window.innerWidth,
-  }));
+  }), value => value.naturalWidth > 0);
   check(results.checks.liveView.naturalWidth > 0, "live view: frame image did not load");
   check(results.checks.liveView.overflow <= 0, "live view: horizontal overflow");
   results.screenshots.push(await capture(page, "03-workfloor-live-view-1280x900.png"));
@@ -254,11 +275,11 @@ try {
   }, undefined, {timeout: 20000});
   await page.waitForTimeout(600);
   results.screenshots.push(await capture(page, "05-workfloor-station-panel-1280x900.png"));
-  results.checks.stationPanel = await page.evaluate(() => {
+  results.checks.stationPanel = await measureLoaded(page, () => {
     const img = document.querySelector("[data-testid='wf-panel-screen'] img");
-    return {src: img.getAttribute("src"), naturalWidth: img.naturalWidth,
+    return {src: img?.getAttribute("src") || "", naturalWidth: img?.naturalWidth || 0,
       overflow: document.documentElement.scrollWidth - window.innerWidth};
-  });
+  }, value => value.naturalWidth > 0);
   check(results.checks.stationPanel.naturalWidth > 0, "station panel: live screen image did not load");
   check(results.checks.stationPanel.overflow <= 0, "station panel: horizontal overflow");
 
@@ -275,7 +296,7 @@ try {
     return imgs.length > 0 && imgs.every(img => img.complete && img.naturalWidth > 0);
   }, undefined, {timeout: 20000});
   await page.waitForTimeout(700);
-  results.checks.liveStudio = await page.evaluate(() => ({
+  results.checks.liveStudio = await measureLoaded(page, () => ({
     rowsWithScreen: document.querySelectorAll(".sq-q-item.has-screen").length,
     rowThumbs: document.querySelectorAll(".sq-qi-screen img").length,
     rowIcons: document.querySelectorAll(".sq-q-item .sq-qi-name .computer-use-icon").length,
@@ -283,7 +304,7 @@ try {
     dossierName: document.querySelector("[data-testid='studio-dossier-name']")?.firstChild?.textContent?.trim() || "",
     dossierImg: document.querySelector("[data-testid='studio-live-screen'] img")?.naturalWidth || 0,
     overflow: document.documentElement.scrollWidth - window.innerWidth,
-  }));
+  }), value => value.dossierImg > 0);
   check(results.checks.liveStudio.rowsWithScreen === EXPECTED, "live studio: fleet rows missing screens");
   check(results.checks.liveStudio.rowIcons === EXPECTED,
     `live studio: expected ${EXPECTED} computer-use icons in fleet rows, saw ${results.checks.liveStudio.rowIcons}`);

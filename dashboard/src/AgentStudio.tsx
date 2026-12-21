@@ -24,6 +24,7 @@ import {AgentScreenshots} from "./AgentScreenshots";
 import {StudioFiles} from "./StudioFiles";
 import {useStudio} from "./useStudio";
 import {screenUrl, useAgentScreens} from "./screens";
+import {AgentFrame, useAgentFrame} from "./AgentFrame";
 import {ComputerUseIcon} from "./ComputerUseIcon";
 import {validatePreviewUrl} from "./preview-url";
 import {
@@ -306,6 +307,12 @@ export function AgentStudio({project, role, refreshVersion = 0, permissionKey = 
     [agents, selectedId]);
   const selectedScreen = useMemo(
     () => (selected ? liveScreens.get(selected.id) ?? null : null), [selected, liveScreens]);
+  const selectedFrame = useAgentFrame(selectedScreen, selected?.id ?? "");
+  const selectedScreenNote = selectedFrame.state === "loaded" && selectedScreen
+    ? `Runtime-provided frame · ${ageLabel(selectedScreen.updated_at)} · not evidence`
+    : selectedFrame.state === "failed"
+      ? "Runtime-provided frame · unavailable · not evidence"
+      : "Runtime-provided frame · none yet · not evidence";
 
   const edits = useMemo(() => filterEdits(snapshot?.recent_edits ?? [], editFilter), [snapshot, editFilter]);
   const open = useMemo(() => unassigned(snapshot?.assignments ?? []), [snapshot]);
@@ -608,19 +615,18 @@ export function AgentStudio({project, role, refreshVersion = 0, permissionKey = 
             </div>
           </div>
 
-          {selectedScreen && (
-            <section className="sq-live-screen" data-testid="studio-live-screen" aria-label="Live screen">
-              <div className="sq-block-h">
-                <h3>Live screen</h3>
-                <span className="sq-bh-note">
-                  Runtime-provided frame · {ageLabel(selectedScreen.updated_at)} · not evidence
-                </span>
-              </div>
-              <img src={screenUrl(project, selected.id, selectedScreen.sha256)}
-                alt={selectedScreen.alt_text || `Live screen of ${selected.display_name ?? selected.id}`}
-                onError={event => { event.currentTarget.style.display = "none"; }} />
-            </section>
-          )}
+          <section className="sq-live-screen" data-testid="studio-live-screen" aria-label="Live screen"
+            data-frame-state={selectedFrame.state}>
+            <div className="sq-block-h">
+              <h3>Live screen</h3>
+              <span className="sq-bh-note">{selectedScreenNote}</span>
+            </div>
+            <AgentFrame project={project} agentId={selected.id}
+              agentName={selected.display_name ?? selected.id} screen={selectedScreen}
+              frame={selectedFrame} imgClassName="sq-live-screen-img"
+              emptyClassName="sq-live-screen-empty"
+              alt={selectedScreen?.alt_text || `Live screen of ${selected.display_name ?? selected.id}`} />
+          </section>
 
           <div className="sq-d-grid">
             <section className="sq-block" aria-labelledby="sq-b-task">

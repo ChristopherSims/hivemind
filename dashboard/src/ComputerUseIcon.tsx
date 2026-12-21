@@ -35,3 +35,14 @@ export function ComputerUseIcon({runtime, bindingRuntime, state, className}: Com
     </span>
   );
 }
+
+/** One-line legend so the monitor glyph is decodable without hovering or a screen reader. */
+export function ComputerUseLegend({className}: {className?: string}) {
+  return (
+    <span className={className ? `computer-use-legend ${className}` : "computer-use-legend"}
+      data-testid="computer-use-legend">
+      <span className="computer-use-icon" aria-hidden="true"><Monitor aria-hidden="true" /></span>
+      <span>monitor icon = NOCA computer-use runtime</span>
+    </span>
+  );
+}

@@ -89,6 +89,7 @@ nav:
       - "Vendor session recovery": vendor-session-recovery.md
       - "A2A and ACP protocol runtimes": protocol-runtimes.md
       - "NOCA computer-use runtime": noca-runtime.md
+      - "Integrate NOCA with Hivemind": noca-integration.md
   - "Tasks and coordination":
       - "Durable agent task execution": agent-task-execution.md
       - "Bounded task scheduling": task-scheduling.md

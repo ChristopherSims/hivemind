@@ -4,7 +4,7 @@
 
 <p align="center">
 <a href="LICENSE"><img src="https://img.shields.io/badge/License-MITNC--1.0-red?style=flat-square" alt="License: MITNC-1.0"></a>
-<a href="VERSION"><img src="https://img.shields.io/badge/version-0.1.8-orange?style=flat-square" alt="Version"></a>
+<a href="VERSION"><img src="https://img.shields.io/badge/version-0.1.9-orange?style=flat-square" alt="Version"></a>
 <a href="pyproject.toml"><img src="https://img.shields.io/badge/Python-3.12%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python: 3.12+"></a>
 <a href="docs/adapters.md"><img src="https://img.shields.io/badge/Agents-12%20harness%20adapters-22c55e?style=flat-square" alt="Agent integrations: 12 harness adapters"></a>
 </p>
@@ -118,6 +118,37 @@ to the whole floor. [Workfloor guide](docs/dashboard-live-studio.md) ·
 
 <p align="center"><img src="docs/assets/workfloor-agent-deleted.gif" alt="Nova leaves and the station disappears from the Workfloor"></p>
 
+### Live agent screens
+
+Agents that publish screen frames (for example the
+[NOCA computer-use runtime](docs/noca-integration.md)) show their latest screen across
+four surfaces: the main-shell **Agent screens** tab, the Workfloor **Screens** wall, a
+station's **Live screen** panel and overlay, and **Live studio**. Frames are
+runtime-provided telemetry, not evidence; a missing frame reads **No screen yet**, a
+failed load reads **Frame unavailable**, and progress always carries the
+**self-reported** label. A small monitor icon next to an agent's name marks a NOCA
+computer-use runtime.
+
+<p align="center"><strong>Agent screens tab.</strong> Every agent's latest frame in one responsive grid.</p>
+
+<p align="center"><img src="docs/assets/agent-screens-tab.png" alt="Agent screens tab in the Bento light theme showing eight live agent screen tiles with names, monitor icons, task status and self-reported progress"></p>
+
+<p align="center"><strong>Workfloor live view.</strong> Click a station to open its panel, or right-click a station and choose Live screen to enlarge the frame over the floor.</p>
+
+<p align="center"><img src="docs/assets/workfloor-live-screen.png" alt="Workfloor live view overlay enlarging the selected agent's screen frame, with title, monitor icon, Close button and provenance note"></p>
+
+<p align="center"><strong>Screens wall.</strong> Toggle Screens on the Workfloor to watch every agent frame at once.</p>
+
+<p align="center"><img src="docs/assets/workfloor-screens-wall.png" alt="Workfloor Screens wall overlay with eight live tiles, provenance note, monitor legend and agent names"></p>
+
+<p align="center"><strong>Live studio.</strong> Fleet rows carry small live frames and the selected agent's dossier shows its screen.</p>
+
+<p align="center"><img src="docs/assets/live-studio-agent-screen.png" alt="Live studio showing agent fleet rows with small live screen thumbnails and the selected agent dossier with a Live screen block"></p>
+
+[Agent screens guide](docs/noca-integration.md#watch-agents-in-hivemind) ·
+[NOCA integration guide](docs/noca-integration.md) ·
+[NOCA runtime reference](docs/noca-runtime.md)
+
 ### Android
 
 [Download the APK](android/hivemind.apk) · [Setup guide](android/README.md) · [Mobile screenshot](docs/assets/workfloor-mobile.png)
@@ -155,6 +186,10 @@ disconnect a lost device or review active pairings.
 3. Configure the adapter and verify that the agent appears in the
    [activity roster](docs/agent-activity-roster.md).
 
+For computer-use agents, the [NOCA integration guide](docs/noca-integration.md) covers the
+NOCA host setup, a single `hivemind worker --runtime noca`, the `hivemind noca-fleet`
+helper and live agent screens.
+
 For HTTP clients, open the [local API explorer](http://127.0.0.1:8765/docs)
 or use the [OpenAPI contract](spec/openapi.json) and [JSON schemas](spec/schemas).
 Agents can query `GET /v1/usage` for workflow guidance and `GET /v1/tool-context`
@@ -175,7 +210,7 @@ Every guide is also published as a searchable site at
 | --- | --- |
 | Deployment | [Containers](docs/containers.md) · [Runtime integrations](docs/agent-integrations.md) · [Limitations](docs/limitations.md) |
 | Dashboard | [Administration](docs/dashboard-administration.md) · [Automation and reviews](docs/dashboard-automation.md) · [Search](docs/dashboard-search.md) · [Board access](docs/team-board-access.md) · [Task board, whiteboard and standup](docs/taskboard-whiteboard-standup.md) · [Briefing Room](docs/briefing-room.md) · [Timers](docs/timers.md) |
-| Agent workflows | [Usage](docs/usage-guide.md) · [Tool context](docs/agent-tool-context.md) · [Capabilities](docs/agent-capabilities.md) · [HTTP endpoints](docs/endpoints.md) |
+| Agent workflows | [Usage](docs/usage-guide.md) · [Tool context](docs/agent-tool-context.md) · [Capabilities](docs/agent-capabilities.md) · [HTTP endpoints](docs/endpoints.md) · [NOCA integration](docs/noca-integration.md) · [NOCA runtime reference](docs/noca-runtime.md) |
 | Coordination | [Task execution](docs/agent-task-execution.md) · [Message delivery](docs/message-delivery.md) · [Worker provisioning](docs/worker-provisioning.md) |
 | Automation | [Autonomous agents](docs/autonomous-agents.md) · [Nexus permissions](docs/scoped-nexus-and-integrations.md) · [Git automation](docs/nexus-git-automation.md) · [Trigger rules](docs/trigger-rules.md) · [Floor supervisor](docs/floor-supervisor.md) · [Playbooks](docs/playbooks.md) · [Reflection](docs/reflection.md) · [Intake triage](docs/intake-triage.md) |
 | Memory | [Lifecycle](docs/memory-lifecycle.md) · [Automation](docs/agent-memory-automation.md) · [Steward](docs/memory-steward.md) · [Providers](docs/memory-provider-integration.md) |
