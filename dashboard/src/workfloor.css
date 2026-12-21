@@ -498,6 +498,16 @@
   & .station:not([data-anim],[data-state=offline]) .pxav { animation: wf-breathe 3s steps(3) var(--phase) infinite; }
   & .pxdesk { width: 54%; bottom: 8%; }
   & .wf-gear { width: 100%; bottom: 0; }
+  /* A live frame replaces the pixel desk: the stage reads as the agent's monitor.
+     The sprite is hidden so the frame stays clean at station size. */
+  & .stage-screen {
+    position: absolute; inset: 0; display: block; z-index: 0;
+    border: 2px solid #2a3b5c; border-radius: 3px; background: #02040a; overflow: hidden;
+    box-shadow: 0 0 0 1px #070c17, 0 0 10px #38dfff33;
+  }
+  & .stage-screen img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  & .station[data-has-screen="true"] .pxav { display: none; }
+  & [data-state=offline] .stage-screen { filter: grayscale(1) brightness(.72); }
   & [data-anim] .wf-gear { visibility: hidden; }
   & [data-anim] .stage { width: 96px; height: 84px; }
   & .wf-hands { animation: wf-type .22s steps(2) infinite alternate; }

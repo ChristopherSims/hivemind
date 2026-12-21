@@ -326,6 +326,9 @@ async function installFake(page: Page, bodies: Record<string, StudioSnapshot | "
     await route.fulfill({status: 200, contentType: "application/json",
       body: JSON.stringify({data: body})});
   });
+  await page.route("**/v1/projects/*/screens*", route => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({data: {project_id: "proj-1", screens: [], limit: 64}})}));
   return requests;
 }
 
@@ -464,6 +467,29 @@ test.describe("live studio (isolated harness)", () => {
     await expect(cardFor(page, "agent-2").getByTestId("agent-live-capture"))
       .toHaveAttribute("data-state", "unknown");
     await expect(cardFor(page, "agent-3").getByTestId("agent-live-capture")).toHaveCount(0);
+  });
+
+  test("the dossier and fleet rows show an agent's live screen when a frame exists", async ({page}) => {
+    await installFake(page, {"proj-1": snapshot()});
+    await page.route("**/v1/projects/*/screens*", route => route.fulfill({
+      status: 200, contentType: "application/json",
+      body: JSON.stringify({data: {project_id: "proj-1", limit: 64, screens: [{
+        agent_id: "agent-1", run_id: "run-1", media_type: "image/png", width: 1, height: 1,
+        size_bytes: 68, sha256: "screen-hash", alt_text: "Screen of Droid worker",
+        updated_at: Math.floor(Date.now() / 1000)}]}})}));
+    await page.route("**/v1/projects/*/agents/*/screen*", route => route.fulfill({
+      status: 200, contentType: "image/png",
+      body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64")}));
+    await page.goto(HARNESS, {waitUntil: "domcontentloaded"});
+    await cardFor(page, "agent-1").click();
+    const live = page.getByTestId("studio-live-screen");
+    await expect(live).toBeVisible();
+    await expect(live.locator("img")).toHaveAttribute("src", /agents\/agent-1\/screen\?v=screen-hash/);
+    await expect(live).toContainText("not evidence");
+    await expect(page.locator(".sq-q-item.has-screen")).toHaveCount(1);
+    await expect(page.locator('.sq-q-item[data-agent="agent-1"] .sq-qi-screen img')).toHaveCount(1);
+    await expect.poll(() => live.locator("img").evaluate((element: HTMLImageElement) =>
+      element.naturalWidth)).toBeGreaterThan(0);
   });
 
   test("filters narrow the fleet without hiding unassigned work", async ({page}) => {

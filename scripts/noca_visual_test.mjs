@@ -5,11 +5,12 @@
  * Captures the real dashboard (built `dashboard/dist` served by scripts/serve_ui.py)
  * with 8 NOCA agents fed by the NOCA container bridge:
  *   01-agent-screens-1280x900.png           main-shell Agent screens tab
- *   02-workfloor-1280x900.png               Workfloor floor with 8 NOCA stations
+ *   02-workfloor-1280x900.png               Workfloor floor with 8 NOCA stations showing live screens
  *   03-workfloor-screens-wall-1280x900.png  Workfloor Screens wall overlay (8 live tiles)
  *   04-workfloor-station-panel-1280x900.png station panel with the selected agent's live screen
- *   05-agent-screens-390x844.png            main-shell tab on mobile (full page)
- *   06-workfloor-screens-wall-390x844.png   Workfloor wall on mobile
+ *   05-live-studio-1280x900.png             Live studio fleet + dossier with live screens
+ *   06-agent-screens-390x844.png            main-shell tab on mobile (full page)
+ *   07-workfloor-screens-wall-390x844.png   Workfloor wall on mobile
  *
  * Also verifies the screen index is actually refreshing (sha changes between reads),
  * every frame image loads (naturalWidth > 0), and there are no console errors or
@@ -181,6 +182,16 @@ try {
   await page.locator(".wf-screens-toggle").click();
   await page.getByTestId("wf-screens-wall").waitFor({state: "visible"});
   const wallMeta = await waitImages(page, "[data-testid='wf-screen-tile']", "workfloor wall 1280");
+  const stationMeta = await page.evaluate(() => {
+    const stations = [...document.querySelectorAll(".station")];
+    const screens = [...document.querySelectorAll(".station .stage-screen img")];
+    return {stations: stations.length, withScreen: screens.length,
+      loaded: screens.filter(img => img.complete && img.naturalWidth > 0).length};
+  });
+  check(stationMeta.stations === EXPECTED, `floor: expected ${EXPECTED} stations, saw ${stationMeta.stations}`);
+  check(stationMeta.withScreen === EXPECTED, `floor: expected ${EXPECTED} station screens, saw ${stationMeta.withScreen}`);
+  check(stationMeta.loaded === EXPECTED, `floor: expected ${EXPECTED} loaded station screens, saw ${stationMeta.loaded}`);
+  results.checks.workfloorStations = stationMeta;
   await page.waitForTimeout(900);
   results.screenshots.push(await capture(page, "03-workfloor-screens-wall-1280x900.png"));
   results.checks.workfloorWall1280 = wallMeta;
@@ -202,6 +213,30 @@ try {
   });
   check(results.checks.stationPanel.naturalWidth > 0, "station panel: live screen image did not load");
   check(results.checks.stationPanel.overflow <= 0, "station panel: horizontal overflow");
+
+  // Live studio: fleet rows + selected dossier carry live screens.
+  await page.goto(`${baseUrl}/projects/${project}/studio`, {waitUntil: "domcontentloaded"});
+  await page.getByTestId("studio-dossier").waitFor({state: "visible", timeout: 30000});
+  await page.waitForFunction(expected =>
+    document.querySelectorAll(".sq-q-item.has-screen .sq-qi-screen img").length >= expected,
+  EXPECTED, {timeout: 30000});
+  await page.getByTestId("studio-agent").first().click();
+  await page.getByTestId("studio-live-screen").waitFor({state: "visible", timeout: 20000});
+  await page.waitForFunction(() => {
+    const imgs = [...document.querySelectorAll("[data-testid='studio-live-screen'] img, .sq-qi-screen img")];
+    return imgs.length > 0 && imgs.every(img => img.complete && img.naturalWidth > 0);
+  }, undefined, {timeout: 20000});
+  await page.waitForTimeout(700);
+  results.checks.liveStudio = await page.evaluate(() => ({
+    rowsWithScreen: document.querySelectorAll(".sq-q-item.has-screen").length,
+    rowThumbs: document.querySelectorAll(".sq-qi-screen img").length,
+    dossierImg: document.querySelector("[data-testid='studio-live-screen'] img")?.naturalWidth || 0,
+    overflow: document.documentElement.scrollWidth - window.innerWidth,
+  }));
+  check(results.checks.liveStudio.rowsWithScreen === EXPECTED, "live studio: fleet rows missing screens");
+  check(results.checks.liveStudio.dossierImg > 0, "live studio: dossier live screen not loaded");
+  check(results.checks.liveStudio.overflow <= 0, "live studio: horizontal overflow");
+  results.screenshots.push(await capture(page, "05-live-studio-1280x900.png"));
   await desktop.close();
 
   // Mobile 390x844.
@@ -212,7 +247,7 @@ try {
   await phone.getByTestId("agent-screens-view").waitFor({state: "visible"});
   results.checks.screensTab390 = await waitImages(phone, "[data-testid='agent-screen-tile']", "screens tab 390");
   await phone.waitForTimeout(600);
-  results.screenshots.push(await capture(phone, "05-agent-screens-390x844.png"));
+  results.screenshots.push(await capture(phone, "06-agent-screens-390x844.png"));
 
   await phone.goto(`${baseUrl}/projects/${project}/workfloor`, {waitUntil: "domcontentloaded"});
   await phone.locator(".wf-screens-toggle").waitFor({state: "visible", timeout: 30000});
@@ -222,7 +257,7 @@ try {
   await phone.getByTestId("wf-screens-wall").waitFor({state: "visible"});
   results.checks.workfloorWall390 = await waitImages(phone, "[data-testid='wf-screen-tile']", "workfloor wall 390");
   await phone.waitForTimeout(600);
-  results.screenshots.push(await capture(phone, "06-workfloor-screens-wall-390x844.png"));
+  results.screenshots.push(await capture(phone, "07-workfloor-screens-wall-390x844.png"));
   await mobile.close();
 
   results.consoleErrors = errors;

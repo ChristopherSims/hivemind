@@ -251,6 +251,17 @@
 
 /* dossier body */
 .sq-dossier-body { padding: 0 14px 14px; }
+.sq-q-item.has-screen { grid-template-columns: auto minmax(0, 1fr) 64px; }
+.sq-qi-screen {
+  width: 64px; aspect-ratio: 16 / 9; align-self: center; overflow: hidden;
+  border: 1px solid var(--sq-line-strong); border-radius: 5px; background: #02040a;
+}
+.sq-qi-screen img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.sq-live-screen { margin: 2px 0 12px; }
+.sq-live-screen img {
+  display: block; width: 100%; max-height: 300px; object-fit: contain;
+  background: #02040a; border: 1px solid var(--sq-line); border-radius: 10px;
+}
 .sq-d-head {
   display: flex; align-items: flex-start; gap: 8px; flex-wrap: wrap;
   padding: 12px 0 10px; border-bottom: 1px solid var(--sq-line);

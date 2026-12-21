@@ -164,4 +164,33 @@ test.describe("workfloor screens wall", () => {
     await page.getByTestId("wf-screens-wall").getByRole("button", {name: "Close"}).click();
     await expect(page.getByTestId("wf-screens-wall")).toBeHidden();
   });
+
+  test("stations show live screens in place of the pixel desk", async ({page}) => {
+    await stub(page, () => [1, 2, 3, 4, 5, 6, 7].map(index => screenFor(index)));
+    await page.setViewportSize({width: 1280, height: 900});
+    await page.goto(HARNESS);
+    await expect(page.locator(".workfloor")).toBeVisible();
+    await expect(page.locator(".station")).toHaveCount(8);
+    await expect(page.locator('.station[data-has-screen="true"]')).toHaveCount(7);
+    await expect(page.locator('.station[data-has-screen="false"]')).toHaveCount(1);
+    await expect(page.getByTestId("wf-station-screen")).toHaveCount(7);
+    await expect(page.locator('.station[data-has-screen="true"] .pxdesk')).toHaveCount(0);
+    await expect(page.locator('.station[data-has-screen="false"] .pxdesk')).toHaveCount(1);
+    await expect.poll(() => page.locator('.station[data-has-screen="true"] .stage-screen img')
+      .first().evaluate((element: HTMLImageElement) => element.naturalWidth)).toBeGreaterThan(0);
+  });
+
+  test("a broken station screen falls back to the pixel desk", async ({page}) => {
+    await stub(page, () => [1, 2, 3, 4, 5, 6, 7].map(index => screenFor(index)));
+    await page.route("**/v1/projects/*/agents/agent-noca-1/screen*", (route: Route) =>
+      route.fulfill({status: 500, contentType: "application/json", body: "{}"}));
+    await page.setViewportSize({width: 1280, height: 900});
+    await page.goto(HARNESS);
+    await expect(page.locator(".workfloor")).toBeVisible();
+    const broken = page.locator('.station[data-id="agent-noca-1"]');
+    await expect(broken).toHaveAttribute("data-has-screen", "false");
+    await expect(broken.locator(".pxdesk")).toHaveCount(1);
+    await expect(broken.getByTestId("wf-station-screen")).toHaveCount(0);
+    await expect(page.locator('.station[data-has-screen="true"]')).toHaveCount(6);
+  });
 });

@@ -23,6 +23,7 @@ import {CaptureTag} from "./AgentLiveStrip";
 import {AgentScreenshots} from "./AgentScreenshots";
 import {StudioFiles} from "./StudioFiles";
 import {useStudio} from "./useStudio";
+import {screenUrl, useAgentScreens} from "./screens";
 import {validatePreviewUrl} from "./preview-url";
 import {
   activityLine, ageLabel, agentTakeaway, attributionNote, capturePanel, editKey, filterAgents,
@@ -272,6 +273,7 @@ export function AgentStudio({project, role, refreshVersion = 0, permissionKey = 
   onError, onOpenAgent, onOpenRun, focusAgent = null}: AgentStudioProps) {
   const {snapshot, loading, error, refresh} = useStudio({
     project, refreshVersion, permissionKey: JSON.stringify([role, permissionKey]), onError});
+  const {screens: liveScreens} = useAgentScreens(project, 2000);
   const [filter, setFilter] = useState<StudioFilter>("all");
   const [editFilter, setEditFilter] = useState<EditFilter>("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -301,6 +303,8 @@ export function AgentStudio({project, role, refreshVersion = 0, permissionKey = 
   const selected = useMemo(
     () => (selectedId ? agents.find(agent => agent.id === selectedId) : undefined) ?? agents[0] ?? null,
     [agents, selectedId]);
+  const selectedScreen = useMemo(
+    () => (selected ? liveScreens.get(selected.id) ?? null : null), [selected, liveScreens]);
 
   const edits = useMemo(() => filterEdits(snapshot?.recent_edits ?? [], editFilter), [snapshot, editFilter]);
   const open = useMemo(() => unassigned(snapshot?.assignments ?? []), [snapshot]);
@@ -443,7 +447,7 @@ export function AgentStudio({project, role, refreshVersion = 0, permissionKey = 
               const dim = !agent.current_tool && !agent.summary && !agent.current_task?.summary;
               return <button key={agent.id} type="button" role="option"
                 id={`sq-q-${agent.id}`}
-                className={`sq-q-item${selected?.id === agent.id ? " is-selected" : ""}${read ? " is-read" : ""}`}
+                className={`sq-q-item${selected?.id === agent.id ? " is-selected" : ""}${read ? " is-read" : ""}${liveScreens.has(agent.id) ? " has-screen" : ""}`}
                 aria-selected={selected?.id === agent.id}
                 data-testid="studio-agent" data-agent={agent.id}
                 data-presence={agent.presence}
@@ -467,6 +471,10 @@ export function AgentStudio({project, role, refreshVersion = 0, permissionKey = 
                     {agent.recent_edits[0]?.path && <span className="sq-tag">{agent.recent_edits[0].path}</span>}
                   </span>
                 </span>
+                {liveScreens.has(agent.id) && <span className="sq-qi-screen" aria-hidden="true">
+                  <img src={screenUrl(project, agent.id, liveScreens.get(agent.id)!.sha256)} alt=""
+                    onError={event => { event.currentTarget.style.visibility = "hidden"; }} />
+                </span>}
               </button>;
             })}
           </div>
@@ -594,6 +602,20 @@ export function AgentStudio({project, role, refreshVersion = 0, permissionKey = 
                 {selectedRead ? "Read (local)" : "Mark read (local)"}</button>
             </div>
           </div>
+
+          {selectedScreen && (
+            <section className="sq-live-screen" data-testid="studio-live-screen" aria-label="Live screen">
+              <div className="sq-block-h">
+                <h3>Live screen</h3>
+                <span className="sq-bh-note">
+                  Runtime-provided frame · {ageLabel(selectedScreen.updated_at)} · not evidence
+                </span>
+              </div>
+              <img src={screenUrl(project, selected.id, selectedScreen.sha256)}
+                alt={selectedScreen.alt_text || `Live screen of ${selected.display_name ?? selected.id}`}
+                onError={event => { event.currentTarget.style.display = "none"; }} />
+            </section>
+          )}
 
           <div className="sq-d-grid">
             <section className="sq-block" aria-labelledby="sq-b-task">
