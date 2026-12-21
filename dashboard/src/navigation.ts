@@ -10,7 +10,8 @@ export const NAV_GROUPS: NavGroup[] = [
     {id: "briefing", label: "Briefing Room"},
   ]},
   {id: "agents", label: "Agents", items: [
-    {id: "studio", label: "Live studio"}, {id: "tasks", label: "Tasks & runs"},
+    {id: "studio", label: "Live studio"}, {id: "screens", label: "Agent screens"},
+    {id: "tasks", label: "Tasks & runs"},
     {id: "reviews", label: "Reviews"},
     {id: "conversations", label: "Agent conversations"}, {id: "timers", label: "Timers"},
     {id: "automation", label: "Automation"},

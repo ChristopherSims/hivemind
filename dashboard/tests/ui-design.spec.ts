@@ -198,7 +198,7 @@ for (const width of [390, 1280]) {
     for (const [name, selector] of [["Context explorer", ".context-explorer"], ["Operations", ".operations-dashboard"],
       ["Goals", ".goal-board"], ["Task board", ".taskboard-view"], ["Whiteboard", ".whiteboard-view"],
       ["Standup", ".standup-view"], ["Briefing Room", ".briefing-room"], ["Timers", ".timers-view"],
-      ["Tasks & runs", ".trw"], ["Live studio", ".studio"]]) {
+      ["Tasks & runs", ".trw"], ["Live studio", ".studio"], ["Agent screens", ".agent-screens-view"]]) {
       await openTab(page, name);
       await expect(page.locator(selector)).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
@@ -249,7 +249,7 @@ test("shell stylesheets keep informative font sizes at 11px or above", () => {
 
 const PLANNING_SHEETS = ["standup.css", "timers.css", "taskboard.css", "whiteboard.css",
   "goal-board.css", "handoff-inbox.css", "git-surface.css", "task-run-workspace.css",
-  "briefing-room.css"];
+  "briefing-room.css", "agent-screens.css"];
 SHELL_SHEETS.push(...PLANNING_SHEETS);
 
 const OPS_SHEETS = ["agent-studio.css", "thread-pane.css", "conflict-control-console.css",
@@ -266,7 +266,7 @@ test("non-Workfloor stylesheets keep at most 90 literal px font sizes", () => {
   expect(literals).toBeLessThanOrEqual(90);
 });
 
-test("header destination menus cover 19 distinct destinations", async ({page}) => {
+test("header destination menus cover 20 distinct destinations", async ({page}) => {
   const fixture = JSON.parse(readFileSync(resolve("../.hivemind-test/browser.json"), "utf8"));
   await page.goto("/");
   await page.getByLabel("Local human credential").fill(fixture.token);
@@ -274,7 +274,7 @@ test("header destination menus cover 19 distinct destinations", async ({page}) =
   await expect(page.locator(".timeline")).toBeVisible();
   const labels: string[] = [];
   const groupTriggers = page.locator(".app-header .groups");
-  for (const [group, expected] of [["Work", 6], ["Agents", 7], ["System", 6]] as const) {
+  for (const [group, expected] of [["Work", 6], ["Agents", 8], ["System", 6]] as const) {
     const trigger = groupTriggers.getByRole("button", {name: group, exact: true});
     await trigger.click();
     const menu = page.locator(`.app-header .group[data-group="${group.toLowerCase()}"] .menu`);
@@ -283,8 +283,8 @@ test("header destination menus cover 19 distinct destinations", async ({page}) =
     await page.keyboard.press("Escape");
     await expect(menu).toHaveCount(0);
   }
-  expect(labels).toHaveLength(19);
-  expect(new Set(labels).size).toBe(19);
+  expect(labels).toHaveLength(20);
+  expect(new Set(labels).size).toBe(20);
 });
 
 test("shell and workfloor labels use ASCII except the middot", () => {

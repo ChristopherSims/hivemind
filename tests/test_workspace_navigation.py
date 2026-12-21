@@ -9,7 +9,8 @@ def test_workspace_feature_routes_are_explicit_ui_routes(tmp_path):
     app = create_app(tmp_path, workers=False, enable_ui=True)
     routes = {route.path for route in app.routes if "GET" in getattr(route, "methods", ())}
     for view in ("goals", "tasks", "coordination", "context", "operations", "privacy", "workfloor",
-                 "taskboard", "whiteboard", "standup", "briefing", "timers", "automation", "reviews"):
+                 "taskboard", "whiteboard", "standup", "briefing", "timers", "automation", "reviews",
+                 "screens"):
         assert f"/projects/{{project_id}}/{view}" in routes
     assert "/projects/{project_id}/agents/{agent_id}" in routes
     # UI-disabled apps do not mint those SPA routes (404, JSON errors) instead.

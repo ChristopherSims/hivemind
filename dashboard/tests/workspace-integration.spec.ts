@@ -14,6 +14,7 @@ const workspaces = [
   {path: "standup", label: "Standup", selector: '[data-testid="standup"]'},
   {path: "timers", label: "Timers", selector: '[data-testid="timers"]'},
   {path: "briefing", label: "Briefing Room", selector: '[data-testid="briefing-room"]'},
+  {path: "screens", label: "Agent screens", selector: '[data-testid="agent-screens-view"]'},
 ];
 
 test("a late initial snapshot cannot replace explicit workspace navigation", async ({page}) => {

@@ -48,6 +48,7 @@ const TaskBoardView = lazy(() => import("./TaskBoardView").then(m => ({default: 
 const WhiteboardView = lazy(() => import("./WhiteboardView").then(m => ({default: m.WhiteboardView})));
 const StandupView = lazy(() => import("./StandupView").then(m => ({default: m.StandupView})));
 const BriefingRoomView = lazy(() => import("./BriefingRoomView").then(m => ({default: m.BriefingRoomView})));
+const AgentScreensView = lazy(() => import("./AgentScreensView").then(m => ({default: m.AgentScreensView})));
 const TimersView = lazy(() => import("./TimersView").then(m => ({default: m.TimersView})));
 const AutomationView = lazy(() => import("./AutomationView").then(m => ({default: m.AutomationView})));
 const ReviewsView = lazy(() => import("./ReviewsView").then(m => ({default: m.ReviewsView})));
@@ -746,6 +747,8 @@ function App() {
       {id: "view-context", group: "Workspace", label: "Context explorer", onSelect: () => selectTab("context")},
       {id: "view-studio", group: "Workspace", label: "Live studio", hint: "Agents, activity, preview",
         onSelect: () => openStudio()},
+      {id: "view-screens", group: "Workspace", label: "Agent screens", hint: "Live frames per agent",
+        onSelect: () => selectTab("screens")},
       {id: "view-operations", group: "Workspace", label: "Operations", onSelect: () => selectTab("operations")},
       {id: "view-goals", group: "Workspace", label: "Goals", hint: "Objectives and plan state",
         onSelect: () => selectTab("goals")},
@@ -1057,6 +1060,10 @@ function App() {
             <BriefingRoomView key={project} project={project} role={role}
               refreshVersion={timelineReload}
               permissionKey={`${authenticated}:${role}:${accessEpoch}:${sessionRestart}`}
+              onError={setError}/>
+          </Suspense></ErrorBoundary>
+        : tab === "screens" ? <ErrorBoundary name="Agent screens"><Suspense fallback={<p className="muted">Loading agent screens...</p>}>
+            <AgentScreensView key={project} project={project} onOpenAgent={openAgent}
               onError={setError}/>
           </Suspense></ErrorBoundary>
         : tab === "automation" && ["admin", "human"].includes(role) ? <ErrorBoundary name="Automation"><Suspense fallback={<p className="muted">Loading automation...</p>}>

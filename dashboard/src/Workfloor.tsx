@@ -6,6 +6,8 @@ import "@fontsource/vt323/400.css";
 import "./workfloor.css";
 import {ChevronDown, Focus, Minus, MoreHorizontal, Plus, X} from "lucide-react";
 import {ActivityGlyph, FloorPanel, FloorSearch} from "./FloorPanels";
+import {WorkfloorScreens} from "./WorkfloorScreens";
+import {useAgentScreens} from "./screens";
 import {ControlGlyph, DeskGear, roomArt, Skyline, Vent} from "./FloorArt";
 import {ageLabel} from "./agent-studio";
 import {
@@ -50,6 +52,8 @@ export type WorkfloorProps = {
   onOpenAgent: (agentId: string) => void;
   /** Poll interval for the workfloor message feed in milliseconds (default 3000). */
   chatPollMs?: number;
+  /** Poll interval for the live agent screens in milliseconds (default 2000). */
+  screensPollMs?: number;
   /** When set, the HUD top bar shows an "Overview" link back to the main dashboard. */
   overviewHref?: string;
 };
@@ -394,7 +398,7 @@ function useDraft<T>(key: string, empty: T): [T, React.Dispatch<React.SetStateAc
 }
 
 function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion = 0, permissionKey = "",
-  onError, onOpenAgent, chatPollMs = 3000, overviewHref}: WorkfloorProps) {
+  onError, onOpenAgent, chatPollMs = 3000, screensPollMs = 2000, overviewHref}: WorkfloorProps) {
   const studio = useStudio({
     project, refreshVersion, permissionKey: JSON.stringify([role, permissionKey]), onError});
   const layoutKey = floorLayoutKey(currentOperator.user_hash);
@@ -405,6 +409,7 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
   const [wide, setWide] = useState(false);
   const [selected, setSelected] = useState("");
   const [panel, setPanel] = useState<boolean | null>(null);
+  const [screensOpen, setScreensOpen] = useState(false);
   const panelOpen = panel ?? (wide && layout === "balanced");
   const [links, setLinks] = useState(false);
   const [focus, setFocus] = useState("");
@@ -520,6 +525,7 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
   }, [project, refreshVersion, permissionKey]);
 
   const snapshot = studio.snapshot;
+  const {screens: liveScreens, error: screensError} = useAgentScreens(project, screensPollMs);
   useEffect(() => {
     const controller = new AbortController();
     fetchAgentActivity(project, controller.signal)
@@ -1322,6 +1328,9 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
             <button className="wf-activity" aria-label="Toggle activity" aria-pressed={panelOpen}
               onClick={() => { setSelected(""); setPanel(!panelOpen || !!selected); }}>
               <ActivityGlyph/><span>Activity</span></button>
+            <button className="wf-screens-toggle" aria-label="Agent screens"
+              aria-pressed={screensOpen} onClick={() => setScreensOpen(!screensOpen)}>
+              <ControlGlyph icon="screen"/><span>Screens</span></button>
             <button aria-label="Layout settings" aria-expanded={tools} onClick={() => setTools(!tools)}>
               <ControlGlyph icon="layout"/><span>{layout}</span></button>
           </div>}
@@ -1445,7 +1454,9 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
                   activity={agentActivity}
                   cards={cardById} selected={cardById.get(selected)} inspect={inspect} close={closePanel}
                   back={() => setSelected("")} message={choose} open={onOpenAgent} task={onOpenTask}
-                  menu={handleStationMenuKey} links={links} toggleLinks={() => setLinks(!links)}/>}
+                  menu={handleStationMenuKey} links={links} toggleLinks={() => setLinks(!links)}
+                  project={project}
+                  liveScreen={selected ? liveScreens.get(selected) ?? null : null}/>}
               </div>
               <div className="wf-console-dock" data-size={dockMode}
                 style={{"--chat-height": dockHeight + "px"} as React.CSSProperties}>
@@ -1546,6 +1557,12 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
             </>
           ) : status}
         </div>
+        {screensOpen && snapshot && (
+          <WorkfloorScreens project={project} agents={snapshot.agents} screens={liveScreens}
+            error={screensError}
+            onOpenAgent={id => { setScreensOpen(false); inspect(id); }}
+            onClose={() => setScreensOpen(false)} />
+        )}
       </div>
     </section>
   );

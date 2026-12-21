@@ -118,7 +118,7 @@ test("Minimal Header offers role-gated group menus, selected chip, search and sh
 
   // Group menus list role-allowed destinations and mark the current one.
   const groupTriggers = page.locator(".app-header .groups");
-  for (const [group, expected] of [["Work", 5], ["Agents", 7], ["System", 6]] as const) {
+  for (const [group, expected] of [["Work", 6], ["Agents", 8], ["System", 6]] as const) {
     const trigger = groupTriggers.getByRole("button", {name: group, exact: true});
     await trigger.click();
     await expect(trigger).toHaveAttribute("aria-expanded", "true");
@@ -181,7 +181,7 @@ test("Minimal Header stays compact at 1280 and wraps cleanly at 390 without over
   // The old view strip is gone: no .tabs destination navigation remains.
   await expect(page.locator(".nav-group-trigger, .nav-group-menu, .nav-more")).toHaveCount(0);
   await expect(page.locator(".tabs").getByRole("button", {name: "Goals", exact: true})).toHaveCount(0);
-  for (const [group, expected] of [["Work", 5], ["Agents", 7], ["System", 6]] as const) {
+  for (const [group, expected] of [["Work", 6], ["Agents", 8], ["System", 6]] as const) {
     await page.locator(".app-header .groups").getByRole("button", {name: group, exact: true}).click();
     await expect(page.locator(`.app-header .group[data-group="${group.toLowerCase()}"] .menu .dest`))
       .toHaveCount(expected);

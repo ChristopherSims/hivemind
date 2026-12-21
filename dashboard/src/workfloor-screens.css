@@ -1,0 +1,51 @@
+/* Workfloor screens wall overlay and in-panel live frame, scoped to the Neon tree. */
+.workfloor[data-wf-theme="neon"] .wf-screens {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  overflow: auto;
+  background: rgba(5, 8, 14, 0.97);
+  color: #e8eef7;
+}
+.workfloor[data-wf-theme="neon"] .wf-screens-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.workfloor[data-wf-theme="neon"] .wf-screens-head h2 {
+  margin: 0;
+  font-size: 15px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.workfloor[data-wf-theme="neon"] .wf-screens-count { font-size: 12px; opacity: 0.75; }
+.workfloor[data-wf-theme="neon"] .wf-screens-error { font-size: 12px; color: #fb7185; }
+.workfloor[data-wf-theme="neon"] .wf-screens-close { margin-left: auto; }
+.workfloor[data-wf-theme="neon"] .wf-screens .agent-screen-tile {
+  background: #0b1220;
+  border-color: rgba(102, 229, 255, 0.35);
+}
+.workfloor[data-wf-theme="neon"] .wf-screens .agent-screen-tile:hover,
+.workfloor[data-wf-theme="neon"] .wf-screens .agent-screen-tile:focus-visible {
+  border-color: #66e5ff;
+}
+.workfloor[data-wf-theme="neon"] .wf-live-screen {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+}
+.workfloor[data-wf-theme="neon"] .wf-live-screen img {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: contain;
+  background: #02040a;
+  border: 1px solid rgba(102, 229, 255, 0.2);
+  border-radius: 4px;
+}
+.workfloor[data-wf-theme="neon"] .wf-live-screen small { font-size: 11px; opacity: 0.7; }

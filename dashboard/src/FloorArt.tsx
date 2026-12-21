@@ -83,6 +83,7 @@ const controlPaths = {
   layout: "M0 2h2V1h3v1h5v1H5v1H2V3H0zM0 7h5V6h3v1h2v1H8v1H5V8H0z",
   expand: "M0 0h4v1H1v3H0zM6 0h4v4H9V1H6zM0 6h1v3h3v1H0zM9 6h1v4H6V9h3z",
   comms: "M0 1h10v7H5v1H4v1H2V8H0zM1 2v5h8V2zM2 4h1v1H2zM4 4h1v1H4zM6 4h2v1H6z",
+  screen: "M1 1h8v1H1zM0 2h1v4H0zM9 2h1v4H9zM1 6h8v1H1zM4 7h2v1H4zM3 8h4v1H3z",
 };
 
 export function ControlGlyph({icon}: {icon: keyof typeof controlPaths}) {

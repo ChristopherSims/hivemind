@@ -19,7 +19,7 @@ function Harness() {
     <button type="button" data-testid="harness-refresh"
       onClick={() => setRefreshVersion(v => v + 1)}>Refresh</button>
     <Workfloor project="proj-1" projectTitle="Example workspace" role={harnessRole} refreshVersion={refreshVersion}
-      permissionKey="perm-1" chatPollMs={150} onError={setError} onOpenAgent={setOpenedAgent}
+      permissionKey="perm-1" chatPollMs={150} screensPollMs={150} onError={setError} onOpenAgent={setOpenedAgent}
       overviewHref={window.location.search.includes("overview") ? "/projects/proj-1/board" : undefined} />
   </main>;
 }

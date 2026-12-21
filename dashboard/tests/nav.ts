@@ -9,6 +9,7 @@ export const TAB_GROUPS: Record<string, string> = {
   "Standup": "Work",
   "Briefing Room": "Work",
   "Live studio": "Agents",
+  "Agent screens": "Agents",
   "Tasks & runs": "Agents",
   "Reviews": "Agents",
   "Agent conversations": "Agents",

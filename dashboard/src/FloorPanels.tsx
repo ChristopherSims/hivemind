@@ -3,6 +3,7 @@ import {MessageSquare, MoreHorizontal, Search, X} from "lucide-react";
 import {operatorLabel} from "./api";
 import {AgentSettings} from "./AgentSettings";
 import {AgentScreenshots} from "./AgentScreenshots";
+import {screenUrl, type AgentScreen} from "./screens";
 import {ageLabel, type StudioSnapshot} from "./agent-studio";
 import {attentionReason, pixelSprite, spriteRects, roomName, WORKFLOOR_STATE_LABEL, type WorkfloorCard,
   type WorkfloorHistoryRow, type WorkfloorRoom} from "./workfloor-model";
@@ -85,12 +86,13 @@ function timeline(snapshot: StudioSnapshot, history: WorkfloorHistoryRow[], mess
 }
 
 export function FloorPanel({role, refresh, snapshot, history, messages, activity, cards, selected, inspect, close, back,
-  message, open, task, menu, links, toggleLinks}: {
+  message, open, task, menu, links, toggleLinks, project, liveScreen}: {
   role: string; refresh: () => void; snapshot: StudioSnapshot; history: WorkfloorHistoryRow[]; messages: WorkfloorChatItem[];
   activity?: ReadonlyMap<string, AgentActivityEntry>;
   cards: Cards; selected?: WorkfloorCard; inspect: PickAgent; close: () => void; back: () => void;
   message: PickAgent; open: PickAgent; task?: PickAgent; menu: (id: string, x: number, y: number) => void;
   links: boolean; toggleLinks: () => void;
+  project: string; liveScreen?: AgentScreen | null;
 }) {
   const events = useMemo(() => timeline(snapshot, history, messages, cards), [snapshot, history, messages, cards]);
   const alerts = [...cards.values()].filter(c => c.state === "attention")
@@ -164,6 +166,15 @@ export function FloorPanel({role, refresh, snapshot, history, messages, activity
       {a.recent_edits.map((edit,i) => <p key={i}>{edit.change} {edit.path}
         {edit.at && " · " + ageLabel(edit.at)}</p>)}
       <AgentScreenshots screenshots={a.screenshots} compact/>
+      {liveScreen && (
+        <div className="wf-live-screen" data-testid="wf-panel-screen">
+          <h3>Live screen</h3>
+          <img src={screenUrl(project, a.id, liveScreen.sha256)}
+            alt={liveScreen.alt_text || `Live screen of ${a.display_name ?? a.id}`}
+            onError={event => { event.currentTarget.style.display = "none"; }} />
+          <small>Runtime-provided frame · {ageLabel(liveScreen.updated_at)} · not evidence</small>
+        </div>
+      )}
       <button aria-pressed={links} onClick={toggleLinks}>Show recent connections</button>
     </> : alerts.length > 0 && <>
       <h3>Needs attention · {alerts.length}</h3>

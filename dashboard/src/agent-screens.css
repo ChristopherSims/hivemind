@@ -1,0 +1,63 @@
+/* Live agent screens: shared grid (main tab + Workfloor wall) and the page shell. */
+.agent-screens-view {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  padding: 16px;
+}
+.agent-screens-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.agent-screens-head h1 { margin: 0; font-size: var(--text-xl, 20px); }
+.agent-screens-head p { margin: 2px 0 0; }
+.agent-screens-count { font-size: var(--text-sm, 12px); opacity: 0.75; white-space: nowrap; }
+.agent-screens-error { color: #fb7185; font-size: var(--text-sm, 12px); }
+.agent-screen-grid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+  min-width: 0;
+}
+.agent-screen-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px;
+  text-align: left;
+  color: inherit;
+  background: var(--card, #0b1220);
+  border: 1px solid var(--border, rgba(102, 229, 255, 0.35));
+  border-radius: 6px;
+}
+button.agent-screen-tile { cursor: pointer; }
+button.agent-screen-tile:hover,
+button.agent-screen-tile:focus-visible {
+  border-color: var(--accent, #66e5ff);
+  outline: none;
+}
+.agent-screen-name { font-weight: 700; font-size: var(--text-md, 13px); }
+.agent-screen-img {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: contain;
+  background: #02040a;
+  border: 1px solid var(--border, rgba(102, 229, 255, 0.2));
+  border-radius: 4px;
+}
+.agent-screen-empty {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  font-size: var(--text-sm, 12px);
+  opacity: 0.6;
+  background: #02040a;
+  border-radius: 4px;
+}
+.agent-screen-meta { font-size: var(--text-xs, 11px); opacity: 0.75; overflow-wrap: anywhere; }
