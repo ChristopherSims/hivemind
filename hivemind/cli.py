@@ -233,7 +233,7 @@ def main():
     worker.add_argument("--config", required=True)
     adapters = worker.add_mutually_exclusive_group(required=True)
     adapters.add_argument("--adapter", help="Trusted Python module:factory entry point")
-    adapters.add_argument("--runtime", choices=("factory", "oh_my_pi", "a2a", "acp"),
+    adapters.add_argument("--runtime", choices=("factory", "oh_my_pi", "a2a", "acp", "noca"),
                           help="Explicit supported runtime; no implicit discovery or paid-call opt-in")
     worker.add_argument("--journal", required=True)
     worker.add_argument("--workspace", required=True)

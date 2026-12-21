@@ -6,9 +6,10 @@ from test_vendor_runtimes import options
 
 
 def test_runtime_choices_are_explicit_and_self_described(tmp_path):
-    assert set(RUNTIME_FACTORIES) == {"factory", "oh_my_pi", "a2a", "acp"}
+    assert set(RUNTIME_FACTORIES) == {"factory", "oh_my_pi", "a2a", "acp", "noca"}
     assert set(descriptions()) == set(RUNTIME_FACTORIES)
     assert factory_path("acp") == "hivemind.protocol_runtimes:acp_runtime"
+    assert factory_path("noca") == "hivemind.noca_runtime:noca_runtime"
     config = options(tmp_path)
     with pytest.raises(ValueError):
         create_runtime("model-supplied.module:execute", config)
@@ -42,6 +43,7 @@ def test_discovery_exposes_honest_protocol_and_coordination_status(world):
     value = response.json()
     assert value["capability_status"]["runtime.acp"]["os_sandbox"] is False
     assert value["capability_status"]["runtime.a2a"]["pause_resume"] is False
+    assert value["capability_status"]["runtime.noca"]["explicit_operator_configuration"] is True
     assert value["capability_status"]["coordination.policy"]["unknown_execution_action"] == "manual_hold"
     assert value["capability_status"]["coordination.policy"]["background_enabled"] is False
     context = world.call("GET", "tool-context")

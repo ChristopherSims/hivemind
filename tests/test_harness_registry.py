@@ -139,7 +139,7 @@ def test_resolve_harness_precedence_conflicts_and_unknown_values():
 
 
 def test_hook_only_harnesses_are_not_worker_runtimes():
-    assert set(RUNTIME_FACTORIES) == {"factory", "oh_my_pi", "a2a", "acp"}
+    assert set(RUNTIME_FACTORIES) == {"factory", "oh_my_pi", "a2a", "acp", "noca"}
     for spec in HARNESSES.values():
         if spec.id in ("droid", "oh_my_pi"):
             assert spec.worker_runtime in RUNTIME_FACTORIES

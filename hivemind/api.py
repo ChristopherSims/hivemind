@@ -518,7 +518,7 @@ def create_app(directory=".hivemind-data", encoder=None, workers=True, capabilit
                                  "resources.team_access",
                                  "agents.tool_context", "telemetry.otlp_traces",
                                  "coordination.policy", "coordination.declared_resource_conflicts",
-                                 "runtime.a2a", "runtime.acp",
+                                 "runtime.a2a", "runtime.acp", "runtime.noca",
                                  "runtime.continuous_capture", "runtime.tool_gateway",
                                  "runtime.safe_pause_resume", "messages.push_signals",
                                  "memory.versioned", "context.agent_selectors", "coordination.deterministic",
@@ -602,7 +602,10 @@ def create_app(directory=".hivemind-data", encoder=None, workers=True, capabilit
                                     "pause_resume": False, "os_sandbox": False},
                     "runtime.acp": {"protocol": "Agent Client Protocol", "version": 1,
                                     "explicit_operator_configuration": True,
-                                    "pause_resume": False, "os_sandbox": False}},
+                                    "pause_resume": False, "os_sandbox": False},
+                    "runtime.noca": {"cli": "noca", "explicit_operator_configuration": True,
+                                     "pause_resume": True, "resume": False, "os_sandbox": False,
+                                     "screens": "lite_target_latest_frame"}},
                 "limits": {"max_batch_events": 100, "max_batch_bytes": 1048576, "max_event_bytes": 131072,
                            "max_inline_content_bytes": 65536}}
 

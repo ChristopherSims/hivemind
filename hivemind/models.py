@@ -181,7 +181,7 @@ class RunCreate(Model):
     workspace_id: ID | None = None
     task_id: ID | None = None
     purpose: Literal["task_worker", "observer", "auxiliary"] | None = None
-    runtime: Literal["factory", "oh_my_pi", "a2a", "acp"] | None = None
+    runtime: Literal["factory", "oh_my_pi", "a2a", "acp", "noca"] | None = None
     runtime_binding: RuntimeBinding | None = None
 
 
@@ -387,7 +387,7 @@ class Batch(Model):
 
 class TaskRoutingRequirements(Model):
     required_runtime: Literal[
-        "factory", "oh_my_pi", "a2a", "acp",
+        "factory", "oh_my_pi", "a2a", "acp", "noca",
         "droid", "claude_code", "codex", "pi", "opencode",
         "deepseek_harness", "hermes", "cursor", "copilot_cli", "cline", "antigravity",
     ] | None = None

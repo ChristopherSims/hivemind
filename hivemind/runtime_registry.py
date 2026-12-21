@@ -6,6 +6,7 @@ RUNTIME_FACTORIES = {
     "oh_my_pi": "hivemind.vendor_runtimes:oh_my_pi_runtime",
     "a2a": "hivemind.protocol_runtimes:a2a_runtime",
     "acp": "hivemind.protocol_runtimes:acp_runtime",
+    "noca": "hivemind.noca_runtime:noca_runtime",
 }
 
 
@@ -35,4 +36,8 @@ def descriptions():
                 "authority": "Trusted operator argv and execution/model opt-ins; permission requests denied.",
                 "limits": "No native hostile-process sandbox, unadvertised filesystem/terminal methods denied; "
                           "pause/resume unsupported."},
+        "noca": {"purpose": "NOCA computer-use task execution via the operator-installed noca CLI.",
+                 "authority": "Explicit enabled/model/execution opt-ins and a config-bound identity.",
+                 "limits": "Linux/macOS NOCA CLI only; one active task per sandbox target; Lite "
+                           "targets required for live screens; NOCA owns the sandbox and VM."},
     }
