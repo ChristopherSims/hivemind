@@ -671,3 +671,4 @@
     transition-duration: .001ms !important; scroll-behavior: auto !important;
   }
 }
+.sq-qi-name .computer-use-icon, .sq-d-name .computer-use-icon { margin-left: 5px; font-size: 0.8em; }

@@ -41,6 +41,7 @@ const project = arg("project");
 const outDir = resolve(arg("out", resolve(ROOT, ".hermes", "noca-visual", "screenshots")));
 const token = process.env.HIVEMIND_OWNER_TOKEN || "";
 const EXPECTED = 8;
+const EXPECTED_NAMES = ["Ada", "Bram", "Cleo", "Dax", "Elin", "Fay", "Gus", "Hana"];
 if (!project) {
   console.error("--project is required");
   process.exit(2);
@@ -172,6 +173,16 @@ try {
   await page.waitForTimeout(800);
   results.screenshots.push(await capture(page, "01-agent-screens-1280x900.png"));
   results.checks.screensTab1280 = screensMeta;
+  const tabNames = await page.evaluate(() => ({
+    names: [...document.querySelectorAll("[data-testid='agent-screen-tile'] .agent-screen-name")]
+      .map(el => el.firstChild?.textContent?.trim()),
+    icons: document.querySelectorAll("[data-testid='agent-screen-tile'] .computer-use-icon").length,
+  }));
+  results.checks.screensTabNames = tabNames;
+  check(JSON.stringify([...tabNames.names].sort()) === JSON.stringify([...EXPECTED_NAMES].sort()),
+    `screens tab: expected agent names, saw ${tabNames.names.join(", ")}`);
+  check(tabNames.icons === EXPECTED,
+    `screens tab: expected ${EXPECTED} computer-use icons, saw ${tabNames.icons}`);
 
   await page.goto(`${baseUrl}/projects/${project}/workfloor`, {waitUntil: "domcontentloaded"});
   await page.locator(".wf-screens-toggle").waitFor({state: "visible", timeout: 30000});
@@ -183,11 +194,21 @@ try {
     stations: document.querySelectorAll(".station").length,
     pixelDesks: document.querySelectorAll(".station .pxdesk").length,
     stationScreens: document.querySelectorAll(".station .stage-screen").length,
+    names: [...document.querySelectorAll(".station .plate-head b")]
+      .map(el => el.firstChild?.textContent?.trim()),
+    computerIcons: document.querySelectorAll(".station .plate-head .computer-use-icon").length,
+    runtimeBadges: document.querySelectorAll(".station .wf-runtime-badge").length,
     overflow: document.documentElement.scrollWidth - window.innerWidth,
   }));
   check(floorMeta.stations === EXPECTED, `floor: expected ${EXPECTED} stations, saw ${floorMeta.stations}`);
   check(floorMeta.pixelDesks === EXPECTED, `floor: expected ${EXPECTED} pixel desks, saw ${floorMeta.pixelDesks}`);
   check(floorMeta.stationScreens === 0, "floor: live frames must not replace the 8-bit pixel agents");
+  check(JSON.stringify([...floorMeta.names].sort()) === JSON.stringify([...EXPECTED_NAMES].sort()),
+    `floor: expected agent names, saw ${floorMeta.names.join(", ")}`);
+  check(floorMeta.computerIcons === EXPECTED,
+    `floor: expected ${EXPECTED} computer-use icons next to names, saw ${floorMeta.computerIcons}`);
+  check(floorMeta.runtimeBadges === 0,
+    `floor: noca agents should not show a runtime text chip, saw ${floorMeta.runtimeBadges}`);
   check(floorMeta.overflow <= 0, `floor: horizontal overflow ${floorMeta.overflow}px`);
   results.checks.workfloorFloor = floorMeta;
 
@@ -257,10 +278,18 @@ try {
   results.checks.liveStudio = await page.evaluate(() => ({
     rowsWithScreen: document.querySelectorAll(".sq-q-item.has-screen").length,
     rowThumbs: document.querySelectorAll(".sq-qi-screen img").length,
+    rowIcons: document.querySelectorAll(".sq-q-item .sq-qi-name .computer-use-icon").length,
+    dossierIcon: document.querySelectorAll(".sq-d-name .computer-use-icon").length,
+    dossierName: document.querySelector("[data-testid='studio-dossier-name']")?.firstChild?.textContent?.trim() || "",
     dossierImg: document.querySelector("[data-testid='studio-live-screen'] img")?.naturalWidth || 0,
     overflow: document.documentElement.scrollWidth - window.innerWidth,
   }));
   check(results.checks.liveStudio.rowsWithScreen === EXPECTED, "live studio: fleet rows missing screens");
+  check(results.checks.liveStudio.rowIcons === EXPECTED,
+    `live studio: expected ${EXPECTED} computer-use icons in fleet rows, saw ${results.checks.liveStudio.rowIcons}`);
+  check(results.checks.liveStudio.dossierIcon === 1, "live studio: dossier name missing computer-use icon");
+  check(EXPECTED_NAMES.includes(results.checks.liveStudio.dossierName),
+    `live studio: expected a normal agent name in the dossier, saw ${results.checks.liveStudio.dossierName}`);
   check(results.checks.liveStudio.dossierImg > 0, "live studio: dossier live screen not loaded");
   check(results.checks.liveStudio.overflow <= 0, "live studio: horizontal overflow");
   results.screenshots.push(await capture(page, "06-live-studio-1280x900.png"));

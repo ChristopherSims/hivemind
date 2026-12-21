@@ -56,6 +56,8 @@ export type StudioAgent = {
   /** Optional human room/group label; the Workfloor groups rooms by it when set. */
   zone?: string | null;
   description?: string | null;
+  /** The agent's configured runtime; "noca" marks a computer-use agent. */
+  runtime?: string | null;
   status: string;
   presence: "online" | "stale" | "offline" | "unknown";
   run_id: string | null;

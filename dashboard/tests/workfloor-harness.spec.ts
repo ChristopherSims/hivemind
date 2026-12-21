@@ -1682,6 +1682,34 @@ test.describe("workfloor (isolated harness)", () => {
     await expect(badge).toHaveAttribute("title", "Runtime binding unknown");
   });
 
+  test("NOCA agents keep their name and show a computer icon instead of a runtime chip", async ({page}) => {
+    const base = snapshot();
+    const agents = base.agents.map(agent => agent.id === "agent-w1"
+      ? {...agent, display_name: "Ada", runtime: "noca",
+          description: "Backend Engineer · NOCA computer-use agent for the task queue"}
+      : agent);
+    await stub(page, {...base, agents});
+    await page.goto(HARNESS);
+    await expect(page.locator(".station")).toHaveCount(12);
+    const station = page.locator('.station[data-id="agent-w1"]');
+    const plate = station.locator(".plate-head");
+    await expect(plate.locator("b")).toContainText("Ada");
+    await expect(plate.getByTestId("computer-use-icon")).toHaveCount(1);
+    await expect(plate.getByTestId("computer-use-icon")).toHaveAttribute("title", "NOCA computer-use runtime");
+    await expect(station.locator(".role")).toHaveText("BACKEND ENGINEER");
+    await expect(station.locator(".wf-runtime-badge")).toHaveCount(0);
+    await expect(station).toHaveAttribute("title", /Runtime NOCA computer-use\./);
+    // Non-NOCA stations keep their runtime text chip.
+    await expect(page.locator('.station[data-id="agent-w2"] .computer-use-icon')).toHaveCount(0);
+    await expect(page.locator('.station[data-id="agent-w2"] .wf-runtime-badge')).toHaveCount(1);
+    // The station panel keeps the name and shows the same icon.
+    await station.click();
+    const panel = page.locator(".wf-panel");
+    await expect(panel.locator("h2")).toContainText("Ada");
+    await expect(panel.locator("h2").getByTestId("computer-use-icon")).toHaveCount(1);
+    await expect(panel.getByTestId("wf-runtime-detail")).toHaveText("Runtime · NOCA computer-use");
+  });
+
   test("agent inspector shows the active binding and released history entries", async ({page}) => {
     const base = snapshot();
     const hermes = {runtime: "hermes", mode: "interactive", role: "writer", state: "active",

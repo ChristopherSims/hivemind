@@ -209,6 +209,20 @@ def _zone_of(world, agent_id):
     return next(item for item in snapshot["agents"] if item["id"] == agent_id)
 
 
+def test_studio_projects_agent_runtime_for_computer_use_agents(world):
+    plain = world.agent("Plain worker")
+    plain_entry = _zone_of(world, plain["id"])
+    assert plain_entry["runtime"] == "generic"
+    assert plain_entry["runtime_binding"] is None
+    agent = world.call("POST", "agents", {
+        "project_id": world.project, "display_name": "Ada",
+        "description": "Backend Engineer · NOCA computer-use agent for the task queue",
+        "runtime": "noca", "zone": "NOCA"})
+    entry = _zone_of(world, agent["id"])
+    assert entry["runtime"] == "noca"
+    assert entry["runtime_binding"] is None
+
+
 def test_studio_reports_agent_zone_and_absent_zone_is_none(world):
     zoned = world.call("POST", "agents", {
         "project_id": world.project, "display_name": "Zoned worker", "zone": "  Build  "})

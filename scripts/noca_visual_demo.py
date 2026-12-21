@@ -44,36 +44,41 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 AGENT_COUNT = 8
+# Normal agent names, roles and task names in the style of the Example workspace.
+NAMES = ("Ada", "Bram", "Cleo", "Dax", "Elin", "Fay", "Gus", "Hana")
+ROLES = ("Backend Engineer", "Frontend Engineer", "Platform Engineer", "Test Engineer",
+         "Release Manager", "Data Engineer", "Security Reviewer", "Technical Writer")
+SCENES = ("terminal", "design", "browser", "terminal", "latex", "browser", "latex", "latex")
 ACCENTS = ((56, 189, 248), (52, 211, 153), (251, 191, 36), (244, 114, 182),
            (167, 139, 250), (251, 146, 60), (34, 211, 238), (163, 230, 53))
 TASKS = (
-    ("Inspect recorded OSWorld run",
-     "Open the recorded trace, find the saved edited photo and confirm its metadata."),
-    ("Find where a street photo was taken",
-     "Read the signs, match the scene and return the coordinates."),
-    ("Book a train trip for two",
-     "Plan a multi-leg rail journey while respecting dates, transfers and cost."),
-    ("Rebuild a 3D part from a reference video",
-     "Watch the CAD video and reproduce the part in SolveSpace, then save it."),
-    ("Resolve Overleaf review comments",
-     "Work through co-author comments in the shared LaTeX project."),
-    ("Fix a heart-rate monitor circuit board",
-     "Add the missing analog front-end chip in KiCad and route the copper."),
-    ("Colour-grade a photo from a reference pair",
-     "Apply the style of the original/edited pair to another image."),
-    ("Audit a spreadsheet against receipts",
-     "Reconcile rows with the scanned receipts and flag mismatches."),
+    ("Token rotation endpoint",
+     "Add the token rotation endpoint with replay protection and tests."),
+    ("Workfloor tab layout",
+     "Keep the station grid readable on desktop, tablet and phone."),
+    ("Triage flaky CI phone pairing test",
+     "Rerun the failing phone pairing test and fix the stale fixture."),
+    ("Harden attachment sniffing",
+     "Check that image sniffing rejects mismatched media types."),
+    ("Document memory review labels",
+     "Document the memory review labels and evidence links."),
+    ("Backfill demo release metrics",
+     "Refresh the demo release metrics before the cut."),
+    ("Review phone pairing threat model",
+     "Walk the phone pairing threat model and record findings."),
+    ("Publish release notes draft",
+     "Draft release notes with rollback steps and checks."),
 )
 PROGRESSS = (12, 24, 33, 45, 57, 66, 76, 85)
 SUMMARIES = (
-    "Opening the recorded trace and checking artifacts",
-    "Reading street signs and matching the scene",
-    "Filling the booking form for two travellers",
-    "Watching the reference CAD session",
-    "Working through review comments",
-    "Wiring the analog front-end schematic",
-    "Comparing the reference colour pair",
-    "Reconciling spreadsheet rows",
+    "Implementing the rotation endpoint; replay tests running",
+    "Adjusting the station grid layout across breakpoints",
+    "Rerunning the phone pairing CI test",
+    "Checking attachment sniffing edge cases",
+    "Updating the memory review label docs",
+    "Refreshing the release metrics table",
+    "Reviewing the phone pairing threat model",
+    "Drafting release notes and rollback steps",
 )
 
 
@@ -134,10 +139,13 @@ def seed(directory: Path, workdir: Path, count: int) -> dict:
     with TestClient(app) as client:
         store = app.state.store
         for index in range(1, count + 1):
+            name = NAMES[(index - 1) % len(NAMES)]
+            role = ROLES[(index - 1) % len(ROLES)]
             title, description = TASKS[(index - 1) % len(TASKS)]
+            scene = SCENES[(index - 1) % len(SCENES)]
             agent = call(client, "POST", "agents", {
-                "project_id": project_id, "display_name": f"NOCA {index}",
-                "description": f"NOCA computer-use agent on sandbox target noca-{index}",
+                "project_id": project_id, "display_name": name,
+                "description": f"{role} · NOCA computer-use agent for the task queue",
                 "runtime": "noca", "supported_actions": ["pause", "cancel"], "zone": "NOCA"})
             task = call(client, "POST", "tasks", {
                 "project_id": project_id, "title": title, "description": description})
@@ -159,9 +167,9 @@ def seed(directory: Path, workdir: Path, count: int) -> dict:
                 "summary": SUMMARIES[(index - 1) % len(SUMMARIES)]}, token=token)
             call(client, "POST", f"runs/{run['id']}/heartbeat", {}, token=token)
             entries.append({
-                "name": f"NOCA {index}", "agent_id": agent["id"], "task_id": task["id"],
+                "name": name, "agent_id": agent["id"], "task_id": task["id"],
                 "run_id": run["id"], "token": token, "target": f"noca-{index}", "title": title,
-                "progress": progress, "accent": list(ACCENTS[(index - 1) % len(ACCENTS)])})
+                "scene": scene, "progress": progress, "accent": list(ACCENTS[(index - 1) % len(ACCENTS)])})
 
     agents_file = workdir / "agents.json"
     agents_file.parent.mkdir(parents=True, exist_ok=True)

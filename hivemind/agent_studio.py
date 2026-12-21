@@ -423,6 +423,11 @@ def studio_snapshot(app, service, principal, project_id, now=None):
             "effective_role": "nexus" if coordinator == agent_id else "worker",
             "zone": agent.get("zone"),
             "description": agent.get("description"),
+            # The agent's configured runtime (e.g. "noca" for a computer-use agent) and
+            # the safe summary of its selected run's interactive binding when one exists.
+            "runtime": agent.get("runtime"),
+            "runtime_binding": (context.get("runtime_binding")
+                                if isinstance(context.get("runtime_binding"), dict) else None),
             "status": agent.get("status", "idle"),
             "presence": _presence((run or {}).get("last_seen_at"), stamp) if run else
                         ("offline" if context.get("presence") == "offline" else "unknown"),

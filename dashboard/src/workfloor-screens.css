@@ -76,3 +76,4 @@
 }
 .workfloor[data-wf-theme="neon"] .wf-live-view-empty { margin: 24px 4px; color: #94a3b8; font-size: 13px; }
 .workfloor[data-wf-theme="neon"] .wf-live-view-meta { font-size: 11px; opacity: 0.7; }
+.workfloor[data-wf-theme="neon"] .wf-live-view-head h2 .computer-use-icon { margin-left: 4px; color: #7ff3ff; }

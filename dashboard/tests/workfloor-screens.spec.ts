@@ -23,6 +23,7 @@ function eightAgents(): StudioAgent[] {
     effective_role: "worker",
     zone: "NOCA",
     description: null,
+    runtime: "noca",
     status: "active",
     presence: "online",
     run_id: `run-noca-${index + 1}`,
@@ -175,6 +176,10 @@ test.describe("workfloor screens wall", () => {
       // The 8-bit agents stay on the floor: no screen replaces the pixel desk.
       await expect(page.locator(".station .pxdesk")).toHaveCount(8);
       await expect(page.locator(".station .stage-screen")).toHaveCount(0);
+      // The agent name stays primary; a computer icon marks the NOCA runtime instead of a chip.
+      await expect(page.locator('.station[data-id="agent-noca-1"] .plate-head b')).toContainText("NOCA 1");
+      await expect(page.locator(".station .plate-head .computer-use-icon")).toHaveCount(8);
+      await expect(page.locator(".station .wf-runtime-badge")).toHaveCount(0);
       const station = page.locator('.station[data-id="agent-noca-1"]');
       await station.click({button: "right"});
       const menu = page.getByTestId("wf-station-menu");

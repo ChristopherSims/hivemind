@@ -92,6 +92,10 @@ Three live surfaces share one bounded latest-wins frame index:
   panel with a "Live screen" block for the selected agent (the frame itself opens a larger
   live view); the station right-click menu has a "Live screen" item that opens the same
   live view overlay. Clicking off the card, pressing Escape or Close dismisses it.
+- Runtime marker: an agent on the NOCA runtime keeps its own name as the primary label and
+  shows a small computer icon next to the name (Workfloor stations and panel, Live studio
+  rows and dossier, Agent screens tiles) instead of a "Noca" text chip. The live studio
+  projection now carries each agent's `runtime` and safe `runtime_binding` summary.
 - Workfloor "Screens" wall: overlay grid, one tile per agent (8 fit at 1280x900), 2 s poll.
 - Live studio: a small live frame in each fleet row and a "Live screen" block at the top of
   the selected agent's dossier.

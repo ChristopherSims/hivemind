@@ -470,7 +470,9 @@ test.describe("live studio (isolated harness)", () => {
   });
 
   test("the dossier and fleet rows show an agent's live screen when a frame exists", async ({page}) => {
-    await installFake(page, {"proj-1": snapshot()});
+    const base = snapshot();
+    base.agents = base.agents.map(item => item.id === "agent-1" ? {...item, runtime: "noca"} : item);
+    await installFake(page, {"proj-1": base});
     await page.route("**/v1/projects/*/screens*", route => route.fulfill({
       status: 200, contentType: "application/json",
       body: JSON.stringify({data: {project_id: "proj-1", limit: 64, screens: [{
@@ -488,6 +490,14 @@ test.describe("live studio (isolated harness)", () => {
     await expect(live).toContainText("not evidence");
     await expect(page.locator(".sq-q-item.has-screen")).toHaveCount(1);
     await expect(page.locator('.sq-q-item[data-agent="agent-1"] .sq-qi-screen img')).toHaveCount(1);
+    // The agent's name stays primary; the NOCA runtime shows as a computer icon next to it.
+    const rowName = page.locator('.sq-q-item[data-agent="agent-1"] .sq-qi-name');
+    await expect(rowName).toContainText("Droid worker");
+    await expect(rowName.getByTestId("computer-use-icon")).toHaveCount(1);
+    const dossierName = page.getByTestId("studio-dossier-name");
+    await expect(dossierName).toContainText("Droid worker");
+    await expect(dossierName.getByTestId("computer-use-icon")).toHaveCount(1);
+    await expect(page.locator('.sq-q-item[data-agent="agent-2"] .computer-use-icon')).toHaveCount(0);
     await expect.poll(() => live.locator("img").evaluate((element: HTMLImageElement) =>
       element.naturalWidth)).toBeGreaterThan(0);
   });

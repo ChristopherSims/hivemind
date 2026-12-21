@@ -24,6 +24,7 @@ import {AgentScreenshots} from "./AgentScreenshots";
 import {StudioFiles} from "./StudioFiles";
 import {useStudio} from "./useStudio";
 import {screenUrl, useAgentScreens} from "./screens";
+import {ComputerUseIcon} from "./ComputerUseIcon";
 import {validatePreviewUrl} from "./preview-url";
 import {
   activityLine, ageLabel, agentTakeaway, attributionNote, capturePanel, editKey, filterAgents,
@@ -458,7 +459,9 @@ export function AgentStudio({project, role, refreshVersion = 0, permissionKey = 
                 <span className={`sq-qi-mark ${queueMark(agent)}`} aria-hidden="true"/>
                 <span className="sq-qi-body">
                   <span className="sq-qi-top">
-                    <span className="sq-qi-name">{agent.display_name ?? agent.id}</span>
+                    <span className="sq-qi-name">{agent.display_name ?? agent.id}<ComputerUseIcon
+                      runtime={agent.runtime} bindingRuntime={agent.runtime_binding?.runtime}
+                      state={agent.runtime_binding?.state} /></span>
                     <span className={`sq-tag ${presenceTone(agent)}`} data-testid="studio-agent-presence">
                       {presenceLabel(agent)}</span>
                     {read && <span className="sq-read-tag" data-testid="studio-agent-read">Read · local</span>}
@@ -579,7 +582,9 @@ export function AgentStudio({project, role, refreshVersion = 0, permissionKey = 
             <div className="sq-d-ident" data-appearance={agentAppearance(selected)}>
               <AgentAvatar name={selected.display_name ?? selected.id} appearance={agentAppearance(selected)}/>
               <div className="sq-d-name-block">
-                <h2 className="sq-d-name" data-testid="studio-dossier-name">{selected.display_name ?? selected.id}</h2>
+                <h2 className="sq-d-name" data-testid="studio-dossier-name">{selected.display_name ?? selected.id}<ComputerUseIcon
+                  runtime={selected.runtime} bindingRuntime={selected.runtime_binding?.runtime}
+                  state={selected.runtime_binding?.state} /></h2>
                 <p className="sq-d-role">
                   <span className={`sq-tag${needsAttention(selected) ? " alert" : ""}`} data-testid="studio-dossier-status">
                     {statusLabel(selected)}</span>

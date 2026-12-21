@@ -7,16 +7,22 @@
 import React, {useEffect, useRef} from "react";
 import {ageLabel} from "./agent-studio";
 import {screenUrl, type AgentScreen} from "./screens";
+import {ComputerUseIcon} from "./ComputerUseIcon";
 import "./workfloor-screens.css";
 
 export type WorkfloorLiveViewProps = {
   project: string;
   agent: {id: string; name: string};
+  /** The agent's runtime and binding runtime, shown as the computer-use glyph. */
+  runtime?: string | null;
+  bindingRuntime?: string | null;
+  state?: string | null;
   screen: AgentScreen | null;
   onClose: () => void;
 };
 
-export function WorkfloorLiveView({project, agent, screen, onClose}: WorkfloorLiveViewProps) {
+export function WorkfloorLiveView({project, agent, runtime, bindingRuntime, state, screen, onClose}
+  : WorkfloorLiveViewProps) {
   const closeRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     closeRef.current?.focus({preventScroll: true});
@@ -35,7 +41,8 @@ export function WorkfloorLiveView({project, agent, screen, onClose}: WorkfloorLi
       onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
       <div className="wf-live-view-card">
         <header className="wf-live-view-head">
-          <h2>{agent.name} <span>· Live screen</span></h2>
+          <h2>{agent.name}<ComputerUseIcon runtime={runtime} bindingRuntime={bindingRuntime}
+            state={state} /> <span>· Live screen</span></h2>
           <button type="button" ref={closeRef} className="wf-live-view-close"
             onClick={onClose}>Close</button>
         </header>

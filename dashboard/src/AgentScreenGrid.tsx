@@ -8,6 +8,7 @@
 import React, {useState} from "react";
 import {ageLabel, type StudioAgent} from "./agent-studio";
 import {screenUrl, type AgentScreen} from "./screens";
+import {ComputerUseIcon} from "./ComputerUseIcon";
 import "./agent-screens.css";
 
 export type AgentScreenGridProps = {
@@ -30,7 +31,9 @@ export function AgentScreenGrid({project, agents, screens, onOpenAgent,
         const task = agent.current_task;
         const content = (
           <>
-            <span className="agent-screen-name">{agent.display_name ?? agent.id}</span>
+            <span className="agent-screen-name">{agent.display_name ?? agent.id}<ComputerUseIcon
+              runtime={agent.runtime} bindingRuntime={agent.runtime_binding?.runtime}
+              state={agent.runtime_binding?.state} /></span>
             {showImage && screen
               ? <img className="agent-screen-img" src={screenUrl(project, agent.id, screen.sha256)}
                   alt={screen.alt_text || `Screen of ${agent.display_name ?? agent.id}`}

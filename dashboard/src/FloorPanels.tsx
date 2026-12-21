@@ -5,6 +5,7 @@ import {AgentSettings} from "./AgentSettings";
 import {AgentScreenshots} from "./AgentScreenshots";
 import {screenUrl, type AgentScreen} from "./screens";
 import {ageLabel, type StudioSnapshot} from "./agent-studio";
+import {ComputerUseIcon, isComputerUseRuntime} from "./ComputerUseIcon";
 import {attentionReason, pixelSprite, spriteRects, roomName, WORKFLOOR_STATE_LABEL, type WorkfloorCard,
   type WorkfloorHistoryRow, type WorkfloorRoom} from "./workfloor-model";
 import {bindingBadge, bindingHistory, runtimeLabel, type AgentActivityEntry} from "./runtime-binding";
@@ -101,6 +102,8 @@ export function FloorPanel({role, refresh, snapshot, history, messages, activity
     .sort((a,b) => Number(b.agent.status === "failed") - Number(a.agent.status === "failed"));
   const a = selected?.agent;
   const selectedBadge = selected ? bindingBadge(selected.runtimeBinding) : null;
+  const selectedComputerUse = selected ? (isComputerUseRuntime(selected.agent.runtime)
+    || isComputerUseRuntime(selected.runtimeBinding.binding?.runtime)) : false;
   const selectedHistory = selected ? bindingHistory(activity?.get(selected.id)) : [];
   const ref = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -114,15 +117,18 @@ export function FloorPanel({role, refresh, snapshot, history, messages, activity
       <button onClick={close} aria-label="Close panel"><X size={17}/></button>
     </div>
     {selected && a ? <>
-      <h2><Portrait card={selected}/> {selected.name}</h2>
+      <h2><Portrait card={selected}/> {selected.name}<ComputerUseIcon runtime={a.runtime}
+        bindingRuntime={selected.runtimeBinding.binding?.runtime}
+        state={selected.runtimeBinding.binding?.state} /></h2>
       <p>{selected.roleLabel} · {roomName(a)}</p>
       <strong data-state={selected.state}>{WORKFLOOR_STATE_LABEL[selected.state]}
         {selected.state === "attention" && " · " + attentionReason(selected)}</strong>
       <p>Heartbeat · {a.presence} {a.run_status && " / Run · " + a.run_status}</p>
       {selectedBadge && <>
         <h3>Runtime binding</h3>
-        <p data-testid="wf-runtime-detail" data-runtime-state={selectedBadge.kind}>
-          Runtime · {selectedBadge.label}
+        <p data-testid="wf-runtime-detail"
+          data-runtime-state={selectedComputerUse ? "computer-use" : selectedBadge.kind}>
+          {selectedComputerUse ? "Runtime · NOCA computer-use" : `Runtime · ${selectedBadge.label}`}
           {selected.runtimeBinding.binding && selected.runtimeBinding.kind === "bound" && <>
             {selected.runtimeBinding.binding.mode && ` · ${selected.runtimeBinding.binding.mode}`}
             {selected.runtimeBinding.binding.role && ` · ${selected.runtimeBinding.binding.role}`}

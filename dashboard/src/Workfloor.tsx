@@ -9,6 +9,7 @@ import {ActivityGlyph, FloorPanel, FloorSearch} from "./FloorPanels";
 import {WorkfloorScreens} from "./WorkfloorScreens";
 import {useAgentScreens} from "./screens";
 import {WorkfloorLiveView} from "./WorkfloorLiveView";
+import {ComputerUseIcon, isComputerUseRuntime} from "./ComputerUseIcon";
 import {ControlGlyph, DeskGear, roomArt, Skyline, Vent} from "./FloorArt";
 import {ageLabel} from "./agent-studio";
 import {
@@ -229,8 +230,11 @@ function NeonStation({card, dim, sinceAt, taskStartedAt, onOpen, onContextMenu, 
   const sinceText = typeof sinceAt === "number" ? ` In state since ${ageLabel(sinceAt)}.` : "";
   const elapsedText = elapsed ? ` On task ${elapsed}.` : "";
   const runtimeLabel = card.runtimeBadge.label;
+  const computerUse = isComputerUseRuntime(card.agent.runtime)
+    || isComputerUseRuntime(card.runtimeBinding.binding?.runtime);
+  const runtimeText = computerUse ? "NOCA computer-use" : runtimeLabel;
   const label = `${card.name}, ${card.roleLabel}: ${WORKFLOOR_STATE_LABEL[card.state]}, `
-    + `${card.state === "attention" ? attentionReason(card) : status.label}${status.kind === "progress" ? " self-reported" : ""}.${elapsedText}${sinceText} Runtime ${runtimeLabel}.${card.demo ? " Demo data." : ""} ${card.task ?? card.line}`;
+    + `${card.state === "attention" ? attentionReason(card) : status.label}${status.kind === "progress" ? " self-reported" : ""}.${elapsedText}${sinceText} Runtime ${runtimeText}.${card.demo ? " Demo data." : ""} ${card.task ?? card.line}`;
   const sprite = pixelSprite(card.id);
   const desk = deskSprite();
   const AnimFx = anim ? anim.Fx : null;
@@ -274,17 +278,19 @@ function NeonStation({card, dim, sinceAt, taskStartedAt, onOpen, onContextMenu, 
         <span className="plate">
           <span className="plate-head">
             <i className="dot" aria-hidden="true" style={{background: NEON_STATE_COLOR[card.state]}} />
-            <b>{card.name}</b>
+            <b>{card.name}<ComputerUseIcon runtime={card.agent.runtime}
+              bindingRuntime={card.runtimeBinding.binding?.runtime}
+              state={card.runtimeBinding.binding?.state} /></b>
             {card.demo && <span className="wf-demo" data-testid="wf-demo">DEMO</span>}
             <span className="role-line">
               <span className="role">{card.roleLabel.toUpperCase()}</span>
-              <span className="wf-runtime-badge" data-testid="wf-runtime-badge"
+              {!computerUse && <span className="wf-runtime-badge" data-testid="wf-runtime-badge"
                 data-runtime-state={card.runtimeBadge.kind}
                 data-runtime={card.runtimeBinding.binding?.runtime ?? undefined}
                 title={card.runtimeBadge.detail}
                 aria-label={`Runtime binding: ${card.runtimeBadge.detail}`}>
                 {card.runtimeBadge.label}
-              </span>
+              </span>}
             </span>
           </span>
           <span className={`plate-status plate-status-${status.kind}`} data-status={status.kind}>
@@ -1575,11 +1581,18 @@ function FloorSession({project, projectTitle, onOpenTask, role, refreshVersion =
             error={screensError}
             onOpenAgent={id => { setScreensOpen(false); inspect(id); }}
             onClose={() => setScreensOpen(false)} />)}
-        {screenView && cardById.has(screenView) && (
-          <WorkfloorLiveView project={project}
-            agent={{id: screenView, name: cardById.get(screenView)!.name}}
-            screen={liveScreens.get(screenView) ?? null}
-            onClose={() => setScreenView("")} />)}
+        {screenView && cardById.has(screenView) && (() => {
+          const card = cardById.get(screenView)!;
+          return (
+            <WorkfloorLiveView project={project}
+              agent={{id: screenView, name: card.name}}
+              runtime={card.agent.runtime}
+              bindingRuntime={card.runtimeBinding.binding?.runtime}
+              state={card.runtimeBinding.binding?.state}
+              screen={liveScreens.get(screenView) ?? null}
+              onClose={() => setScreenView("")} />
+          );
+        })()}
       </div>
     </section>
   );

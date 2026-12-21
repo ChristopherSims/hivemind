@@ -526,6 +526,7 @@
     align-items: center;
     gap: 0 5px;
     & b { margin-right: 29px; font: 650 15px/18px var(--font-sans); }
+    & b .computer-use-icon { margin-left: 3px; font-size: 10px; color: #7ff3ff; }
     & .role-line { grid-column: 1/-1; display: flex; align-items: center; flex-wrap: wrap; gap: 2px 4px; min-width: 0; }
     & .role { flex: 1 1 auto; min-width: 0; color: #a2b8d6; font: 12px/15px var(--mono);
       letter-spacing: -.2px; white-space: normal; overflow-wrap: anywhere; }
@@ -592,6 +593,7 @@
     & button { padding: 6px; font-size: 12px; }
     & button:disabled { background: transparent; color: var(--wf-neon); opacity: 1; border: none; font-size: 15px; }
     & h2 { font-size: 21px; margin: 10px 0 2px; }
+    & h2 .computer-use-icon { margin-left: 5px; font-size: 13px; color: #7ff3ff; }
     & h3 { font: bold 12px var(--mono); letter-spacing: .08em; text-transform: uppercase; margin: 20px 0 8px; color: #9ab3d6; }
     & p { margin: 4px 0 10px; color: #b1c6e5; }
     & img { max-width: 100%; height: auto; }
