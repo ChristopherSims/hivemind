@@ -189,6 +189,11 @@ def main():
     seed_parser.add_argument(
         "--force", action="store_true",
         help="seed even when the store already contains agents or other real rows")
+    fleet = sub.add_parser("noca-fleet",
+                           help="Start NOCA agents and workers from a private fleet JSON")
+    fleet.add_argument("--fleet", required=True, help="Private fleet configuration JSON")
+    fleet.add_argument("--dry-run", action="store_true",
+                       help="Preflight NOCA targets and print the plan without creating anything")
     sub.add_parser("backup")
     sub.add_parser("rebuild-indexes")
     projections = sub.add_parser("rebuild-projections", help="Offline event-only SQL projection maintenance")
@@ -704,6 +709,10 @@ def main():
                                       "base_url": "http://127.0.0.1:8765"})
             store.close()
             print(f"Credential saved to {Path(args.out).resolve()}. No token was printed.")
+        elif args.command == "noca-fleet":
+            from .noca_fleet import start_fleet
+            report = start_fleet(Path(args.fleet), dry_run=args.dry_run)
+            print(json.dumps(report, indent=2))
         elif args.command == "download-model":
             os.environ.setdefault("HF_HOME", str(directory / "models"))
             from huggingface_hub import snapshot_download
