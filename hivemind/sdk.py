@@ -421,6 +421,18 @@ class Client:
             body["run_id"] = run_id
         return self.request("POST", "chat-images", body, key=key)
 
+    def put_agent_screen(self, project_id, agent_id, data, run_id, media_type="image/png",
+                         alt_text="", key=None):
+        """Replace one agent's latest screen frame (latest-wins, bounded)."""
+        import base64
+        from urllib.parse import quote
+        body = {"project_id": project_id, "run_id": run_id, "media_type": media_type,
+                "data_base64": base64.b64encode(data).decode(), "alt_text": alt_text}
+        return self.request(
+            "PUT",
+            f"projects/{quote(project_id, safe='')}/agents/{quote(agent_id, safe='')}/screen",
+            body, key=key)
+
     def chat_image_bytes(self, image_id):
         """Raw bytes of a readable image, as received by an agent over HTTP.
 

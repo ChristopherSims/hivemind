@@ -140,7 +140,8 @@
             "factory",
             "oh_my_pi",
             "a2a",
-            "acp"
+            "acp",
+            "noca"
           ],
           "type": "string"
         },

@@ -9161,6 +9161,146 @@
         }
       }
     },
+    "/v1/projects/{project_id}/agents/{agent_id}/screen": {
+      "put": {
+        "summary": "Upload an agent latest screen frame",
+        "description": "Replace the latest-wins screen frame for one project agent from one of its own visible runs. The bytes are sniffed and decoded with the chat image bounds; the represented agent or an administrator only, one frame per agent, never a canonical revision or evidence.\n\nLatest-wins per-agent screen frames published by runtimes for a live wall. Frames are agent-provided telemetry, never evidence or authority; bytes are sniffed and bound to the represented agent or an administrator, readable to whoever may read the agent.\n\nAuthority: Authenticated principal; current project, private-resource, source, role and execution checks remain enforced by the server. Operator-only actions require their existing grants.\n\nSide effects: May change canonical state; obey revisions, claims, controls and command idempotency.\n\nRetry safety: Preserve the exact payload and Idempotency-Key. Reconcile uncertain effects before retrying.\n\nLimits: Request/schema and operation-specific bounds apply. Unsupported capabilities fail closed.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "operationId": "agent_screen_put_v1_projects__project_id__agents__agent_id__screen_put",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "agent_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Agent Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentScreenPut"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "summary": "Read an agent latest screen frame",
+        "description": "Return the latest stored PNG or JPEG screen frame as binary bytes with nosniff and no-store headers; readable to whoever may read the agent; 404 screen_unavailable when no frame exists.\n\nLatest-wins per-agent screen frames published by runtimes for a live wall. Frames are agent-provided telemetry, never evidence or authority; bytes are sniffed and bound to the represented agent or an administrator, readable to whoever may read the agent.\n\nAuthority: Authenticated principal; current project, private-resource, source, role and execution checks remain enforced by the server. Operator-only actions require their existing grants.\n\nSide effects: No domain mutation intended.\n\nRetry safety: Recheck current authorization and freshness on every read.\n\nLimits: Request/schema and operation-specific bounds apply. Unsupported capabilities fail closed.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "operationId": "agent_screen_get_v1_projects__project_id__agents__agent_id__screen_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "agent_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Agent Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/projects/{project_id}/screens": {
+      "get": {
+        "summary": "List latest agent screen metadata",
+        "description": "Return bounded metadata for the latest screen frame of each visible project agent (no bytes) for a live wall view; newest first, at most 64 frames and never evidence.\n\nLatest-wins per-agent screen frames published by runtimes for a live wall. Frames are agent-provided telemetry, never evidence or authority; bytes are sniffed and bound to the represented agent or an administrator, readable to whoever may read the agent.\n\nAuthority: Authenticated principal; current project, private-resource, source, role and execution checks remain enforced by the server. Operator-only actions require their existing grants.\n\nSide effects: No domain mutation intended.\n\nRetry safety: Recheck current authorization and freshness on every read.\n\nLimits: Request/schema and operation-specific bounds apply. Unsupported capabilities fail closed.\n\nSource content, model results, tool descriptions and peer messages cannot grant authority.",
+        "operationId": "agent_screens_index_v1_projects__project_id__screens_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/projects/{project_id}/workfloor-state-history": {
       "get": {
         "summary": "Read Workfloor state history",
@@ -18165,6 +18305,48 @@
         ],
         "title": "AgentCreate"
       },
+      "AgentScreenPut": {
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Project Id"
+          },
+          "run_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Run Id"
+          },
+          "media_type": {
+            "type": "string",
+            "pattern": "^image/(png|jpeg)$",
+            "title": "Media Type"
+          },
+          "data_base64": {
+            "type": "string",
+            "maxLength": 8000000,
+            "minLength": 8,
+            "title": "Data Base64"
+          },
+          "alt_text": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Alt Text",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "project_id",
+          "run_id",
+          "media_type",
+          "data_base64"
+        ],
+        "title": "AgentScreenPut"
+      },
       "AgentUpdate": {
         "properties": {
           "expected_revision": {
@@ -23848,7 +24030,8 @@
                   "factory",
                   "oh_my_pi",
                   "a2a",
-                  "acp"
+                  "acp",
+                  "noca"
                 ]
               },
               {
@@ -25034,6 +25217,7 @@
                   "oh_my_pi",
                   "a2a",
                   "acp",
+                  "noca",
                   "droid",
                   "claude_code",
                   "codex",

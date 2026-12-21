@@ -637,9 +637,9 @@ def test_scheduled_tick_runs_project_once_then_throttles(world):
 
 def test_migration_ten_creates_history_table_and_indexes_idempotently(world):
     store = _store(world)
-    assert SCHEMA_VERSION == 10
-    assert store.db.execute("PRAGMA user_version").fetchone()[0] == 10
-    assert store.db.execute("SELECT max(version) FROM migrations").fetchone()[0] == 10
+    assert SCHEMA_VERSION == 11
+    assert store.db.execute("PRAGMA user_version").fetchone()[0] == 11
+    assert store.db.execute("SELECT max(version) FROM migrations").fetchone()[0] == 11
     indexes = {row["name"] for row in store.db.execute(
         "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='agent_state_history'"
     ).fetchall()}
@@ -649,9 +649,9 @@ def test_migration_ten_creates_history_table_and_indexes_idempotently(world):
     assert columns == {"id", "project", "agent", "state", "reason", "run_id", "run_status",
                        "presence", "task_id", "progress", "observed_at"}
 
-    assert apply_migrations(store.db) == 10
-    assert apply_migrations(store.db) == 10
-    assert store.db.execute("PRAGMA user_version").fetchone()[0] == 10
+    assert apply_migrations(store.db) == 11
+    assert apply_migrations(store.db) == 11
+    assert store.db.execute("PRAGMA user_version").fetchone()[0] == 11
 
 
 def test_history_non_admin_sees_only_agents_visible_in_its_roster(world):

@@ -54,10 +54,18 @@ def discovery_server_id(app) -> str:
 
 # Media uploads bypass the JSON envelope cap; this is the raw request ceiling.
 MEDIA_REQUEST_LIMIT = 12 * 1024 * 1024
+# Latest screen frames are base64 PNG/JPEG in JSON (4 MB raw expands to ~5.33 MB).
+SCREEN_REQUEST_LIMIT = 6 * 1024 * 1024
 
 
 def _is_media_upload(request):
     return request.method == "POST" and request.url.path.rstrip("/").endswith("/v1/chat-media")
+
+
+def _is_agent_screen_upload(request):
+    path = request.url.path.rstrip("/")
+    return (request.method == "PUT" and path.endswith("/screen")
+            and "/agents/" in path and path.startswith("/v1/projects/"))
 
 
 def _range_header(value, total):
@@ -404,10 +412,16 @@ def create_app(directory=".hivemind-data", encoder=None, workers=True, capabilit
     async def boundaries(request, call_next):
         started = time.perf_counter()
         # Enforce aggregate size on the actual bytes, not only Content-Length.
-        # Media upload is the one raw-body route: it has its own (larger) bound,
-        # checked against the real byte count after it is read.
+        # Media uploads and agent screen frames have their own (larger) bounds,
+        # checked against the real byte count after the body is read; every
+        # other write keeps the 1 MiB JSON ceiling.
         if request.method in ("POST", "PATCH", "PUT"):
-            limit = MEDIA_REQUEST_LIMIT if _is_media_upload(request) else 1048576
+            if _is_media_upload(request):
+                limit = MEDIA_REQUEST_LIMIT
+            elif _is_agent_screen_upload(request):
+                limit = SCREEN_REQUEST_LIMIT
+            else:
+                limit = 1048576
             total, chunks = 0, []
             async for chunk in request.stream():
                 total += len(chunk)
@@ -536,7 +550,7 @@ def create_app(directory=".hivemind-data", encoder=None, workers=True, capabilit
                                  "context.compact_assembly", "memory.pipeline_opt_in",
                                  "runtime.reconciliation", "runtime.cooperative_controls",
                                  "coordination.nexus", "coordination.controls", "streams.sse",
-                                 "chat.images", "chat.files", "chat.media",
+                                 "chat.images", "agents.screens", "chat.files", "chat.media",
                                  *(["graph.ladybugdb"] if indexes.graph else ["graph.canonical_fallback"]),
                                  * (["board.hybrid_search"] if encoder else ["board.lexical_search"])],
                 "authentication": {"schemes": ["bearer", "same_origin_session"]},
@@ -605,7 +619,11 @@ def create_app(directory=".hivemind-data", encoder=None, workers=True, capabilit
                                     "pause_resume": False, "os_sandbox": False},
                     "runtime.noca": {"cli": "noca", "explicit_operator_configuration": True,
                                      "pause_resume": True, "resume": False, "os_sandbox": False,
-                                     "screens": "lite_target_latest_frame"}},
+                                     "screens": "lite_target_latest_frame"},
+                    "agents.screens": {
+                        "enabled": bool(getattr(app.state, "agent_screens", None)),
+                        "storage": "latest_frame_per_agent", "max_bytes": 4000000,
+                        "agent_provided": True}},
                 "limits": {"max_batch_events": 100, "max_batch_bytes": 1048576, "max_event_bytes": 131072,
                            "max_inline_content_bytes": 65536}}
 

@@ -29,6 +29,10 @@ FAMILY_GUIDANCE = (
     (r"^/v1/projects/[^/]+/workfloor-state", "Workfloor state history",
      "Derived agent states come only from canonical reported activity and heartbeat presence. State "
      "history records transitions only; ticks and cleanup are administrator-only and never attest work."),
+    (r"^/v1/projects/[^/]+/(?:screens$|agents/[^/]+/screen$)", "Live agent screens",
+     "Latest-wins per-agent screen frames published by runtimes for a live wall. Frames are "
+     "agent-provided telemetry, never evidence or authority; bytes are sniffed and bound to the "
+     "represented agent or an administrator, readable to whoever may read the agent."),
     (r"^/v1/projects/[^/]+/taskboard|^/v1/taskboard-tasks/", "Kanban taskboard",
      "Canonical project kanban cards with fixed workflow columns. Edits are revision-fenced and "
      "moves renumber only affected columns; observer principals are read-only. Card text is "
@@ -588,6 +592,20 @@ OPERATIONS = {
         "must be an agent the caller represents, targets and mentions must exist in the project, and "
         "attachments must be existing uploads claimed onto the message; single-line text (1..280) or "
         "attachments required. Idempotent by Idempotency-Key."),
+    "PUT /v1/projects/{project_id}/agents/{agent_id}/screen": (
+        "Upload an agent latest screen frame",
+        "Replace the latest-wins screen frame for one project agent from one of its own visible "
+        "runs. The bytes are sniffed and decoded with the chat image bounds; the represented agent "
+        "or an administrator only, one frame per agent, never a canonical revision or evidence."),
+    "GET /v1/projects/{project_id}/agents/{agent_id}/screen": (
+        "Read an agent latest screen frame",
+        "Return the latest stored PNG or JPEG screen frame as binary bytes with nosniff and "
+        "no-store headers; readable to whoever may read the agent; 404 screen_unavailable when no "
+        "frame exists."),
+    "GET /v1/projects/{project_id}/screens": (
+        "List latest agent screen metadata",
+        "Return bounded metadata for the latest screen frame of each visible project agent (no "
+        "bytes) for a live wall view; newest first, at most 64 frames and never evidence."),
 
     # -- boards, posts, mentions and unread markers ------------------------
     "GET /v1/boards": (

@@ -12,7 +12,7 @@ from typing import Callable
 
 from .storage import Problem
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 
 
 @dataclass(frozen=True)
@@ -148,6 +148,17 @@ def _m10_agent_state_history(db) -> None:
     """)
 
 
+def _m11_agent_screens(db) -> None:
+    # One latest frame per (project, agent): bounded latest-wins telemetry, never a
+    # canonical resource revision and never evidence.
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS agent_screens(project TEXT NOT NULL, agent TEXT NOT NULL,
+          run_id TEXT, media_type TEXT NOT NULL, width INTEGER, height INTEGER,
+          size_bytes INTEGER NOT NULL, sha256 TEXT NOT NULL, alt_text TEXT NOT NULL DEFAULT '',
+          updated_at REAL NOT NULL, bytes BLOB NOT NULL, PRIMARY KEY(project, agent))
+    """)
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "base_schema", _m1_base_schema),
     Migration(2, "project_case_sensitivity", _m2_project_case_sensitivity),
@@ -159,6 +170,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(8, "chat_file_bytes", _m8_chat_file_bytes),
     Migration(9, "chat_media_bytes", _m9_chat_media_bytes),
     Migration(10, "agent_state_history", _m10_agent_state_history),
+    Migration(11, "agent_screens", _m11_agent_screens),
 )
 
 

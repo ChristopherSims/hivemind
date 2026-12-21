@@ -39,6 +39,7 @@ FEATURE_MODULES = (
     "privacy_audit",
     "agent_evidence",
     "agent_studio",
+    "agent_screens",
     "workfloor_state",
     "workfloor_chat",
     "briefing_room",

@@ -1,0 +1,43 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "project_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Project Id",
+      "type": "string"
+    },
+    "run_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Run Id",
+      "type": "string"
+    },
+    "media_type": {
+      "pattern": "^image/(png|jpeg)$",
+      "title": "Media Type",
+      "type": "string"
+    },
+    "data_base64": {
+      "maxLength": 8000000,
+      "minLength": 8,
+      "title": "Data Base64",
+      "type": "string"
+    },
+    "alt_text": {
+      "default": "",
+      "maxLength": 512,
+      "title": "Alt Text",
+      "type": "string"
+    }
+  },
+  "required": [
+    "project_id",
+    "run_id",
+    "media_type",
+    "data_base64"
+  ],
+  "title": "AgentScreenPut",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
