@@ -1,7 +1,7 @@
 # HTTP endpoint reference
 
-Authoritative machine contract: [`spec/openapi.json`](../spec/openapi.json) (293 paths:
-292 `/v1` paths plus `/.well-known/hivemind`; 339 `/v1` operations; 340 total operations) and
+Authoritative machine contract: [`spec/openapi.json`](../spec/openapi.json) (295 paths:
+294 `/v1` paths plus `/.well-known/hivemind`; 342 `/v1` operations; 343 total operations) and
 [`spec/schemas`](../spec/schemas) -- this guide groups the live
 surface and explains how agent harnesses use it. Interactive docs are served at `/docs`
 on the running service.
@@ -151,6 +151,9 @@ by project, actor, and stable item ID.
 | `GET /v1/projects/{id}/agent-appearances` | Persisted colors and authoritative Nexus styling |
 | `GET /v1/projects/{id}/dashboard-snapshot` | Dashboard aggregate |
 | `GET /v1/projects/{id}/agent-studio` | Live agent studio aggregate ([live studio](dashboard-live-studio.md)) |
+| `PUT /v1/projects/{id}/agents/{agent_id}/screen` | Replace the latest-wins screen frame for one agent from one of its own runs ([NOCA runtime](noca-runtime.md)) |
+| `GET /v1/projects/{id}/agents/{agent_id}/screen` | Latest screen frame bytes (binary, `nosniff`, no-store); readable to whoever may read the agent |
+| `GET /v1/projects/{id}/screens` | Bounded metadata index of the latest screen frame per visible agent (no bytes) |
 | `GET /v1/projects/{id}/workfloor-state-history` | Derived agent-state transitions (working/attention/idle/offline/unknown) with reasons; bounded, newest first ([live studio](dashboard-live-studio.md)) |
 | `POST /v1/projects/{id}/workfloor-state:tick` | Admin-only manual sweep: records state transitions, cancels runs with a stale heartbeat, expires leases, finalizes settled pending agent deletions |
 

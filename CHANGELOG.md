@@ -5,6 +5,20 @@ All notable changes to Hivemind. The release version lives in `VERSION` and is r
 protocol version (`0.1.0`, in `/v1` envelopes and `/v1/well-known`) is deliberately separate: it
 describes the request/response contract, not this release.
 
+## [Unreleased]
+
+### Added
+
+- **NOCA computer-use runtime.** `hivemind worker --runtime noca` drives managed NVIDIA NOCA
+  tasks through the operator-installed `noca` CLI (`hivemind/noca_runtime.py`), with
+  three explicit opt-ins, recovery-fenced state, pause/cancel controls, event-fed checkpoints
+  and optional Lite `noca task view` screen publishing. `hivemind noca-fleet --fleet <json>`
+  preflights N Lite targets, creates N agents/tasks/runs and spawns N workers.
+- **Live agent screens.** New bounded latest-wins `agent_screens` table (migration 11) with
+  `PUT/GET /v1/projects/{id}/agents/{agent_id}/screen`, `GET /v1/projects/{id}/screens`, SDK
+  `put_agent_screen`, a Workfloor "Screens" wall plus station-panel frame, and a main-shell
+  "Agent screens" tab (`/projects/{id}/screens`) rendering every agent screen in one grid.
+
 ## [0.1.8] - 2026-12-20
 
 ### Added
